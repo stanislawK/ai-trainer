@@ -27,3 +27,4 @@ paths:
 - AI-made changes render as confirm / edit / discard cards (F2); never save them automatically. The one exception is shared catalogue text: ADR-0031's beginner how-to is saved on first display, labelled "AI simplified", and has a flag that hides it.
 - Ambiguity renders as the choice card, `templates/components/choice_card.html` (F9). It posts option IDs, never label text; an unknown ID is an error, not a guess (ADR-0015).
 - Route and recommendation cards always show their source and fetch date (F10, G10).
+- Machine photos (ADR-0037): the camera button (`accept="image/*" capture="environment"`) shows only to athletes with gym. A small script resizes the photo to 1024 px through a canvas (dropping EXIF) and posts multipart to `POST /c/{id}/photos` with the CSRF header; the server re-encodes it with Pillow anyway. The chat shows "Photo of a machine", never the picture, and nothing stores it.

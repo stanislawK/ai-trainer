@@ -4,6 +4,8 @@
 
 **In review:** [PRD 0013 — AI training companion v1.4](0013-ai-training-companion.md) widens gym to stretching, mobility, classes, cardio machines and circuits, with a kind on each goal and answers that weigh goals and limits (B41–B46, M2f after M2g).
 
+**In review:** [PRD 0014 — AI training companion v1.5](0014-ai-training-companion.md) keeps v1.4 and adds machine photos: a gym athlete photographs a machine, which is read once and never kept; the app names the machine and the exercise, remembers the athlete's machines across gyms, and shows progress per machine (B47–B50, F25, M2p after M2f). It supersedes 0013 once approved; the two may be approved together.
+
 Only one PRD may be Approved at a time. Older PRDs stay in this folder as history (Deprecated / Superseded).
 
 | No | Title | Status | Supersedes |
@@ -21,5 +23,6 @@ Only one PRD may be Approved at a time. Older PRDs stay in this folder as histor
 | 0011 | [AI training companion v1.2](0011-ai-training-companion.md) | Superseded by 0012 | 0010 |
 | 0012 | [AI training companion v1.3](0012-ai-training-companion.md) | Approved | 0011 |
 | 0013 | [AI training companion v1.4](0013-ai-training-companion.md) | In review | 0012 |
+| 0014 | [AI training companion v1.5](0014-ai-training-companion.md) | In review | 0013 |
 
 How to add a revision: [docs/templates/README.md](../templates/README.md).
