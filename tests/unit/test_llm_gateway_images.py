@@ -20,7 +20,7 @@ from ai_trainer.llm.debug_log import LlmDebugLog
 from ai_trainer.llm.gateway import OpenRouterGateway
 from ai_trainer.llm.prompts.registry import PromptRegistry
 from ai_trainer.llm.prompts.template import ImagesNotAllowedError, PromptTemplate
-from ai_trainer.main import _build_tracer_provider
+from ai_trainer.main import _build_tracer_provider, create_app
 from tests.chat_support import FixedClock
 from tests.unit.test_llm_gateway import FakeLlmCallsRepository, Greeting, _settings
 from tests.unit.test_main import UNREACHABLE_ENDPOINT
@@ -228,15 +228,28 @@ async def test_budgeted_gateway_passes_images_through(tmp_path: Path) -> None:
     assert events
 
 
-async def test_image_traces_keep_include_content_false(tmp_path: Path) -> None:
+async def test_image_traces_keep_include_content_false(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The setting is the one the app itself passes to `Agent.instrument_all`, not one the test
+    # picks, so flipping production to `include_content=True` fails here (ADR-0037 invariant 1).
+    app_settings: list[InstrumentationSettings] = []
+    monkeypatch.setattr(Agent, "instrument_all", staticmethod(app_settings.append))
+    create_app(_main_settings(otel_enabled=True, otel_exporter_otlp_endpoint=UNREACHABLE_ENDPOINT))
+    monkeypatch.undo()
+    monkeypatch.setattr(models, "ALLOW_MODEL_REQUESTS", True)
+    [production] = app_settings
+    assert production.include_content is False
+
     exporter = InMemorySpanExporter()
     provider = _build_tracer_provider(
         _main_settings(otel_enabled=True, otel_exporter_otlp_endpoint=UNREACHABLE_ENDPOINT),
         span_exporter=exporter,
     )
     assert provider is not None
-    settings = InstrumentationSettings(tracer_provider=provider, include_content=False)
-    assert settings.include_content is False
+    settings = InstrumentationSettings(
+        tracer_provider=provider, include_content=production.include_content
+    )
     gateway, _ = _gateway(tmp_path)
     seen = _Seen()
     Agent.instrument_all(settings)
