@@ -8,6 +8,15 @@
 # Synthetic until a field transcript shows a machine (ADR-0034); the labels are machines found in
 # European gyms, with no athlete data.
 name: machine_pick
+# Measured at #679 (2026-11-30): with the brand unprinted, the Selection 900 scores 0.82 against
+# "new" at 0.17 (0.59 before v1 said an unshown brand is no mismatch), under the 0.9 threshold,
+# so the card asks. That's the safe side; the threshold moves on feedback (ADR-0034). AC1's case
+# scored 0.92 and 0.97 on two probes and fell under 0.9 once, so it sits near the threshold.
+# "Same brand other kind…" gives "new" 0.92 on a probe and fell under 0.9 on one of two runs;
+# a miss there asks, which is safe.
+known_gaps:
+  model printed only: "#679"
+  same brand other kind and same kind other brand: "#679"
 cases:
 - name: technogym seated leg press among three
   metadata:

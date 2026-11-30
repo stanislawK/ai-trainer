@@ -8,12 +8,13 @@ questions:
   machine:
     kind: choice
     question: >-
-      Which saved machine is the one in the reading? Pick one only when it is the same kind of
-      machine and the brand or model in the reading matches it; when two saved machines fit
-      equally well, none of them is clearly the one. When no saved machine has that brand or
-      model, or none is that kind of machine, it is a new machine.
+      Which saved machine is the one in the reading? It is a saved machine when it is the same
+      kind of machine and whatever brand or model the reading shows agrees with that machine's.
+      A brand or model the reading does not show is simply unknown and never counts against a
+      machine. When two saved machines fit equally well, none of them is clearly the one.
     open: true
     options:
       new: >-
-        None of the saved machines: the reading names a different brand, a different model or
-        a different kind of machine, so this is a machine the athlete has not saved yet.
+        None of the saved machines: the reading shows a brand or model that differs from every
+        saved machine of that kind, or no saved machine is that kind of machine, so this is a
+        machine the athlete has not saved yet.
