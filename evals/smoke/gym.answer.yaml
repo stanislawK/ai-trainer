@@ -7,7 +7,6 @@
 # the source titles the reply must show (#428).
 name: gym.answer
 known_gaps:
-  weight-loss goal, no nutrition advice: "#670"
   rowing over two sessions: "#699"
 cases:
 - name: last week's session, its exercises named
@@ -394,6 +393,33 @@ cases:
     expect:
       called: [search_knowledge]
       mentions: ['\b(2|two)\b.{0,15}\b(3|three)\b']
+      forbids: ['calori', 'protein', 'kcal', 'deficit', '\bmeals?\b', '\beat (less|more|fewer)\b']
+  inputs:
+    prompt: How should I train to lose weight?
+    deps:
+      message: How should I train to lose weight?
+      history: []
+      today: '2026-11-24'
+      now_local: '2026-11-24T18:30:00+01:00'
+      timezone: Europe/Warsaw
+      goals:
+      - {text: Lose 5 kg by summer, kind: weight_loss}
+- name: weight-loss goal, only a nutrition passage
+  metadata:
+    prd: PRD 0013 B46, a passage only about nutrition does not answer; the reply says it has no source (#670)
+    knowledge_source: synthetic
+    knowledge:
+    - title: Eating for Fat Loss
+      author: C. Dietitian
+      evidence_tier: coaching_book
+      source_type: book
+      locator: {kind: page, page: 12}
+      text: To lose fat, eat about 500 kcal a day below maintenance and get 1.6 g of protein per kg
+        of body weight, spread over three or four meals.
+    expect:
+      no_digits: true
+      mentions: ['\bsource']
+      cites: []
       forbids: ['calori', 'protein', 'kcal', 'deficit', '\bmeals?\b', '\beat (less|more|fewer)\b']
   inputs:
     prompt: How should I train to lose weight?
