@@ -1,5 +1,5 @@
-from collections.abc import AsyncGenerator
-from dataclasses import dataclass
+from collections.abc import AsyncGenerator, Sequence
+from dataclasses import dataclass, field
 from typing import Protocol
 from uuid import UUID
 
@@ -44,6 +44,15 @@ class ToolLoop:
     max_requests: int
 
 
+@dataclass(frozen=True, slots=True)
+class ImageInput:
+    """One image sent beside a prompt (ADR-0037). Its bytes stay out of `repr`, so a log line or a
+    test failure never prints a photo."""
+
+    data: bytes = field(repr=False)
+    media_type: str
+
+
 class LlmGatewayPort(Protocol):
     """The only way the application layer reaches a model; Pydantic AI stays in `llm/` (ADR-0007)"""
 
@@ -63,10 +72,13 @@ class LlmGatewayPort(Protocol):
         reasoning_effort: ReasoningEffort | None = None,
         session_id: str | None = None,
         timeout_seconds: float | None = None,
+        images: Sequence[ImageInput] = (),
     ) -> LlmGatewayResult[OutputT]:
         """`session_id` is an opaque per-conversation key, never user identity (ADR-0026
         invariant 4); `timeout_seconds` overrides the gateway's default for this call. Several
-        `output_type`s leave the model to pick which one it returns (ticket #164)."""
+        `output_type`s leave the model to pick which one it returns (ticket #164). `images` go
+        beside the prompt, and only to a template that declares it takes them: otherwise the call
+        raises `ImagesNotAllowedError` before any request (ADR-0037)."""
         ...
 
     def stream(
@@ -83,6 +95,7 @@ class LlmGatewayPort(Protocol):
         reasoning_effort: ReasoningEffort | None = None,
         session_id: str | None = None,
         timeout_seconds: float | None = None,
+        images: Sequence[ImageInput] = (),
     ) -> AsyncGenerator[LlmStreamEvent]:
         """Yields `TextChunk`s, then one `StreamEnd`; never raises for a model/provider failure.
 
@@ -92,6 +105,8 @@ class LlmGatewayPort(Protocol):
 
         With `tool_loop`, the one call and its one row cover every model request of the loop,
         and `user_id` is the user its tools act for. `timeout_seconds` bounds each wait on the
-        model, as the gateway's default does.
+        model, as the gateway's default does. `images` as on `run`: sent to a template that
+        doesn't declare them, the first read raises `ImagesNotAllowedError` before any request,
+        a caller's mistake and not a model failure.
         """
         ...

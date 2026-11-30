@@ -2,7 +2,7 @@
 
 import asyncio
 import logging
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Sequence
 from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
@@ -16,6 +16,7 @@ from ai_trainer.application.budgeted_gateways import BudgetedDecisionGateway, Bu
 from ai_trainer.application.model_budget import ModelCallBudget
 from ai_trainer.application.ports.decision_gateway import DecisionResult
 from ai_trainer.application.ports.llm_gateway import (
+    ImageInput,
     LlmGatewayResult,
     LlmStreamEvent,
     StreamEnd,
@@ -81,6 +82,7 @@ class RecordingGateway:
         reasoning_effort: ReasoningEffort | None = None,
         session_id: str | None = None,
         timeout_seconds: float | None = None,
+        images: Sequence[ImageInput] = (),
     ) -> LlmGatewayResult[OutputT]:
         self.runs += 1
         self.started.set()
@@ -102,6 +104,7 @@ class RecordingGateway:
         reasoning_effort: ReasoningEffort | None = None,
         session_id: str | None = None,
         timeout_seconds: float | None = None,
+        images: Sequence[ImageInput] = (),
     ) -> AsyncGenerator[LlmStreamEvent]:
         self.streams += 1
         self.stream_calls.append(

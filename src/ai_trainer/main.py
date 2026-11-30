@@ -1001,6 +1001,7 @@ def create_app(  # noqa: PLR0915 -- composition root: objects are built only her
             debug_log=debug_log,
             toolset=app.state.mcp_toolset,
             citations=cited_sources,
+            registry=build_prompt_registry(_PROMPTS_ROOT, sport_registry),
         ),
         budget,
     )

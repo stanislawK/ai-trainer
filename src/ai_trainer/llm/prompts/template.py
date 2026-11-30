@@ -49,6 +49,9 @@ class PromptTemplate[DepsT: BaseModel, OutputT: TemplateOutput]:
     output_check: (
         Callable[[BaseModel, TextRenderer], type[OutputT] | tuple[type[OutputT], ...]] | None
     ) = None
+    # Whether a call with this template may send images beside its prompt. Only
+    # `gym.machine_read` does (ADR-0037); the gateway refuses images to any other.
+    takes_images: bool = False
 
 
 class TextRenderer(Protocol):
@@ -66,6 +69,15 @@ class UnknownPromptTemplateError(LookupError):
 
     def __init__(self, template_id: str, version: int) -> None:
         super().__init__(f"No prompt template registered for id={template_id!r}, version={version}")
+        self.template_id = template_id
+        self.version = version
+
+
+class ImagesNotAllowedError(ValueError):
+    """Raised by a gateway asked to send images with a template that does not declare them."""
+
+    def __init__(self, template_id: str, version: int) -> None:
+        super().__init__(f"Template {template_id!r} v{version} does not take images")
         self.template_id = template_id
         self.version = version
 

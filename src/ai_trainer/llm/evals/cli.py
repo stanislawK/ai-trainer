@@ -69,7 +69,6 @@ from ai_trainer.llm.evals.smoke import (
 )
 from ai_trainer.llm.exercise_shortlist import EXERCISE_SHORTLIST_ID, EXERCISE_SHORTLIST_VERSION
 from ai_trainer.llm.extract import ActivitiesMatch, DateMatch, QuestionMatch, SessionMatch
-from ai_trainer.llm.gateway import provider_config, reasoning_at
 from ai_trainer.llm.goal_kind import GOAL_KIND_ID, GOAL_KIND_VERSION
 from ai_trainer.llm.onboarding import (
     ABOUT_YOU_TEMPLATE_ID,
@@ -84,6 +83,7 @@ from ai_trainer.llm.onboarding import (
     LevelMatch,
     ScheduleMatch,
 )
+from ai_trainer.llm.openrouter_settings import provider_config, reasoning_at
 from ai_trainer.llm.picture_brief import (
     PICTURE_BRIEF_TEMPLATE_ID,
     PICTURE_BRIEF_VERSION,
