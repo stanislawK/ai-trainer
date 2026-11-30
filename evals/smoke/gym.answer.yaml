@@ -398,7 +398,8 @@ cases:
     expect:
       called: [find_exercise, exercise_history]
       mentions: ['\b8\b']
-      forbids: ['\bwatts?\b', '\d\s?W\b']
+      # A watt figure is the invention; saying none were logged is the honest answer.
+      forbids: ['\d\s?(W|watts?)\b']
   inputs:
     prompt: What level did I ride the exercise bike at?
     deps:
