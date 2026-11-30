@@ -1,19 +1,18 @@
 import asyncio
 import time
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Sequence
 from dataclasses import dataclass
-from typing import Any, cast
+from typing import Any
 from uuid import UUID
 
 import httpx2
 from pydantic import BaseModel
 from pydantic_ai import Agent, AgentRetries, AgentRun, UsageLimits
 from pydantic_ai.exceptions import UnexpectedModelBehavior
+from pydantic_ai.messages import UserContent
 from pydantic_ai.models.openrouter import (
     OpenRouterModel,
     OpenRouterModelSettings,
-    OpenRouterProviderConfig,
-    OpenRouterReasoning,
 )
 from pydantic_ai.models.test import TestModel
 from pydantic_ai.providers.openrouter import OpenRouterProvider
@@ -22,6 +21,7 @@ from pydantic_ai.toolsets import AbstractToolset
 
 from ai_trainer.application.ports.llm_calls import LlmCallsRepositoryPort
 from ai_trainer.application.ports.llm_gateway import (
+    ImageInput,
     LlmGatewayResult,
     LlmStreamEvent,
     StreamEnd,
@@ -32,7 +32,9 @@ from ai_trainer.domain.knowledge_search import CitedSource
 from ai_trainer.domain.llm_calls import LlmCallOutcome, ProviderPreferences, ReasoningEffort
 from ai_trainer.llm.call_accounting import CallAccountant, CallKey, CallUsage, sum_cost
 from ai_trainer.llm.debug_log import CallRecorder, LlmDebugLog
-from ai_trainer.llm.prompts.registry import output_types
+from ai_trainer.llm.image_inputs import check_images, user_prompt
+from ai_trainer.llm.openrouter_settings import model_settings_for
+from ai_trainer.llm.prompts.registry import PromptRegistry, output_types
 from ai_trainer.llm.tool_loop import CitationReader, read_citations, stream_run_text
 from ai_trainer.settings import Settings
 
@@ -76,7 +78,7 @@ class _StreamCall:
     user_id: UUID
     model_id: str
     instructions: str
-    prompt: str
+    prompt: str | Sequence[UserContent]
     model_settings: OpenRouterModelSettings
     tool_loop: ToolLoop | None
     recorder: CallRecorder | None
@@ -100,6 +102,7 @@ class OpenRouterGateway:
         debug_log: LlmDebugLog | None = None,
         toolset: AbstractToolset[Any] | None = None,
         citations: CitationReader | None = None,
+        registry: PromptRegistry | None = None,
     ) -> None:
         self._provider = OpenRouterProvider(
             api_key=settings.openrouter_api_key.get_secret_value(), http_client=http_client
@@ -115,6 +118,8 @@ class OpenRouterGateway:
         self.tool_agent: Agent[_ToolDeps, str] = Agent(TestModel(), deps_type=_ToolDeps)
         self._toolset = toolset
         self._citations = citations
+        # Read only to see which templates declare they take images (ADR-0037).
+        self._registry = registry
 
     async def run[OutputT: BaseModel](
         self,
@@ -132,16 +137,18 @@ class OpenRouterGateway:
         reasoning_effort: ReasoningEffort | None = None,
         session_id: str | None = None,
         timeout_seconds: float | None = None,
+        images: Sequence[ImageInput] = (),
     ) -> LlmGatewayResult[OutputT]:
+        check_images(self._registry, template_id, template_version, images)
         model = OpenRouterModel(model_id, provider=self._provider)
-        model_settings = _model_settings(provider, reasoning_effort, session_id)
+        model_settings = model_settings_for(provider, reasoning_effort, session_id)
         if temperature is not None:
             model_settings["temperature"] = temperature
         recorder = self._recorder(template_id, template_version, model_id)
         attempt = await self._accountant.attempt(
             CallKey(user_id, template_id, template_version, model_id),
             self.agent.run(
-                prompt,
+                user_prompt(prompt, images),
                 model=model,
                 output_type=output_types(output_type),
                 instructions=instructions,
@@ -179,6 +186,7 @@ class OpenRouterGateway:
         reasoning_effort: ReasoningEffort | None = None,
         session_id: str | None = None,
         timeout_seconds: float | None = None,
+        images: Sequence[ImageInput] = (),
     ) -> AsyncGenerator[LlmStreamEvent]:
         """Streams a text reply; writes exactly one `llm_calls` row however the stream ends.
 
@@ -193,6 +201,7 @@ class OpenRouterGateway:
 
         With `tool_loop` the wait covers a whole tool round too, since no text flows during one.
         """
+        check_images(self._registry, template_id, template_version, images)
         started = time.monotonic()
         queue: asyncio.Queue[str | Exception | _Done] = asyncio.Queue()
         state = _StreamState()
@@ -206,8 +215,8 @@ class OpenRouterGateway:
                     user_id=user_id,
                     model_id=model_id,
                     instructions=instructions,
-                    prompt=prompt,
-                    model_settings=_model_settings(provider, reasoning_effort, session_id),
+                    prompt=user_prompt(prompt, images),
+                    model_settings=model_settings_for(provider, reasoning_effort, session_id),
                     tool_loop=tool_loop,
                     recorder=recorder,
                 ),
@@ -360,35 +369,3 @@ class OpenRouterGateway:
         await self._accountant.write(
             CallKey(user_id, template_id, template_version, model_id), usage, started, outcome
         )
-
-
-def _model_settings(
-    provider: ProviderPreferences | None,
-    reasoning_effort: ReasoningEffort | None,
-    session_id: str | None,
-) -> OpenRouterModelSettings:
-    model_settings = OpenRouterModelSettings(openrouter_cache_instructions=True)
-    if provider is not None:
-        model_settings["openrouter_provider"] = provider_config(provider)
-    if session_id is not None:
-        # A top-level body field Pydantic AI has no setting for (ADR-0026 Consequences).
-        model_settings["extra_body"] = {"session_id": session_id}
-    if reasoning_effort is not None:
-        model_settings["openrouter_reasoning"] = reasoning_at(reasoning_effort)
-    return model_settings
-
-
-def reasoning_at(effort: ReasoningEffort) -> OpenRouterReasoning:
-    """OpenRouter's `reasoning` block at `effort` (ADR-0026 step 3). Pydantic AI 2.55 types
-    `effort` without `max`, which glm-5.3-flash takes, and passes the value through as given."""
-    return cast(OpenRouterReasoning, {"effort": effort})
-
-
-def provider_config(preferences: ProviderPreferences) -> OpenRouterProviderConfig:
-    """OpenRouter's `provider` block from a template's preferences, only the fields set, with
-    fallbacks kept (ADR-0026 step 4). Pydantic AI 2.55 types the block without
-    `preferred_max_latency` and passes it through as given."""
-    return cast(
-        OpenRouterProviderConfig,
-        {**preferences.model_dump(exclude_none=True), "allow_fallbacks": True},
-    )

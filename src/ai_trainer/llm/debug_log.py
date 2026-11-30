@@ -10,13 +10,21 @@ import json
 import logging
 import time
 import uuid
-from dataclasses import dataclass, field
+from collections.abc import Sequence
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
 from pydantic_ai import ModelRequestContext, ModelResponse, RunContext
 from pydantic_ai.capabilities import AbstractCapability, WrapModelRequestHandler
-from pydantic_ai.messages import ModelMessagesTypeAdapter
+from pydantic_ai.messages import (
+    BinaryContent,
+    ModelMessage,
+    ModelMessagesTypeAdapter,
+    ModelRequest,
+    ModelRequestPart,
+    UserPromptPart,
+)
 from pydantic_ai.models import ModelRequestParameters
 
 from ai_trainer.application.ports.clock import ClockPort
@@ -120,7 +128,7 @@ class CallRecorder(AbstractCapability[Any]):
             "attempt": self._attempt,
             "streaming": request_context.streaming,
             "instructions": _instructions(request_context.model_request_parameters),
-            "messages": ModelMessagesTypeAdapter.dump_python(request_context.messages, mode="json"),
+            "messages": _messages(request_context.messages),
             "output_schema": _output_schema(request_context.model_request_parameters),
         }
         try:
@@ -146,6 +154,32 @@ class CallRecorder(AbstractCapability[Any]):
             "latency_ms": int((ended - self._request_started) * 1000),
             "ttft_ms": None if ttft is None else int((ttft - self._request_started) * 1000),
         }
+
+
+def _messages(messages: Sequence[ModelMessage]) -> list[dict[str, Any]]:
+    """The request's messages as JSON, each image in a user prompt replaced by its media type and
+    byte count: a photo's bytes never reach the log (ADR-0037)."""
+    dumped: list[dict[str, Any]] = ModelMessagesTypeAdapter.dump_python(
+        [_without_image_bytes(message) for message in messages], mode="json"
+    )
+    return dumped
+
+
+def _without_image_bytes(message: ModelMessage) -> ModelMessage:
+    if not isinstance(message, ModelRequest):
+        return message
+    parts: list[ModelRequestPart] = []
+    for part in message.parts:
+        if isinstance(part, UserPromptPart) and not isinstance(part.content, str):
+            content = [
+                f"{item.media_type}, {len(item.data)} bytes"
+                if isinstance(item, BinaryContent)
+                else item
+                for item in part.content
+            ]
+            part = replace(part, content=content)
+        parts.append(part)
+    return replace(message, parts=parts)
 
 
 def _instructions(parameters: ModelRequestParameters) -> str | None:

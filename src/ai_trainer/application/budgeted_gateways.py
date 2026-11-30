@@ -4,7 +4,7 @@ A refused call is not delegated, so nothing is sent and no `llm_calls` row is wr
 The athlete-facing sentence lives in the reply template, not here.
 """
 
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Sequence
 from uuid import UUID
 
 from pydantic import BaseModel
@@ -13,6 +13,7 @@ from ai_trainer.application.model_budget import ModelCallBudget
 from ai_trainer.application.ports.decision_gateway import DecisionGatewayPort, DecisionResult
 from ai_trainer.application.ports.embeddings import QueryEmbeddingPort
 from ai_trainer.application.ports.llm_gateway import (
+    ImageInput,
     LlmGatewayPort,
     LlmGatewayResult,
     LlmStreamEvent,
@@ -52,6 +53,7 @@ class BudgetedLlmGateway:
         reasoning_effort: ReasoningEffort | None = None,
         session_id: str | None = None,
         timeout_seconds: float | None = None,
+        images: Sequence[ImageInput] = (),
     ) -> LlmGatewayResult[OutputT]:
         async with self._budget.hold(user_id) as allowed:
             if not allowed:
@@ -72,6 +74,7 @@ class BudgetedLlmGateway:
                 reasoning_effort=reasoning_effort,
                 session_id=session_id,
                 timeout_seconds=timeout_seconds,
+                images=images,
             )
 
     async def stream(
@@ -88,6 +91,7 @@ class BudgetedLlmGateway:
         reasoning_effort: ReasoningEffort | None = None,
         session_id: str | None = None,
         timeout_seconds: float | None = None,
+        images: Sequence[ImageInput] = (),
     ) -> AsyncGenerator[LlmStreamEvent]:
         # A tool loop holds one slot and counts once; `ToolLoop.max_requests` bounds its requests.
         async with self._budget.hold(user_id) as allowed:
@@ -106,6 +110,7 @@ class BudgetedLlmGateway:
                 reasoning_effort=reasoning_effort,
                 session_id=session_id,
                 timeout_seconds=timeout_seconds,
+                images=images,
             ):
                 yield event
 
