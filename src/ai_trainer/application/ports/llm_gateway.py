@@ -105,6 +105,8 @@ class LlmGatewayPort(Protocol):
 
         With `tool_loop`, the one call and its one row cover every model request of the loop,
         and `user_id` is the user its tools act for. `timeout_seconds` bounds each wait on the
-        model, as the gateway's default does.
+        model, as the gateway's default does. `images` as on `run`: sent to a template that
+        doesn't declare them, the first read raises `ImagesNotAllowedError` before any request,
+        a caller's mistake and not a model failure.
         """
         ...
