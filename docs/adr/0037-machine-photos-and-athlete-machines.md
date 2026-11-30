@@ -63,7 +63,7 @@ A typed log that names a machine ("on the Technogym") is matched against `match_
 
 **Progress.** Exercise progress (#517) filters by machine and defaults to the machine of the entry it was opened from. "All machines" shows one series per machine, plus one for entries with no machine. Nothing is converted between machines. The draft card shows "Last time on this machine: …" as a reference line and never fills in sets (B38). `exercise_history` returns each entry's machine label (ADR-0010, after #664).
 
-**Limits.** The vision call and each Jev pick count as calls in the per-user budget (ADR-0029). `machine_photo_daily_limit` (default 30 per athlete per local day) refuses the photo route before any model call.
+**Limits.** The vision call and each Jev pick count as calls in the per-user budget (ADR-0029). `machine_photo_daily_limit` (default 30 per athlete per local day) refuses the photo route before any model call. The count lives in the process, like ADR-0029's windows: one counter per athlete per local day in the athlete's timezone, read from the `Clock`, and cleared by a restart. Only a photo that passes the size, type and pixel checks and is re-encoded counts; a 413, 415 or 422 does not. The limit is checked before the body is read, and taken after the re-encode. Nothing is written to the database for it.
 
 ### Invariants
 
@@ -109,4 +109,5 @@ A typed log that names a machine ("on the Technogym") is matched against `match_
   - The spike T2 runs first after the docs.
   - The migration ticket T4 is the only one in flight (ADR-0035).
   - Tickets touching a migration, a prompt, a model setting, the decision gateway, the router or the Caddyfile are `risk:high`.
+- Amended 2026-11-30, as the owner directed at #678's plan gate: *Limits* now records how `machine_photo_daily_limit` counts (in the process). The alternative was counting `gym.machine_read` rows in `llm_calls`: it survives a restart, but it counts calls rather than photos and ties the route to that template.
 - Later, not decided here: machine settings beyond incline, level and watts (seat position, back pad), and renaming or merging machines in Settings.
