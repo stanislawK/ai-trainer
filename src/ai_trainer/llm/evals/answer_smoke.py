@@ -158,7 +158,7 @@ async def run_answer_smoke(
         fake = CaseHistory(sport_id, case.metadata.logged, case.metadata.catalogue)
         knowledge = CaseKnowledge(case.metadata.knowledge)
         server = build_mcp_server(
-            TrainingHistory(fake, default_sport_registry()),
+            TrainingHistory(fake, default_sport_registry(), fake),
             ExerciseFinder(fake, _LIMITS, fake),
             ExerciseTrainingHistory(fake, fake),
             knowledge=KnowledgeSearch(

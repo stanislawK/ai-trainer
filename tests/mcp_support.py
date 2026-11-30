@@ -10,6 +10,7 @@ from fastmcp import FastMCP
 from ai_trainer.application.exercise_lookup import ExerciseFinder
 from ai_trainer.application.exercise_resolution import ResolutionLimits
 from ai_trainer.application.knowledge_search import KnowledgeSearch
+from ai_trainer.application.ports.activities import ExerciseDigest
 from ai_trainer.application.training_history import ExerciseTrainingHistory, TrainingHistory
 from ai_trainer.domain.embeddings import Embedded, EmbeddingOutcome, QueryTask
 from ai_trainer.domain.exercises import (
@@ -134,8 +135,15 @@ class FixedPassages:
 
 
 class NoSessions:
+    """Implements `SessionHistoryPort` and `SessionDigestPort` over no sessions."""
+
     async def list_sessions(self, *args: object, **kwargs: object) -> Sequence[SessionSummary]:
         return []
+
+    async def digests(
+        self, user_id: UUID, sessions: Sequence[SessionSummary]
+    ) -> Mapping[UUID, ExerciseDigest]:
+        return {}
 
 
 def knowledge_server(
@@ -144,7 +152,7 @@ def knowledge_server(
     """The real server with `search_knowledge` over `hits` and no training data."""
     registry = default_sport_registry()
     return build_mcp_server(
-        TrainingHistory(NoSessions(), registry),
+        TrainingHistory(NoSessions(), registry, NoSessions()),
         *no_exercise_tools(),
         knowledge=KnowledgeSearch(
             embeddings=embeddings or QueryEmbeddings(),

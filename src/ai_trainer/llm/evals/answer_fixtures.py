@@ -8,6 +8,7 @@ from uuid import NAMESPACE_URL, UUID, uuid5
 
 from pydantic import BaseModel
 
+from ai_trainer.application.ports.activities import ExerciseDigest
 from ai_trainer.domain.embeddings import Embedded, EmbeddingOutcome, QueryTask
 from ai_trainer.domain.exercises import (
     CatalogueExercise,
@@ -25,6 +26,7 @@ from ai_trainer.domain.exercises import (
 from ai_trainer.domain.knowledge import EvidenceTier, SourceLanguage, SourceType
 from ai_trainer.domain.knowledge_document import Locator, SectionLocator
 from ai_trainer.domain.knowledge_search import KnowledgeCandidates, KnowledgeFilters, KnowledgeHit
+from ai_trainer.domain.sports.gym.digest import MAX_DIGEST_LINES, last_set_line
 from ai_trainer.domain.training import SessionSummary
 
 # The fixture's own: no chunk is filtered by it, and no embedding call is made.
@@ -113,6 +115,31 @@ class CaseHistory:
             SessionSummary(id=fixture_id(str(day)), sport_id=self._sport_id, occurred_on=day)
             for day in days[:limit]
         ]
+
+    async def digests(
+        self, user_id: UUID, sessions: Sequence[SessionSummary]
+    ) -> Mapping[UUID, ExerciseDigest]:
+        """Each listed day's exercises in the fixture's order, lined up as the gym store lines
+        them (ticket #665)."""
+        found: dict[UUID, ExerciseDigest] = {}
+        for listed in sessions:
+            lines = [
+                last_set_line(
+                    entry.typed,
+                    per_side=entry.per_side,
+                    implements=entry.implements,
+                    last=LoggedSet(set_no=len(entry.sets), **entry.sets[-1].model_dump())
+                    if entry.sets
+                    else None,
+                )
+                for entry in self._logged
+                if entry.day == listed.occurred_on
+            ]
+            if lines:
+                found[listed.id] = ExerciseDigest(
+                    lines=tuple(lines[:MAX_DIGEST_LINES]), truncated=len(lines) > MAX_DIGEST_LINES
+                )
+        return found
 
     async def match_user_aliases(
         self, user_id: UUID, *, sport_id: str, names: Sequence[str], near: float

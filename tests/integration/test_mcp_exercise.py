@@ -153,11 +153,9 @@ async def world(db_session_factory: SessionFactory) -> _World:
 
     def server_with(history: ExerciseHistoryPort | None) -> Any:
         logged = history or SqlAlchemyExerciseHistory(db_session_factory)
+        sessions = SqlAlchemyTrainingSessionRepository(db_session_factory, stores=STORES)
         return build_mcp_server(
-            TrainingHistory(
-                SqlAlchemyTrainingSessionRepository(db_session_factory, stores=STORES),
-                default_sport_registry(),
-            ),
+            TrainingHistory(sessions, default_sport_registry(), sessions),
             ExerciseFinder(exercises, _LIMITS, logged),
             ExerciseTrainingHistory(exercises, logged),
         )
@@ -222,11 +220,9 @@ async def test_mcp_exercise_find_shortlists_through_the_search(
     assert press is not None
     search = _SearchFinds(press)
     logged = SqlAlchemyExerciseHistory(db_session_factory)
+    sessions = SqlAlchemyTrainingSessionRepository(db_session_factory, stores=STORES)
     server = build_mcp_server(
-        TrainingHistory(
-            SqlAlchemyTrainingSessionRepository(db_session_factory, stores=STORES),
-            default_sport_registry(),
-        ),
+        TrainingHistory(sessions, default_sport_registry(), sessions),
         ExerciseFinder(
             exercises,
             _LIMITS,

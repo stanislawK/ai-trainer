@@ -748,7 +748,7 @@ def build_app_mcp_server(
     exercise_repository = SqlAlchemyExerciseRepository(session_factory)
     exercise_history = SqlAlchemyExerciseHistory(session_factory)
     return build_mcp_server(
-        TrainingHistory(training_sessions, sports),
+        TrainingHistory(training_sessions, sports, training_sessions),
         build_exercise_finder(
             settings,
             session_factory,

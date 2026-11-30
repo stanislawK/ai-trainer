@@ -61,7 +61,7 @@ from ai_trainer.mcp.server import SEARCH_KNOWLEDGE_TOOL, build_mcp_server
 from tests.exercise_support import SAMPLE, dataset_transport, sample_source
 from tests.ingestion_support import DIMENSIONS, MODEL, FrozenClock, ingestion
 from tests.knowledge_support import MemoryStorage
-from tests.mcp_support import no_exercise_tools
+from tests.mcp_support import NoSessions, no_exercise_tools
 
 type Factory = Callable[[], AsyncSession]
 
@@ -114,11 +114,6 @@ class _Question:
         self, text: str, *, acting_user_id: UUID, task: QueryTask = QueryTask.QUESTION
     ) -> EmbeddingOutcome:
         return Embedded(vectors=(_direction(self.name),), model=MODEL)
-
-
-class _NoSessions:
-    async def list_sessions(self, *args: Any, **kwargs: Any) -> Sequence[Any]:
-        return []
 
 
 class _World:
@@ -206,7 +201,7 @@ class _World:
     async def search(self, query: str, *, near: str, **args: Any) -> KnowledgeSearchPage:
         registry = default_sport_registry()
         server = build_mcp_server(
-            TrainingHistory(_NoSessions(), registry),
+            TrainingHistory(NoSessions(), registry, NoSessions()),
             *no_exercise_tools(),
             knowledge=KnowledgeSearch(
                 embeddings=_Question(near),

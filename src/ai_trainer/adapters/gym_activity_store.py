@@ -14,13 +14,30 @@ from ai_trainer.adapters.exercise_names import settle_names
 from ai_trainer.adapters.gym_band_order import ask_for_log
 from ai_trainer.adapters.gym_machines import machine_ids
 from ai_trainer.adapters.orm import AthleteBandOrm, GymExerciseEntryOrm, GymSetOrm
-from ai_trainer.application.ports.activities import EditedActivities, LoggedActivities
+from ai_trainer.application.ports.activities import (
+    EditedActivities,
+    ExerciseDigest,
+    LoggedActivities,
+)
 from ai_trainer.application.ports.clock import ClockPort
 from ai_trainer.domain.clarification import Clarification
+from ai_trainer.domain.exercises import LoggedSet
 from ai_trainer.domain.history import SessionChangedError
 from ai_trainer.domain.sports.base import withdraw_payload
+from ai_trainer.domain.sports.gym.digest import MAX_DIGEST_LINES, last_set_line
 from ai_trainer.domain.sports.gym.payload import GymPayload
 from ai_trainer.domain.sports.gym.rows import NOT_COLUMNS, GymEntryRow, entries_of, unit_of
+
+# What a digest line reads of an entry's last set (ticket #665).
+_LAST_SET_FIELDS = (
+    "set_no",
+    "reps",
+    "load_kg",
+    "load_original",
+    "duration_s",
+    "distance_m",
+    "band_label",
+)
 
 
 def _renumbered(entries: Sequence[GymEntryRow], *, after: int) -> dict[int, int]:
@@ -249,6 +266,51 @@ class GymActivityStore:
                     GymExerciseEntryOrm.user_id == user_id, GymExerciseEntryOrm.id == latest
                 )
             )
+
+    async def digests(
+        self, tx: AsyncSession, user_id: UUID, session_ids: Sequence[UUID]
+    ) -> Mapping[UUID, ExerciseDigest]:
+        """Each session's entries in order, each as its name as typed and its last set (the
+        highest `set_no`), the first `MAX_DIGEST_LINES` of them (ticket #665)."""
+        entries = select(GymExerciseEntryOrm.id).where(
+            GymExerciseEntryOrm.user_id == user_id,
+            GymExerciseEntryOrm.session_id.in_(session_ids),
+        )
+        last_set = (
+            select(GymSetOrm)
+            .where(GymSetOrm.user_id == user_id, GymSetOrm.entry_id.in_(entries))
+            .distinct(GymSetOrm.entry_id)
+            .order_by(GymSetOrm.entry_id, GymSetOrm.set_no.desc())
+            .subquery()
+        )
+        rows = await tx.execute(
+            select(
+                GymExerciseEntryOrm.session_id,
+                GymExerciseEntryOrm.name_as_typed,
+                GymExerciseEntryOrm.per_side,
+                GymExerciseEntryOrm.implements,
+                *(last_set.c[field] for field in _LAST_SET_FIELDS),
+            )
+            .outerjoin(last_set, last_set.c.entry_id == GymExerciseEntryOrm.id)
+            .where(
+                GymExerciseEntryOrm.user_id == user_id,
+                GymExerciseEntryOrm.session_id.in_(session_ids),
+            )
+            .order_by(GymExerciseEntryOrm.session_id, GymExerciseEntryOrm.position)
+        )
+        lines: dict[UUID, list[str]] = {}
+        for session_id, name, per_side, implements, *values in rows.tuples():
+            measured = dict(zip(_LAST_SET_FIELDS, values, strict=True))
+            last = None if measured["set_no"] is None else LoggedSet.model_validate(measured)
+            lines.setdefault(session_id, []).append(
+                last_set_line(name, per_side=per_side, implements=implements, last=last)
+            )
+        return {
+            session_id: ExerciseDigest(
+                lines=tuple(listed[:MAX_DIGEST_LINES]), truncated=len(listed) > MAX_DIGEST_LINES
+            )
+            for session_id, listed in lines.items()
+        }
 
     async def recent(
         self, tx: AsyncSession, user_id: UUID, session_ids: Sequence[UUID]

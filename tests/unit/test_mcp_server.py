@@ -10,13 +10,13 @@ import pytest
 from fastmcp import Client
 from fastmcp.exceptions import ToolError
 
-from ai_trainer.application.training_history import SessionPage, TrainingHistory
+from ai_trainer.application.training_history import SessionOverview, SessionPage, TrainingHistory
 from ai_trainer.domain.sports.registry import default_sport_registry
 from ai_trainer.domain.training import SessionSummary
 from ai_trainer.mcp.identity import USER_ID_META_KEY
 from ai_trainer.mcp.results import ToolResult
 from ai_trainer.mcp.server import build_mcp_server
-from tests.mcp_support import no_exercise_tools
+from tests.mcp_support import NoSessions, no_exercise_tools
 
 _ALICE = uuid4()
 _BOB = uuid4()
@@ -58,6 +58,7 @@ def _client(rows: dict[UUID, list[SessionSummary]] | None = None) -> Client[Any]
     history = TrainingHistory(
         _FakeHistory(rows if rows is not None else {_ALICE: [_ALICES], _BOB: [_BOBS]}),
         default_sport_registry(),
+        NoSessions(),
     )
     return Client(build_mcp_server(history, *no_exercise_tools()))
 
@@ -76,7 +77,8 @@ async def test_the_users_sessions_come_back_in_the_envelope() -> None:
     result = await _query(_client(), _ALICE)
 
     assert result == ToolResult[SessionPage](
-        success=True, data=SessionPage(sessions=[_ALICES], truncated=False)
+        success=True,
+        data=SessionPage(sessions=[SessionOverview(**_ALICES.model_dump())], truncated=False),
     )
 
 

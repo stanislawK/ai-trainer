@@ -2,7 +2,6 @@
 `query_sessions` MCP tool. A query that can't be answered comes back as a
 `SessionQueryFailed` value, never a raise, so a tool can turn it into a recovery hint."""
 
-import re
 from collections.abc import Mapping, Sequence
 from datetime import date
 from typing import Any, Literal
@@ -10,10 +9,12 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, SerializerFunctionWrapHandler, model_serializer
 
+from ai_trainer.application.ports.activities import ExerciseDigest, SessionDigestPort
 from ai_trainer.application.ports.exercises import ExerciseHistoryPort, ExerciseRepositoryPort
 from ai_trainer.application.ports.training import SessionHistoryPort
 from ai_trainer.domain.exercise_progress import best_of
 from ai_trainer.domain.exercises import ExerciseEntry, ExerciseMeasure, LoggedSet
+from ai_trainer.domain.sports.gym.digest import restates_kg
 from ai_trainer.domain.sports.gym.pace import Split, clock_text, pace_per_split, split_of
 from ai_trainer.domain.sports.registry import SportRegistry, UnknownSportError
 from ai_trainer.domain.training import SessionSummary
@@ -31,12 +32,36 @@ class SessionQuery(BaseModel):
     limit: int = Field(default=DEFAULT_SESSIONS, ge=1, le=MAX_SESSIONS)
 
 
+class _WithoutNulls(BaseModel):
+    """A model that dumps without its `None` fields: a gym answer resends every tool result on
+    each request of its tool loop, so a null per missing measure is tokens for nothing."""
+
+    # No return annotation on purpose: pydantic reads one as the serialization schema, which
+    # would turn each model's tool output schema into a bare object (#662 code review).
+    @model_serializer(mode="wrap")
+    def _drop_nulls(  # type: ignore[no-untyped-def]  # an annotation would erase the JSON schema
+        self, handler: SerializerFunctionWrapHandler
+    ):
+        dumped: dict[str, Any] = handler(self)
+        return {key: value for key, value in dumped.items() if value is not None}
+
+
+class SessionOverview(_WithoutNulls, SessionSummary):
+    """A session as `query_sessions` lists it (ticket #665): its envelope and, for a sport with
+    its own tables, `exercises`, one line per entry with its last set, built in code by the
+    sport's store. `exercises_truncated` is true only when the session has more entries than
+    lines; a session with no digest has neither field."""
+
+    exercises: tuple[str, ...] | None = None
+    exercises_truncated: bool | None = None
+
+
 class SessionPage(BaseModel):
     """The sessions found, the latest day first; `truncated` when more matched than `limit`."""
 
     model_config = ConfigDict(frozen=True)
 
-    sessions: list[SessionSummary]
+    sessions: list[SessionOverview]
     truncated: bool
 
 
@@ -54,9 +79,12 @@ class SessionQueryFailed(BaseModel):
 
 
 class TrainingHistory:
-    def __init__(self, sessions: SessionHistoryPort, sports: SportRegistry) -> None:
+    def __init__(
+        self, sessions: SessionHistoryPort, sports: SportRegistry, digests: SessionDigestPort
+    ) -> None:
         self._sessions = sessions
         self._sports = sports
+        self._digests = digests
 
     async def query(self, user_id: UUID, query: SessionQuery) -> SessionPage | SessionQueryFailed:
         """The user's own sessions matching `query`. An unknown sport, a range that ends before
@@ -81,7 +109,22 @@ class TrainingHistory:
         )
         if not found:
             return SessionQueryFailed(reason="no_sessions")
-        return SessionPage(sessions=list(found[: query.limit]), truncated=len(found) > query.limit)
+        page = found[: query.limit]
+        digests = await self._digests.digests(user_id, page)
+        return SessionPage(
+            sessions=[_overview(listed, digests.get(listed.id)) for listed in page],
+            truncated=len(found) > query.limit,
+        )
+
+
+def _overview(listed: SessionSummary, digest: ExerciseDigest | None) -> SessionOverview:
+    if digest is None:
+        return SessionOverview(**listed.model_dump())
+    return SessionOverview(
+        **listed.model_dump(),
+        exercises=digest.lines,
+        exercises_truncated=True if digest.truncated else None,
+    )
 
 
 DEFAULT_ENTRIES = 10
@@ -102,31 +145,6 @@ class ExerciseRef(BaseModel):
 _SPLIT_TEXT: Mapping[Split, str] = {"500m": "/500 m", "km": "/km"}
 
 
-class _WithoutNulls(BaseModel):
-    """A model that dumps without its `None` fields: a gym answer resends every tool result on
-    each request of its tool loop, so a null per missing measure is tokens for nothing."""
-
-    # No return annotation on purpose: pydantic reads one as the serialization schema, which
-    # would turn each model's tool output schema into a bare object (#662 code review).
-    @model_serializer(mode="wrap")
-    def _drop_nulls(  # type: ignore[no-untyped-def]  # an annotation would erase the JSON schema
-        self, handler: SerializerFunctionWrapHandler
-    ):
-        dumped: dict[str, Any] = handler(self)
-        return {key: value for key, value in dumped.items() if value is not None}
-
-
-_KG_TEXT = re.compile(r"\s*(\d+(?:[.,]\d+)?)\s*(?:kg|kgs)?\s*", re.IGNORECASE)
-
-
-def _restates_kg(logged: LoggedSet) -> bool:
-    """True when `load_original` is only the kilograms in `load_kg` ("45kg", "62,5 kg")."""
-    if logged.load_original is None or logged.load_kg is None:
-        return False
-    matched = _KG_TEXT.fullmatch(logged.load_original)
-    return matched is not None and float(matched[1].replace(",", ".")) == logged.load_kg
-
-
 class HistorySet(_WithoutNulls, LoggedSet):
     """A logged set as a tool shows it: `pace` is worked out in code from a distance and a time
     both above 0, as "2:05 /500 m" or "5:36 /km", and is `None` otherwise, never estimated or
@@ -139,7 +157,7 @@ class HistorySet(_WithoutNulls, LoggedSet):
         """Also leaves the load typed out when it only restates `load_kg` ("45kg"), and keeps it
         otherwise ("100 lb"), so the answer sees each load once."""
         dumped: dict[str, Any] = super()._drop_nulls(handler)
-        if _restates_kg(self):
+        if restates_kg(self.load_original, self.load_kg):
             dumped.pop("load_original", None)
         return dumped
 

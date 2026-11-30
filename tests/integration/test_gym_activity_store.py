@@ -1412,3 +1412,84 @@ async def test_add_other_users_machine_id_is_refused(
     assert await _machines(db_session_factory, athlete.user_id) == []
     ((_, *_, last_used_at, updated_at),) = await _machines(db_session_factory, other.user_id)
     assert (last_used_at, updated_at) == (None, _START)
+
+
+# --- #665: each session's exercises, as `query_sessions` lists them -----------------------
+
+
+async def _digests(
+    factory: Callable[[], AsyncSession], user_id: UUID, *session_ids: UUID | None
+) -> dict[UUID, Any]:
+    async with factory() as db:
+        found = await STORES("gym").digests(db, user_id, [_id(s) for s in session_ids])
+    return {session_id: (d.lines, d.truncated) for session_id, d in found.items()}
+
+
+async def test_digests_list_each_entry_with_its_last_set(
+    db_session_factory: Callable[[], AsyncSession],
+) -> None:
+    athlete = await _athlete(db_session_factory, "gym-digest-last-set")
+    logged = await _logged(
+        athlete,
+        "Bench 60kg 8, 80kg 5, row 3x8",
+        _gym(
+            _lift("Bench press", 1, 8, "60kg", 60),
+            _lift("Bench press", 1, 5, "80kg", 80),
+            {"name": "Row", "sets": 3, "reps": 8},
+        ),
+    )
+
+    assert await _digests(db_session_factory, athlete.user_id, logged.session_id) == {
+        logged.session_id: (
+            ("Bench press: last set 80 kg \N{MULTIPLICATION SIGN} 5", "Row: last set 8 reps"),
+            False,
+        )
+    }
+
+
+async def test_digests_keep_typed_names_apart(
+    db_session_factory: Callable[[], AsyncSession],
+) -> None:
+    athlete = await _athlete(db_session_factory, "gym-digest-typed-names")
+    logged = await _logged(
+        athlete,
+        "Incline bench 60kg 3x8, bench 80kg 3x5",
+        _gym(_lift("Incline bench", 3, 8, "60kg", 60), _lift("Bench press", 3, 5, "80kg", 80)),
+    )
+
+    found = await _digests(db_session_factory, athlete.user_id, logged.session_id)
+
+    assert found[_id(logged.session_id)][0] == (
+        "Incline bench: last set 60 kg \N{MULTIPLICATION SIGN} 8",
+        "Bench press: last set 80 kg \N{MULTIPLICATION SIGN} 5",
+    )
+
+
+async def test_digests_cap_at_eight_lines(
+    db_session_factory: Callable[[], AsyncSession],
+) -> None:
+    athlete = await _athlete(db_session_factory, "gym-digest-cap")
+    names = [f"Exercise {n}" for n in range(1, 10)]
+    logged = await _logged(
+        athlete, "nine exercises", _gym(*(_lift(name, 1, 5, "20kg", 20) for name in names))
+    )
+
+    found = await _digests(db_session_factory, athlete.user_id, logged.session_id)
+
+    assert found[_id(logged.session_id)] == (
+        tuple(f"{name}: last set 20 kg \N{MULTIPLICATION SIGN} 5" for name in names[:8]),
+        True,
+    )
+
+
+async def test_digests_read_only_own_entries(
+    db_session_factory: Callable[[], AsyncSession],
+) -> None:
+    owner = await _athlete(db_session_factory, "gym-digest-owner")
+    stranger = await _athlete(db_session_factory, "gym-digest-stranger")
+    theirs = await _logged(owner, "Squat 100kg 5x5", _gym(_lift("Squat", 5, 5, "100kg", 100)))
+    mine = await _logged(stranger, "Row 3x8", _gym({"name": "Row", "sets": 3, "reps": 8}))
+
+    found = await _digests(db_session_factory, stranger.user_id, theirs.session_id, mine.session_id)
+
+    assert found == {mine.session_id: (("Row: last set 8 reps",), False)}

@@ -6,6 +6,7 @@ and leaves no user ID or athlete text on any span (ADR-0018)."""
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
+from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
@@ -26,9 +27,10 @@ from pydantic_ai.messages import (
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 from pydantic_ai.models.instrumented import InstrumentationSettings
 from pydantic_ai.models.test import TestModel
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ai_trainer.adapters.orm import TrainingSessionOrm
+from ai_trainer.adapters.orm import GymExerciseEntryOrm, GymSetOrm, TrainingSessionOrm
 from ai_trainer.adapters.telemetry import ScrubbingSpanExporter
 from ai_trainer.adapters.training_session_repository import SqlAlchemyTrainingSessionRepository
 from ai_trainer.adapters.users_repository import SqlAlchemyUsersRepository
@@ -124,8 +126,11 @@ async def world(db_session_factory: Callable[[], AsyncSession]) -> _World:
     bob = await _user(db_session_factory, f"mcp-bob-{uuid4()}")
     alices = await _session(db_session_factory, alice, date(2026, 10, 19), _ALICE_NOTE, "climbing")
     bobs = await _session(db_session_factory, bob, date(2026, 10, 20), _BOB_NOTE, "gym")
-    spy = _SpyHistory(SqlAlchemyTrainingSessionRepository(db_session_factory, stores=STORES))
-    return _World(alice, bob, alices, bobs, spy, TrainingHistory(spy, default_sport_registry()))
+    sessions = SqlAlchemyTrainingSessionRepository(db_session_factory, stores=STORES)
+    spy = _SpyHistory(sessions)
+    return _World(
+        alice, bob, alices, bobs, spy, TrainingHistory(spy, default_sport_registry(), sessions)
+    )
 
 
 def _agent(world: _World, model: TestModel | FunctionModel) -> Agent[_Deps, str]:
@@ -177,6 +182,89 @@ async def test_user_a_never_sees_user_b_sessions(world: _World) -> None:
     assert _BOB_NOTE not in str(alices.structured_content)
     assert str(world.bobs_session) in str(bobs.structured_content)
     assert str(world.alices_session) not in str(bobs.structured_content)
+
+
+# --- #665: each gym session's exercises -----------------------------------------------------
+
+
+async def _entry(
+    factory: Callable[[], AsyncSession],
+    user_id: UUID,
+    session_id: UUID,
+    name: str,
+    *reps: int,
+) -> None:
+    """A gym entry written as the backfill writes one (no source), with a set per `reps`."""
+    entry_id = uuid4()
+    async with factory() as db:
+        position = 1 + len(
+            (
+                await db.scalars(
+                    select(GymExerciseEntryOrm.id).where(
+                        GymExerciseEntryOrm.session_id == session_id
+                    )
+                )
+            ).all()
+        )
+        db.add(
+            GymExerciseEntryOrm(
+                id=entry_id,
+                user_id=user_id,
+                session_id=session_id,
+                source_id=None,
+                position=position,
+                name_as_typed=name,
+                measure="reps",
+            )
+        )
+        await db.flush()
+        db.add_all(
+            GymSetOrm(user_id=user_id, entry_id=entry_id, set_no=number, reps=count)
+            for number, count in enumerate(reps, start=1)
+        )
+        await db.commit()
+
+
+async def _listed(world: _World, user_id: UUID) -> list[dict[str, Any]]:
+    server = build_mcp_server(world.history_use_case, *no_exercise_tools())
+    async with Client(server) as client:
+        result = await client.call_tool(
+            "query_sessions", {"limit": 50}, meta={USER_ID_META_KEY: str(user_id)}
+        )
+    assert result.structured_content is not None
+    sessions: list[dict[str, Any]] = result.structured_content["data"]["sessions"]
+    return sessions
+
+
+async def test_climbing_session_has_no_exercises(world: _World) -> None:
+    (climb,) = await _listed(world, world.alice)
+
+    assert climb["id"] == str(world.alices_session)
+    assert "exercises" not in climb
+    assert "exercises_truncated" not in climb
+
+
+async def test_exercises_are_the_callers_own(
+    world: _World, db_session_factory: Callable[[], AsyncSession]
+) -> None:
+    alices_gym = await _session(
+        db_session_factory, world.alice, date(2026, 10, 21), "push day", "gym"
+    )
+    await _entry(db_session_factory, world.alice, alices_gym, "Push-up", 15, 12)
+    await _entry(db_session_factory, world.alice, alices_gym, "Plank")
+    await _entry(db_session_factory, world.bob, world.bobs_session, "Lunge", 12)
+
+    alices = await _listed(world, world.alice)
+    bobs = await _listed(world, world.bob)
+
+    gym, climb = alices
+    assert gym["id"] == str(alices_gym)
+    assert gym["exercises"] == ["Push-up: last set 12 reps", "Plank: last set: no numbers logged"]
+    assert "exercises" not in climb
+    assert "Lunge" not in str(alices)
+    (bobs_gym,) = bobs
+    assert bobs_gym["exercises"] == ["Lunge: last set 12 reps"]
+    assert "Push-up" not in str(bobs)
 
 
 # --- AC3: no user in deps stops the run before the call ----------------------------------
