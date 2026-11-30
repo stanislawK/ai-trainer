@@ -67,6 +67,7 @@ from ai_trainer.adapters.metrics import OtelMetrics
 from ai_trainer.adapters.object_storage import ObstoreObjectStorage
 from ai_trainer.adapters.onboarding_repository import SqlAlchemyOnboardingRepository
 from ai_trainer.adapters.picture_subject_repository import SqlAlchemyPictureSubjectsRepository
+from ai_trainer.adapters.pillow_photos import PillowPhotoReencoder
 from ai_trainer.adapters.pmc import PmcCloudFiles, PmcCloudMetadata
 from ai_trainer.adapters.session_draft_repository import SqlAlchemySessionDraftRepository
 from ai_trainer.adapters.sessions_repository import SqlAlchemySessionsRepository
@@ -117,6 +118,7 @@ from ai_trainer.application.knowledge_ingestion import KnowledgeIngestion
 from ai_trainer.application.knowledge_search import KnowledgeSearch
 from ai_trainer.application.knowledge_sources import KnowledgeSources
 from ai_trainer.application.knowledge_staging import KnowledgeStaging
+from ai_trainer.application.machine_photos import MachinePhotoDailyLimit, MachinePhotos
 from ai_trainer.application.media_quarantine import MediaQuarantine, MediaTakedown
 from ai_trainer.application.metered_calls import MeteredLlmCallsRepository
 from ai_trainer.application.model_budget import ModelCallBudget
@@ -1109,6 +1111,14 @@ def create_app(  # noqa: PLR0915 -- composition root: objects are built only her
                 clock=clock,
             ),
             card_picture_flag=build_card_picture_flag(settings, session_factory, feedback, clock),
+            # The one daily photo count for the process (ADR-0037 *Limits*).
+            machine_photos=MachinePhotos(
+                conversations=replies.conversations,
+                profile=onboarding,
+                limit=MachinePhotoDailyLimit(limit=settings.machine_photo_daily_limit, clock=clock),
+                reencoder=PillowPhotoReencoder(),
+                max_bytes=settings.machine_photo_max_bytes,
+            ),
         )
     )
     knowledge = build_knowledge_sources(settings, session_factory, clock, sport_registry)
