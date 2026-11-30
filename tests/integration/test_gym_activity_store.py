@@ -19,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ai_trainer.adapters.exercise_repository import SqlAlchemyExerciseRepository
 from ai_trainer.adapters.gym_backfill import SqlAlchemyGymBackfillStore
 from ai_trainer.adapters.gym_session_reader import SqlAlchemyGymSessionReader
+from ai_trainer.adapters.session_draft_repository import SqlAlchemySessionDraftRepository
 from ai_trainer.adapters.training_session_repository import SqlAlchemyTrainingSessionRepository
 from ai_trainer.application.drafts import edit_draft
 from ai_trainer.application.gym_backfill import backfill_gym_sessions
@@ -27,9 +28,11 @@ from ai_trainer.domain.sports.base import extend_payload, withdraw_payload
 from ai_trainer.domain.sports.climbing.payload import ClimbingPayload
 from ai_trainer.domain.sports.cycling.payload import CyclingPayload
 from ai_trainer.domain.sports.gym.extraction import GymExtraction, recent_exercises
+from ai_trainer.domain.sports.gym.machines import UnknownMachineError
 from ai_trainer.domain.sports.gym.payload import GymPayload
 from ai_trainer.domain.sports.registry import default_sport_registry
 from ai_trainer.domain.training import DraftNotFoundError, SessionDraft, StoredDraft
+from ai_trainer.main import build_activity_stores
 from ai_trainer.web.drafts import form_changes
 from tests.activity_support import STORES
 from tests.integration.test_session_continuity_repository import (
@@ -1217,3 +1220,195 @@ async def test_a_v6_draft_confirms_with_no_circuit(
     assert await _circuits(db_session_factory, confirmed.session_id) == [
         (1, "squat", None, None, 1)
     ]
+
+
+# --- The athlete's machines on confirm (ADR-0037, ticket #676) ------------------------------
+
+_USED_AT = _START + timedelta(days=3)
+_LEG_PRESS = {"label": "Leg press", "kind": "leg press", "brand": "Technogym", "model": None}
+
+
+class _UsedClock:
+    def now(self) -> Any:
+        return _USED_AT
+
+
+def _on_machine(name: str, **machine: Any) -> dict[str, Any]:
+    return {
+        "name_as_typed": name,
+        "measure": "load_reps",
+        "sets": [
+            {"reps": 10, "load": {"original": "100kg", "value": 100, "unit": "kg", "kg": 100}}
+        ],
+        **machine,
+    }
+
+
+def _machine_draft(*activities: dict[str, Any]) -> SessionDraft:
+    return _draft(GymPayload.model_validate({"activities": activities}).model_dump(mode="json"))
+
+
+async def _machine_athlete(factory: Callable[[], AsyncSession], sub: str) -> _Athlete:
+    """An athlete whose confirms read a frozen clock for `last_used_at` (ADR-0014)."""
+    athlete = await _athlete(factory, sub)
+    athlete.drafts = SqlAlchemySessionDraftRepository(
+        factory, stores=build_activity_stores(default_sport_registry(), clock=_UsedClock())
+    )
+    return athlete
+
+
+async def _machines(factory: Callable[[], AsyncSession], user_id: UUID) -> list[Any]:
+    async with factory() as db:
+        rows = await db.execute(
+            text(
+                "SELECT id, label, kind, brand, model, description, last_used_at, updated_at"
+                " FROM athlete_machines WHERE user_id = :id ORDER BY created_at, label"
+            ),
+            {"id": user_id},
+        )
+        return [tuple(row) for row in rows.all()]
+
+
+async def _links(factory: Callable[[], AsyncSession], user_id: UUID) -> list[Any]:
+    async with factory() as db:
+        rows = await db.execute(
+            text(
+                "SELECT name_as_typed, athlete_machine_id FROM gym_exercise_entries"
+                " WHERE user_id = :id ORDER BY position"
+            ),
+            {"id": user_id},
+        )
+        return [tuple(row) for row in rows.all()]
+
+
+async def _own_machine(
+    factory: Callable[[], AsyncSession], user_id: UUID, label: str = "Leg press"
+) -> UUID:
+    machine_id = uuid4()
+    async with factory() as db:
+        await db.execute(
+            text(
+                "INSERT INTO athlete_machines (id, user_id, label, kind, created_at, updated_at)"
+                " VALUES (:id, :user_id, :label, 'leg press', :at, :at)"
+            ),
+            {"id": machine_id, "user_id": user_id, "label": label, "at": _START},
+        )
+        await db.commit()
+    return machine_id
+
+
+async def test_add_machine_new_creates_one_machine_and_links_entry(
+    db_session_factory: Callable[[], AsyncSession],
+) -> None:
+    athlete = await _machine_athlete(db_session_factory, "gym-machine-new")
+    machine = {**_LEG_PRESS, "description": "A seated leg press with a weight stack."}
+
+    await _logged(
+        athlete, "leg press 100kg 10", _machine_draft(_on_machine("leg press", machine_new=machine))
+    )
+
+    ((machine_id, *stored),) = await _machines(db_session_factory, athlete.user_id)
+    assert stored == [
+        "Leg press",
+        "leg press",
+        "Technogym",
+        None,
+        "A seated leg press with a weight stack.",
+        _USED_AT,
+        _USED_AT,
+    ]
+    assert await _links(db_session_factory, athlete.user_id) == [("leg press", machine_id)]
+
+
+async def test_add_same_machine_new_twice_creates_one_machine(
+    db_session_factory: Callable[[], AsyncSession],
+) -> None:
+    """Leg press then calf raise on the same new machine: one machine, linked to both; an
+    exercise with no machine stays unlinked."""
+    athlete = await _machine_athlete(db_session_factory, "gym-machine-twice")
+
+    await _logged(
+        athlete,
+        "leg press, calf raise on it, then squats",
+        _machine_draft(
+            _on_machine("leg press", machine_new=_LEG_PRESS),
+            _on_machine("calf raise", machine_new=_LEG_PRESS),
+            _on_machine("squat"),
+        ),
+    )
+
+    ((machine_id, *_),) = await _machines(db_session_factory, athlete.user_id)
+    assert await _links(db_session_factory, athlete.user_id) == [
+        ("leg press", machine_id),
+        ("calf raise", machine_id),
+        ("squat", None),
+    ]
+
+
+async def test_add_machine_new_clashing_label_gets_suffix(
+    db_session_factory: Callable[[], AsyncSession],
+) -> None:
+    """A label already the athlete's, whatever its case, takes the first free suffix; another
+    athlete's labels don't count."""
+    athlete = await _machine_athlete(db_session_factory, "gym-machine-clash")
+    other = await _athlete(db_session_factory, "gym-machine-clash-other")
+    await _own_machine(db_session_factory, athlete.user_id, "leg PRESS")
+    await _own_machine(db_session_factory, athlete.user_id, "Leg press 2")
+    await _own_machine(db_session_factory, other.user_id, "Leg press 3")
+
+    await _logged(
+        athlete,
+        "leg press 100kg 10",
+        _machine_draft(
+            _on_machine("leg press", machine_new=_LEG_PRESS),
+            _on_machine("hack squat", machine_new={**_LEG_PRESS, "kind": "hack squat"}),
+        ),
+    )
+
+    labels = [label for _, label, *_ in await _machines(db_session_factory, athlete.user_id)]
+    assert sorted(labels) == ["Leg press 2", "Leg press 3", "Leg press 4", "leg PRESS"]
+
+
+async def test_add_machine_id_links_entry_and_marks_last_used(
+    db_session_factory: Callable[[], AsyncSession],
+) -> None:
+    athlete = await _machine_athlete(db_session_factory, "gym-machine-id")
+    machine_id = await _own_machine(db_session_factory, athlete.user_id)
+
+    await _logged(
+        athlete,
+        "leg press 100kg 10",
+        _machine_draft(_on_machine("leg press", machine_id=str(machine_id))),
+    )
+
+    assert await _links(db_session_factory, athlete.user_id) == [("leg press", machine_id)]
+    ((_, *_, last_used_at, updated_at),) = await _machines(db_session_factory, athlete.user_id)
+    assert (last_used_at, updated_at) == (_USED_AT, _USED_AT)
+
+
+async def test_add_other_users_machine_id_is_refused(
+    db_session_factory: Callable[[], AsyncSession],
+) -> None:
+    """Another athlete's machine, or one that doesn't exist, refuses the confirm before any write:
+    no entry, set or machine, and the other athlete's machine is untouched."""
+    athlete = await _machine_athlete(db_session_factory, "gym-machine-tenancy")
+    other = await _athlete(db_session_factory, "gym-machine-tenancy-other")
+    theirs = await _own_machine(db_session_factory, other.user_id)
+
+    for machine_id in (theirs, uuid4()):
+        draft = await athlete.draft(
+            "leg press 100kg 10",
+            _START,
+            _machine_draft(
+                _on_machine("leg press", machine_new=_LEG_PRESS),
+                _on_machine("calf raise", machine_id=str(machine_id)),
+            ),
+            sport_id="gym",
+        )
+        with pytest.raises(UnknownMachineError):
+            await athlete.confirmed(draft)
+
+    assert await _gym_row_count(db_session_factory, athlete.user_id) == (0, 0)
+    assert await _machines(db_session_factory, athlete.user_id) == []
+    ((_, *_, last_used_at, updated_at),) = await _machines(db_session_factory, other.user_id)
+    assert (last_used_at, updated_at) == (None, _START)

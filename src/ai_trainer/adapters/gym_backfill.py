@@ -12,7 +12,7 @@ from sqlalchemy.sql.elements import ColumnElement
 
 from ai_trainer.adapters.orm import GymExerciseEntryOrm, GymSetOrm, TrainingSessionOrm
 from ai_trainer.application.ports.gym_backfill import BackfillCandidate
-from ai_trainer.domain.sports.gym.rows import GymEntryRow
+from ai_trainer.domain.sports.gym.rows import NOT_COLUMNS, GymEntryRow
 
 _GYM = "gym"
 
@@ -88,7 +88,8 @@ class SqlAlchemyGymBackfillStore:
                         "session_id": candidate.session_id,
                         "source_id": None,
                         "position": position,
-                        **entry.model_dump(exclude={"sets"}),
+                        # A payload from before the tables names no machine (ADR-0037).
+                        **entry.model_dump(exclude=set(NOT_COLUMNS)),
                     }
                 )
                 set_rows.extend(

@@ -236,11 +236,15 @@ def build_llm_conversation(
     )
 
 
-def build_activity_stores(sports: SportRegistry, max_options: int = 5) -> ActivityStores:
+def build_activity_stores(
+    sports: SportRegistry, max_options: int = 5, *, clock: ClockPort | None = None
+) -> ActivityStores:
     """Where each sport keeps its activities (ADR-0032): its own tables where it has them,
     otherwise the session's payload. `max_options` is `max_clarification_options`, the most
-    places a band question offers at once (ticket #431)."""
-    return ActivityStores(sports, {"gym": GymActivityStore(max_options=max_options)})
+    places a band question offers at once (ticket #431); `clock` dates a machine's use
+    (ADR-0037, ticket #676), the wall clock unless a test freezes it."""
+    gym = GymActivityStore(max_options=max_options, clock=clock or UtcClock())
+    return ActivityStores(sports, {"gym": gym})
 
 
 def build_draft_settlers(
@@ -970,7 +974,9 @@ def create_app(  # noqa: PLR0915 -- composition root: objects are built only her
     health_port = PsycopgDatabaseHealth(str(settings.database_url))
     app.include_router(build_health_router(health_port))
     sport_registry = app.state.sport_registry
-    activity_stores = build_activity_stores(sport_registry, settings.max_clarification_options)
+    activity_stores = build_activity_stores(
+        sport_registry, settings.max_clarification_options, clock=clock
+    )
     llm_calls = MeteredLlmCallsRepository(SqlAlchemyLlmCallsRepository(session_factory), metrics)
     debug_log = build_debug_log(settings, clock)
     # One budget for text calls and decision calls (ADR-0029). Evals build their own gateways.

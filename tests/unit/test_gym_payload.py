@@ -1,7 +1,9 @@
 """Gym payload v8: a circuit's exercises, each with one set per round (PRD 0013 B43, ADR-0032
-#618 amendment, ticket #632)."""
+#618 amendment, ticket #632). Payload v9: an exercise's machine, one already the athlete's or a
+new one, never both (ADR-0037, ticket #676)."""
 
 from typing import Any
+from uuid import uuid4
 
 import pytest
 from pydantic import ValidationError
@@ -147,3 +149,81 @@ def test_two_circuits_side_by_side_are_kept_apart() -> None:
     )
 
     assert [exercise.circuit for exercise in payload.activities] == [1, 2]
+
+
+# --- Payload v9: the athlete's machine (ADR-0037, ticket #676) -----------------------------
+
+_V8_LEG_PRESS: dict[str, Any] = {
+    "sport": "gym",
+    "activities": [{**_V7_SQUAT["activities"][0], "circuit": None, "rounds": None}],
+}
+_MACHINE_NEW = {
+    "label": " Leg press ",
+    "kind": "leg press",
+    "brand": "Technogym",
+    "model": None,
+    "description": "A seated leg press with a weight stack.",
+}
+
+
+def test_v8_payload_reads_unchanged_with_no_machine() -> None:
+    payload = GymPayload.model_validate(_V8_LEG_PRESS)
+
+    (exercise,) = payload.activities
+    assert (exercise.machine_id, exercise.machine_new) == (None, None)
+    assert GymPayload.model_validate(payload.model_dump(mode="json")) == payload
+
+
+def test_exercise_with_machine_new_reads_it_stripped() -> None:
+    payload = GymPayload.model_validate(
+        {"activities": [_exercise("leg press", sets=1, machine_new=_MACHINE_NEW)]}
+    )
+
+    machine = payload.activities[0].machine_new
+    assert machine is not None
+    assert (machine.label, machine.kind, machine.brand, machine.model) == (
+        "Leg press",
+        "leg press",
+        "Technogym",
+        None,
+    )
+
+
+def test_exercise_with_machine_id_reads_it() -> None:
+    machine_id = uuid4()
+
+    payload = GymPayload.model_validate(
+        {"activities": [_exercise("leg press", sets=1, machine_id=str(machine_id))]}
+    )
+
+    assert payload.activities[0].machine_id == machine_id
+
+
+def test_exercise_with_machine_id_and_machine_new_fails() -> None:
+    with pytest.raises(ValidationError, match="machine_id or machine_new"):
+        GymPayload.model_validate(
+            {
+                "activities": [
+                    _exercise(
+                        "leg press", sets=1, machine_id=str(uuid4()), machine_new=_MACHINE_NEW
+                    )
+                ]
+            }
+        )
+
+
+@pytest.mark.parametrize(
+    "machine",
+    [
+        {**_MACHINE_NEW, "label": "   "},
+        {**_MACHINE_NEW, "kind": ""},
+        {**_MACHINE_NEW, "description": "x" * 301},
+    ],
+    ids=["blank-label", "blank-kind", "description-over-300"],
+)
+def test_machine_new_rejects_blank_label(machine: dict[str, Any]) -> None:
+    """A blank label or kind, and a description past ADR-0037's ~300 characters, are refused."""
+    with pytest.raises(ValidationError):
+        GymPayload.model_validate(
+            {"activities": [_exercise("leg press", sets=1, machine_new=machine)]}
+        )

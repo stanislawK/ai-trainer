@@ -16,6 +16,7 @@ from ai_trainer.domain.sports.gym.payload import (
     GymSet,
     Load,
     LoadUnit,
+    MachineNew,
     Measure,
 )
 
@@ -55,6 +56,13 @@ class GymEntryRow(BaseModel):
     # The entry's circuit within its log and the circuit's rounds, both None outside one (#632).
     circuit: int | None = None
     rounds: int | None = None
+    # The draft's machine (ADR-0037, #676), which the store turns into `athlete_machine_id`.
+    machine_id: UUID | None = None
+    machine_new: MachineNew | None = None
+
+
+# What the store writes in place of a `GymEntryRow`'s own columns.
+NOT_COLUMNS = frozenset({"sets", "machine_id", "machine_new"})
 
 
 def _set(set_no: int, gym_set: GymSet) -> GymSetRow:
@@ -86,6 +94,8 @@ def _entry(exercise: Exercise) -> GymEntryRow:
         sets=tuple(_set(set_no, gym_set) for set_no, gym_set in enumerate(exercise.sets, start=1)),
         circuit=exercise.circuit,
         rounds=exercise.rounds,
+        machine_id=exercise.machine_id,
+        machine_new=exercise.machine_new,
     )
 
 
