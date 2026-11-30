@@ -146,7 +146,7 @@ _INSERT_CLARIFICATION = text(
     " clarification, status, created_at) VALUES (:id, :user_id, :conversation_id, :message_id,"
     " :draft_id, 'sport', '{}', 'open', now())"
 )
-_GYM_TABLES = ("gym_exercise_entries", "gym_sets", "athlete_bands")
+_GYM_TABLES = ("gym_exercise_entries", "gym_sets", "athlete_bands", "athlete_machines")
 _INSERT_CUSTOM_EXERCISE = text(
     "INSERT INTO exercises (id, sport_id, owner_user_id, source, name, default_measure)"
     " VALUES (:id, 'gym', :user_id, 'custom', 'My squat', 'reps')"
@@ -307,9 +307,9 @@ async def test_deleting_one_user_leaves_another_users_rows_intact(
 async def test_account_deletion_empties_the_gym_tables(
     db_session_factory: Callable[[], AsyncSession],
 ) -> None:
-    """Entries, sets and bands go with the account (G7, ADR-0032 invariant 2), also an entry
-    linked to the athlete's own custom exercise, whose key has no ON DELETE action (#376's plan
-    gate); another athlete's gym rows stay."""
+    """Entries, sets, bands and machines go with the account (G7, ADR-0032 invariant 2), also an
+    entry linked to the athlete's own custom exercise, whose key has no ON DELETE action (#376's
+    plan gate); another athlete's gym rows stay."""
     users = SqlAlchemyUsersRepository(db_session_factory)
     sessions = SqlAlchemySessionsRepository(db_session_factory)
     leaving = await _athlete(db_session_factory, "delete-me-gym")
@@ -328,6 +328,22 @@ async def test_account_deletion_empties_the_gym_tables(
             text("INSERT INTO athlete_bands (id, user_id, label) VALUES (:id, :user_id, 'red')"),
             {"id": uuid4(), "user_id": leaving.user_id},
         )
+        # The athlete's machine, linked from their entry, goes too (PRD 0014 B49, #676).
+        machine = uuid4()
+        await db.execute(
+            text(
+                "INSERT INTO athlete_machines (id, user_id, label, kind)"
+                " VALUES (:id, :user_id, 'Leg press', 'leg press')"
+            ),
+            {"id": machine, "user_id": leaving.user_id},
+        )
+        await db.execute(
+            text(
+                "UPDATE gym_exercise_entries SET athlete_machine_id = :machine"
+                " WHERE session_id = :id"
+            ),
+            {"machine": machine, "id": gone.session_id},
+        )
         await db.commit()
     web_session = await sessions.create(
         NewSession(user_id=leaving.user_id, expires_at=FROZEN_NOW + timedelta(days=1))
@@ -341,8 +357,8 @@ async def test_account_deletion_empties_the_gym_tables(
     )
 
     assert response.status_code == 200
-    assert await _gym_counts(db_session_factory, leaving.user_id) == [0, 0, 0]
-    assert await _gym_counts(db_session_factory, staying.user_id) == [1, 3, 0]
+    assert await _gym_counts(db_session_factory, leaving.user_id) == [0, 0, 0, 0]
+    assert await _gym_counts(db_session_factory, staying.user_id) == [1, 3, 0, 0]
 
 
 async def _gym_counts(factory: Callable[[], AsyncSession], user_id: UUID) -> list[int]:

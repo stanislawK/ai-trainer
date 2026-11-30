@@ -25,7 +25,9 @@ from pydantic import (
 # v6 document reads as it is, with none of them (ticket #630).
 # Version 8 added an exercise's `circuit` and `rounds`; a v6 or v7 document reads as it is, with
 # no circuit (ticket #632).
-GYM_PAYLOAD_VERSION = 8
+# Version 9 added an exercise's `machine_id` or `machine_new`; a v8 document reads as it is, with
+# no machine (ADR-0037, ticket #676).
+GYM_PAYLOAD_VERSION = 9
 
 type LoadUnit = Literal["kg", "lb"]
 # `gym_exercise_entries.measure`.
@@ -54,6 +56,11 @@ MAX_WATTS = 2000
 # within its session, and how many rounds it was done for.
 MAX_CIRCUIT = 100
 MAX_ROUNDS = 100
+# A machine's description from its photo is "at most about 300 characters" (ADR-0037).
+MAX_MACHINE_DESCRIPTION = 300
+
+# A machine's label, kind, brand or model as given, never blank (ADR-0037).
+type MachineText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 
 
 class Load(BaseModel):
@@ -96,6 +103,19 @@ class GymSet(BaseModel):
         if value is None:
             return None
         return float(Decimal(str(value)).quantize(Decimal("0.1"), rounding=ROUND_HALF_UP))
+
+
+class MachineNew(BaseModel):
+    """A machine the athlete doesn't have yet, which a confirm adds to their machines (B49,
+    ADR-0037); a label already theirs is suffixed then ("Leg press 2")."""
+
+    model_config = ConfigDict(frozen=True)
+
+    label: MachineText
+    kind: MachineText
+    brand: MachineText | None = None
+    model: MachineText | None = None
+    description: str | None = Field(default=None, max_length=MAX_MACHINE_DESCRIPTION)
 
 
 _SETTINGS = {"incline_pct": None, "machine_level": None, "watts": None}
@@ -154,7 +174,9 @@ class Exercise(BaseModel):
     a settled or renamed entry has none (ticket #579).
     `implements` of 2 with a load means that load in each hand. `circuit` groups the exercises
     done together for `rounds` rounds, each round a set, so set *n* is round *n* (B43, ticket
-    #632); both are set or both empty, and a round count is never estimated."""
+    #632); both are set or both empty, and a round count is never estimated. The exercise was
+    done on the athlete's machine `machine_id`, or on `machine_new`, which a confirm adds to
+    their machines; never both (ADR-0037, ticket #676)."""
 
     exercise_id: UUID | None = None
     keep_name: bool = False
@@ -168,6 +190,8 @@ class Exercise(BaseModel):
     sets: list[GymSet] = Field(min_length=1, max_length=MAX_SETS)
     circuit: int | None = Field(default=None, ge=1, le=MAX_CIRCUIT)
     rounds: int | None = Field(default=None, ge=1, le=MAX_ROUNDS)
+    machine_id: UUID | None = None
+    machine_new: MachineNew | None = None
 
     @model_validator(mode="before")
     @classmethod
@@ -193,6 +217,12 @@ class Exercise(BaseModel):
             raise ValueError("circuit and rounds are both given or both empty")
         if self.rounds is not None and len(self.sets) != self.rounds:
             raise ValueError("a circuit exercise holds one set per round")
+        return self
+
+    @model_validator(mode="after")
+    def _one_machine(self) -> Exercise:
+        if self.machine_id is not None and self.machine_new is not None:
+            raise ValueError("an exercise has machine_id or machine_new, never both")
         return self
 
 

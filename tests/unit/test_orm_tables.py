@@ -27,6 +27,7 @@ EXPECTED_TABLES = {
     "gym_exercise_entries",
     "gym_sets",
     "athlete_bands",
+    "athlete_machines",
     "knowledge_sources",
     "admin_tokens",
     "knowledge_chunks",

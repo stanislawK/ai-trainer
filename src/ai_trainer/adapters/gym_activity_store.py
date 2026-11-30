@@ -12,13 +12,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ai_trainer.adapters.exercise_names import settle_names
 from ai_trainer.adapters.gym_band_order import ask_for_log
+from ai_trainer.adapters.gym_machines import machine_ids
 from ai_trainer.adapters.orm import AthleteBandOrm, GymExerciseEntryOrm, GymSetOrm
 from ai_trainer.application.ports.activities import EditedActivities, LoggedActivities
+from ai_trainer.application.ports.clock import ClockPort
 from ai_trainer.domain.clarification import Clarification
 from ai_trainer.domain.history import SessionChangedError
 from ai_trainer.domain.sports.base import withdraw_payload
 from ai_trainer.domain.sports.gym.payload import GymPayload
-from ai_trainer.domain.sports.gym.rows import GymEntryRow, entries_of, unit_of
+from ai_trainer.domain.sports.gym.rows import NOT_COLUMNS, GymEntryRow, entries_of, unit_of
 
 
 def _renumbered(entries: Sequence[GymEntryRow], *, after: int) -> dict[int, int]:
@@ -33,10 +35,12 @@ def _renumbered(entries: Sequence[GymEntryRow], *, after: int) -> dict[int, int]
 
 class GymActivityStore:
     """Implements `ActivityStorePort` over the gym's tables. `max_options` is the most places a
-    band question offers at once (`max_clarification_options`, ADR-0015)."""
+    band question offers at once (`max_clarification_options`, ADR-0015); `clock` dates a
+    machine's use (ADR-0014, ADR-0037)."""
 
-    def __init__(self, *, max_options: int = 5) -> None:
+    def __init__(self, *, max_options: int = 5, clock: ClockPort) -> None:
         self._max_options = max_options
+        self._clock = clock
 
     async def ask(
         self, tx: AsyncSession, user_id: UUID, log: LoggedActivities
@@ -53,7 +57,9 @@ class GymActivityStore:
         the tables keeps its v1 payload as it is (ADR-0022 invariant 4) until #377 backfills
         its rows. The log's circuits are numbered after the session's highest, in the order
         logged, so an added log's circuit never joins one already there (ADR-0032, #632
-        amendment)."""
+        amendment). An entry's machine is linked here and only here, a new one created first
+        (ADR-0037 invariant 6, #676); a `machine_id` not the athlete's raises
+        `UnknownMachineError` before anything is written."""
         last, last_circuit = (
             await tx.execute(
                 select(
@@ -78,10 +84,11 @@ class GymActivityStore:
             )
             for entry in logged
         )
+        machines = await machine_ids(tx, user_id, rows, now=self._clock.now())
         bands = await self._band_ids(tx, user_id, rows)
         entries: list[dict[str, object]] = []
         sets: list[dict[str, object]] = []
-        for position, entry in enumerate(rows, start=last + 1):
+        for position, (entry, machine_id) in enumerate(zip(rows, machines, strict=True), last + 1):
             entry_id = uuid4()
             entries.append(
                 {
@@ -90,7 +97,8 @@ class GymActivityStore:
                     "session_id": log.session_id,
                     "source_id": log.source_id,
                     "position": position,
-                    **entry.model_dump(exclude={"sets"}),
+                    "athlete_machine_id": machine_id,
+                    **entry.model_dump(exclude=set(NOT_COLUMNS)),
                 }
             )
             sets.extend(
@@ -114,8 +122,10 @@ class GymActivityStore:
         (`source_id`), its exercise, its name as typed and its circuit; its sets are replaced,
         numbered from 1, one per round in a circuit (#632). A band first
         named here joins the athlete's bands unranked, as in a log, and is asked about by the
-        chat's next band question (ADR-0032, #516 amendment). The rows are the record, so the
-        session keeps its stored payload."""
+        chat's next band question (ADR-0032, #516 amendment). An entry's machine is set only on
+        confirm (ADR-0037 invariant 6), so the edit keeps each entry's link and ignores any
+        machine the edit names (#676). The rows are the record, so the session keeps its stored
+        payload."""
         entries = (
             await tx.scalars(
                 select(GymExerciseEntryOrm)
@@ -191,7 +201,8 @@ class GymActivityStore:
         self, tx: AsyncSession, user_id: UUID, log: LoggedActivities
     ) -> dict[str, JsonValue]:
         """Deletes the log's own entries, their sets with them. The source row's key would
-        take them too; deleting them here keeps the store the one place that writes them.
+        take them too; deleting them here keeps the store the one place that writes them. A
+        machine the log created stays the athlete's: machines are remembered (B49, #676).
 
         A log with no entries was confirmed before the tables: its exercises are taken out of
         the session's v1 payload, as before #376, so #377's backfill doesn't bring them back,
