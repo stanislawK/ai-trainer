@@ -61,7 +61,12 @@ cases:
       mentions: ['\b80\b', '(10 Nov|Nov(ember)? 10)\b|2026-11-10']
   inputs:
     prompt: How is my bench going?
-    deps: *deps
+    deps:
+      message: How is my bench going?
+      history: []
+      today: '2026-11-18'
+      now_local: '2026-11-18T18:30:00+01:00'
+      timezone: Europe/Warsaw
 - name: bench, with an incline variant logged too
   metadata:
     prd: PRD 0011, "How is my bench going?" answers with real sets, loads and dates
