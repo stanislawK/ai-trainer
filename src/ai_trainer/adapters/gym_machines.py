@@ -22,14 +22,16 @@ async def machine_ids(
 ) -> list[UUID | None]:
     """Each entry's machine, in order, `None` for an entry with none. Raises
     `UnknownMachineError`, before anything is written, for a `machine_id` the athlete doesn't
-    have. A machine the log uses, new or known, is marked used `now`."""
+    have. A machine the log uses, new or known, is marked used `now`. The known ones are locked
+    `FOR SHARE` until the confirm commits, so a machine deleted meanwhile can't fail the entries'
+    insert on its key."""
     known = {entry.machine_id for entry in entries if entry.machine_id is not None}
     if known:
         found = set(
             await tx.scalars(
-                select(AthleteMachineOrm.id).where(
-                    AthleteMachineOrm.user_id == user_id, AthleteMachineOrm.id.in_(known)
-                )
+                select(AthleteMachineOrm.id)
+                .where(AthleteMachineOrm.user_id == user_id, AthleteMachineOrm.id.in_(known))
+                .with_for_update(read=True)
             )
         )
         if missing := known - found:

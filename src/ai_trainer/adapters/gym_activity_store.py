@@ -122,8 +122,10 @@ class GymActivityStore:
         (`source_id`), its exercise, its name as typed and its circuit; its sets are replaced,
         numbered from 1, one per round in a circuit (#632). A band first
         named here joins the athlete's bands unranked, as in a log, and is asked about by the
-        chat's next band question (ADR-0032, #516 amendment). The rows are the record, so the
-        session keeps its stored payload."""
+        chat's next band question (ADR-0032, #516 amendment). An entry's machine is set only on
+        confirm (ADR-0037 invariant 6), so the edit keeps each entry's link and ignores any
+        machine the edit names (#676). The rows are the record, so the session keeps its stored
+        payload."""
         entries = (
             await tx.scalars(
                 select(GymExerciseEntryOrm)
@@ -199,7 +201,8 @@ class GymActivityStore:
         self, tx: AsyncSession, user_id: UUID, log: LoggedActivities
     ) -> dict[str, JsonValue]:
         """Deletes the log's own entries, their sets with them. The source row's key would
-        take them too; deleting them here keeps the store the one place that writes them.
+        take them too; deleting them here keeps the store the one place that writes them. A
+        machine the log created stays the athlete's: machines are remembered (B49, #676).
 
         A log with no entries was confirmed before the tables: its exercises are taken out of
         the session's v1 payload, as before #376, so #377's backfill doesn't bring them back,
