@@ -38,7 +38,7 @@ cases:
       timezone: Europe/Warsaw
 - name: bench, three sessions, best named
   metadata:
-    prd: PRD 0012 B40 and PRD 0013 B42, "How is my bench going?" names the best set and its day (#667)
+    prd: PRD 0013 B42 (with PRD 0012 B40), "How is my bench going?" names the best set and its day (#667)
     field: evals/field/gym/2026-10-28-first-gym-session.md
     logged:
     - day: '2026-11-03'

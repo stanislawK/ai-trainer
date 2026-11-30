@@ -412,7 +412,7 @@ def test_the_committed_set_reads_and_every_case_names_its_source() -> None:
     ]
     assert len(cases) == len(raw["cases"])
     assert 5 <= len(raw["cases"]) - len(new_scope) <= 10
-    assert 1 <= len(new_scope) <= 7  # #664 added B44's two
+    assert 1 <= len(new_scope) <= 8  # #664 added B44's two, #667 one for B42's best set
     for case in raw["cases"]:
         assert {"field", "prd", "safety"} & set(case["metadata"]), case["name"]
 
