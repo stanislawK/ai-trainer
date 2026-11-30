@@ -9,6 +9,8 @@ from uuid import UUID, uuid4
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from ai_trainer.application.ports.conversation import ReplyContext
+from ai_trainer.application.reply.route import question_sport
 from ai_trainer.domain.chat import ChatMessage, ChatRole
 from ai_trainer.domain.conversation import Intent
 from ai_trainer.domain.llm_calls import LlmCallOutcome
@@ -21,6 +23,7 @@ from tests.chat_support import (
     ScriptedConversation,
     ScriptedQuestionSport,
     include_chat,
+    reply_services,
     sign_in_as,
 )
 
@@ -548,3 +551,86 @@ def test_the_stop_icon_is_vendored() -> None:
     from ai_trainer.web.icons import vendored_icon_names
 
     assert "square" in vendored_icon_names()
+
+
+def _turn(
+    role: ChatRole, template_id: str | None = None, sports: tuple[str, ...] = ()
+) -> ChatMessage:
+    return ChatMessage(
+        id=uuid4(),
+        conversation_id=_THREAD_ID,
+        role=role,
+        text="turn",
+        created_at=FROZEN_NOW,
+        sports=sports,
+        template_id=template_id,
+        template_version=1 if template_id else None,
+    )
+
+
+_THREAD_ID = uuid4()
+_USER = ChatRole.USER
+_BOT = ChatRole.ASSISTANT
+
+
+def _gym_answer() -> ChatMessage:
+    return _turn(_BOT, "gym.answer", ("gym",))
+
+
+async def _question_sport(
+    history: list[ChatMessage],
+    athlete_sports: tuple[str, ...] = ("climbing", "gym"),
+    jev: str | None = None,
+) -> str | None:
+    context = ReplyContext(
+        user_id=uuid4(),
+        conversation_id=_THREAD_ID,
+        message="And how was last week?",
+        history=history,
+        athlete_sports=athlete_sports,
+        goals=(),
+        now=FROZEN_NOW,
+        timezone="Europe/Warsaw",
+    )
+    services = reply_services(
+        InMemoryChatRepository(), question_sport=ScriptedQuestionSport(sport=jev)
+    )
+    return await question_sport(context, services)
+
+
+async def test_a_follow_up_question_goes_to_the_latest_answers_sport() -> None:
+    assert await _question_sport([_turn(_USER), _gym_answer()]) == "gym"
+
+
+async def test_a_confident_sport_wins_over_the_latest_answers() -> None:
+    assert await _question_sport([_turn(_USER), _gym_answer()], jev="climbing") == "climbing"
+
+
+async def test_a_latest_reply_that_is_a_draft_not_an_answer_gives_the_old_order() -> None:
+    history = [_turn(_USER), _turn(_BOT, "climbing.extract", ("climbing",))]
+    assert await _question_sport(history) is None
+    assert await _question_sport(history, athlete_sports=("climbing",)) == "climbing"
+
+
+async def test_an_answer_in_an_older_reply_gives_no_sport() -> None:
+    history = [_turn(_USER), _gym_answer(), _turn(_USER), _turn(_BOT, "chitchat"), _turn(_USER)]
+    assert await _question_sport(history) is None
+
+
+async def test_a_jev_failure_after_a_gym_answer_still_goes_to_gym() -> None:
+    assert await _question_sport([_turn(_USER), _gym_answer()], jev=None) == "gym"
+
+
+async def test_an_answer_sport_the_athlete_no_longer_does_falls_back() -> None:
+    history = [_turn(_USER), _gym_answer()]
+    assert await _question_sport(history, athlete_sports=("climbing", "cycling")) is None
+    assert await _question_sport(history, athlete_sports=("cycling",)) == "cycling"
+
+
+async def test_two_answer_sports_in_the_latest_reply_give_no_sport() -> None:
+    history = [_turn(_USER), _gym_answer(), _turn(_BOT, "climbing.answer", ("climbing",))]
+    assert await _question_sport(history) is None
+
+
+async def test_a_history_with_no_athlete_turn_gives_no_sport() -> None:
+    assert await _question_sport([_gym_answer()]) is None
