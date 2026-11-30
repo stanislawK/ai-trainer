@@ -8,11 +8,13 @@ from dataclasses import replace
 from ai_trainer.application.ports.conversation import ReplyContext, Routing
 from ai_trainer.application.ports.fast_router import FastRoute
 from ai_trainer.application.reply.shared import LOG_KIND, ReplyServices, extractable
+from ai_trainer.domain.chat import ChatRole
 from ai_trainer.domain.conversation import Intent
 from ai_trainer.domain.llm_calls import LlmCallOutcome
 
 # A question needs at least two options (ADR-0015).
 _MIN_OPTIONS = 2
+_ANSWER_SUFFIX = ".answer"
 
 
 async def route_message(context: ReplyContext, services: ReplyServices) -> Routing:
@@ -54,13 +56,35 @@ async def route_message(context: ReplyContext, services: ReplyServices) -> Routi
 
 
 async def question_sport(context: ReplyContext, services: ReplyServices) -> str | None:
-    """The sport a question counts as (ADR-0008 amendment at #421's plan gate): the one Jev is
-    confident of, else the athlete's only sport. Otherwise none: neither a guess nor a card, so
-    the question gets "not yet" (B3, B17)."""
+    """The sport a question counts as (ADR-0008 amendments at #421's plan gate and 2026-11-30,
+    #690): the one Jev is confident of, else the sport of the latest reply's answer part, else
+    the athlete's only sport. Otherwise none: neither a guess nor a card, so the question gets
+    "not yet" (B3, B17). Only `context.history` is read: no query, no model call."""
     picked = await services.question_sport.sport_of(context.user_id, context.message)
     if picked is not None:
         return picked
+    latest = _latest_answer_sport(context)
+    if latest is not None:
+        return latest
     return context.athlete_sports[0] if len(context.athlete_sports) == 1 else None
+
+
+def _latest_answer_sport(context: ReplyContext) -> str | None:
+    """The one sport of the latest reply's answer parts (the assistant rows after the last
+    athlete row, `<sport>.answer` templates), when the athlete still does it."""
+    history = list(context.history)
+    last_user = max((i for i, row in enumerate(history) if row.role is ChatRole.USER), default=None)
+    if last_user is None:
+        return None
+    sports: set[str] = set()
+    for row in history[last_user + 1 :]:
+        if row.template_id is not None and row.template_id.endswith(_ANSWER_SUFFIX):
+            sports.add(row.template_id.removesuffix(_ANSWER_SUFFIX))
+            sports.update(row.sports)
+    if len(sports) != 1:
+        return None
+    (sport,) = sports
+    return sport if sport in context.athlete_sports else None
 
 
 def _sport_choice(fast: FastRoute, services: ReplyServices) -> tuple[str, ...]:
