@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Proposed |
+| Status | Accepted |
 | Date | 2026-11-29 |
 | Related | PRD-0014 (B47–B50, F25, B16, B38, B44, G14, M2p), ADR-0007, ADR-0008, ADR-0010, ADR-0014, ADR-0015, ADR-0018, ADR-0020, ADR-0021, ADR-0024, ADR-0026, ADR-0027, ADR-0029, ADR-0031, ADR-0032, ADR-0034, ADR-0035; [plan](https://claude.ai/artifact/Mqumj2R37EoC4yRZKgoAFJ) reviewed by the owner 2026-11-27 and 2026-11-29 |
 
@@ -86,8 +86,8 @@ A typed log that names a machine ("on the Technogym") is matched against `match_
 
 ## Consequences
 
-- The plan's estimate is about $0.001 a photo. It assumes about 1,500 image tokens, low effort and about 1,000 output tokens; the T2 spike measures the real figure. **Flagged:** OpenRouter's endpoint list doesn't show which upstreams accept images, and the image token count is unverified. T2 records both, and checks G14 for photo turns before this ADR is accepted.
-- **Amended ADRs.** Each carries a pointer to this one, effective on its acceptance:
+- The plan's estimate is about $0.001 a photo. It assumes about 1,500 image tokens, low effort and about 1,000 output tokens; the T2 spike measures the real figure. **Flagged:** OpenRouter's endpoint list doesn't show which upstreams accept images, and the image token count is unverified. T2 records both and checks G14 for photo turns. The owner accepted this ADR on 2026-11-30, before T2. If T2's numbers move the model, the upstream or the effort, that goes through `/tune-prompt`. If they break G14 or the design, this ADR is amended through `/update-docs`.
+- **Amended ADRs.** Each carries a pointer to this one, accepted 2026-11-30:
   - 0007: image parts on the gateway.
   - 0008: the new template, and a photo routes to gym.
   - 0010: the machine label in `exercise_history`.
@@ -105,7 +105,7 @@ A typed log that names a machine ("on the Technogym") is matched against `match_
   - `gym.machine_read`'s model, upstream, effort and timeout.
 - `CLAUDE.md` gains a stack line and the non-negotiable "A machine photo is read once and never stored, logged or traced, and its metadata is stripped first." `.claude/rules/llm.md` and `.claude/rules/web.md` gain the image rules.
 - Claude Design mocks come before any UI ticket (ADR-0019): the camera button, the photo line, the machine chip, the machine choice card and the progress filter.
-- Sixteen tickets (T1–T16), through `/create-tickets` once this ADR and PRD 0014 are accepted.
+- Sixteen tickets (T1–T16), through `/create-tickets` after this ADR and PRD 0014 were accepted and approved on 2026-11-30.
   - The spike T2 runs first after the docs.
   - The migration ticket T4 is the only one in flight (ADR-0035).
   - Tickets touching a migration, a prompt, a model setting, the decision gateway, the router or the Caddyfile are `risk:high`.

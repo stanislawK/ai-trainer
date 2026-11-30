@@ -4,7 +4,7 @@
 |---|---|
 | Product | ai-trainer |
 | Version | 1.4 |
-| Status | In review |
+| Status | Superseded by [PRD 0014](0014-ai-training-companion.md) (approved together, 2026-11-30) |
 | Date | 2026-11-23 |
 | Related | ADR-0001 … ADR-0036 ([index](../adr/README.md)); supersedes [PRD 0012](0012-ai-training-companion.md) v1.3. v1.4, owner-directed 2026-11-23: gym covers more than lifting, for athletes with different goals: stretching, mobility, classes and indoor cardio machines (B41), distance with time and pace (B42), circuits with rounds (B43), machine settings (B44), a kind on each goal (B45), and gym answers that weigh goals and limits (B46), delivered as M2f after gym history; and a picture drawn on the card when an exercise has none, shown before review and flaggable (F24, #640). Keeps v1.3 (a non-commercial side project, G17; exercise media embedded from where it is published, F24, G16), which superseded [PRD 0011](0011-ai-training-companion.md) v1.2: gym before other sports, owner-directed 2026-11-01, with gym answers from the athlete's own history (B40). Keeps v1.1's gym exercises after the owner's first real gym session ([field transcript](../../evals/field/gym/2026-10-28-first-gym-session.md)): one canonical name per exercise, history first (B37), measures and bands never invented (B38, B39), exercise cards and media (F23, F24), a sport's own tables (G4), lean evals (G6), admin knowledge upload (B7). Keeps v1.0's install card (F22), v0.9's Europe first (G15) and v0.8's AI onboarding |
 

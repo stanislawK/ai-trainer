@@ -40,6 +40,6 @@ ADRs own the *how*: stack, architecture, testing and agent workflow. The current
 | 0034 | [Lean evaluation](0034-lean-evaluation.md) | Accepted | 2026-10-30 |
 | 0035 | [Parallel agent delivery](0035-parallel-agent-delivery.md) | Accepted | 2026-10-30 |
 | 0036 | [Knowledge ingestion at scale](0036-knowledge-ingestion-at-scale.md) | Accepted | 2026-11-03 |
-| 0037 | [Machine photos and athlete machines](0037-machine-photos-and-athlete-machines.md) | Proposed | 2026-11-29 |
+| 0037 | [Machine photos and athlete machines](0037-machine-photos-and-athlete-machines.md) | Accepted | 2026-11-29 |
 
 How to add an ADR: [docs/templates/README.md](../templates/README.md).
