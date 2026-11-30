@@ -135,17 +135,13 @@ async def test_a_pick_at_the_threshold_counts() -> None:
 
 
 async def test_below_threshold_asks() -> None:
-    picked = await _picker(FakeDecisions("machine_1", 0.89)).pick(
-        uuid4(), _TECHNOGYM, _CANDIDATES
-    )
+    picked = await _picker(FakeDecisions("machine_1", 0.89)).pick(uuid4(), _TECHNOGYM, _CANDIDATES)
 
     assert picked == _ASK
 
 
 async def test_new_machine_above_threshold() -> None:
-    picked = await _picker(FakeDecisions(NEW_MACHINE, 0.97)).pick(
-        uuid4(), _TECHNOGYM, _CANDIDATES
-    )
+    picked = await _picker(FakeDecisions(NEW_MACHINE, 0.97)).pick(uuid4(), _TECHNOGYM, _CANDIDATES)
 
     assert picked == MachinePick(outcome=MachinePickOutcome.NEW)
 
@@ -176,7 +172,9 @@ async def test_a_blank_brand_and_model_count_as_none() -> None:
 
 
 async def test_a_printed_model_alone_is_enough() -> None:
-    reading = MachineDescription(kind="leg press", brand=None, model="Selection 900", description=None)
+    reading = MachineDescription(
+        kind="leg press", brand=None, model="Selection 900", description=None
+    )
 
     picked = await _picker(FakeDecisions("machine_1", 0.95)).pick(uuid4(), reading, _CANDIDATES)
 

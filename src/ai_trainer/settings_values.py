@@ -186,11 +186,25 @@ class CardPictureSettings(BaseModel):
     image_generation_daily_cap_usd: Decimal = Field(default=Decimal("1.00"), ge=0)
 
 
+class MachinePickSettings(BaseModel):
+    """Jev's pick of the athlete's machine (`machine_pick`, B48, ADR-0037, #679)."""
+
+    # P(option) at or above this fills the machine, or drafts a new one, with no card, and only
+    # for a reading with a printed brand or model. A miss files the sets under another machine's
+    # progress until the athlete changes it on the chip; an abstain costs one tap on the card.
+    # So a new set starts high, like `exercise_pick_threshold`, and moves on feedback (ADR-0034).
+    machine_pick_threshold: float = Field(default=0.9, ge=0, le=1)
+
+
 class ExerciseCatalogueSettings(
-    ExerciseSearchSettings, SimpleHowtoSettings, PictureBriefCheckSettings, CardPictureSettings
+    ExerciseSearchSettings,
+    SimpleHowtoSettings,
+    PictureBriefCheckSettings,
+    CardPictureSettings,
+    MachinePickSettings,
 ):
-    """The catalogue's search, how-to, picture-check and card-picture settings, as one base of
-    `Settings`."""
+    """The catalogue's search, how-to, picture-check and card-picture settings, and the machine
+    pick that comes before the catalogue (ADR-0037), as one base of `Settings`."""
 
 
 # The fallback media source's model and its tool-printed price per picture (ADR-0031 #524,

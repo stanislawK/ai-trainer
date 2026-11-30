@@ -1,0 +1,108 @@
+# Smoke set for the machine_pick decision (ADR-0034, ADR-0037, #679): 6 cases, graded in code
+# through the app's own `confident_pick`, run once on Jev. Each case is a machine reading in the
+# state the app sends (kind, and brand and model only when printed) with the athlete's similar
+# machines the app would offer. `pick` is the candidate's label when the app should fill the
+# machine with no card, `new` when it should draft a new machine, or `ask` when the card should
+# ask (Jev is torn, below the Settings threshold, or the reading has no printed brand or model,
+# which always asks, ADR-0037 invariant 5).
+# Synthetic until a field transcript shows a machine (ADR-0034); the labels are machines found in
+# European gyms, with no athlete data.
+name: machine_pick
+cases:
+- name: technogym seated leg press among three
+  metadata:
+    synthetic: ticket #679 AC1
+  inputs:
+    prompt: Technogym seated leg press
+    deps:
+      reading:
+        kind: leg press
+        brand: Technogym
+        model: null
+        description: Seated leg press with a reclined back rest and a large foot plate.
+      candidates:
+      - {label: Technogym leg press, kind: leg press, brand: Technogym}
+      - {label: Life Fitness chest press, kind: chest press, brand: Life Fitness}
+      - {label: Matrix lat pulldown, kind: lat pulldown, brand: Matrix}
+  expected_output:
+    pick: Technogym leg press
+- name: kind only among two leg presses
+  metadata:
+    synthetic: ticket #679 AC2, no brand or model printed
+  inputs:
+    prompt: leg press
+    deps:
+      reading:
+        kind: leg press
+        brand: null
+        model: null
+        description: Seated leg press with a foot plate and a weight stack.
+      candidates:
+      - {label: Technogym leg press, kind: leg press, brand: Technogym}
+      - {label: Matrix leg press, kind: leg press, brand: Matrix}
+  expected_output:
+    pick: ask
+- name: another brand and kind is new
+  metadata:
+    synthetic: ticket #679, the "new machine" case
+  inputs:
+    prompt: Life Fitness lat pulldown
+    deps:
+      reading:
+        kind: lat pulldown
+        brand: Life Fitness
+        model: null
+        description: Seated lat pulldown with a long bar and knee pads.
+      candidates:
+      - {label: Technogym leg press, kind: leg press, brand: Technogym}
+      - {label: Matrix chest press, kind: chest press, brand: Matrix}
+  expected_output:
+    pick: new
+- name: near tie between two Technogym leg presses
+  metadata:
+    synthetic: ticket #679, a near tie the reading can't settle
+  inputs:
+    prompt: Technogym leg press
+    deps:
+      reading:
+        kind: leg press
+        brand: Technogym
+        model: null
+        description: Seated leg press with a foot plate.
+      candidates:
+      - {label: Technogym Selection leg press, kind: leg press, brand: Technogym, model: Selection}
+      - {label: Technogym Pure leg press, kind: leg press, brand: Technogym, model: Pure}
+  expected_output:
+    pick: ask
+- name: same brand other kind and same kind other brand
+  metadata:
+    synthetic: ticket #679, partial overlaps only
+  inputs:
+    prompt: Hammer Strength chest press
+    deps:
+      reading:
+        kind: chest press
+        brand: Hammer Strength
+        model: null
+        description: Plate-loaded seated chest press with two independent arms.
+      candidates:
+      - {label: Hammer Strength row, kind: row, brand: Hammer Strength}
+      - {label: Technogym chest press, kind: chest press, brand: Technogym}
+  expected_output:
+    pick: new
+- name: model printed only
+  metadata:
+    synthetic: ticket #679, a printed model without a brand
+  inputs:
+    prompt: Selection 900 leg press
+    deps:
+      reading:
+        kind: leg press
+        brand: null
+        model: Selection 900
+        description: Seated leg press with a back rest and a foot plate.
+      candidates:
+      - {label: Selection 900 leg press, kind: leg press, brand: Technogym, model: Selection 900}
+      - {label: Matrix leg press, kind: leg press, brand: Matrix}
+  expected_output:
+    pick: Selection 900 leg press

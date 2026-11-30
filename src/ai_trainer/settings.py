@@ -93,11 +93,6 @@ class Settings(ExerciseCatalogueSettings, GoalKindSettings, ObjectStorageSetting
     # probability (ADR-0031, #399). A miss costs a wrong name the athlete must notice and fix; an
     # abstain costs one tap, so it starts high. It moves on `decision_overridden` (ADR-0034).
     exercise_pick_threshold: float = Field(default=0.9, ge=0, le=1)
-    # Jev's pick of the athlete's machine (`machine_pick`, ADR-0037, #679) counts at or above
-    # this probability, and only for a reading with a printed brand or model. A miss files the
-    # sets under another machine's progress until the athlete changes it on the chip; an
-    # abstain costs one tap on the card, so it starts high. It moves on feedback (ADR-0034).
-    machine_pick_threshold: float = Field(default=0.9, ge=0, le=1)
     # A log sent within this many minutes of the latest log of the athlete's last session in
     # the same sport is offered as an addition to it (PRD-0004 B16, ADR-0014).
     session_merge_window_min: int = Field(default=30, ge=1)
