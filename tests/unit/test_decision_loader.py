@@ -240,3 +240,18 @@ def test_a_closed_choice_still_needs_two_options_in_its_file(tmp_path: Path) -> 
 
     with pytest.raises(ValidationError):
         DecisionSetLoader(root=tmp_path).load("bad", 1)
+
+
+def test_machine_pick_v1_loads_with_new_after_the_runtime_options() -> None:
+    """`machine_pick` (#679): an open choice whose file holds only "new"; the athlete's machines
+    are added at runtime, before it."""
+    decision = DecisionSetLoader().load(
+        "machine_pick",
+        1,
+        added_options={"machine": {"machine_1": "Leg press (leg press, Technogym)"}},
+    )
+    prop = decision.output_type.model_json_schema()["properties"]["machine"]
+
+    assert [option["const"] for option in prop["anyOf"]] == ["machine_1", "new"]
+    with pytest.raises(ValueError, match="at least two"):
+        DecisionSetLoader().load("machine_pick", 1)
