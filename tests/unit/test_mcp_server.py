@@ -158,6 +158,18 @@ async def test_every_tool_publishes_a_described_schema_without_a_user_parameter(
     assert tools["exercise_history"].input_schema["properties"]["limit"]["maximum"] == 50
 
 
+async def test_the_tool_description_says_best_covers_only_returned_entries() -> None:
+    async with _client() as client:
+        tools = {tool.name: tool for tool in await client.list_tools()}
+
+    tool = tools["exercise_history"]
+    assert tool.description is not None
+    assert "`best_entry`" in tool.description
+    assert "cover only the returned entries" in tool.description
+    assert tool.output_schema is not None
+    assert "best_entry" in str(tool.output_schema)
+
+
 def test_tool_result_constructors() -> None:
     page = SessionPage(sessions=[], truncated=False)
 
