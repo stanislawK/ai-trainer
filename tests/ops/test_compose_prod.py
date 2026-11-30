@@ -153,33 +153,61 @@ def test_caddyfile_requires_the_aop_client_certificate_and_sets_hsts() -> None:
     assert mode_lines == ["mode require_and_verify"]
     assert 'Strict-Transport-Security "max-age=31536000"' in caddyfile
     assert "reverse_proxy app:8000" in caddyfile
-    assert "request_body @not_knowledge_upload {\n\t\tmax_size 256KiB" in caddyfile
+    assert "request_body @small_body {\n\t\tmax_size 256KiB" in caddyfile
     # Only 443/tcp is published, so HTTP/3 must not be advertised.
     assert "protocols h1 h2" in caddyfile
 
 
-def test_only_the_knowledge_upload_may_send_up_to_cloudflares_100_mb() -> None:
-    """ADR-0029 as amended at #422: one route gets a larger body cap, and the two matchers
-    exclude each other, so the 256 KiB cap can't also apply to the upload. `caddy adapt` reads
-    them as `max_size: 100000000` on `POST /admin/knowledge/sources` and `262144` on `not` it."""
+def test_only_the_knowledge_upload_and_the_machine_photo_get_a_larger_body() -> None:
+    """ADR-0029 as amended at #422 and ADR-0037 (#678): two routes get a larger body cap, and the
+    three matchers exclude each other, so the 256 KiB cap can't also apply to either. `caddy adapt`
+    reads them as `max_size: 100000000` on `POST /admin/knowledge/sources`, `2000000` on
+    `POST /c/<id>/photos` and `262144` on two separate `not`s of those."""
     caddyfile = (ROOT / "deploy" / "Caddyfile").read_text()
     assert "@knowledge_upload {\n\t\tmethod POST\n\t\tpath /admin/knowledge/sources\n\t}" in (
         caddyfile
     )
+    assert ("@machine_photo {\n\t\tmethod POST\n\t\tpath_regexp ^/c/[^/]+/photos$\n\t}") in (
+        caddyfile
+    )
+    # Two `not` blocks: one `not` holding both routes would negate their AND.
     assert (
-        "@not_knowledge_upload {\n\t\tnot {\n\t\t\tmethod POST\n"
-        "\t\t\tpath /admin/knowledge/sources\n\t\t}\n\t}"
+        "@small_body {\n\t\tnot {\n\t\t\tmethod POST\n"
+        "\t\t\tpath /admin/knowledge/sources\n\t\t}\n"
+        "\t\tnot {\n\t\t\tmethod POST\n"
+        "\t\t\tpath_regexp ^/c/[^/]+/photos$\n\t\t}\n\t}"
     ) in caddyfile
     assert "request_body @knowledge_upload {\n\t\tmax_size 100MB\n\t}" in caddyfile
-    assert "request_body @not_knowledge_upload {\n\t\tmax_size 256KiB\n\t}" in caddyfile
-    # No third, unmatched `request_body` that would cap the upload too.
+    assert "request_body @machine_photo {\n\t\tmax_size 2MB\n\t}" in caddyfile
+    assert "request_body @small_body {\n\t\tmax_size 256KiB\n\t}" in caddyfile
+    # No other, unmatched `request_body` that would cap the uploads too.
     directives = [
         line.strip() for line in caddyfile.splitlines() if line.strip().startswith("request_body")
     ]
     assert directives == [
         "request_body @knowledge_upload {",
-        "request_body @not_knowledge_upload {",
+        "request_body @machine_photo {",
+        "request_body @small_body {",
     ]
+
+
+@pytest.mark.parametrize(
+    ("path", "photo_route"),
+    [
+        ("/c/abc/photos", True),
+        ("/c/0b9e2f1a-1c2d-4e5f-8a9b-0c1d2e3f4a5b/photos", True),
+        ("/c/abc/photos/x", False),
+        ("/c//photos", False),
+        ("/c/a/b/photos", False),
+        ("/x/c/abc/photos", False),
+        ("/c/abc/photos/", False),
+    ],
+)
+def test_the_machine_photo_regexp_matches_only_the_photo_route(
+    path: str, photo_route: bool
+) -> None:
+    # Caddy's path_regexp is Go RE2; this pattern reads the same in Python's `re`.
+    assert bool(re.search(r"^/c/[^/]+/photos$", path)) is photo_route
 
 
 def test_the_largest_upload_setting_fits_under_caddys_cap_with_the_form_around_it() -> None:
@@ -192,6 +220,19 @@ def test_the_largest_upload_setting_fits_under_caddys_cap_with_the_form_around_i
     )
     # The other fields and the multipart framing are a few kilobytes; leave a full megabyte.
     assert ceiling_mb * 1024 * 1024 + 1_000_000 <= 100_000_000
+
+
+def test_the_largest_machine_photo_setting_fits_under_caddys_2_mb_with_the_form() -> None:
+    from ai_trainer.settings import Settings
+    from ai_trainer.web.chat.photo_upload import FORM_OVERHEAD_BYTES
+
+    ceiling = next(
+        meta.le
+        for meta in Settings.model_fields["machine_photo_max_bytes"].metadata
+        if hasattr(meta, "le")
+    )
+    # The route reads up to the photo cap plus the form overhead, which Caddy must let through.
+    assert ceiling + FORM_OVERHEAD_BYTES <= 2_000_000
 
 
 def test_alloy_is_never_on_edge_and_publishes_nothing(compose: dict[str, Any]) -> None:

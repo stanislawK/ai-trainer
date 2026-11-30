@@ -32,25 +32,38 @@ https://{$SITE_HOST} {
 
 	header Strict-Transport-Security "max-age=31536000"
 
-	# Chat and onboarding forms are a few kilobytes (ADR-0029). The one upload, an admin's
-	# knowledge file (ADR-0033, #422), may reach Cloudflare's own 100 MB cap; the app enforces
-	# KNOWLEDGE_MAX_UPLOAD_MB below that. The two matchers exclude each other, since both
-	# limits would otherwise apply and the smaller would win.
+	# Chat and onboarding forms are a few kilobytes (ADR-0029). Two routes take more: an admin's
+	# knowledge file (ADR-0033, #422), up to Cloudflare's own 100 MB cap, with the app enforcing
+	# KNOWLEDGE_MAX_UPLOAD_MB below that; and a machine photo (ADR-0037, #678), up to 2 MB, with
+	# the app enforcing MACHINE_PHOTO_MAX_BYTES below that. The three matchers exclude each other,
+	# since two limits that both apply let the smaller win. `@small_body` takes two `not` blocks:
+	# one `not` holding both routes would negate their AND and match them both.
 	# `request_body` is in the stock caddy:2.11.7 image. A larger body is 413.
 	@knowledge_upload {
 		method POST
 		path /admin/knowledge/sources
 	}
-	@not_knowledge_upload {
+	@machine_photo {
+		method POST
+		path_regexp ^/c/[^/]+/photos$
+	}
+	@small_body {
 		not {
 			method POST
 			path /admin/knowledge/sources
+		}
+		not {
+			method POST
+			path_regexp ^/c/[^/]+/photos$
 		}
 	}
 	request_body @knowledge_upload {
 		max_size 100MB
 	}
-	request_body @not_knowledge_upload {
+	request_body @machine_photo {
+		max_size 2MB
+	}
+	request_body @small_body {
 		max_size 256KiB
 	}
 
