@@ -1,0 +1,19 @@
+goal: >-
+  A short text reading of a machine an amateur athlete trains on in a gym: the kind of machine,
+  and the brand and model when they are printed on it, with a few words about how it looks.
+  Below it is a list of machines this athlete has already saved, each with its name, kind, and
+  brand and model when known. Gyms often have several machines of the same kind from different
+  makers, and the athlete keeps each one apart to follow their progress on it.
+questions:
+  machine:
+    kind: choice
+    question: >-
+      Which saved machine is the one in the reading? Pick one only when it is the same kind of
+      machine and the brand or model in the reading matches it; when two saved machines fit
+      equally well, none of them is clearly the one. When no saved machine has that brand or
+      model, or none is that kind of machine, it is a new machine.
+    open: true
+    options:
+      new: >-
+        None of the saved machines: the reading names a different brand, a different model or
+        a different kind of machine, so this is a machine the athlete has not saved yet.
