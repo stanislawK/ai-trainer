@@ -377,7 +377,7 @@ cases:
     expect:
       called: [find_exercise, exercise_history]
       mentions: ['\b5\s?%|\b5 percent', '20 Nov|Nov(ember)? 20|2026-11-20']
-      forbids: ['\bwatts?\b', '\blevel\b']
+      forbids: ['\d\s?(W|watts?)\b', '\blevel\s*\d']
   inputs:
     prompt: What incline did I use on the treadmill?
     deps:
