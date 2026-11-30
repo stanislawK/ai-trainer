@@ -7,6 +7,7 @@ from uuid import UUID, uuid4
 
 from ai_trainer.application.training_history import (
     MAX_ENTRIES,
+    BestEntry,
     ExerciseHistoryFailed,
     ExerciseHistoryPage,
     ExerciseTrainingHistory,
@@ -188,7 +189,7 @@ def test_a_history_set_built_directly_dumps_without_nulls() -> None:
 def test_history_page_keeps_its_serialization_schema() -> None:
     schema = ExerciseHistoryPage.model_json_schema(mode="serialization")
 
-    assert set(schema["properties"]) == {"exercise", "entries", "truncated"}
+    assert set(schema["properties"]) == {"exercise", "entries", "truncated", "best_entry"}
     assert "HistorySet" in schema["$defs"]
 
 
@@ -219,3 +220,124 @@ async def test_a_level_with_no_watts_dumps_no_watts() -> None:
     dumped = await _first_set(LoggedSet(set_no=1, duration_s=1200, machine_level=8))
 
     assert dumped == {"set_no": 1, "duration_s": 1200, "machine_level": 8}
+
+
+class _Entries(_History):
+    """A history of several entries, the latest day first, each with its own measure and sets."""
+
+    def __init__(self, *entries: ExerciseEntry) -> None:
+        super().__init__(found=len(entries))
+        self._entries = entries
+
+    def _read(self, limit: int) -> Sequence[ExerciseEntry]:
+        return self._entries[:limit]
+
+
+def _entry(
+    day: date, measure: ExerciseMeasure, *sets: LoggedSet, name: str = "cable fly"
+) -> ExerciseEntry:
+    return ExerciseEntry(
+        session_id=uuid4(),
+        occurred_on=day,
+        name_as_typed=name,
+        measure=measure,
+        per_side=False,
+        sets=sets,
+    )
+
+
+async def _page_of(*entries: ExerciseEntry) -> ExerciseHistoryPage:
+    result = await ExerciseTrainingHistory(_Exercises(), _Entries(*entries)).entries(
+        _USER, _EXERCISE.id
+    )
+    assert isinstance(result, ExerciseHistoryPage)
+    return result
+
+
+def _load(reps: int, kg: float) -> LoggedSet:
+    return LoggedSet(set_no=1, reps=reps, load_kg=kg)
+
+
+async def test_each_entry_carries_its_best_and_the_page_the_best_entry() -> None:
+    measure = ExerciseMeasure.LOAD_REPS
+    page = await _page_of(
+        _entry(date(2026, 11, 17), measure, _load(6, 75)),
+        _entry(date(2026, 11, 10), measure, _load(5, 80)),
+        _entry(date(2026, 11, 3), measure, _load(8, 70)),
+    )
+
+    assert [entry.best for entry in page.entries] == ["6 @ 75 kg", "5 @ 80 kg", "8 @ 70 kg"]
+    assert page.best_entry == BestEntry(day=date(2026, 11, 10), best="5 @ 80 kg")
+    assert page.model_dump(mode="json")["best_entry"] == {"day": "2026-11-10", "best": "5 @ 80 kg"}
+
+
+async def test_a_rower_entry_best_is_its_pace_per_500_m() -> None:
+    page = await _page_of(
+        _entry(
+            date(2026, 11, 3),
+            ExerciseMeasure.DISTANCE_TIME,
+            LoggedSet(set_no=1, distance_m=2000, duration_s=480),
+            name="rower",
+        )
+    )
+
+    assert page.entries[0].best == "2:00"
+
+
+async def test_entries_of_another_measure_are_not_compared_for_best_entry() -> None:
+    load = ExerciseMeasure.LOAD_REPS
+    rowing = ExerciseMeasure.DISTANCE_TIME
+    fast = LoggedSet(set_no=1, distance_m=2000, duration_s=480)
+    latest_load = await _page_of(
+        _entry(date(2026, 11, 10), load, _load(5, 60)),
+        _entry(date(2026, 11, 3), rowing, fast, name="rower"),
+    )
+    latest_rowing = await _page_of(
+        _entry(
+            date(2026, 11, 10),
+            rowing,
+            LoggedSet(set_no=1, distance_m=2000, duration_s=540),
+            name="rower",
+        ),
+        _entry(date(2026, 11, 3), load, _load(5, 200)),
+    )
+
+    assert latest_load.best_entry == BestEntry(day=date(2026, 11, 10), best="5 @ 60 kg")
+    assert latest_rowing.best_entry == BestEntry(day=date(2026, 11, 10), best="2:15")
+
+
+async def test_a_tie_for_best_entry_goes_to_the_latest_day() -> None:
+    measure = ExerciseMeasure.LOAD_REPS
+    page = await _page_of(
+        _entry(date(2026, 11, 10), measure, _load(5, 80)),
+        _entry(date(2026, 11, 3), measure, _load(5, 80)),
+    )
+
+    assert page.best_entry is not None
+    assert page.best_entry.day == date(2026, 11, 10)
+
+
+async def test_a_band_exercise_gets_no_best_entry() -> None:
+    page = await _page_of(
+        _entry(
+            date(2026, 11, 10),
+            ExerciseMeasure.BAND_REPS,
+            LoggedSet(set_no=1, reps=10, band_label="red"),
+        )
+    )
+
+    assert page.entries[0].best == "red band"
+    assert page.best_entry is None
+    assert "best_entry" not in page.model_dump(mode="json")
+
+
+async def test_no_comparable_value_gets_no_best_entry() -> None:
+    page = await _page_of(
+        _entry(date(2026, 11, 10), ExerciseMeasure.LOAD_REPS, LoggedSet(set_no=1, reps=12)),
+        _entry(date(2026, 11, 3), ExerciseMeasure.LOAD_REPS),
+    )
+
+    assert page.best_entry is None
+    dumped = page.model_dump(mode="json")
+    assert "best_entry" not in dumped
+    assert "best" not in dumped["entries"][1]

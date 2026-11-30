@@ -12,6 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field, SerializerFunctionWrapHandler
 
 from ai_trainer.application.ports.exercises import ExerciseHistoryPort, ExerciseRepositoryPort
 from ai_trainer.application.ports.training import SessionHistoryPort
+from ai_trainer.domain.exercise_progress import best_of
 from ai_trainer.domain.exercises import ExerciseEntry, ExerciseMeasure, LoggedSet
 from ai_trainer.domain.sports.gym.pace import Split, clock_text, pace_per_split, split_of
 from ai_trainer.domain.sports.registry import SportRegistry, UnknownSportError
@@ -149,17 +150,51 @@ class HistoryEntry(_WithoutNulls, ExerciseEntry):
 
     session_id: UUID = Field(exclude=True)
     sets: tuple[HistorySet, ...]
+    best: str | None = None
+    """The entry's best set by its measure, `best_of`'s own text ("5 @ 80 kg", "2:00" a pace);
+    worked out in code, never stored, and left out when no set has a value (PRD 0013 B42)."""
 
 
-def _shown(entry: ExerciseEntry, exercise: ExerciseRef | None) -> HistoryEntry:
+def _shown(entry: ExerciseEntry, exercise: ExerciseRef | None) -> tuple[HistoryEntry, float | None]:
+    """The entry as a tool shows it, and its best's plotted value for ranking entries."""
     split = split_of(exercise.name if exercise else None, entry.name_as_typed)
-    return HistoryEntry(
+    # No band order is known here, so a band is named by its first label, never ranked.
+    labels = [logged.band_label for logged in entry.sets if logged.band_label is not None]
+    best = best_of(entry, labels[:1], split=split)
+    shown = HistoryEntry(
         **entry.model_dump(exclude={"sets"}),
         sets=tuple(
             HistorySet(**logged.model_dump(), pace=_pace_text(logged, split))
             for logged in entry.sets
         ),
+        best=best.text if best else None,
     )
+    return shown, best.value if best else None
+
+
+class BestEntry(BaseModel):
+    """The top returned entry: its day and `best`."""
+
+    model_config = ConfigDict(frozen=True)
+
+    day: date
+    best: str
+
+
+def _best_entry(ranked: Sequence[tuple[HistoryEntry, float | None]]) -> BestEntry | None:
+    """The entry with the highest best among those of the latest entry's measure, the latest
+    day on a tie. A fallback or unranked best has no value and never competes, and a band
+    exercise has no order here, so it gets none."""
+    measure = ranked[0][0].measure
+    if measure is ExerciseMeasure.BAND_REPS:
+        return None
+    comparable = [(shown, value) for shown, value in ranked if shown.measure is measure]
+    valued = [(shown, value) for shown, value in comparable if value is not None]
+    if not valued:
+        return None
+    # `max` keeps the first of equal values and entries run latest day first.
+    top, _ = max(valued, key=lambda pair: pair[1] or 0.0)
+    return BestEntry(day=top.occurred_on, best=top.best or "")
 
 
 def _pace_text(logged: LoggedSet, split: Split) -> str | None:
@@ -176,6 +211,7 @@ class ExerciseHistoryPage(_WithoutNulls):
     exercise: ExerciseRef | None = None
     entries: list[HistoryEntry]
     truncated: bool
+    best_entry: BestEntry | None = None
 
 
 class ExerciseHistoryFailed(BaseModel):
@@ -229,8 +265,10 @@ def _page(
 ) -> ExerciseHistoryPage | ExerciseHistoryFailed:
     if not found:
         return ExerciseHistoryFailed(reason="no_entries")
+    ranked = [_shown(entry, exercise) for entry in found[:limit]]
     return ExerciseHistoryPage(
         exercise=exercise,
-        entries=[_shown(entry, exercise) for entry in found[:limit]],
+        entries=[shown for shown, _ in ranked],
         truncated=len(found) > limit,
+        best_entry=_best_entry(ranked),
     )

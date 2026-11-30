@@ -116,7 +116,10 @@ def build_mcp_server(
         typed), time, distance, band and a machine's settings: incline in %, level and watts in
         W. A set without a measure leaves it out, so it was not given. A set with both a
         distance and a time also has its `pace`, worked out already ("2:05 /500 m", "5:36
-        /km"); a set without both has none. Use it to see how an exercise progressed; don't use
+        /km"); a set without both has none. Each entry also has its `best`, its best set worked
+        out already ("5 @ 80 kg", "2:00" a pace), and the page has `best_entry`, the day and
+        `best` of the top entry; both cover only the returned entries, so a short list is not
+        the athlete's all-time best. Use it to see how an exercise progressed; don't use
         it to find an exercise by name (call `find_exercise` first) or for sessions in general
         (`query_sessions`). Pass exactly one of `exercise_id`, an ID from `find_exercise`, and
         `typed_name`, the `name` of a `logged` row from `find_exercise` that has no ID. `limit`
