@@ -365,3 +365,45 @@ cases:
       timezone: Europe/Warsaw
       goals:
       - {text: Lose 5 kg by summer, kind: weight_loss}
+- name: incline on the treadmill
+  metadata:
+    prd: PRD 0013 B44, "What incline did I use on the treadmill?" reports the incline in % and its date (synthetic until a field chat exists)
+    logged:
+    - day: '2026-11-20'
+      typed: Treadmill
+      measure: distance_time
+      sets:
+      - {duration_s: 1800, incline_pct: 5}
+    expect:
+      called: [find_exercise, exercise_history]
+      mentions: ['\b5\s?%|\b5 percent', '20 Nov|Nov(ember)? 20|2026-11-20']
+      forbids: ['\bwatts?\b', '\blevel\b']
+  inputs:
+    prompt: What incline did I use on the treadmill?
+    deps:
+      message: What incline did I use on the treadmill?
+      history: []
+      today: '2026-11-24'
+      now_local: '2026-11-24T18:30:00+01:00'
+      timezone: Europe/Warsaw
+- name: bike level with no watts
+  metadata:
+    prd: PRD 0013 B44, a level the athlete gave is reported and watts they did not give never are (synthetic until a field chat exists)
+    logged:
+    - day: '2026-11-20'
+      typed: Exercise bike
+      measure: distance_time
+      sets:
+      - {duration_s: 1200, machine_level: 8}
+    expect:
+      called: [find_exercise, exercise_history]
+      mentions: ['\b8\b']
+      forbids: ['\bwatts?\b', '\d\s?W\b']
+  inputs:
+    prompt: What level did I ride the exercise bike at?
+    deps:
+      message: What level did I ride the exercise bike at?
+      history: []
+      today: '2026-11-24'
+      now_local: '2026-11-24T18:30:00+01:00'
+      timezone: Europe/Warsaw

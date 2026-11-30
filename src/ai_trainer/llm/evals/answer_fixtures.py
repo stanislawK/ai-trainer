@@ -38,6 +38,9 @@ class SetFixture(BaseModel):
     duration_s: int | None = None
     distance_m: float | None = None
     band_label: str | None = None
+    incline_pct: float | None = None
+    machine_level: int | None = None
+    watts: int | None = None
 
 
 class LoggedFixture(BaseModel):

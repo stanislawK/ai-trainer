@@ -134,6 +134,9 @@ class SqlAlchemyExerciseHistory:
                     duration_s=row.duration_s,
                     distance_m=_number(row.distance_m),
                     band_label=row.band_label,
+                    incline_pct=_number(row.incline_pct),
+                    machine_level=row.machine_level,
+                    watts=row.watts,
                 )
             )
         return [

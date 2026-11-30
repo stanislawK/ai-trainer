@@ -748,3 +748,73 @@ async def test_mcp_exercise_schema_invalid_arguments_leave_the_run_recoverable(
     result = await agent.run("How is my bench going?", deps=_Deps(world.alice))
 
     assert "2026-10-19" in _returns(result.all_messages())[-1]
+
+
+async def _machine_set(
+    factory: SessionFactory, user_id: UUID, name: str, day: date, **measures: Any
+) -> None:
+    session_id = await _session(factory, user_id, day, "", "gym")
+    entry_id = uuid4()
+    async with factory() as db:
+        db.add(
+            GymExerciseEntryOrm(
+                id=entry_id,
+                user_id=user_id,
+                session_id=session_id,
+                position=1,
+                exercise_id=None,
+                name_as_typed=name,
+                measure=ExerciseMeasure.DISTANCE_TIME.value,
+            )
+        )
+        await db.flush()
+        db.add(GymSetOrm(user_id=user_id, entry_id=entry_id, set_no=1, **measures))
+        await db.commit()
+
+
+async def test_exercise_history_returns_incline_and_duration_only(
+    world: _World, db_session_factory: SessionFactory
+) -> None:
+    """PRD 0013 B44: the incline the athlete gave comes back, and no measure they didn't."""
+    await _machine_set(
+        db_session_factory,
+        world.alice,
+        "Treadmill",
+        date(2026, 11, 20),
+        incline_pct=Decimal("5"),
+        duration_s=1800,
+    )
+
+    history = await _call(world, world.alice, "exercise_history", {"typed_name": "treadmill"})
+
+    assert history["data"]["entries"][0]["sets"] == [
+        {"set_no": 1, "duration_s": 1800, "incline_pct": 5.0}
+    ]
+
+
+async def test_exercise_history_returns_level_and_watts(
+    world: _World, db_session_factory: SessionFactory
+) -> None:
+    await _machine_set(
+        db_session_factory,
+        world.alice,
+        "Spin bike",
+        date(2026, 11, 20),
+        machine_level=8,
+        watts=150,
+        duration_s=1200,
+    )
+
+    history = await _call(world, world.alice, "exercise_history", {"typed_name": "spin bike"})
+
+    assert history["data"]["entries"][0]["sets"] == [
+        {"set_no": 1, "duration_s": 1200, "machine_level": 8, "watts": 150}
+    ]
+
+
+async def test_exercise_history_of_a_barbell_set_has_no_machine_settings(world: _World) -> None:
+    history = await _call(world, world.alice, "exercise_history", {"exercise_id": str(world.bench)})
+
+    for entry in history["data"]["entries"]:
+        for logged in entry["sets"]:
+            assert not {"incline_pct", "machine_level", "watts"} & set(logged)
