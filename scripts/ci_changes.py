@@ -41,6 +41,7 @@ _OPS = (
     "src/ai_trainer/adapters/log_records.py",
     "src/ai_trainer/adapters/metrics.py",
     "src/ai_trainer/domain/llm_calls.py",
+    "src/ai_trainer/web/chat/photo_upload.py",
 )
 _E2E = (
     "src/**",

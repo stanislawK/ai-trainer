@@ -207,6 +207,9 @@ class Settings(ExerciseCatalogueSettings, GoalKindSettings, ObjectStorageSetting
     # The largest knowledge file an admin may upload, in MiB (ADR-0033). At most 90, so the form
     # fits Caddy's and Cloudflare's 100 MB on that route (ADR-0029).
     knowledge_max_upload_mb: int = Field(default=50, ge=1, le=90)
+    # Photo bytes, form under Caddy's 2 MB; photos per athlete per local day (ADR-0037 *Limits*).
+    machine_photo_max_bytes: int = Field(default=1_500_000, ge=1, le=1_900_000)
+    machine_photo_daily_limit: int = Field(default=30, ge=1)
     # Embeddings (ADR-0033): the model and dimension every chunk records, pinned to one upstream
     # with a one-name `only`, since a chunk doesn't record its upstream. The dimension is the
     # `vector(1024)` column's; another one needs a migration and a re-embed job (ADR-0011).

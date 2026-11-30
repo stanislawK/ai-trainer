@@ -22,6 +22,7 @@ from ai_trainer.application.exercise_card_media import (
 from ai_trainer.application.exercise_card_picture import CardPictures
 from ai_trainer.application.exercise_card_picture_flag import CardPictureFlag
 from ai_trainer.application.exercise_simple_howto import CardHowtos
+from ai_trainer.application.machine_photos import MachinePhotos
 from ai_trainer.application.ports.chat import ChatRepositoryPort, ConversationRepositoryPort
 from ai_trainer.application.ports.clock import ClockPort
 from ai_trainer.application.reply import (
@@ -102,6 +103,8 @@ class ChatContext:
     card_pictures: CardPictures | None = None
     # "Looks wrong" on a picture drawn on the card (#644); without it the picture has no flag.
     card_picture_flag: CardPictureFlag | None = None
+    # The machine photo route (ADR-0037, #678); without it the route is not found.
+    machine_photos: MachinePhotos | None = None
 
     @property
     def clock(self) -> ClockPort:
