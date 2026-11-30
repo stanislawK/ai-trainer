@@ -412,7 +412,7 @@ def test_the_committed_set_reads_and_every_case_names_its_source() -> None:
     ]
     assert len(cases) == len(raw["cases"])
     assert 5 <= len(raw["cases"]) - len(new_scope) <= 10
-    assert 1 <= len(new_scope) <= 5
+    assert 1 <= len(new_scope) <= 7  # #664 added B44's two
     for case in raw["cases"]:
         assert {"field", "prd", "safety"} & set(case["metadata"]), case["name"]
 
@@ -511,3 +511,27 @@ async def test_a_case_that_does_not_grade_cites_ignores_them(tmp_path: Path) -> 
     (result,) = await _run(root, _searching(cite=True))
 
     assert result.passed, result.detail
+
+
+async def test_fixture_reads_machine_settings(tmp_path: Path) -> None:
+    """Incline, level and watts in a case's fixture reach `exercise_history` (B44, #664)."""
+    seen: list[str] = []
+
+    def remember(returns: list[str]) -> str:
+        seen.extend(returns)
+        return "Done."
+
+    walked = {
+        "day": "2026-11-20",
+        "typed": "Treadmill",
+        "measure": "distance_time",
+        "sets": [{"duration_s": 1800, "incline_pct": 5, "machine_level": 3, "watts": 120}],
+    }
+    root = _set_with(tmp_path, _case({"logged": [walked], "expect": {}}))
+
+    await _run(root, _reading(remember, name="treadmill"))
+
+    history = seen[1].replace(" ", "")
+    assert '"incline_pct":5.0' in history
+    assert '"machine_level":3' in history
+    assert '"watts":120' in history

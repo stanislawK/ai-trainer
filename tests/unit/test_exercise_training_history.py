@@ -207,3 +207,15 @@ async def test_history_page_dump_has_no_session_id_or_null() -> None:
         assert "null" not in text
     assert isinstance(typed, ExerciseHistoryPage)
     assert "exercise" not in typed.model_dump(mode="json")
+
+
+async def test_history_set_dumps_machine_settings_without_nulls() -> None:
+    dumped = await _first_set(LoggedSet(set_no=1, duration_s=1800, incline_pct=5.0))
+
+    assert dumped == {"set_no": 1, "duration_s": 1800, "incline_pct": 5.0}
+
+
+async def test_a_level_with_no_watts_dumps_no_watts() -> None:
+    dumped = await _first_set(LoggedSet(set_no=1, duration_s=1200, machine_level=8))
+
+    assert dumped == {"set_no": 1, "duration_s": 1200, "machine_level": 8}
