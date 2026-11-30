@@ -1,9 +1,10 @@
 """The gym's own tables (ADR-0032): one row per exercise in a session, one per set, and the
-athlete's resistance bands. Every table is user-owned and every reference is keyed with
-`user_id`, so a row can't point at another user's data. Only the gym's `ActivityStore` writes
-them."""
+athlete's resistance bands and machines (ADR-0037). Every table is user-owned and every
+reference is keyed with `user_id`, so a row can't point at another user's data. Only the gym's
+`ActivityStore` writes them."""
 
 import uuid
+from datetime import datetime
 from decimal import Decimal
 
 from sqlalchemy import (
@@ -18,7 +19,10 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     false,
+    func,
+    text,
 )
+from sqlalchemy.dialects.postgresql import TIMESTAMP
 from sqlalchemy.orm import Mapped, mapped_column
 
 from ai_trainer.adapters.orm.base import Base
@@ -59,6 +63,20 @@ class GymExerciseEntryOrm(Base):
             name="gym_exercise_entries_source_id_user_id_fkey",
             ondelete="CASCADE",
         ),
+        # SET NULL clears only the machine column: `user_id` is NOT NULL and stays (ADR-0037).
+        ForeignKeyConstraint(
+            ["athlete_machine_id", "user_id"],
+            ["athlete_machines.id", "athlete_machines.user_id"],
+            name="gym_exercise_entries_athlete_machine_id_user_id_fkey",
+            ondelete="SET NULL (athlete_machine_id)",
+        ),
+        # Progress per machine (B50), and the SET NULL when a machine goes.
+        Index(
+            "ix_gym_exercise_entries_user_id_athlete_machine_id",
+            "user_id",
+            "athlete_machine_id",
+            postgresql_where=text("athlete_machine_id IS NOT NULL"),
+        ),
         # Progress per exercise (B6, F12); it leads with `user_id`, so it indexes that too.
         Index(
             "ix_gym_exercise_entries_user_id_exercise_id_session_id",
@@ -92,6 +110,8 @@ class GymExerciseEntryOrm(Base):
     # rounds, and each round is a set (`set_no` is the round).
     circuit: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)
     rounds: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)
+    # The athlete's machine the exercise was done on (ADR-0037), set only on confirm.
+    athlete_machine_id: Mapped[uuid.UUID | None] = mapped_column(nullable=True)
 
 
 class AthleteBandOrm(Base):
@@ -161,3 +181,44 @@ class GymSetOrm(Base):
     incline_pct: Mapped[Decimal | None] = mapped_column(Numeric(4, 1), nullable=True)
     machine_level: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)
     watts: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)
+
+
+# Normalised like `exercise_aliases.alias_norm` (ADR-0031): what a typed name is matched to.
+_MATCH_TEXT = (
+    "exercise_name_norm(label || ' ' || kind || coalesce(' ' || brand, '')"
+    " || coalesce(' ' || model, ''))"
+)
+
+
+class AthleteMachineOrm(Base):
+    """A machine the athlete confirmed (B49, ADR-0037), one per athlete across gyms: no venue and
+    no photo. `label` is the athlete's name for it, unique per athlete whatever its case."""
+
+    __tablename__ = "athlete_machines"
+    __table_args__ = (
+        UniqueConstraint("id", "user_id", name="athlete_machines_id_user_id_key"),
+        Index("athlete_machines_user_id_label_key", "user_id", text("lower(label)"), unique=True),
+        Index(
+            "ix_athlete_machines_match_text_trgm",
+            text("match_text gin_trgm_ops"),
+            postgresql_using="gin",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    label: Mapped[str] = mapped_column(Text, nullable=False)
+    kind: Mapped[str] = mapped_column(Text, nullable=False)
+    brand: Mapped[str | None] = mapped_column(Text, nullable=True)
+    model: Mapped[str | None] = mapped_column(Text, nullable=True)
+    description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    match_text: Mapped[str] = mapped_column(Text, Computed(_MATCH_TEXT, persisted=True))
+    created_at: Mapped[datetime] = mapped_column(
+        TIMESTAMP(timezone=True), server_default=func.now(), nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        TIMESTAMP(timezone=True), server_default=func.now(), nullable=False
+    )
+    last_used_at: Mapped[datetime | None] = mapped_column(TIMESTAMP(timezone=True), nullable=True)

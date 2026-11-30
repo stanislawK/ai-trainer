@@ -16,7 +16,12 @@ from ai_trainer.adapters.orm.profile import (
     OnboardingAnswerOrm,
     SportProfileOrm,
 )
-from ai_trainer.adapters.orm.sports.gym import AthleteBandOrm, GymExerciseEntryOrm, GymSetOrm
+from ai_trainer.adapters.orm.sports.gym import (
+    AthleteBandOrm,
+    AthleteMachineOrm,
+    GymExerciseEntryOrm,
+    GymSetOrm,
+)
 from ai_trainer.adapters.orm.training import (
     ClarificationOrm,
     SessionDraftOrm,
@@ -34,6 +39,7 @@ from ai_trainer.adapters.orm.users import (
 __all__ = [
     "AdminTokenOrm",
     "AthleteBandOrm",
+    "AthleteMachineOrm",
     "AthleteProfileOrm",
     "Base",
     "ChatMessageOrm",

@@ -333,9 +333,26 @@ def _rows() -> dict[str, tuple[Row, ...]]:
                 "nominal_kg": Decimal("11.5") if a else None,
             }
         )
+        # The athlete's machines (ADR-0037, #676); `match_text` is generated.
+        machine = _id(user, 23)
+        rows.setdefault("athlete_machines", []).append(
+            {
+                "id": machine,
+                "user_id": user,
+                "label": "Leg press" if a else "  Suwnica  Skośna ",
+                "kind": "leg press" if a else "hack squat",
+                "brand": "Technogym" if a else None,
+                "model": "Selection 900" if a else None,
+                "description": "A seated leg press with a weight stack." if a else None,
+                "created_at": _at(n, 13),
+                "updated_at": _at(n, 14),
+                "last_used_at": _at(n, 14) if a else None,
+            }
+        )
         rows.setdefault("gym_exercise_entries", []).append(
             {
                 "id": entry,
+                "athlete_machine_id": machine if a else None,
                 "user_id": user,
                 "session_id": training,
                 "source_id": _id(user, 6) if a else None,
