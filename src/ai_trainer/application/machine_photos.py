@@ -94,10 +94,13 @@ class MachinePhotos:
         if self.limit.remaining(user_id, timezone) == 0:
             raise DailyPhotoLimitError
 
-    def accept(
+    async def accept(
         self, user_id: UUID, timezone: str, *, photo: bytes, text: str | None
     ) -> AcceptedPhoto:
-        """Re-encodes the photo, raising the re-encoder's errors, and only then counts it."""
-        image = self.reencoder.reencode(photo)
+        """Re-encodes the photo, raising the re-encoder's errors, and only then counts it.
+        Other photos run while the re-encode is awaited, so `check` may be out of date by now:
+        `take` checks again and raises `DailyPhotoLimitError` when another photo took the last
+        one first."""
+        image = await self.reencoder.reencode(photo)
         self.limit.take(user_id, timezone)
         return AcceptedPhoto(image=image, text=text)

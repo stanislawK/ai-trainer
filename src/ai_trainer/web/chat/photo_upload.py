@@ -2,20 +2,26 @@
 
 Starlette's `request.form()` spools a file part over 1 MB to a temporary file on disk, so this
 route never calls it. The body is streamed with a running cap and parsed by python-multipart's
-callback parser into memory: exactly one `photo` part and at most one `message` field. Nothing
-here logs or keeps the bytes.
+callback parser into memory: exactly one `photo` part and at most one `message` field of at most
+`MAX_MESSAGE_LENGTH` characters, the chat's own limit. A client that goes away mid-body ends the
+request quietly. Nothing here logs or keeps the bytes.
 """
 
 from dataclasses import dataclass, field
 
 from python_multipart.exceptions import MultipartParseError
 from python_multipart.multipart import MultipartParser, parse_options_header
-from starlette.requests import Request
+from starlette.requests import ClientDisconnect, Request
+
+from ai_trainer.application.chat import MAX_MESSAGE_LENGTH
 
 PHOTO_FIELD = "photo"
 MESSAGE_FIELD = "message"
 # What the multipart framing and the text field may add around the photo.
 FORM_OVERHEAD_BYTES = 64 * 1024
+# UTF-8 spends at most 4 bytes on a character, so a longer message part is refused as it arrives;
+# the exact limit is counted in characters once it decodes.
+_MAX_MESSAGE_BYTES = 4 * MAX_MESSAGE_LENGTH
 
 
 class PhotoUploadTooLargeError(Exception):
@@ -23,7 +29,11 @@ class PhotoUploadTooLargeError(Exception):
 
 
 class MalformedPhotoUploadError(Exception):
-    """Not the form the page sends: a 422."""
+    """Not the form the page sends, or a message over `MAX_MESSAGE_LENGTH`: a 422."""
+
+
+class PhotoUploadAbortedError(Exception):
+    """The client disconnected before the body ended: nobody reads the answer, a 400."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -74,6 +84,8 @@ class _Form:
         self._current += data[start:end]
         if self._current_name == PHOTO_FIELD and len(self._current) > self._max_photo_bytes:
             raise PhotoUploadTooLargeError
+        if self._current_name == MESSAGE_FIELD and len(self._current) > _MAX_MESSAGE_BYTES:
+            raise MalformedPhotoUploadError
 
     def on_end(self) -> None:
         self.ended = True
@@ -87,6 +99,8 @@ class _Form:
             text = None if message is None else message.decode("utf-8")
         except UnicodeDecodeError:
             raise MalformedPhotoUploadError from None
+        if text is not None and len(text) > MAX_MESSAGE_LENGTH:
+            raise MalformedPhotoUploadError
         return PhotoUpload(photo=bytes(photo), message=text)
 
 
@@ -98,7 +112,7 @@ def _declared_length(request: Request) -> int | None:
 async def read_photo_upload(request: Request, *, max_photo_bytes: int) -> PhotoUpload:
     """The photo and its text, or `PhotoUploadTooLargeError` as soon as the body passes
     `max_photo_bytes` plus the form's allowance (a declared length over it is refused before
-    reading), or `MalformedPhotoUploadError`."""
+    reading), `MalformedPhotoUploadError`, or `PhotoUploadAbortedError` when the client leaves."""
     content_type, options = parse_options_header(request.headers.get("content-type"))
     boundary = options.get(b"boundary")
     if content_type != b"multipart/form-data" or not boundary:
@@ -120,6 +134,14 @@ async def read_photo_upload(request: Request, *, max_photo_bytes: int) -> PhotoU
             "on_end": form.on_end,
         },
     )
+    try:
+        await _feed(request, parser, max_body=max_body)
+    except ClientDisconnect:
+        raise PhotoUploadAbortedError from None
+    return form.upload()
+
+
+async def _feed(request: Request, parser: MultipartParser, *, max_body: int) -> None:
     received = 0
     async for chunk in request.stream():
         received += len(chunk)
@@ -129,4 +151,3 @@ async def read_photo_upload(request: Request, *, max_photo_bytes: int) -> PhotoU
             parser.write(chunk)
         except MultipartParseError:
             raise MalformedPhotoUploadError from None
-    return form.upload()

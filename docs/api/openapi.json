@@ -1660,6 +1660,9 @@
           "204": {
             "description": "Successful Response"
           },
+          "400": {
+            "description": "The client disconnected before the body ended"
+          },
           "403": {
             "description": "Gym is not among the athlete's sports"
           },
@@ -1673,7 +1676,7 @@
             "description": "Not a JPEG, PNG or WebP"
           },
           "422": {
-            "description": "Not one photo part and at most one message field"
+            "description": "Not one photo part and at most one message field, or a message over MAX_MESSAGE_LENGTH characters"
           },
           "429": {
             "description": "machine_photo_daily_limit used for the local day"

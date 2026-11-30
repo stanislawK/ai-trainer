@@ -3,6 +3,7 @@ be the athlete's own, gym must be among the athlete's sports, and `machine_photo
 counts accepted photos per local day in the athlete's timezone, in the process. Only a photo
 that re-encodes counts, and the limit is checked before the body is read."""
 
+import asyncio
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
@@ -41,7 +42,7 @@ class FakeReencoder:
     calls: list[int] = field(default_factory=list)
     refuse: bool = False
 
-    def reencode(self, data: bytes) -> ImageInput:
+    async def reencode(self, data: bytes) -> ImageInput:
         self.calls.append(len(data))
         if self.refuse:
             raise UnsupportedPhotoError
@@ -122,7 +123,7 @@ async def test_a_gym_athlete_photo_is_accepted_and_counted() -> None:
     conversation_id = await _conversation(conversations, athlete)
 
     await photos.check(athlete, WARSAW, conversation_id)
-    accepted = photos.accept(athlete, WARSAW, photo=b"raw", text="3x10 at 40")
+    accepted = await photos.accept(athlete, WARSAW, photo=b"raw", text="3x10 at 40")
 
     assert accepted == AcceptedPhoto(
         image=ImageInput(data=b"jpeg:raw", media_type="image/jpeg"), text="3x10 at 40"
@@ -152,11 +153,54 @@ async def test_the_limit_is_checked_before_the_body_is_read() -> None:
     photos, conversations, athlete = _photos(sports=["gym"], limit=1, reencoder=reencoder)
     conversation_id = await _conversation(conversations, athlete)
     await photos.check(athlete, WARSAW, conversation_id)
-    photos.accept(athlete, WARSAW, photo=b"one", text=None)
+    await photos.accept(athlete, WARSAW, photo=b"one", text=None)
 
     with pytest.raises(DailyPhotoLimitError):
         await photos.check(athlete, WARSAW, conversation_id)
     assert reencoder.calls == [3]
+
+
+@dataclass
+class GatedReencoder:
+    """Implements `PhotoReencoderPort`; every re-encode waits for `gate`, as one running in a
+    worker thread lets other requests run meanwhile."""
+
+    gate: asyncio.Event = field(default_factory=asyncio.Event)
+    started: int = 0
+
+    async def reencode(self, data: bytes) -> ImageInput:
+        self.started += 1
+        await self.gate.wait()
+        return ImageInput(data=data, media_type="image/jpeg")
+
+
+async def test_two_photos_at_the_last_slot_do_not_both_count() -> None:
+    reencoder = GatedReencoder()
+    athlete = uuid4()
+    conversations = InMemoryConversationRepository()
+    photos = MachinePhotos(
+        conversations=conversations,
+        profile=InMemoryProfile(sports={athlete: ["gym"]}),
+        limit=MachinePhotoDailyLimit(limit=30, clock=MovableClock()),
+        reencoder=reencoder,
+        max_bytes=1_500_000,
+    )
+    conversation_id = await _conversation(conversations, athlete)
+    _take_all(photos.limit, athlete, 29)
+
+    # Both pass the check before either has re-encoded.
+    await photos.check(athlete, WARSAW, conversation_id)
+    await photos.check(athlete, WARSAW, conversation_id)
+    first = asyncio.create_task(photos.accept(athlete, WARSAW, photo=b"a", text=None))
+    second = asyncio.create_task(photos.accept(athlete, WARSAW, photo=b"b", text=None))
+    while reencoder.started < 2:
+        await asyncio.sleep(0)
+    reencoder.gate.set()
+    results = await asyncio.gather(first, second, return_exceptions=True)
+
+    assert sum(isinstance(r, AcceptedPhoto) for r in results) == 1
+    assert sum(isinstance(r, DailyPhotoLimitError) for r in results) == 1
+    assert photos.limit.remaining(athlete, WARSAW) == 0
 
 
 async def test_a_refused_photo_does_not_count() -> None:
@@ -165,6 +209,6 @@ async def test_a_refused_photo_does_not_count() -> None:
     await photos.check(athlete, WARSAW, conversation_id)
 
     with pytest.raises(UnsupportedPhotoError):
-        photos.accept(athlete, WARSAW, photo=b"text", text=None)
+        await photos.accept(athlete, WARSAW, photo=b"text", text=None)
 
     assert photos.limit.remaining(athlete, WARSAW) == 30

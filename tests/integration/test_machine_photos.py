@@ -6,6 +6,7 @@ after `machine_photo_daily_limit` in one local day a 429 before the body is read
 runs. Nothing is written to disk or to the database on the way."""
 
 import builtins
+import logging
 import os
 import tempfile
 from collections.abc import AsyncIterator, Callable, Iterator
@@ -21,6 +22,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import event
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette import formparsers
+from starlette.types import Message
 
 from ai_trainer.adapters.conversation_repository import SqlAlchemyConversationRepository
 from ai_trainer.adapters.db import build_engine
@@ -28,10 +30,12 @@ from ai_trainer.adapters.onboarding_repository import SqlAlchemyOnboardingReposi
 from ai_trainer.adapters.pillow_photos import PillowPhotoReencoder
 from ai_trainer.adapters.sessions_repository import SqlAlchemySessionsRepository
 from ai_trainer.adapters.users_repository import SqlAlchemyUsersRepository
+from ai_trainer.application.chat import MAX_MESSAGE_LENGTH
 from ai_trainer.application.csrf import generate_csrf_token
 from ai_trainer.application.machine_photos import MachinePhotoDailyLimit, MachinePhotos
 from ai_trainer.application.ports.llm_gateway import ImageInput
 from ai_trainer.domain.chat import Conversation
+from ai_trainer.domain.machine_photos import UnsupportedPhotoError
 from ai_trainer.domain.sessions import NewSession
 from ai_trainer.domain.users import NewUser, User, UserStatus
 from ai_trainer.settings import Settings
@@ -61,13 +65,16 @@ def _photo(name: str, content_type: str = "image/jpeg") -> dict[str, tuple[str, 
 
 @dataclass
 class SpyReencoder:
-    """The real Pillow re-encode, counting its calls."""
+    """The real Pillow re-encode, counting its calls; `refuse_with` raises that error instead."""
 
     calls: list[int] = field(default_factory=list)
+    refuse_with: type[Exception] | None = None
 
-    def reencode(self, data: bytes) -> ImageInput:
+    async def reencode(self, data: bytes) -> ImageInput:
         self.calls.append(len(data))
-        return PillowPhotoReencoder().reencode(data)
+        if self.refuse_with is not None:
+            raise self.refuse_with
+        return await PillowPhotoReencoder().reencode(data)
 
 
 @dataclass
@@ -318,6 +325,89 @@ def test_missing_photo_part_is_422(send: dict[str, Any]) -> None:
     response = app.client.post(f"/c/{app.conversation_id}/photos", **send)
 
     assert response.status_code == 422
+    assert app.reencoder.calls == []
+
+
+def test_a_refusal_subclass_gets_its_parents_status() -> None:
+    class HeifPhotoError(UnsupportedPhotoError):
+        pass
+
+    app = _app(sports=["gym"])
+    app.reencoder.refuse_with = HeifPhotoError
+
+    response = app.client.post(f"/c/{app.conversation_id}/photos", files=_photo("photo.png"))
+
+    assert response.status_code == 415
+
+
+def test_a_message_over_the_chat_limit_is_422() -> None:
+    app = _app(sports=["gym"])
+    url = f"/c/{app.conversation_id}/photos"
+
+    # The limit counts characters, as a chat message does: 4000 two-byte letters fit.
+    at_limit = app.client.post(
+        url, files=_photo("photo.png"), data={"message": "ż" * MAX_MESSAGE_LENGTH}
+    )
+    over = app.client.post(
+        url, files=_photo("photo.png"), data={"message": "a" * (MAX_MESSAGE_LENGTH + 1)}
+    )
+    # Past four bytes a character it can't fit, and is refused before it is all read.
+    far_over = app.client.post(
+        url, files=_photo("photo.png"), data={"message": "a" * (4 * MAX_MESSAGE_LENGTH + 1)}
+    )
+
+    assert at_limit.status_code == 204
+    assert over.status_code == 422
+    assert far_over.status_code == 422
+    assert len(app.reencoder.calls) == 1
+
+
+async def test_a_client_that_disconnects_mid_upload_ends_quietly(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    app = _app(sports=["gym"])
+    path = f"/c/{app.conversation_id}/photos"
+    first = {
+        "type": "http.request",
+        "body": b'--x\r\nContent-Disposition: form-data; name="photo"\r\n\r\nabc',
+        "more_body": True,
+    }
+    received: list[Message] = []
+
+    async def receive() -> Message:
+        message = first if not received else {"type": "http.disconnect"}
+        received.append(message)
+        return message
+
+    sent: list[Message] = []
+
+    async def send(message: Message) -> None:
+        sent.append(message)
+
+    scope = {
+        "type": "http",
+        "asgi": {"version": "3.0"},
+        "http_version": "1.1",
+        "method": "POST",
+        "scheme": "http",
+        "path": path,
+        "raw_path": path.encode(),
+        "root_path": "",
+        "query_string": b"",
+        "headers": [
+            (b"host", b"testserver"),
+            (b"content-type", b"multipart/form-data; boundary=x"),
+        ],
+        "client": ("testclient", 50000),
+        "server": ("testserver", 80),
+    }
+
+    with caplog.at_level(logging.WARNING):
+        await app.client.app(scope, receive, send)
+
+    start = next(m for m in sent if m["type"] == "http.response.start")
+    assert start["status"] == 400
+    assert [r for r in caplog.records if r.levelno >= logging.ERROR] == []
     assert app.reencoder.calls == []
 
 
