@@ -270,6 +270,37 @@ def test_confident_pick_reads_the_picked_options_probability_by_name() -> None:
     assert confident_pick(output, distribution, threshold=0.5, reading=_KIND_ONLY) is None
 
 
+class _Unchecked(BaseModel):
+    machine: str
+
+
+class UncheckedDecisions:
+    """A gateway that hands back an output the set's type never checked (code review, #679)."""
+
+    async def decide[OutputT: BaseModel](
+        self,
+        *,
+        user_id: UUID,
+        decision_id: str,
+        decision_version: int,
+        output_type: type[OutputT],
+        state: str,
+    ) -> DecisionResult[OutputT]:
+        return DecisionResult(
+            output=_Unchecked(machine="machine_9"),  # type: ignore[arg-type]  # an unchecked output
+            outcome=LlmCallOutcome.SUCCESS,
+            probabilities={"machine": {"machine_9": 0.99}},
+        )
+
+
+async def test_an_option_no_candidate_has_asks_instead_of_raising() -> None:
+    picked = await JevMachinePicker(UncheckedDecisions(), threshold=_THRESHOLD).pick(
+        uuid4(), _TECHNOGYM, _CANDIDATES
+    )
+
+    assert picked == _ASK
+
+
 def test_an_option_past_the_list_is_no_option() -> None:
     """Only the offered keys and "new" are options, so a key past the list can't come back."""
     output_type = machine_pick_set(_CANDIDATES).output_type

@@ -135,8 +135,10 @@ class JevMachinePicker:
         )
         if option == NEW_MACHINE:
             return MachinePick(outcome=MachinePickOutcome.NEW)
-        if option is None:
-            return _ASK
-        # The output type offers only these keys and "new", so the option is one of them.
+        # The output type offers only these keys and "new"; an option outside them still asks,
+        # so `pick` never raises.
         by_key = {option_key(index): c for index, c in enumerate(candidates)}
-        return MachinePick(outcome=MachinePickOutcome.MACHINE, machine=by_key[option])
+        machine = by_key.get(option) if option is not None else None
+        if machine is None:
+            return _ASK
+        return MachinePick(outcome=MachinePickOutcome.MACHINE, machine=machine)
