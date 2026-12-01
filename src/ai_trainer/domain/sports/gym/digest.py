@@ -47,6 +47,18 @@ def _distance(metres: float) -> str:
     return f"{_number(metres / 1000)} km" if metres >= 1000 else f"{_number(metres)} m"
 
 
+def _settings(last: LoggedSet) -> list[str]:
+    """The machine settings the athlete stated, as stated (ADR-0032 invariant 6)."""
+    settings: list[str] = []
+    if last.incline_pct is not None:
+        settings.append(f"incline {_number(last.incline_pct)}%")
+    if last.machine_level is not None:
+        settings.append(f"level {last.machine_level}")
+    if last.watts is not None:
+        settings.append(f"{last.watts} W")
+    return settings
+
+
 def _values(last: LoggedSet, implements: int | None) -> str:
     load = _load(last, implements)
     reps = None if last.reps is None else f"{last.reps} {'rep' if last.reps == 1 else 'reps'}"
@@ -56,14 +68,16 @@ def _values(last: LoggedSet, implements: int | None) -> str:
     if last.duration_s is not None:
         time = clock_text(last.duration_s)
         parts.append(f"in {time}" if any(parts) else time)
-    return " ".join(part for part in parts if part)
+    measured = " ".join(part for part in parts if part)
+    return ", ".join(text for text in (measured, *_settings(last)) if text)
 
 
 def last_set_line(
     name_as_typed: str, *, per_side: bool, implements: int | None, last: LoggedSet | None
 ) -> str:
-    """The entry's line: its last set's load or band, reps, distance and time as it holds them,
-    "each side" when the entry is per side, and "no numbers logged" when the set holds none."""
+    """The entry's line: its last set's load or band, reps, distance, time and machine settings
+    as it holds them, "each side" when the entry is per side, and "no numbers logged" when the
+    set holds none."""
     values = "" if last is None else _values(last, implements)
     if not values:
         return f"{name_as_typed}: last set: no numbers logged"

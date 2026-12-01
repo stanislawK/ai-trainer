@@ -1447,6 +1447,25 @@ async def test_digests_list_each_entry_with_its_last_set(
     }
 
 
+async def test_digests_show_a_machine_set_by_its_settings(
+    db_session_factory: Callable[[], AsyncSession],
+) -> None:
+    """A set holding only a level and watts is not "no numbers logged" (#665 code review)."""
+    athlete = await _athlete(db_session_factory, "gym-digest-machine")
+    bike = {
+        "name_as_typed": "bike",
+        "measure": "time",
+        "sets": [{"watts": 150, "machine_level": 6, "incline_pct": -2.5}],
+    }
+    logged = await _logged(
+        athlete, "bike level 6 150 W", _draft({"sport": "gym", "activities": [bike]})
+    )
+
+    found = await _digests(db_session_factory, athlete.user_id, logged.session_id)
+
+    assert found[_id(logged.session_id)][0] == ("bike: last set incline -2.5%, level 6, 150 W",)
+
+
 async def test_digests_keep_typed_names_apart(
     db_session_factory: Callable[[], AsyncSession],
 ) -> None:

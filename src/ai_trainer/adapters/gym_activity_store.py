@@ -37,6 +37,9 @@ _LAST_SET_FIELDS = (
     "duration_s",
     "distance_m",
     "band_label",
+    "incline_pct",
+    "machine_level",
+    "watts",
 )
 
 
