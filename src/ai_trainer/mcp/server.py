@@ -71,10 +71,11 @@ def build_mcp_server(
         session's ID, sport, day, duration in minutes, RPE, feeling and notes; a field the
         athlete didn't log is left out. Each gym session also lists `exercises`, up to 8 lines
         of "name as typed: last set …" in the order done, with `exercises_truncated` true when
-        it has more. Use it to look back at what the athlete trained, for example before
-        judging load or answering "what did I do last week"; don't use it for drafts that are
-        not confirmed yet, or for an exercise's sets, loads and progress, which `find_exercise`
-        and then `exercise_history` read. `sport` is a sport ID such as `climbing`, `gym` or
+        it has more; a line is an overview of that day only, with no pace and no best. Use it
+        to look back at what the athlete trained, for example before judging load or answering
+        "what did I do last week"; don't use it for drafts that are not confirmed yet, or to
+        answer how an exercise is going: its sets, progress, pace and best come only from
+        `find_exercise` and then `exercise_history`, even when a line here names it. `sport` is a sport ID such as `climbing`, `gym` or
         `cycling` and leaves other sports out; `since` and `until` are ISO days (YYYY-MM-DD),
         both included; `limit` is how many sessions to return, 1 to 50, default 10. When more
         sessions match than `limit`, `truncated` is true: narrow the days or raise the limit.
