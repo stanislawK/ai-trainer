@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ai_trainer.adapters.activity_stores import ActivityStore
 from ai_trainer.adapters.orm import TrainingSessionOrm, TrainingSessionSourceOrm
+from ai_trainer.application.ports.activities import ExerciseDigest
 from ai_trainer.domain.training import SessionSpan, SessionSummary
 
 _LAST_LOGGED_AT = func.max(TrainingSessionSourceOrm.logged_at)
@@ -98,6 +99,20 @@ class SqlAlchemyTrainingSessionRepository:
                 .limit(limit)
             )
             return await self._stores(sport_id).recent(session, user_id, list(session_ids.all()))
+
+    async def digests(
+        self, user_id: UUID, sessions: Sequence[SessionSummary]
+    ) -> Mapping[UUID, ExerciseDigest]:
+        """Implements `SessionDigestPort`: each sport's sessions go to that sport's store, which
+        reads only the user's own rows (ADR-0032, ticket #665)."""
+        by_sport: dict[str, list[UUID]] = {}
+        for listed in sessions:
+            by_sport.setdefault(listed.sport_id, []).append(listed.id)
+        found: dict[UUID, ExerciseDigest] = {}
+        async with self._session_factory() as session:
+            for sport_id, session_ids in by_sport.items():
+                found |= await self._stores(sport_id).digests(session, user_id, session_ids)
+        return found
 
     async def list_sessions(
         self,

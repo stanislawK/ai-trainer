@@ -5,6 +5,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, JsonValue
 
 from ai_trainer.domain.clarification import Clarification
+from ai_trainer.domain.training import SessionSummary
 
 
 class LoggedActivities(BaseModel):
@@ -29,6 +30,17 @@ class EditedActivities(BaseModel):
     session_id: UUID
     session_payload: Mapping[str, JsonValue]
     payload: Mapping[str, JsonValue]
+
+
+class ExerciseDigest(BaseModel):
+    """A session's exercises as a history read lists them (ticket #665): one line per entry,
+    built in code by the sport's store, and `truncated` when the session has more entries than
+    lines."""
+
+    model_config = ConfigDict(frozen=True)
+
+    lines: tuple[str, ...]
+    truncated: bool
 
 
 class ActivityStorePort[Tx](Protocol):
@@ -67,4 +79,22 @@ class ActivityStorePort[Tx](Protocol):
     ) -> list[Mapping[str, JsonValue]]:
         """What the sport's `ExtractionSpec.recent` reads, one mapping per session in the order
         of `session_ids`; nothing of another user's session is read."""
+        ...
+
+    async def digests(
+        self, tx: Tx, user_id: UUID, session_ids: Sequence[UUID]
+    ) -> Mapping[UUID, ExerciseDigest]:
+        """One digest per session among `session_ids` that has exercises in this sport's own
+        tables; another session, another user's included, is absent (ticket #665)."""
+        ...
+
+
+class SessionDigestPort(Protocol):
+    """Each listed session's exercise digest, read through its sport's store (ADR-0032, ticket
+    #665), scoped to one `user_id` from the authenticated session."""
+
+    async def digests(
+        self, user_id: UUID, sessions: Sequence[SessionSummary]
+    ) -> Mapping[UUID, ExerciseDigest]:
+        """The digest of each of the user's `sessions` that has one; the rest are absent."""
         ...

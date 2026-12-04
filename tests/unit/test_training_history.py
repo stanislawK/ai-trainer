@@ -2,7 +2,7 @@
 the query, reads the user's sessions through the port and reports a domain failure as a
 value, never a raise."""
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
 from uuid import UUID, uuid4
@@ -10,9 +10,11 @@ from uuid import UUID, uuid4
 import pytest
 from pydantic import ValidationError
 
+from ai_trainer.application.ports.activities import ExerciseDigest
 from ai_trainer.application.training_history import (
     ExerciseHistoryPage,
     ExerciseTrainingHistory,
+    SessionOverview,
     SessionPage,
     SessionQuery,
     SessionQueryFailed,
@@ -80,9 +82,29 @@ class _FakeHistory:
         ][:limit]
 
 
-def _history(rows: dict[UUID, list[SessionSummary]]) -> tuple[TrainingHistory, _FakeHistory]:
+class _FakeDigests:
+    """Implements `SessionDigestPort` over fixed digests, recording what it was asked for."""
+
+    def __init__(self, found: Mapping[UUID, ExerciseDigest] | None = None) -> None:
+        self._found = found or {}
+        self.calls: list[tuple[UUID, list[UUID]]] = []
+
+    async def digests(
+        self, user_id: UUID, sessions: Sequence[SessionSummary]
+    ) -> Mapping[UUID, ExerciseDigest]:
+        self.calls.append((user_id, [listed.id for listed in sessions]))
+        return {s.id: self._found[s.id] for s in sessions if s.id in self._found}
+
+
+def _history(
+    rows: dict[UUID, list[SessionSummary]], digests: _FakeDigests | None = None
+) -> tuple[TrainingHistory, _FakeHistory]:
     fake = _FakeHistory(rows)
-    return TrainingHistory(fake, default_sport_registry()), fake
+    return TrainingHistory(fake, default_sport_registry(), digests or _FakeDigests()), fake
+
+
+def _overview(summary: SessionSummary) -> SessionOverview:
+    return SessionOverview(**summary.model_dump())
 
 
 async def test_sessions_come_back_newest_day_first() -> None:
@@ -91,7 +113,64 @@ async def test_sessions_come_back_newest_day_first() -> None:
 
     outcome = await history.query(_USER, SessionQuery())
 
-    assert outcome == SessionPage(sessions=[newer, older], truncated=False)
+    assert outcome == SessionPage(sessions=[_overview(newer), _overview(older)], truncated=False)
+
+
+# --- #665: each session's exercises --------------------------------------------------------
+
+
+async def test_session_without_digest_dumps_no_exercises() -> None:
+    climb = _summary(date(2026, 10, 3))
+    history, _ = _history({_USER: [climb]})
+
+    outcome = await history.query(_USER, SessionQuery())
+
+    assert isinstance(outcome, SessionPage)
+    (dumped,) = outcome.model_dump(mode="json")["sessions"]
+    assert "exercises" not in dumped
+    assert "exercises_truncated" not in dumped
+    assert "feeling" not in dumped  # a null field is left out, as on the other results
+
+
+async def test_a_session_lists_its_digest_and_says_when_it_was_cut() -> None:
+    cut, whole = _summary(date(2026, 10, 3), "gym"), _summary(date(2026, 10, 2), "gym")
+    digests = _FakeDigests(
+        {
+            cut.id: ExerciseDigest(
+                lines=("Bench press: last set 80 kg \N{MULTIPLICATION SIGN} 5",), truncated=True
+            ),
+            whole.id: ExerciseDigest(lines=("Row: last set 8 reps",), truncated=False),
+        }
+    )
+    history, _ = _history({_USER: [cut, whole]}, digests)
+
+    outcome = await history.query(_USER, SessionQuery())
+
+    assert isinstance(outcome, SessionPage)
+    first, second = outcome.model_dump(mode="json")["sessions"]
+    assert first["exercises"] == ["Bench press: last set 80 kg \N{MULTIPLICATION SIGN} 5"]
+    assert first["exercises_truncated"] is True
+    assert second["exercises"] == ["Row: last set 8 reps"]
+    assert "exercises_truncated" not in second
+
+
+async def test_digests_are_read_for_the_user_and_the_returned_page_only() -> None:
+    rows = [_summary(date(2026, 10, day), "gym") for day in range(1, 4)]
+    digests = _FakeDigests()
+    history, _ = _history({_USER: rows}, digests)
+
+    await history.query(_USER, SessionQuery(limit=2))
+
+    assert digests.calls == [(_USER, [rows[2].id, rows[1].id])]
+
+
+async def test_no_session_reads_no_digest() -> None:
+    digests = _FakeDigests()
+    history, _ = _history({_USER: []}, digests)
+
+    await history.query(_USER, SessionQuery())
+
+    assert digests.calls == []
 
 
 async def test_a_page_past_the_limit_says_it_was_cut() -> None:

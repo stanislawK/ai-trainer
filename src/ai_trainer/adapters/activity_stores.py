@@ -13,6 +13,7 @@ from ai_trainer.adapters.orm import TrainingSessionOrm
 from ai_trainer.application.ports.activities import (
     ActivityStorePort,
     EditedActivities,
+    ExerciseDigest,
     LoggedActivities,
 )
 from ai_trainer.domain.clarification import Clarification
@@ -56,6 +57,12 @@ class PayloadActivityStore:
         self, tx: AsyncSession, user_id: UUID, log: LoggedActivities
     ) -> Clarification | None:
         return None
+
+    async def digests(
+        self, tx: AsyncSession, user_id: UUID, session_ids: Sequence[UUID]
+    ) -> Mapping[UUID, ExerciseDigest]:
+        """A payload sport has no tables of its own to list exercises from (ticket #665)."""
+        return {}
 
     async def recent(
         self, tx: AsyncSession, user_id: UUID, session_ids: Sequence[UUID]

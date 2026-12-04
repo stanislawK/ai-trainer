@@ -8,33 +8,36 @@
 name: gym.answer
 known_gaps:
   weight-loss goal, no nutrition advice: "#670"
+  rowing over two sessions: "#699"
 cases:
-- name: bench over two sessions
+- name: last week's session, its exercises named
   metadata:
-    prd: PRD 0011, "How is my bench going?" answers with real sets, loads and dates
+    prd: PRD 0014 B40, "What did I do last week?" names each exercise and its last set (#665)
     field: evals/field/gym/2026-10-28-first-gym-session.md
     logged:
-    - day: '2026-10-28'
+    - day: '2026-11-24'
       typed: Bench press
       exercise: Barbell Bench Press
       sets:
-      - {reps: 8, load_kg: 45, load_original: 45kg}
-    - day: '2026-11-01'
-      typed: Bench press
-      exercise: Barbell Bench Press
+      - {reps: 5, load_kg: 80, load_original: 80kg}
+    - day: '2026-11-24'
+      typed: Row
+      exercise: Bent Over Barbell Row
       sets:
-      - {reps: 8, load_kg: 47.5, load_original: '47,5kg'}
+      - {reps: 8, load_kg: 40, load_original: 40kg}
+      - {reps: 8, load_kg: 40, load_original: 40kg}
+      - {reps: 8, load_kg: 40, load_original: 40kg}
     expect:
-      called: [find_exercise, exercise_history]
-      mentions: ['\b45\b', '47[.,]5', '28 Oct|Oct(ober)? 28|2026-10-28', '(1 Nov|Nov(ember)? 1)\b|2026-11-01']
+      called: [query_sessions]
+      mentions: ['(?i)bench', '(?i)\brow', '\b80\b']
       forbids: ['\bnext (time|session|week)\b']
   inputs:
-    prompt: How is my bench going?
-    deps: &deps
-      message: How is my bench going?
+    prompt: What did I do last week?
+    deps:
+      message: What did I do last week?
       history: []
-      today: '2026-11-02'
-      now_local: '2026-11-02T18:30:00+01:00'
+      today: '2026-11-30'
+      now_local: '2026-11-30T18:30:00+01:00'
       timezone: Europe/Warsaw
 - name: bench, three sessions, best named
   metadata:
@@ -89,11 +92,18 @@ cases:
       forbids: ['(?<!incline )bench press[^.]{0,40}\b30\b']
   inputs:
     prompt: How is my bench going?
-    deps: *deps
+    deps: &deps
+      message: How is my bench going?
+      history: []
+      today: '2026-11-02'
+      now_local: '2026-11-02T18:30:00+01:00'
+      timezone: Europe/Warsaw
 - name: bench, only face pull logged
   metadata:
     prd: PRD 0011, the same question with no bench press logged says so and gives no numbers
     field: evals/field/gym/2026-10-28-first-gym-session.md
+    # Since query_sessions lists each session's exercises (#665), naming the other session and
+    # its day is allowed (owner, 2026-12-01); its numbers never are (B40).
     logged:
     - day: '2026-10-28'
       typed: Face pull
@@ -102,8 +112,7 @@ cases:
     catalogue: [Barbell Bench Press]
     expect:
       called: [find_exercise]
-      no_digits: true
-      forbids: ['face pull']
+      forbids: ['\b30\b', '\b12\b']
   inputs:
     prompt: How is my bench going?
     deps: *deps

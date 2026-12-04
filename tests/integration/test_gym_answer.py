@@ -151,11 +151,9 @@ async def _ask(
     reads each `logged` row `find_exercise` returned, then says `say`."""
     exercises = SqlAlchemyExerciseRepository(world.factory)
     logged = history or SqlAlchemyExerciseHistory(world.factory)
+    sessions = SqlAlchemyTrainingSessionRepository(world.factory, stores=STORES)
     server = build_mcp_server(
-        TrainingHistory(
-            SqlAlchemyTrainingSessionRepository(world.factory, stores=STORES),
-            default_sport_registry(),
-        ),
+        TrainingHistory(sessions, default_sport_registry(), sessions),
         ExerciseFinder(exercises, _LIMITS, logged),
         ExerciseTrainingHistory(exercises, logged),
         knowledge=KnowledgeSearch(

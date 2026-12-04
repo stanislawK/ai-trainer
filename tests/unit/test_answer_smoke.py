@@ -341,6 +341,38 @@ async def test_query_sessions_lists_the_fixtures_days_within_its_filters(tmp_pat
     assert '"success":false' in seen[3].replace(" ", "")
 
 
+async def test_query_sessions_lists_each_fixture_days_exercises(tmp_path: Path) -> None:
+    # #665: a case's day lists its exercises as the gym store lines them, cut at 8.
+    bench = {
+        **_BENCH,
+        "sets": [*_BENCH["sets"], {"reps": 5, "load_kg": 80, "load_original": "80kg"}],
+    }
+    row = {"day": "2026-10-28", "typed": "Row", "measure": "reps", "sets": [{"reps": 8}] * 3}
+    plank = {"day": "2026-10-28", "typed": "Plank", "measure": "time", "sets": []}
+    many = [{"day": "2026-10-20", "typed": f"Lift {n}", "sets": [{"reps": 5}]} for n in range(9)]
+    root = _set_with(tmp_path, _case({"logged": [bench, row, plank, *many], "expect": {}}))
+    seen: list[str] = []
+
+    def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        returns = _returns(messages)
+        if not returns:
+            return ModelResponse(parts=[ToolCallPart("query_sessions", {})])
+        seen.extend(returns)
+        return ModelResponse(parts=[TextPart("Fine.")])
+
+    await _run(root, FunctionModel(respond))
+
+    latest, earlier = json.loads(seen[0])["data"]["sessions"]
+    assert latest["exercises"] == [
+        "Bench press: last set 80 kg \N{MULTIPLICATION SIGN} 5",
+        "Row: last set 8 reps",
+        "Plank: last set: no numbers logged",
+    ]
+    assert "exercises_truncated" not in latest
+    assert earlier["exercises"] == [f"Lift {n}: last set 5 reps" for n in range(8)]
+    assert earlier["exercises_truncated"] is True
+
+
 async def test_an_id_the_fixture_does_not_know_reads_as_not_found(tmp_path: Path) -> None:
     root = _set_with(tmp_path, _case({"logged": [_BENCH], "expect": {}}))
     seen: list[str] = []
