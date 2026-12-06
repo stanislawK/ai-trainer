@@ -444,7 +444,18 @@ def test_the_committed_set_reads_and_every_case_names_its_source() -> None:
     ]
     assert len(cases) == len(raw["cases"])
     assert 5 <= len(raw["cases"]) - len(new_scope) <= 10
-    assert 1 <= len(new_scope) <= 8  # #664 added B44's two, #667 one for B42's best set
+    # #664 added B44's two, #667 one for B42's best set, #670 one for B46's nutrition-only passage
+    assert 1 <= len(new_scope) <= 9
+    # #670: the mixed-passage case waits on #701's code-level guard, and a nutrition-only
+    # passage is graded as no source.
+    assert raw["known_gaps"] == {
+        "rowing over two sessions": "#699",
+        "weight-loss goal, no nutrition advice": "#701",
+    }
+    nutrition_only = next(
+        c for c in raw["cases"] if c["name"] == "weight-loss goal, only a nutrition passage"
+    )
+    assert nutrition_only["metadata"]["expect"]["cites"] == []
     for case in raw["cases"]:
         assert {"field", "prd", "safety"} & set(case["metadata"]), case["name"]
 

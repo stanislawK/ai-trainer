@@ -38,7 +38,7 @@ def _shared_prefix(first: str, second: str) -> str:
 
 def _render(deps: AnswerDeps) -> str:
     registry = build_prompt_registry(_PROMPTS_ROOT, default_sport_registry())
-    return registry.render_instructions("gym.answer", 4, deps)
+    return registry.render_instructions("gym.answer", 5, deps)
 
 
 def test_answer_deps_carry_the_sports_goals_with_kind() -> None:
