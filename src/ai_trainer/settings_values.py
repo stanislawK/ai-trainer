@@ -98,14 +98,17 @@ DEFAULT_ONBOARDING_MODEL = "z-ai/glm-5.3-flash"
 DEFAULT_ONBOARDING_PROVIDER = ProviderPreferences(sort="latency", quantizations=["fp8", "nvfp4"])
 DEFAULT_ONBOARDING_REASONING_EFFORT: ReasoningEffort = "low"
 
-# The starting point for `<sport>.answer` (#421), confirmed by its smoke set: what the other
-# templates run on, at `low` effort so a tool loop stays quick. Pinned at #629 to one fp8 upstream:
-# latency-sorted fp8/nvfp4 routing made `gym.answer` v3's smoke set swing between runs (a case
-# failed 4 of 7), and pinned it passed. BaseTen's fp8 endpoint: p50 386 ms, 100% uptime over a
-# day, tools and tool choice (`list-model-endpoints`, 2026-11-24). `only` leaves no other upstream
-# to fall back to, as `simple_howto`'s pin does; `ANSWER_PROVIDER_PREFERENCES` overrides it.
+# The starting point for `<sport>.answer` (#421), confirmed by its smoke set. #629 pinned it to
+# BaseTen's fp8 endpoint, after latency-sorted fp8/nvfp4 routing made `gym.answer` v3's smoke set
+# swing between runs. #670 keeps fp8 only but drops the pin: BaseTen's shared pool answered 429
+# on 10-16 of 19 smoke cases (2026-12-01, 2026-12-04), and `only` left nothing to fall back to.
+# Latency-sorted, BaseTen still leads (p50 427 ms; parasail/fp8 535 ms, near-ai/fp8 793 ms,
+# `list-model-endpoints`, 2026-12-01). Effort stays `low`: `high` (glm-5.3-flash offers low,
+# high and max, `get-model`, 2026-12-01) passed the mixed nutrition passage more often but
+# repeated a reply's opening twice and was no steadier over the whole set (#670; that case
+# waits on #701). `ANSWER_PROVIDER_PREFERENCES` and `ANSWER_REASONING_EFFORT` override them.
 DEFAULT_ANSWER_MODEL = "z-ai/glm-5.3-flash"
-DEFAULT_ANSWER_PROVIDER = ProviderPreferences(only=["baseten/fp8"])
+DEFAULT_ANSWER_PROVIDER = ProviderPreferences(quantizations=["fp8"], sort="latency")
 DEFAULT_ANSWER_REASONING_EFFORT: ReasoningEffort = "low"
 
 # `media.picture_brief` (ADR-0031, #532): what the other read templates run on; its smoke set
