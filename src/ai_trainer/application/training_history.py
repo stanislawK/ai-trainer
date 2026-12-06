@@ -167,7 +167,12 @@ class HistoryEntry(_WithoutNulls, ExerciseEntry):
     tool takes. The ID stays on the model for the progress chart's own reads (#517)."""
 
     session_id: UUID = Field(exclude=True)
+    machine_id: UUID | None = Field(default=None, exclude=True)
+    machine_label: str | None = Field(default=None, exclude=True)
     sets: tuple[HistorySet, ...]
+    machine: str | None = None
+    """The athlete's label for the machine they used (B50, ADR-0037), from `machine_label`; left
+    out when none was recorded. The machine's ID stays off the tool result."""
     best: str | None = None
     """The entry's best set by its measure, `best_of`'s own text ("5 @ 80 kg", "2:00" a pace);
     worked out in code, never stored, and left out when no set has a value (PRD 0013 B42)."""
@@ -185,6 +190,7 @@ def _shown(entry: ExerciseEntry, exercise: ExerciseRef | None) -> tuple[HistoryE
             HistorySet(**logged.model_dump(), pace=_pace_text(logged, split))
             for logged in entry.sets
         ),
+        machine=entry.machine_label,
         best=best.text if best else None,
     )
     return shown, best.value if best else None

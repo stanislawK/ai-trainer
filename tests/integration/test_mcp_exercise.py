@@ -27,7 +27,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ai_trainer.adapters.exercise_history import SqlAlchemyExerciseHistory
 from ai_trainer.adapters.exercise_repository import SqlAlchemyExerciseRepository
-from ai_trainer.adapters.orm import ExerciseOrm, ExerciseTextOrm, GymExerciseEntryOrm, GymSetOrm
+from ai_trainer.adapters.orm import (
+    AthleteMachineOrm,
+    ExerciseOrm,
+    ExerciseTextOrm,
+    GymExerciseEntryOrm,
+    GymSetOrm,
+)
 from ai_trainer.adapters.training_session_repository import SqlAlchemyTrainingSessionRepository
 from ai_trainer.application.exercise_candidates import SearchedExerciseNames
 from ai_trainer.application.exercise_catalogue import import_catalogue
@@ -82,6 +88,7 @@ class _World:
     alices_custom: UUID
     bobs_custom: UUID
     server_with: Callable[[ExerciseHistoryPort | None], Any]
+    factory: SessionFactory
 
 
 async def _entry(
@@ -160,7 +167,9 @@ async def world(db_session_factory: SessionFactory) -> _World:
             ExerciseTrainingHistory(exercises, logged),
         )
 
-    return _World(alice, bob, bench, alices_custom.id, bobs_custom.id, server_with)
+    return _World(
+        alice, bob, bench, alices_custom.id, bobs_custom.id, server_with, db_session_factory
+    )
 
 
 def _meta(user_id: UUID) -> dict[str, Any]:
@@ -350,6 +359,68 @@ async def test_exercise_history_result_holds_no_null(world: _World) -> None:
     page = history["data"]
     assert "session_id" not in json.dumps(page)
     assert None not in _values(page)
+
+
+async def _machine(factory: SessionFactory, user_id: UUID, label: str) -> UUID:
+    machine_id = uuid4()
+    async with factory() as db:
+        db.add(AthleteMachineOrm(id=machine_id, user_id=user_id, label=label, kind="leg press"))
+        await db.commit()
+    return machine_id
+
+
+async def _link_one_entry(
+    factory: SessionFactory, user_id: UUID, exercise_id: UUID, machine_id: UUID
+) -> None:
+    """Link one of the athlete's entries of an exercise, so a history mixes linked and unlinked."""
+    async with factory() as db:
+        entry = (
+            await db.scalars(
+                select(GymExerciseEntryOrm)
+                .where(
+                    GymExerciseEntryOrm.user_id == user_id,
+                    GymExerciseEntryOrm.exercise_id == exercise_id,
+                )
+                .order_by(GymExerciseEntryOrm.id)
+                .limit(1)
+            )
+        ).one()
+        entry.athlete_machine_id = machine_id
+        await db.commit()
+
+
+async def test_exercise_history_returns_the_machine_label(world: _World) -> None:
+    machine = await _machine(world.factory, world.alice, "Technogym leg press")
+    await _link_one_entry(world.factory, world.alice, world.bench, machine)
+
+    history = await _call(world, world.alice, "exercise_history", {"exercise_id": str(world.bench)})
+
+    entries = history["data"]["entries"]
+    assert len(entries) > 1
+    assert [e["machine"] for e in entries if "machine" in e] == ["Technogym leg press"]
+    # The other entries stay without a machine key.
+    assert sum("machine" not in e for e in entries) == len(entries) - 1
+    assert None not in _values(history["data"])
+
+
+async def test_exercise_history_entry_without_a_machine_has_no_machine_key(
+    world: _World,
+) -> None:
+    history = await _call(world, world.alice, "exercise_history", {"exercise_id": str(world.bench)})
+
+    assert all("machine" not in entry for entry in history["data"]["entries"])
+
+
+async def test_exercise_history_never_returns_another_athletes_machine(world: _World) -> None:
+    bobs = await _machine(world.factory, world.bob, "Technogym leg press")
+    await _link_one_entry(world.factory, world.bob, world.bench, bobs)
+    await _machine(world.factory, world.alice, "Alice's own press")
+
+    alice = await _call(world, world.alice, "exercise_history", {"exercise_id": str(world.bench)})
+    bob = await _call(world, world.bob, "exercise_history", {"exercise_id": str(world.bench)})
+
+    assert "Technogym" not in json.dumps(alice["data"])
+    assert "Technogym leg press" in {e.get("machine") for e in bob["data"]["entries"]}
 
 
 def _values(node: object) -> list[object]:
