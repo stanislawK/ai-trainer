@@ -522,6 +522,23 @@ async def test_no_filter_when_no_entry_has_a_machine(
     assert 'aria-label="Machine"' not in page
 
 
+async def test_a_machine_id_on_an_exercise_with_no_machines_is_404(
+    db_session_factory: Callable[[], AsyncSession],
+) -> None:
+    user = await _user(db_session_factory)
+    other = await _user(db_session_factory)
+    session = await _log(
+        db_session_factory, user, date(2026, 11, 3), "cable fly", [(10, Decimal("25"), "25 kg")]
+    )
+    theirs = await _machine(db_session_factory, other, "Their press")
+
+    response = _client(db_session_factory, user).get(
+        f"/history/{session}/exercises/0?machine={theirs}"
+    )
+
+    assert response.status_code == 404
+
+
 async def test_another_users_machine_id_is_404(
     db_session_factory: Callable[[], AsyncSession],
 ) -> None:

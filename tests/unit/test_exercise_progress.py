@@ -428,6 +428,15 @@ async def test_no_filter_when_no_entry_has_a_machine() -> None:
     assert not view.shows_machine
 
 
+async def test_unknown_machine_is_none_for_an_exercise_with_no_machines() -> None:
+    session = _session(_SQUAT)
+    progress = _progress(session, _History([_load(date(2026, 11, 3), 7.0)]))
+
+    assert await progress.view(_USER, "UTC", session.span.id, 0, machine=str(uuid4())) is None
+    assert await progress.view(_USER, "UTC", session.span.id, 0, machine="nonsense") is None
+    assert await progress.view(_USER, "UTC", session.span.id, 0, machine="all") is not None
+
+
 async def test_unknown_machine_is_none() -> None:
     session = _opened_on(_A)
     progress = _progress(session, _machine_history())

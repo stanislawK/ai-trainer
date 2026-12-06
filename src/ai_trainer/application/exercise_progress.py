@@ -252,7 +252,7 @@ class ExerciseProgress:
         machines = _machines(found.entries)
         unassigned = any(entry.machine_id is None for entry in found.entries)
         selected = _selected(machine, chosen.machine_id, machines, unassigned)
-        if machines and selected is None:
+        if selected is None:
             return None
         shown = _filtered(found.entries, selected if machines else None)
         # A timed distance reads every entry by its pace, so a session logged with only a time
