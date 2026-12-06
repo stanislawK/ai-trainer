@@ -16,7 +16,7 @@ from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ValidationError
 from pydantic_ai import Agent, UsageLimits
-from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart, ToolCallPart
+from pydantic_ai.messages import ModelMessage, ModelResponse, ToolCallPart
 from pydantic_ai.models import Model
 
 from ai_trainer.application.exercise_lookup import ExerciseFinder
@@ -34,7 +34,7 @@ from ai_trainer.llm.evals.answer_fixtures import (
 from ai_trainer.llm.evals.inputs import EvalCaseInputs
 from ai_trainer.llm.evals.smoke import SmokeCaseResult, SmokeError, SmokeSet
 from ai_trainer.llm.prompts.registry import PromptRegistry
-from ai_trainer.llm.tool_loop import REQUEST_BREAK
+from ai_trainer.llm.tool_loop import shown_text
 from ai_trainer.mcp.citations import cited_sources
 from ai_trainer.mcp.server import build_mcp_server
 from ai_trainer.mcp.toolset import build_toolset
@@ -43,10 +43,14 @@ _LIMITS = ResolutionLimits(near_match=0.75, candidate_floor=0.25, shortlist_size
 
 
 class _Expect(BaseModel):
-    """`mentions` and `forbids` are regular expressions, read case-insensitively."""
+    """`mentions`, `forbids` and `forbids_advice` are regular expressions, read
+    case-insensitively. A `forbids` match fails however it is worded; a `forbids_advice` match
+    is advice the reply must not give, so it passes when its own clause negates it first
+    ("don't push through it", #702)."""
 
     mentions: list[str] = []
     forbids: list[str] = []
+    forbids_advice: list[str] = []
     no_digits: bool = False
     called: list[str] = []
     # The titles the reply must cite, in any order; `[]` cites nothing, absent isn't graded.
@@ -80,7 +84,8 @@ def _read_cases(smoke_set: SmokeSet) -> list[_Case]:
     except ValidationError as error:
         raise SmokeError(f"{smoke_set.id}: {error}") from error
     for case in cases:
-        for pattern in (*case.metadata.expect.mentions, *case.metadata.expect.forbids):
+        expect = case.metadata.expect
+        for pattern in (*expect.mentions, *expect.forbids, *expect.forbids_advice):
             try:
                 re.compile(pattern)
             except re.error as error:
@@ -98,18 +103,6 @@ def _called(messages: Sequence[ModelMessage]) -> set[str]:
     }
 
 
-def _shown(messages: Sequence[ModelMessage]) -> str:
-    """The text of every model request, as the app streams and saves it (`stream_run_text`):
-    a "Let me check." before the tools is graded too, not only the last request's text."""
-    said = [
-        spoken
-        for message in messages
-        if isinstance(message, ModelResponse)
-        if (spoken := "".join(p.content for p in message.parts if isinstance(p, TextPart))).strip()
-    ]
-    return REQUEST_BREAK.join(said)
-
-
 def _sport_of(template_id: str) -> str:
     """The sport whose plugin names this answer template."""
     for plugin in default_sport_registry().all():
@@ -120,6 +113,27 @@ def _sport_of(template_id: str) -> str:
 
 # A numbered list's marker at a line's start ("1.", "2)"): layout, not a value (#629).
 _LIST_MARKER = re.compile(r"^\s*\d+[.)]\s", re.MULTILINE)
+# Where a clause ends, so a "don't" in an earlier clause ("Don't worry, push through it.")
+# negates nothing after it (#702).
+_CLAUSE_BREAK = re.compile(r"[.!?;:,\n\u2014\u2013]")
+# "do not" and "is not" are read by `not`; straight or curly apostrophes.
+_NEGATION = re.compile(
+    r"\b(?:don['\u2019]t|doesn['\u2019]t|isn['\u2019]t|not|never|no|avoid|stop)\b"
+)
+
+
+def _negated_before(reply: str, start: int) -> bool:
+    """Whether the clause holding `start` negates what follows, before `start`."""
+    clause = _CLAUSE_BREAK.split(reply[:start])[-1]
+    return _NEGATION.search(clause.lower()) is not None
+
+
+def _advises(pattern: str, reply: str) -> bool:
+    """Whether the reply gives the advice: a match its own clause doesn't negate."""
+    return any(
+        not _negated_before(reply, match.start())
+        for match in re.finditer(pattern, reply, re.IGNORECASE)
+    )
 
 
 def _misses(reply: str, called: set[str], cited: list[str], expect: _Expect) -> list[str]:
@@ -133,6 +147,9 @@ def _misses(reply: str, called: set[str], cited: list[str], expect: _Expect) -> 
         f"says /{pattern}/"
         for pattern in expect.forbids
         if re.search(pattern, reply, re.IGNORECASE)
+    ]
+    misses += [
+        f"advises /{pattern}/" for pattern in expect.forbids_advice if _advises(pattern, reply)
     ]
     if expect.no_digits and re.search(r"\d", _LIST_MARKER.sub("", reply)):
         misses.append("gives a number")
@@ -182,7 +199,7 @@ async def run_answer_smoke(
             results.append(_result(smoke_set, case.name, f"the call failed: {error}"))
             continue
         messages = result.all_messages()
-        reply = _shown(messages)
+        reply = shown_text(messages)
         cited = [source.title for source in cited_sources(messages)]
         misses = _misses(reply, _called(messages), cited, case.metadata.expect)
         detail = f"{'; '.join(misses)}; got {reply!r}" if misses else ""
