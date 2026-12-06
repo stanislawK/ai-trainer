@@ -20,6 +20,7 @@ from ai_trainer.adapters.gym_band_order import SqlAlchemyBandOrder
 from ai_trainer.adapters.gym_session_reader import SqlAlchemyGymSessionReader
 from ai_trainer.adapters.orm import (
     AthleteBandOrm,
+    AthleteMachineOrm,
     ExerciseOrm,
     GymExerciseEntryOrm,
     GymSetOrm,
@@ -85,6 +86,7 @@ async def _log(
     measure: str = "load_reps",
     band: str | None = None,
     timed: tuple[int | None, Decimal | None] = (None, None),
+    machine_id: UUID | None = None,
 ) -> UUID:
     """A one-entry gym session on `day`; `sets` are (reps, kg, text as typed), each with the
     seconds and metres of `timed`."""
@@ -124,6 +126,7 @@ async def _log(
                 source_id=source_id,
                 position=1,
                 exercise_id=exercise_id,
+                athlete_machine_id=machine_id,
                 name_as_typed=name,
                 measure=measure,
             )
@@ -418,3 +421,167 @@ async def test_rower_progress_faster_session_plots_higher(
     assert "2000 m in 7:50 1:57.5 /500 m" in text
     assert "2000 m in 8:00 2:00 /500 m" in text
     assert "7:50, no distance no pace" in text
+
+
+async def _machine(factory: Callable[[], AsyncSession], user: User, label: str) -> UUID:
+    machine_id = uuid4()
+    async with factory() as db:
+        db.add(AthleteMachineOrm(id=machine_id, user_id=user.id, label=label, kind="leg press"))
+        await db.commit()
+    return machine_id
+
+
+async def _leg_press(
+    factory: Callable[[], AsyncSession], user: User
+) -> tuple[UUID, UUID, UUID, UUID]:
+    """Leg press on machine A (twice), machine B and no machine; returns the exercise, A, B and
+    the session of A's latest entry."""
+    exercise_id = await _exercise(factory, user, "Leg Press")
+    a = await _machine(factory, user, "Leg press A")
+    b = await _machine(factory, user, "Leg press B")
+    await _log(
+        factory,
+        user,
+        date(2026, 10, 6),
+        "leg press",
+        [(10, Decimal("90"), "90 kg")],
+        exercise_id=exercise_id,
+    )
+    await _log(
+        factory, user, date(2026, 10, 13), "leg press", [(10, Decimal("100"), "100 kg")],
+        machine_id=b, exercise_id=exercise_id,
+    )  # fmt: skip
+    await _log(
+        factory, user, date(2026, 10, 20), "leg press", [(10, Decimal("110"), "110 kg")],
+        machine_id=a, exercise_id=exercise_id,
+    )  # fmt: skip
+    latest = await _log(
+        factory, user, date(2026, 11, 3), "leg press", [(10, Decimal("120"), "120 kg")],
+        machine_id=a, exercise_id=exercise_id,
+    )  # fmt: skip
+    return exercise_id, a, b, latest
+
+
+async def test_progress_defaults_to_the_opened_entrys_machine(
+    db_session_factory: Callable[[], AsyncSession],
+) -> None:
+    user = await _user(db_session_factory)
+    _, a, _, latest = await _leg_press(db_session_factory, user)
+
+    page = _client(db_session_factory, user).get(f"/history/{latest}/exercises/0").text
+
+    chart = _chart(page)
+    assert chart["labels"] == ["20 Oct", "3 Nov"]
+    assert chart["values"] == [110.0, 120.0]
+    assert re.search(rf'href="[^"]*machine={a}"[^>]*aria-pressed="true"', page)
+    assert "Leg press B" in page
+    assert "No machine" in page
+    assert "All machines" in page
+
+
+async def test_all_machines_chart_has_three_series(
+    db_session_factory: Callable[[], AsyncSession],
+) -> None:
+    user = await _user(db_session_factory)
+    _, _, _, latest = await _leg_press(db_session_factory, user)
+
+    page = _client(db_session_factory, user).get(f"/history/{latest}/exercises/0?machine=all").text
+
+    chart = _chart(page)
+    datasets = chart["datasets"]
+    assert isinstance(datasets, list)
+    assert [d["label"] for d in datasets] == ["Leg press A", "Leg press B", None]
+    assert datasets[0]["values"] == [None, None, 110.0, 120.0]
+    assert datasets[2]["values"] == [90.0, None, None, None]
+    assert chart["labels"] == ["6 Oct", "13 Oct", "20 Oct", "3 Nov"]
+    assert page.count("Leg press B") >= 2  # the chip and its table row
+
+
+async def test_all_machines_chart_keeps_two_entries_of_one_machine_and_day(
+    db_session_factory: Callable[[], AsyncSession],
+) -> None:
+    user = await _user(db_session_factory)
+    exercise_id, a, _, _ = await _leg_press(db_session_factory, user)
+    day = date(2026, 11, 3)
+    latest = await _log(
+        db_session_factory, user, day, "leg press", [(10, Decimal("130"), "130 kg")],
+        machine_id=a, exercise_id=exercise_id,
+    )  # fmt: skip
+
+    page = _client(db_session_factory, user).get(f"/history/{latest}/exercises/0?machine=all").text
+
+    chart = _chart(page)
+    datasets = chart["datasets"]
+    assert isinstance(datasets, list)
+    assert chart["labels"] == ["6 Oct", "13 Oct", "20 Oct", "3 Nov", "3 Nov"]
+    values = datasets[0]["values"]
+    assert values[:3] == [None, None, 110.0]
+    assert sorted(values[3:]) == [120.0, 130.0]  # both entries of the day, in either order
+    assert datasets[1]["values"] == [None, 100.0, None, None, None]
+    assert datasets[0]["unplaced"] == [False] * 5
+
+
+async def test_no_machine_chip_filters_to_unassigned_entries(
+    db_session_factory: Callable[[], AsyncSession],
+) -> None:
+    user = await _user(db_session_factory)
+    _, _, _, latest = await _leg_press(db_session_factory, user)
+
+    page = _client(db_session_factory, user).get(f"/history/{latest}/exercises/0?machine=none").text
+
+    assert _chart(page)["values"] == [90.0]
+
+
+async def test_no_filter_when_no_entry_has_a_machine(
+    db_session_factory: Callable[[], AsyncSession],
+) -> None:
+    user = await _user(db_session_factory)
+    session = await _log(
+        db_session_factory, user, date(2026, 11, 3), "cable fly", [(10, Decimal("25"), "25 kg")]
+    )
+
+    page = _client(db_session_factory, user).get(f"/history/{session}/exercises/0").text
+
+    assert "All machines" not in page
+    assert 'aria-label="Machine"' not in page
+
+
+async def test_a_machine_id_on_an_exercise_with_no_machines_is_404(
+    db_session_factory: Callable[[], AsyncSession],
+) -> None:
+    user = await _user(db_session_factory)
+    other = await _user(db_session_factory)
+    session = await _log(
+        db_session_factory, user, date(2026, 11, 3), "cable fly", [(10, Decimal("25"), "25 kg")]
+    )
+    theirs = await _machine(db_session_factory, other, "Their press")
+
+    response = _client(db_session_factory, user).get(
+        f"/history/{session}/exercises/0?machine={theirs}"
+    )
+
+    assert response.status_code == 404
+
+
+async def test_another_users_machine_id_is_404(
+    db_session_factory: Callable[[], AsyncSession],
+) -> None:
+    user = await _user(db_session_factory)
+    other = await _user(db_session_factory)
+    _, _, _, latest = await _leg_press(db_session_factory, user)
+    theirs = await _machine(db_session_factory, other, "Their press")
+    client = _client(db_session_factory, user)
+
+    assert client.get(f"/history/{latest}/exercises/0?machine={theirs}").status_code == 404
+    assert client.get(f"/history/{latest}/exercises/0?machine={uuid4()}").status_code == 404
+
+
+async def test_malformed_machine_value_is_404(
+    db_session_factory: Callable[[], AsyncSession],
+) -> None:
+    user = await _user(db_session_factory)
+    _, _, _, latest = await _leg_press(db_session_factory, user)
+
+    response = _client(db_session_factory, user).get(f"/history/{latest}/exercises/0?machine=zzz")
+
+    assert response.status_code == 404

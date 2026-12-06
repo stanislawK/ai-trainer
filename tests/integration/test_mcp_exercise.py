@@ -369,13 +369,18 @@ async def _machine(factory: SessionFactory, user_id: UUID, label: str) -> UUID:
     return machine_id
 
 
-async def _link_one_entry(factory: SessionFactory, user_id: UUID, machine_id: UUID) -> None:
-    """Link one of the athlete's entries, so a history can mix linked and unlinked ones."""
+async def _link_one_entry(
+    factory: SessionFactory, user_id: UUID, exercise_id: UUID, machine_id: UUID
+) -> None:
+    """Link one of the athlete's entries of an exercise, so a history mixes linked and unlinked."""
     async with factory() as db:
         entry = (
             await db.scalars(
                 select(GymExerciseEntryOrm)
-                .where(GymExerciseEntryOrm.user_id == user_id)
+                .where(
+                    GymExerciseEntryOrm.user_id == user_id,
+                    GymExerciseEntryOrm.exercise_id == exercise_id,
+                )
                 .order_by(GymExerciseEntryOrm.id)
                 .limit(1)
             )
@@ -386,7 +391,7 @@ async def _link_one_entry(factory: SessionFactory, user_id: UUID, machine_id: UU
 
 async def test_exercise_history_returns_the_machine_label(world: _World) -> None:
     machine = await _machine(world.factory, world.alice, "Technogym leg press")
-    await _link_one_entry(world.factory, world.alice, machine)
+    await _link_one_entry(world.factory, world.alice, world.bench, machine)
 
     history = await _call(world, world.alice, "exercise_history", {"exercise_id": str(world.bench)})
 
@@ -408,7 +413,7 @@ async def test_exercise_history_entry_without_a_machine_has_no_machine_key(
 
 async def test_exercise_history_never_returns_another_athletes_machine(world: _World) -> None:
     bobs = await _machine(world.factory, world.bob, "Technogym leg press")
-    await _link_one_entry(world.factory, world.bob, bobs)
+    await _link_one_entry(world.factory, world.bob, world.bench, bobs)
     await _machine(world.factory, world.alice, "Alice's own press")
 
     alice = await _call(world, world.alice, "exercise_history", {"exercise_id": str(world.bench)})

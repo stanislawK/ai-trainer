@@ -25,11 +25,25 @@
     <span class="text-[14px] lbl-2">{{ about[view.measure.value] }}</span>
   </div>
 
+  {% if view.machines %}
+  {#- Machine filter (Machine Photos mock, progress filter A, ticket #682): an `lg-chip` row of plain links, one machine by default; loads on two machines are never compared (ADR-0037). -#}
+  <nav class="flex flex-wrap gap-2" aria-label="Machine">
+    {%- set base = "/history/" ~ view.session_id ~ "/exercises/" ~ index -%}
+    {%- for option in view.machines %}
+    <a href="{{ base }}?machine={{ option.id }}" class="lg lg-chip {{ 'lg-clear' if view.selected == option.id | string else 'lg-ghost' }}" aria-pressed="{{ 'true' if view.selected == option.id | string else 'false' }}">{{ option.label }}</a>
+    {%- endfor %}
+    {%- if view.has_unassigned %}
+    <a href="{{ base }}?machine=none" class="lg lg-chip {{ 'lg-clear' if view.selected == 'none' else 'lg-ghost' }}" aria-pressed="{{ 'true' if view.selected == 'none' else 'false' }}">No machine</a>
+    {%- endif %}
+    <a href="{{ base }}?machine=all" class="lg lg-chip {{ 'lg-clear' if view.selected == 'all' else 'lg-ghost' }}" aria-pressed="{{ 'true' if view.selected == 'all' else 'false' }}">All machines</a>
+  </nav>
+  {% endif %}
+
   {% if view.rows %}
-  {% if view.points %}
+  {% if view.charted %}
   <figure class="mat-content rounded-box p-4 flex flex-col gap-2" aria-label="{{ 'Heaviest band per session, by your order' if view.measure.value == 'band_reps' else ('Speed per session' if timed else 'Best set per session') }}">
     <div class="relative w-full max-w-[600px] h-[190px]">
-      <canvas id="progress-chart" data-chart="{{ chart | tojson | forceescape }}" role="img" aria-label="Progress over time"{% if timed %} data-unit-note="faster ↑" data-marker="no distance"{% endif %}></canvas>
+      <canvas id="progress-chart" data-chart="{{ chart | tojson | forceescape }}" role="img" aria-label="Progress over time" data-none-label="No machine"{% if timed %} data-unit-note="faster ↑" data-marker="no distance"{% endif %}></canvas>
     </div>
     <figcaption class="text-[13px] lbl-2">
       {% if view.measure.value == "band_reps" %}
@@ -39,6 +53,7 @@
       {% else %}
         The best set of each session, oldest first.
       {% endif %}
+      {% if view.shows_machine %}One line per machine; loads on different machines aren't compared.{% endif %}
       {% if view.truncated %}Older sessions aren't shown.{% endif %}
     </figcaption>
   </figure>
@@ -50,7 +65,7 @@
     </div>
     {% for row in view.rows %}
     <div role="row" class="grid grid-cols-[1fr_auto] gap-x-3 gap-y-0.5 lg:grid-cols-[96px_1fr_150px] lg:gap-x-4 lg:items-baseline py-2.5 border-t border-base-content/10">
-      <span role="cell" class="text-[14px] font-medium tabular-nums">{{ row.day.strftime("%-d %b %Y" if view.spans_years else "%-d %b") }}</span>
+      <span role="cell" class="text-[14px] font-medium tabular-nums">{{ row.day.strftime("%-d %b %Y" if view.spans_years else "%-d %b") }}{% if view.shows_machine %}<span class="block text-[12px] font-normal lbl-2">{{ row.machine_label or "No machine" }}</span>{% endif %}</span>
       <span role="cell" class="text-[14px] tabular-nums lbl-2 col-span-2 row-start-2 lg:col-span-1 lg:row-start-auto">{%- if timed and row.value is none -%}
         {{ done(row.exercise, [view.title], with_pace=false, clock=true) | trim }}, {{ "no distance" if row.exercise.sets | selectattr("duration_s") | list else "no time" }}
       {%- else -%}
@@ -73,7 +88,7 @@
   </div>
   {% endif %}
 </div>
-{% if view.points %}
+{% if view.charted %}
 <script src="/static/vendor/chart-4.5.1.umd.min.js" defer></script>
 <script src="/static/js/charts.js" defer></script>
 {% endif %}

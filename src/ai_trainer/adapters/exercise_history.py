@@ -158,8 +158,9 @@ class SqlAlchemyExerciseHistory:
                 per_side=entry.per_side,
                 implements=entry.implements,
                 rir=entry.rir,
-                machine=machine,
                 sets=tuple(by_entry.get(entry.id, ())),
+                machine_id=entry.athlete_machine_id,
+                machine_label=machine_label,
             )
-            for entry, occurred_on, machine in found
+            for entry, occurred_on, machine_label in found
         ]

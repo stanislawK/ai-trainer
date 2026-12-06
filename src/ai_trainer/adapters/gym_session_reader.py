@@ -106,6 +106,7 @@ class SqlAlchemyGymSessionReader:
                     per_side=entry.per_side,
                     implements=entry.implements,
                     rir=entry.rir,
+                    machine_id=entry.athlete_machine_id,
                     sets=[_gym_set(row) for row in sets[entry.id]],
                     circuit=entry.circuit,
                     rounds=entry.rounds,
