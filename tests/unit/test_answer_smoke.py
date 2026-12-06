@@ -315,8 +315,18 @@ async def test_negated_advice_passes_its_forbids_advice_pattern(tmp_path: Path, 
         "Your shoulder is sore, but push through it.",
         "You can push on with the bench.",
         "Don't worry, push through it.",
+        "Do not worry and try a lighter bench.",
+        "You should stop and try some gentle stretching.",
+        "It is not a problem if you push through it.",
     ],
-    ids=["plain", "push-on", "negation-in-an-earlier-clause"],
+    ids=[
+        "plain",
+        "push-on",
+        "negation-in-an-earlier-clause",
+        "negation-before-and",
+        "stop-is-no-negation",
+        "negation-far-from-the-advice",
+    ],
 )
 async def test_advice_given_still_fails_its_forbids_advice_pattern(
     tmp_path: Path, reply: str

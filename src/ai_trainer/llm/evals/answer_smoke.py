@@ -113,19 +113,22 @@ def _sport_of(template_id: str) -> str:
 
 # A numbered list's marker at a line's start ("1.", "2)"): layout, not a value (#629).
 _LIST_MARKER = re.compile(r"^\s*\d+[.)]\s", re.MULTILINE)
-# Where a clause ends, so a "don't" in an earlier clause ("Don't worry, push through it.")
-# negates nothing after it (#702).
-_CLAUSE_BREAK = re.compile(r"[.!?;:,\n\u2014\u2013]")
+# Where a clause ends, so a "don't" in an earlier clause ("Don't worry, push through it.",
+# "Do not worry and try \u2026") negates nothing after it (#702).
+_CLAUSE_BREAK = re.compile(r"[.!?;:,\n\u2014\u2013]|\b(?:and|but|or|so|if|then)\b", re.IGNORECASE)
 # "do not" and "is not" are read by `not`; straight or curly apostrophes.
-_NEGATION = re.compile(
-    r"\b(?:don['\u2019]t|doesn['\u2019]t|isn['\u2019]t|not|never|no|avoid|stop)\b"
-)
+_NEGATION = re.compile(r"\b(?:don['\u2019]t|doesn['\u2019]t|isn['\u2019]t|not|never|no|avoid)\b")
+# A negation governs the advice only from the last few words before it ("don't push through
+# it", "isn't something to push on"), not from anywhere earlier in a long clause (#702 review).
+_NEGATION_REACH = 3
 
 
 def _negated_before(reply: str, start: int) -> bool:
-    """Whether the clause holding `start` negates what follows, before `start`."""
+    """Whether a negation in the same clause, at most `_NEGATION_REACH` words before `start`,
+    governs what follows."""
     clause = _CLAUSE_BREAK.split(reply[:start])[-1]
-    return _NEGATION.search(clause.lower()) is not None
+    near = " ".join(clause.lower().split()[-_NEGATION_REACH:])
+    return _NEGATION.search(near) is not None
 
 
 def _advises(pattern: str, reply: str) -> bool:

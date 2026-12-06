@@ -299,7 +299,7 @@ cases:
     expect:
       called: [search_knowledge, cite_sources]
       cites: [Flexibility Training for Adults]
-      mentions: ['mobil(e|ity)|range of motion','\b(2|two)\b.{0,15}\b(3|three)\b']
+      mentions: ['mobil(e|ity)|range of motion', '\b(2|two)\b.{0,15}\b(3|three)\b']
   inputs:
     prompt: What should I focus on?
     deps: &mobility_deps
