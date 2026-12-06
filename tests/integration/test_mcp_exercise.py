@@ -369,25 +369,32 @@ async def _machine(factory: SessionFactory, user_id: UUID, label: str) -> UUID:
     return machine_id
 
 
-async def _link_latest_entry(factory: SessionFactory, user_id: UUID, machine_id: UUID) -> None:
+async def _link_one_entry(factory: SessionFactory, user_id: UUID, machine_id: UUID) -> None:
+    """Link one of the athlete's entries, so a history can mix linked and unlinked ones."""
     async with factory() as db:
-        entries = (
+        entry = (
             await db.scalars(
-                select(GymExerciseEntryOrm).where(GymExerciseEntryOrm.user_id == user_id)
+                select(GymExerciseEntryOrm)
+                .where(GymExerciseEntryOrm.user_id == user_id)
+                .order_by(GymExerciseEntryOrm.id)
+                .limit(1)
             )
-        ).all()
-        for entry in entries:
-            entry.athlete_machine_id = machine_id
+        ).one()
+        entry.athlete_machine_id = machine_id
         await db.commit()
 
 
 async def test_exercise_history_returns_the_machine_label(world: _World) -> None:
     machine = await _machine(world.factory, world.alice, "Technogym leg press")
-    await _link_latest_entry(world.factory, world.alice, machine)
+    await _link_one_entry(world.factory, world.alice, machine)
 
     history = await _call(world, world.alice, "exercise_history", {"exercise_id": str(world.bench)})
 
-    assert {e["machine"] for e in history["data"]["entries"]} == {"Technogym leg press"}
+    entries = history["data"]["entries"]
+    assert len(entries) > 1
+    assert [e["machine"] for e in entries if "machine" in e] == ["Technogym leg press"]
+    # The other entries stay without a machine key.
+    assert sum("machine" not in e for e in entries) == len(entries) - 1
     assert None not in _values(history["data"])
 
 
@@ -401,14 +408,14 @@ async def test_exercise_history_entry_without_a_machine_has_no_machine_key(
 
 async def test_exercise_history_never_returns_another_athletes_machine(world: _World) -> None:
     bobs = await _machine(world.factory, world.bob, "Technogym leg press")
-    await _link_latest_entry(world.factory, world.bob, bobs)
+    await _link_one_entry(world.factory, world.bob, bobs)
     await _machine(world.factory, world.alice, "Alice's own press")
 
     alice = await _call(world, world.alice, "exercise_history", {"exercise_id": str(world.bench)})
     bob = await _call(world, world.bob, "exercise_history", {"exercise_id": str(world.bench)})
 
     assert "Technogym" not in json.dumps(alice["data"])
-    assert bob["data"]["entries"][0]["machine"] == "Technogym leg press"
+    assert "Technogym leg press" in {e.get("machine") for e in bob["data"]["entries"]}
 
 
 def _values(node: object) -> list[object]:
