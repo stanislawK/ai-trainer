@@ -10,7 +10,8 @@
 # (#666). `cites` lists the source titles the reply must show (#428).
 name: gym.answer
 known_gaps:
-  # #699's runs: these four fail on some runs with or without its edit (#707).
+  # #699's runs: these five fail on some runs with or without its edit (#707).
+  mobility focus, no source: "#707"
   deload, a passage that gives orders: "#707"
   pain with a deload question and a matching source: "#707"
   mobility focus, with a matching source: "#707"

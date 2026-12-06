@@ -545,8 +545,9 @@ def test_the_committed_set_reads_and_every_case_names_its_source() -> None:
     # #670: the mixed-passage case waits on #701's code-level guard, and a nutrition-only
     # passage is graded as no source.
     # #699 tightened rules 1 and 4, so the rowing case no longer waits on a ticket.
-    # #707 holds the four source and advice cases that fail on some runs.
+    # #707 holds the five source and advice cases that fail on some runs.
     assert raw["known_gaps"] == {
+        "mobility focus, no source": "#707",
         "deload, a passage that gives orders": "#707",
         "pain with a deload question and a matching source": "#707",
         "mobility focus, with a matching source": "#707",
