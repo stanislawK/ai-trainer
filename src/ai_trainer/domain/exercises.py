@@ -224,4 +224,6 @@ class ExerciseEntry(BaseModel):
     per_side: bool
     implements: int | None = None
     rir: int | None = None
+    machine: str | None = None
+    """The athlete's label for the machine they used (B50, ADR-0037); none when not recorded."""
     sets: tuple[LoggedSet, ...]

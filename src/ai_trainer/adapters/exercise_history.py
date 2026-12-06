@@ -9,6 +9,7 @@ from sqlalchemy import ColumnElement, case, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ai_trainer.adapters.orm import (
+    AthleteMachineOrm,
     ExerciseOrm,
     GymExerciseEntryOrm,
     GymSetOrm,
@@ -95,11 +96,20 @@ class SqlAlchemyExerciseHistory:
             found = (
                 (
                     await session.execute(
-                        select(GymExerciseEntryOrm, TrainingSessionOrm.occurred_on)
+                        select(
+                            GymExerciseEntryOrm,
+                            TrainingSessionOrm.occurred_on,
+                            AthleteMachineOrm.label,
+                        )
                         .join(
                             TrainingSessionOrm,
                             (TrainingSessionOrm.id == GymExerciseEntryOrm.session_id)
                             & (TrainingSessionOrm.user_id == GymExerciseEntryOrm.user_id),
+                        )
+                        .outerjoin(
+                            AthleteMachineOrm,
+                            (AthleteMachineOrm.id == GymExerciseEntryOrm.athlete_machine_id)
+                            & (AthleteMachineOrm.user_id == GymExerciseEntryOrm.user_id),
                         )
                         .where(GymExerciseEntryOrm.user_id == user_id, which)
                         .order_by(
@@ -118,7 +128,7 @@ class SqlAlchemyExerciseHistory:
                     select(GymSetOrm)
                     .where(
                         GymSetOrm.user_id == user_id,
-                        GymSetOrm.entry_id.in_([entry.id for entry, _ in found]),
+                        GymSetOrm.entry_id.in_([entry.id for entry, *_ in found]),
                     )
                     .order_by(GymSetOrm.entry_id, GymSetOrm.set_no)
                 )
@@ -148,7 +158,8 @@ class SqlAlchemyExerciseHistory:
                 per_side=entry.per_side,
                 implements=entry.implements,
                 rir=entry.rir,
+                machine=machine,
                 sets=tuple(by_entry.get(entry.id, ())),
             )
-            for entry, occurred_on in found
+            for entry, occurred_on, machine in found
         ]

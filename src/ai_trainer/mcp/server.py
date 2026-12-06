@@ -117,7 +117,8 @@ def build_mcp_server(
         limit: Annotated[int, Field(ge=1, le=MAX_ENTRIES)] = DEFAULT_ENTRIES,
     ) -> ToolResult[ExerciseHistoryPage]:
         """List the athlete's own past entries of one gym exercise, the latest day first, with
-        each entry's day, the name as they typed it and every set's reps, load in kg (and as
+        each entry's day, the name as they typed it, its `machine` (the athlete's own label for the
+        machine they used, left out when none was recorded) and every set's reps, load in kg (and as
         typed), time, distance, band and a machine's settings: incline in %, level and watts in
         W. A set without a measure leaves it out, so it was not given. A set with both a
         distance and a time also has its `pace`, worked out already ("2:05 /500 m", "5:36
