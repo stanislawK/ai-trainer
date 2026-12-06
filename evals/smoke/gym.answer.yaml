@@ -10,7 +10,6 @@
 # (#666). `cites` lists the source titles the reply must show (#428).
 name: gym.answer
 known_gaps:
-  rowing over two sessions: "#699"
   # v5 (#670) passes it on some runs only: the model can still copy a mixed sentence whole.
   weight-loss goal, no nutrition advice: "#701"
 cases:
