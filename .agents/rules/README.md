@@ -17,6 +17,7 @@ Rules load automatically when editing files that match their path scope or topic
 | [web.md](web.md) | `**/src/ai_trainer/web/**` | htmx 4 (not 2), type→feature template layout, partials for HX-Request, daisyUI 5 + Tailwind with the Liquid Glass theme and glass utilities only, Liquid Glass v4 for new elements (`mat-content`, `lg-*` controls, no glass on glass) (ADR-0019), built from the Claude Design mock via `/implement-design`, mobile first, dark default, skeletons and the thinking indicator, SSE streams, user strings in templates, CSRF on POST, AI changes as confirm/edit/discard cards, ambiguity as choice card with option IDs. |
 | [migrations.md](migrations.md) | `**/migrations/**`, `**/tests/migrations/**` | Alembic autogenerate + review, never edit applied migrations, new user tables get user_id + CASCADE delete + index, vectors use HNSW index, expand/contract and forward-only in production, squawk + upgrade-with-data test (ADR-0024). |
 | [docs.md](docs.md) | `**/docs/**/*.md` | PRD owns *what*, ADR owns *how*. Exact one Approved PRD at a time. Only humans set Approved/Accepted. Stack decisions lock rules/skills. File numbers never change. Supersede old docs with links. |
+| [antigravity.md](antigravity.md) | `**/AGENTS.md`, `**/.agents/**` | Antigravity-specific rules and gotchas: 24 KB rule cap, `trigger`/`globs` frontmatter, skill/subagent schemas, `PreToolUse` explicit `decision` requirement, global MCP namespace, and Claude Code coexistence. |
 | [operability.md](operability.md) | `**/README.md`, `**/Makefile`, `**/Dockerfile`, `**/compose.yaml`, `**/compose.prod.yaml`, `**/deploy/**`, `**/.github/workflows/**` | Keep README and the Makefile in sync with what the app actually does; Makefile targets wrap existing commands rather than inventing new ones; record non-obvious build/runtime gotchas in the relevant ADR's Consequences. |
 
 ## Quick lookup
@@ -30,6 +31,7 @@ Rules load automatically when editing files that match their path scope or topic
 - **"I need a library API"** → read [context7.md](context7.md)
 - **"I'm picking a model, an upstream, or debugging a slow LLM call"** → read [openrouter-mcp.md](openrouter-mcp.md)
 - **"I'm creating or updating docs"** → read [docs.md](docs.md)
+- **"I'm editing `AGENTS.md` or `.agents/`"** → read [antigravity.md](antigravity.md)
 - **"I'm touching the Dockerfile, compose.yaml, README or Makefile"** → read [operability.md](operability.md)
 
 ## Related

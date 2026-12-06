@@ -3,6 +3,10 @@
 Delegates command inspection to `.claude/hooks/guard_release.py`'s `denial_reason`
 so the release, production-host, and main-branch guards remain single-source-of-truth
 without modifying the Claude Code hook.
+
+Antigravity contract note: unlike Claude Code (which passes silently on empty stdout),
+Antigravity's PreToolUse requires an explicit `decision` field (`"allow"` or `"deny"`)
+in stdout JSON. Printing `{}` or exiting silently denies every matched `run_command` call.
 """
 
 from __future__ import annotations
