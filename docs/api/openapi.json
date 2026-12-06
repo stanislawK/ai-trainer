@@ -2569,6 +2569,22 @@
               "title": "Index",
               "type": "integer"
             }
+          },
+          {
+            "in": "query",
+            "name": "machine",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Machine"
+            }
           }
         ],
         "responses": {

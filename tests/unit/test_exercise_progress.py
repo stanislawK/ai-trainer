@@ -347,3 +347,109 @@ async def test_time_chart_reads_a_timed_distance_by_its_time_never_its_speed() -
     assert view.measure is ExerciseMeasure.TIME
     assert [point.value for point in view.points] == [470.0, 480.0]
     assert [row.best for row in view.rows] == ["480 s", "470 s"]
+
+
+_A, _B = uuid4(), uuid4()
+
+
+def _on(machine: UUID | None, label: str | None, day: date, kg: float) -> ExerciseEntry:
+    return _load(day, kg).model_copy(update={"machine_id": machine, "machine_label": label})
+
+
+def _machine_history() -> _History:
+    return _History(
+        [
+            _on(_A, "Leg press A", date(2026, 11, 3), 100.0),
+            _on(_B, "Leg press B", date(2026, 10, 27), 80.0),
+            _on(None, None, date(2026, 10, 20), 60.0),
+            _on(_A, "Leg press A", date(2026, 10, 13), 90.0),
+        ]
+    )
+
+
+def _opened_on(machine: UUID | None) -> StoredGymSession:
+    session = _session(_SQUAT)
+    chosen = session.exercises[0].model_copy(update={"machine_id": machine})
+    return session.model_copy(update={"exercises": (chosen,)})
+
+
+async def test_defaults_to_the_machine_of_the_entry_opened() -> None:
+    session = _opened_on(_A)
+
+    view = await _progress(session, _machine_history()).view(_USER, "UTC", session.span.id, 0)
+
+    assert view is not None
+    assert view.selected == str(_A)
+    assert [p.value for p in view.points] == [90.0, 100.0]
+    assert [row.best for row in view.rows] == ["5 @ 100 kg", "5 @ 90 kg"]
+    assert [m.label for m in view.machines] == ["Leg press A", "Leg press B"]
+    assert view.has_unassigned
+    assert view.series == ()
+
+
+async def test_all_machines_has_one_series_per_machine_and_one_without() -> None:
+    session = _opened_on(_A)
+
+    view = await _progress(session, _machine_history()).view(
+        _USER, "UTC", session.span.id, 0, machine="all"
+    )
+
+    assert view is not None
+    assert view.points == ()
+    assert view.charted
+    assert view.shows_machine
+    assert [(s.label, [p.value for p in s.points]) for s in view.series] == [
+        ("Leg press A", [90.0, 100.0]),
+        ("Leg press B", [80.0]),
+        (None, [60.0]),
+    ]
+    assert len(view.rows) == 4
+
+
+async def test_none_shows_only_entries_without_a_machine() -> None:
+    session = _opened_on(None)
+
+    view = await _progress(session, _machine_history()).view(_USER, "UTC", session.span.id, 0)
+
+    assert view is not None
+    assert view.selected == "none"
+    assert [p.value for p in view.points] == [60.0]
+
+
+async def test_no_filter_when_no_entry_has_a_machine() -> None:
+    session = _session(_SQUAT)
+    history = _History([_load(date(2026, 11, 3), 7.0)])
+
+    view = await _progress(session, history).view(_USER, "UTC", session.span.id, 0)
+
+    assert view is not None
+    assert view.machines == ()
+    assert view.selected is None
+    assert not view.shows_machine
+
+
+async def test_unknown_machine_is_none() -> None:
+    session = _opened_on(_A)
+    progress = _progress(session, _machine_history())
+
+    assert await progress.view(_USER, "UTC", session.span.id, 0, machine=str(uuid4())) is None
+    assert await progress.view(_USER, "UTC", session.span.id, 0, machine="nonsense") is None
+
+
+async def test_none_is_unknown_when_every_entry_has_a_machine() -> None:
+    session = _opened_on(_A)
+    history = _History([_on(_A, "Leg press A", date(2026, 11, 3), 100.0)])
+
+    view = await _progress(session, history).view(_USER, "UTC", session.span.id, 0, machine="none")
+
+    assert view is None
+
+
+async def test_opened_entry_without_machine_defaults_to_all_when_all_have_one() -> None:
+    session = _opened_on(None)
+    history = _History([_on(_A, "Leg press A", date(2026, 11, 3), 100.0)])
+
+    view = await _progress(session, history).view(_USER, "UTC", session.span.id, 0)
+
+    assert view is not None
+    assert view.selected == "all"

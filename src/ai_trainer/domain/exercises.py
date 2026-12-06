@@ -225,3 +225,6 @@ class ExerciseEntry(BaseModel):
     implements: int | None = None
     rir: int | None = None
     sets: tuple[LoggedSet, ...]
+    # The athlete's machine it was done on and its label, for the progress filter (ADR-0037, #682).
+    machine_id: UUID | None = None
+    machine_label: str | None = None
