@@ -2,6 +2,9 @@
 // Vendored Chart.js: static/vendor/chart-4.5.1.umd.min.js, v4.5.1 from the npm package
 // `chart.js` (dist/chart.umd.js), sha256
 // ecc3cd1eeb8c34d2178e3f59fd63ec5a3d84358c11730af0b9958dc886d7652a.
+// "All machines" (#682) sends `datasets` ([{label, values}]) instead of `values`: one line per
+// dataset in primary, secondary and accent, a legend, and `null` where a line has no day; a null
+// label is named by `data-none-label`. Nothing is converted between machines (ADR-0037).
 // Each <canvas data-chart="{labels, values, unit, order}"> gets one line: `values` is a number
 // per day, oldest first, or null for a band with no place in the athlete's order, which is
 // marked by a dashed vertical line and not plotted (B39). A band chart's `order` names its y
@@ -27,6 +30,11 @@
     var text = cssColor("--color-base-content");
     return {
       primary: cssColor("--color-primary"),
+      lines: [
+        cssColor("--color-primary"),
+        cssColor("--color-secondary"),
+        cssColor("--color-accent"),
+      ],
       text: text,
       grid: "color-mix(in srgb, " + text + " 12%, transparent)",
     };
@@ -36,7 +44,16 @@
   var markUnplaced = {
     id: "markUnplaced",
     afterDatasetsDraw: function (chart) {
-      var data = chart.config.data.datasets[0].data;
+      var sets = chart.config.data.datasets;
+      // One line: a null is unplaced. Several lines: a null is also "no entry that day", so
+      // only a day a line flags as unplaced is marked (#682).
+      var marked = sets[0].data.map(function (value, index) {
+        return sets.length > 1
+          ? sets.some(function (set) {
+              return set.unplaced && set.unplaced[index];
+            })
+          : value === null;
+      });
       var area = chart.chartArea;
       var ctx = chart.ctx;
       ctx.save();
@@ -44,8 +61,8 @@
       ctx.strokeStyle = chart.options.color;
       ctx.globalAlpha = 0.4;
       ctx.lineWidth = 1;
-      data.forEach(function (value, index) {
-        if (value !== null) {
+      marked.forEach(function (isMarked, index) {
+        if (!isMarked) {
           return;
         }
         var x = chart.scales.x.getPixelForValue(index);
@@ -99,31 +116,46 @@
       responsive: true,
       maintainAspectRatio: false,
       color: colors.text,
-      plugins: { legend: { display: false }, tooltip: { enabled: true } },
+      plugins: {
+        legend: { display: !!spec.datasets, labels: { color: colors.text } },
+        tooltip: { enabled: true },
+      },
       scales: { x: { grid: { color: colors.grid }, ticks: { color: colors.text } }, y: y },
     };
+  }
+
+  function lineOf(data, label, color, unplaced) {
+    return {
+      label: label,
+      data: data,
+      unplaced: unplaced,
+      borderColor: color,
+      backgroundColor: color,
+      borderWidth: 2.25,
+      pointRadius: 3.5,
+      tension: 0,
+      spanGaps: true,
+    };
+  }
+
+  function datasetsOf(spec, colors, noneLabel) {
+    if (!spec.datasets) {
+      return [lineOf(spec.values, "", colors.primary, null)];
+    }
+    return spec.datasets.map(function (set, index) {
+      var color = colors.lines[index % colors.lines.length];
+      return lineOf(set.values, set.label === null ? noneLabel : set.label, color, set.unplaced);
+    });
   }
 
   function draw(canvas) {
     var spec = JSON.parse(canvas.getAttribute("data-chart"));
     spec.note = canvas.getAttribute("data-unit-note") || "";
     var colors = palette();
+    var noneLabel = canvas.getAttribute("data-none-label") || "";
     var chart = new window.Chart(canvas, {
       type: "line",
-      data: {
-        labels: spec.labels,
-        datasets: [
-          {
-            data: spec.values,
-            borderColor: colors.primary,
-            backgroundColor: colors.primary,
-            borderWidth: 2.25,
-            pointRadius: 3.5,
-            tension: 0,
-            spanGaps: true,
-          },
-        ],
-      },
+      data: { labels: spec.labels, datasets: datasetsOf(spec, colors, noneLabel) },
       options: options(spec, colors),
       plugins: [markUnplaced],
     });
@@ -134,9 +166,11 @@
   function redraw() {
     charts.forEach(function (entry) {
       var colors = palette();
-      var dataset = entry.chart.config.data.datasets[0];
-      dataset.borderColor = colors.primary;
-      dataset.backgroundColor = colors.primary;
+      entry.chart.config.data.datasets.forEach(function (dataset, index) {
+        var color = colors.lines[index % colors.lines.length];
+        dataset.borderColor = color;
+        dataset.backgroundColor = color;
+      });
       entry.chart.options = options(entry.spec, colors);
       entry.chart.update("none");
     });
