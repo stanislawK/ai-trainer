@@ -17,7 +17,7 @@ from pydantic_ai import (
     TextPartDelta,
     ToolCallPart,
 )
-from pydantic_ai.messages import AgentStreamEvent, ModelMessage
+from pydantic_ai.messages import AgentStreamEvent, ModelMessage, ModelResponse
 
 from ai_trainer.domain.knowledge_search import CitedSource
 
@@ -71,6 +71,30 @@ async def stream_run_text(run: AgentRun[Any, str], put: Callable[[str], Awaitabl
         results_seen = results_seen or called_tool
         said = said or request_said
     return request_said
+
+
+def _said_in(response: ModelResponse) -> str:
+    """A finished request's text as `stream_run_text` sends it, which skips blank pieces before
+    the first words. A finished part has merged its pieces, so its leading whitespace goes."""
+    return "".join(part.content for part in response.parts if isinstance(part, TextPart)).lstrip()
+
+
+def shown_text(messages: Sequence[ModelMessage]) -> str:
+    """The text the athlete was shown for a finished run, by `stream_run_text`'s rule: a
+    request before the run's first tool result that called a tool shows nothing, and the
+    requests that spoke are joined with a break. The smoke grader reads a run with it, so it
+    grades what the app showed (#702)."""
+    shown: list[str] = []
+    results_seen = False
+    for message in messages:
+        if not isinstance(message, ModelResponse):
+            continue
+        called_tool = any(isinstance(part, ToolCallPart) for part in message.parts)
+        said = _said_in(message)
+        if said and (results_seen or not called_tool):
+            shown.append(said)
+        results_seen = results_seen or called_tool
+    return REQUEST_BREAK.join(shown)
 
 
 # Reads which knowledge passages a finished tool loop's reply cited (`mcp/citations.py`, ADR-0036

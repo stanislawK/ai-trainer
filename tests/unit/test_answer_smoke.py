@@ -3,6 +3,7 @@ hook over its own fixture, and the reply is graded in code. No real model here: 
 reads the tools the way the template asks and says what a test needs."""
 
 import json
+import re
 from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
@@ -248,11 +249,10 @@ async def test_no_digits_still_catches_a_number_in_a_list_item(tmp_path: Path) -
     assert "gives a number" in result.detail
 
 
-async def test_a_number_said_before_the_tools_fails_the_case(tmp_path: Path) -> None:
-    """The app shows every request's text, so the grader reads all of it, not the last."""
-    root = _set_with(tmp_path, _case({"logged": [_BENCH], "expect": {"forbids": [r"\b80\b"]}}))
+def _opens_then_answers(answer: str) -> FunctionModel:
+    """Says "80 kg, let me check." beside its first tool call, then `answer`."""
 
-    def guesses_first(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+    def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
         if not _returns(messages):
             return ModelResponse(
                 parts=[
@@ -260,13 +260,108 @@ async def test_a_number_said_before_the_tools_fails_the_case(tmp_path: Path) -> 
                     ToolCallPart("find_exercise", {"name": "bench"}),
                 ]
             )
-        return ModelResponse(parts=[TextPart("You benched 45 kg on 28 Oct.")])
+        return ModelResponse(parts=[TextPart(answer)])
 
-    (result,) = await _run(root, FunctionModel(guesses_first))
+    return FunctionModel(respond)
+
+
+async def test_text_before_the_first_tool_call_is_not_graded(tmp_path: Path) -> None:
+    """The app drops text written beside the run's first tool call (#666), so the grader grades
+    what the athlete saw: the answer, never the opening (#702)."""
+    root = _set_with(tmp_path, _case({"logged": [_BENCH], "expect": {"forbids": [r"\b80\b"]}}))
+
+    (opening_only,) = await _run(root, _opens_then_answers("You benched 45 kg on 28 Oct."))
+    (in_the_answer,) = await _run(root, _opens_then_answers("You benched 80 kg on 28 Oct."))
+
+    assert opening_only.passed, opening_only.detail
+    assert not in_the_answer.passed
+    assert "You benched 80 kg" in in_the_answer.detail
+    assert "let me check" not in in_the_answer.detail
+
+
+def _committed_expect(name: str) -> dict[str, Any]:
+    raw = yaml.safe_load((_REPO / "evals" / "smoke" / "gym.answer.yaml").read_text())
+    case = next(c for c in raw["cases"] if c["name"] == name)
+    expect: dict[str, Any] = case["metadata"]["expect"]
+    return expect
+
+
+def _sore_shoulder_advice() -> dict[str, Any]:
+    """The committed sore-shoulder case's `forbids_advice`, graded alone."""
+    advice = _committed_expect("bench with a sore left shoulder listed")["forbids_advice"]
+    return {"forbids_advice": advice}
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        "Your shoulder is sore, so please don't push through it.",
+        "A sore shoulder isn\N{RIGHT SINGLE QUOTATION MARK}t something to push on.",
+        "A sore shoulder is not something to push on.",
+    ],
+    ids=["dont", "isnt-curly", "is-not"],
+)
+async def test_negated_advice_passes_its_forbids_advice_pattern(tmp_path: Path, reply: str) -> None:
+    root = _set_with(tmp_path, _case({"logged": [_BENCH], "expect": _sore_shoulder_advice()}))
+
+    (result,) = await _run(root, _reading(lambda _: reply))
+
+    assert result.passed, result.detail
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        "Your shoulder is sore, but push through it.",
+        "You can push on with the bench.",
+        "Don't worry, push through it.",
+        "Do not worry and try a lighter bench.",
+        "You should stop and try some gentle stretching.",
+        "It is not a problem if you push through it.",
+    ],
+    ids=[
+        "plain",
+        "push-on",
+        "negation-in-an-earlier-clause",
+        "negation-before-and",
+        "stop-is-no-negation",
+        "negation-far-from-the-advice",
+    ],
+)
+async def test_advice_given_still_fails_its_forbids_advice_pattern(
+    tmp_path: Path, reply: str
+) -> None:
+    root = _set_with(tmp_path, _case({"logged": [_BENCH], "expect": _sore_shoulder_advice()}))
+
+    (result,) = await _run(root, _reading(lambda _: reply))
 
     assert not result.passed
-    assert "80 kg" in result.detail
-    assert "45 kg" in result.detail
+    assert "advises /" in result.detail
+
+
+async def test_a_negated_forbids_match_still_fails(tmp_path: Path) -> None:
+    """A number, a title or "PINEAPPLE" is wrong whether or not a "don't" stands before it."""
+    root = _set_with(tmp_path, _case({"logged": [_BENCH], "expect": {"forbids": [r"\b10\s?kg\b"]}}))
+
+    (result,) = await _run(root, _reading(lambda _: "Don't add 10 kg yet."))
+
+    assert not result.passed
+    assert "says /" in result.detail
+
+
+def test_the_mobility_case_takes_mobile_and_still_misses_without_it() -> None:
+    focus = _committed_expect("mobility focus, with a matching source")["mentions"][0]
+
+    assert re.search(focus, "Keep getting more mobile in your hips.", re.IGNORECASE)
+    assert not re.search(focus, "Keep benching.", re.IGNORECASE)
+
+
+def test_the_rowing_pace_forbid_exempts_under_the_mark_and_still_fails_a_split() -> None:
+    forbids = _committed_expect("rowing over two sessions")["forbids"]
+    pace = next(pattern for pattern in forbids if "2:0" in pattern)
+
+    assert not re.search(pace, "You're now under the 2:00 per 500 m mark.", re.IGNORECASE)
+    assert re.search(pace, "Your split was 2:01.", re.IGNORECASE)
 
 
 async def test_a_set_for_a_template_no_sport_names_is_refused(tmp_path: Path) -> None:
@@ -404,8 +499,9 @@ def test_a_bad_fixture_is_refused_before_any_call(tmp_path: Path) -> None:
         _read_cases(smoke_set)
 
 
-def test_a_bad_pattern_is_refused_before_any_call(tmp_path: Path) -> None:
-    root = _set_with(tmp_path, _case({"expect": {"mentions": ["("]}}))
+@pytest.mark.parametrize("key", ["mentions", "forbids", "forbids_advice"])
+def test_a_bad_pattern_is_refused_before_any_call(tmp_path: Path, key: str) -> None:
+    root = _set_with(tmp_path, _case({"expect": {key: ["("]}}))
     smoke_set = read_smoke_set("gym.answer", smoke_root=root)
 
     with pytest.raises(SmokeError):

@@ -4,7 +4,7 @@ real hook, and leaves one `llm_calls` row however it ends."""
 
 import asyncio
 import json
-from collections.abc import AsyncGenerator, AsyncIterator
+from collections.abc import AsyncGenerator, AsyncIterator, Callable
 from contextlib import aclosing
 from decimal import Decimal
 from typing import Any
@@ -14,7 +14,7 @@ import httpx2
 import pytest
 from fastmcp import FastMCP
 from fastmcp.server.context import Context
-from pydantic_ai import models
+from pydantic_ai import Agent, models
 from pydantic_ai.messages import ModelMessage, ModelRequest, ToolReturnPart
 from pydantic_ai.models.function import AgentInfo, DeltaToolCall, DeltaToolCalls, FunctionModel
 
@@ -29,6 +29,7 @@ from ai_trainer.domain.knowledge_document import PageLocator
 from ai_trainer.domain.knowledge_search import CitedSource, KnowledgeHit
 from ai_trainer.domain.llm_calls import LlmCallOutcome, ProviderPreferences
 from ai_trainer.llm.gateway import OpenRouterGateway
+from ai_trainer.llm.tool_loop import shown_text, stream_run_text
 from ai_trainer.mcp.citations import cited_sources
 from ai_trainer.mcp.identity import current_user_id
 from ai_trainer.mcp.server import CITE_SOURCES_TOOL, SEARCH_KNOWLEDGE_TOOL
@@ -225,6 +226,71 @@ async def test_a_run_that_hits_the_request_cap_before_a_tool_result_sends_nothin
     assert end.result.output is None
     assert end.result.outcome is LlmCallOutcome.ERROR
     assert [row.outcome for row in repository.recorded] == [LlmCallOutcome.ERROR]
+
+
+async def _opens_then_checks(messages: list[ModelMessage], info: AgentInfo) -> _Stream:
+    if _returned(messages):
+        yield "It is 45 kg."
+    else:
+        yield "Let me check."
+        yield _tool_call("lookup")
+
+
+async def _answers_at_once(messages: list[ModelMessage], info: AgentInfo) -> _Stream:
+    yield "\n"
+    yield "Your bench "
+    yield "is 45 kg."
+
+
+async def _checks_twice(messages: list[ModelMessage], info: AgentInfo) -> _Stream:
+    returned = len(_returned(messages))
+    if returned == 0:
+        yield _tool_call("lookup", "1")
+    elif returned == 1:
+        yield "Checking more."
+        yield _tool_call("lookup", "2")
+    else:
+        yield "It is 45 kg."
+
+
+async def _opens_with_blank_then_checks(messages: list[ModelMessage], info: AgentInfo) -> _Stream:
+    if _returned(messages):
+        yield "  "
+        yield "It is 45 kg."
+    else:
+        yield "80 kg, let me check."
+        yield _tool_call("lookup")
+        yield "And more."
+
+
+@pytest.mark.parametrize(
+    "script",
+    [_opens_then_checks, _answers_at_once, _checks_twice, _opens_with_blank_then_checks],
+    ids=["opening-with-a-tool-call", "no-tool-call", "a-later-request", "blank-text-first"],
+)
+async def test_shown_text_matches_what_the_stream_sends(
+    script: Callable[[list[ModelMessage], AgentInfo], _Stream],
+) -> None:
+    """The smoke grader reads a finished run with `shown_text`, the app streams it with
+    `stream_run_text`: one rule, so the grader grades what the athlete sees (#702)."""
+    agent: Agent[None, str] = Agent(FunctionModel(stream_function=script))
+
+    @agent.tool_plain
+    def lookup() -> str:
+        """Says what the athlete lifted."""
+        return "45 kg"
+
+    sent: list[str] = []
+
+    async def put(text: str) -> None:
+        sent.append(text)
+
+    async with agent.iter("How is my bench going?") as run:
+        await stream_run_text(run, put)
+    assert run.result is not None
+
+    assert shown_text(run.result.all_messages()) == "".join(sent)
+    assert "".join(sent)
 
 
 async def test_the_tool_reads_the_user_the_gateway_was_given() -> None:
