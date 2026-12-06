@@ -33,15 +33,33 @@ def _chart(view: ProgressView) -> dict[str, object]:
         chart["labels"] = [point.day.strftime(pattern) for point in view.points]
         chart["values"] = [point.value for point in view.points]
         return chart
-    # "All machines": the days of every line, oldest first, a `null` where a line has none.
-    days = sorted({point.day for line in view.series for point in line.points})
-    chart["labels"] = [day.strftime(pattern) for day in days]
+    # "All machines": a slot per entry of a day, as many as the busiest line has that day, so two
+    # entries on one machine and day are both drawn; a `null` where a line has no entry, and
+    # `unplaced` where it has one with no value (a band with no place), which is marked.
+    by_day = [
+        {
+            day: [p.value for p in line.points if p.day == day]
+            for day in {p.day for p in line.points}
+        }
+        for line in view.series
+    ]
+    slots = [
+        (day, k)
+        for day in sorted({day for line in by_day for day in line})
+        for k in range(max(len(line.get(day, ())) for line in by_day))
+    ]
+    chart["labels"] = [day.strftime(pattern) for day, _ in slots]
     chart["datasets"] = [
         {
             "label": line.label,
-            "values": [next((p.value for p in line.points if p.day == day), None) for day in days],
+            "values": [
+                (found[k] if k < len(found := by_day[i].get(day, [])) else None) for day, k in slots
+            ],
+            "unplaced": [
+                k < len(found := by_day[i].get(day, [])) and found[k] is None for day, k in slots
+            ],
         }
-        for line in view.series
+        for i, line in enumerate(view.series)
     ]
     return chart
 

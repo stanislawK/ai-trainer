@@ -44,10 +44,16 @@
   var markUnplaced = {
     id: "markUnplaced",
     afterDatasetsDraw: function (chart) {
-      if (chart.config.data.datasets.length > 1) {
-        return;
-      }
-      var data = chart.config.data.datasets[0].data;
+      var sets = chart.config.data.datasets;
+      // One line: a null is unplaced. Several lines: a null is also "no entry that day", so
+      // only a day a line flags as unplaced is marked (#682).
+      var marked = sets[0].data.map(function (value, index) {
+        return sets.length > 1
+          ? sets.some(function (set) {
+              return set.unplaced && set.unplaced[index];
+            })
+          : value === null;
+      });
       var area = chart.chartArea;
       var ctx = chart.ctx;
       ctx.save();
@@ -55,8 +61,8 @@
       ctx.strokeStyle = chart.options.color;
       ctx.globalAlpha = 0.4;
       ctx.lineWidth = 1;
-      data.forEach(function (value, index) {
-        if (value !== null) {
+      marked.forEach(function (isMarked, index) {
+        if (!isMarked) {
           return;
         }
         var x = chart.scales.x.getPixelForValue(index);
@@ -118,10 +124,11 @@
     };
   }
 
-  function lineOf(data, label, color) {
+  function lineOf(data, label, color, unplaced) {
     return {
       label: label,
       data: data,
+      unplaced: unplaced,
       borderColor: color,
       backgroundColor: color,
       borderWidth: 2.25,
@@ -133,11 +140,11 @@
 
   function datasetsOf(spec, colors, noneLabel) {
     if (!spec.datasets) {
-      return [lineOf(spec.values, "", colors.primary)];
+      return [lineOf(spec.values, "", colors.primary, null)];
     }
     return spec.datasets.map(function (set, index) {
       var color = colors.lines[index % colors.lines.length];
-      return lineOf(set.values, set.label === null ? noneLabel : set.label, color);
+      return lineOf(set.values, set.label === null ? noneLabel : set.label, color, set.unplaced);
     });
   }
 

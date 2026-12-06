@@ -497,6 +497,30 @@ async def test_all_machines_chart_has_three_series(
     assert page.count("Leg press B") >= 2  # the chip and its table row
 
 
+async def test_all_machines_chart_keeps_two_entries_of_one_machine_and_day(
+    db_session_factory: Callable[[], AsyncSession],
+) -> None:
+    user = await _user(db_session_factory)
+    exercise_id, a, _, _ = await _leg_press(db_session_factory, user)
+    day = date(2026, 11, 3)
+    latest = await _log(
+        db_session_factory, user, day, "leg press", [(10, Decimal("130"), "130 kg")],
+        machine_id=a, exercise_id=exercise_id,
+    )  # fmt: skip
+
+    page = _client(db_session_factory, user).get(f"/history/{latest}/exercises/0?machine=all").text
+
+    chart = _chart(page)
+    datasets = chart["datasets"]
+    assert isinstance(datasets, list)
+    assert chart["labels"] == ["6 Oct", "13 Oct", "20 Oct", "3 Nov", "3 Nov"]
+    values = datasets[0]["values"]
+    assert values[:3] == [None, None, 110.0]
+    assert sorted(values[3:]) == [120.0, 130.0]  # both entries of the day, in either order
+    assert datasets[1]["values"] == [None, 100.0, None, None, None]
+    assert datasets[0]["unplaced"] == [False] * 5
+
+
 async def test_no_machine_chip_filters_to_unassigned_entries(
     db_session_factory: Callable[[], AsyncSession],
 ) -> None:
