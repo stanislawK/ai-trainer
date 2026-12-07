@@ -5,6 +5,8 @@ description: Red-green-refactor loop for each acceptance criterion, followed by 
 
 # Run TDD (ADR-0013)
 
+When operating on a ticket worktree `<worktree>` from the main checkout, pass `--directory <worktree>` to `uv` and `-C <worktree>` to `make` so commands never run against `main` or the main database.
+
 For each AC:
 
 1. **Red.** Write the smallest test that expresses the AC, named after the behaviour. Run `uv run pytest <path>::<test> -x -q --no-header --tb=short -n 0` and confirm it fails for the right reason (not an import or syntax error).

@@ -11,6 +11,8 @@ Implements the delivery loop of ADR-0001 as amended by ADR-0035. If the user pas
 
 **Phases (ADR-0035, amended 2026-11-07).** **A** is steps 1–7, in this session. **B** is steps 8–9, run as one subagent. **C** is steps 10–13, back in this session. B runs in a fresh subagent context so its file reads do not bloat the main session.
 - **`.acceptance/<n>/state.md`** is the ticket's memory across sessions/compaction. Write it with `write_file`. Append a line per finished phase, `phase=<A|B|C> done <UTC time from date -u +%Y-%m-%dT%H:%M:%SZ>`, and a `decision:` line for every owner answer (plan gate, choice card, "don't touch X") and every gotcha the next phase needs.
+- **Progress UI.** Track the three phases (Plan, Build, Verify & PR) with `update_steps` and finer-grained steps with `update_focus` so parallel ticket sessions show live status in Antigravity.
+- **Model routing (ADR-0035).** Map ticket labels to `invoke_subagent`'s `Model` parameter: `risk:high` or `model:opus` → `"pro"` (or `"inherit"`); `risk:low` + `model:sonnet` → `"flash"` (unless the user explicitly asks to inherit).
 - **Resume.** After step 2, if `state.md` exists, read it with `plan.md` and go straight to the phase after the last `done` line. Never re-plan a ticket whose plan passed.
 
 1. **Fetch.** `gh issue view <n> --json number,title,body,labels,state`. Stop if it is closed, if any `Blocked by #N` issue is still open (`gh issue view N --json state`), or if it names a non-issue blocker that still holds (an ADR still Proposed).
@@ -22,7 +24,7 @@ Implements the delivery loop of ADR-0001 as amended by ADR-0035. If the user pas
      3. If it does not exist:
         - if `make worktree` reports Postgres unreachable, run `docker compose up -d --wait db` and retry once;
         - run `make worktree issue=<n>`.
-     4. Operate inside the worktree's absolute path (`../ai-trainer-<n>`) for all file edits and shell commands (`git -C <worktree>` / `cd <worktree> && ...`). Never edit files or commit in the main checkout on `main`.
+     4. Operate inside the worktree's absolute path (`<worktree>`, i.e., `../ai-trainer-<n>`) for all file edits and shell commands. Because each `run_command` runs in a fresh shell (CWD does not persist), pass explicit directory flags (`git -C <worktree>`, `make -C <worktree>`, `uv --directory <worktree> run ...`) instead of bare commands (which would hit `main` and the main DB) or `cd <worktree> && ...` (which breaks prefix-matching approvals). Never edit files or commit in the main checkout on `main`.
      5. Note the ticket's `model:` / `risk:` label; if it is `risk:high`, flag that to the user before proceeding.
    - **Anywhere else:** stop and say where you are.
    - **Keep shell commands plain and separate.** Write files with `write_file` / `edit_file`, then run commands cleanly on their own.
@@ -41,7 +43,7 @@ Implements the delivery loop of ADR-0001 as amended by ADR-0035. If the user pas
    If the change touches `migrations/`, add a **data-safety** paragraph (ADR-0024): expand or contract, what happens to existing rows, and which backfill.
 
    Post the plan on the issue with `gh issue comment <n> --body-file <worktree>/.acceptance/<n>/plan.md`, so the owner can stop it later.
-5. **Plan critic.** Invoke the `plan-critic` subagent (`invoke_subagent` with `TypeName: "plan-critic"`) with the issue number, issue body, and plan path.
+5. **Plan critic.** Invoke the `plan-critic` subagent (`invoke_subagent`, `TypeName: "plan-critic"`, `Model: "pro"` for `risk:high` else `"flash"`) with the issue number, issue body, and plan path.
    - **PASS** → step 7.
    - **FAIL** → fix the failed items and run it once more. A second FAIL goes to the human plan gate with both verdicts.
 6. **HUMAN GATE (plan)**, only when one of these holds:
@@ -51,26 +53,29 @@ Implements the delivery loop of ADR-0001 as amended by ADR-0035. If the user pas
    - the plan carries a migration contract step, which needs the human's explicit yes (ADR-0024);
    - the size is L.
 
-   Use `ask_question`: Approve / Split / Request changes / Cancel, with the critic's verdict alongside. No product code before Approve. On L or Split, stop and ask the user to run `/create-tickets` for the pieces.
+   Write a user-facing Plan Artifact (`RequestFeedback: true`) containing the plan and the critic's verdict so the owner can review inline and click Proceed, and pair it with `ask_question`: Approve / Split / Request changes / Cancel. No product code before Approve. On L or Split, stop and ask the user to run `/create-tickets` for the pieces.
 7. **Start.** `gh issue edit <n> --add-label status:in-progress --remove-label status:todo`. Write `phase=A done` and every `decision:` line to `state.md`. This ends phase A.
-8. **Phase B: build, one subagent.** Invoke one `self` subagent (`invoke_subagent`, `TypeName: "self"`, `Role: "Phase B Builder"`). Wait for it; never run a second one alongside (ADR-0035 invariant 7). Its prompt gives only paths and rules, not file contents:
+8. **Phase B: build, one subagent.** Invoke one `self` subagent (`invoke_subagent`, `TypeName: "self"`, `Role: "Phase B Builder"`, `Model: "pro"` for `model:opus`/`risk:high` else `"flash"`). Wait for it; never run a second one alongside (ADR-0035 invariant 7). Its prompt gives only paths and rules, not file contents:
    - the worktree's absolute path and branch, to be checked with `git -C <worktree> branch --show-current` before anything else;
    - `<worktree>/.acceptance/<n>/plan.md` and `state.md`, plus the issue number for `gh issue view <n> --json body`;
-   - "Read `.agents/skills/run-tdd/SKILL.md` and `.agents/skills/coverage/SKILL.md` and follow them: one failing test per AC first, then implement against the docs only, then `/coverage`, ruff and mypy. Regenerate the OpenAPI snapshot if HTTP changed. For a designed screen, also follow `.agents/skills/implement-design/SKILL.md` steps 1–3; the parity check stays in phase C. Read the plan's cited ADR and PRD lines by range, never whole documents. Commit on the ticket branch inside the worktree, never on `main`; never push";
+   - "Read `.agents/skills/run-tdd/SKILL.md` and `.agents/skills/coverage/SKILL.md` and follow them: one failing test per AC first, then implement against the docs only, then `/coverage`, ruff and mypy. Always pass `-C <worktree>` to `git`/`make` and `--directory <worktree>` to `uv` when not rooted in the worktree. Regenerate the OpenAPI snapshot if HTTP changed. For a designed screen, also follow `.agents/skills/implement-design/SKILL.md` steps 1–3; the parity check stays in phase C. Read the plan's cited ADR and PRD lines by range, never whole documents. Commit on the ticket branch inside the worktree, never on `main`; never push";
    - "If the plan contradicts a doc, needs a decision no doc records, or needs a prompt, model or router change (`/tune-prompt`), stop and return the question with the options. Don't guess";
    - "Finish by appending `phase=B done <UTC time>` to `state.md`, then return at most 300 words: the commits, the test that covers each AC, the coverage, ruff and mypy results, and anything left open."
 9. **Back in the main session.** Read the summary, not the diff. An open question from B becomes an `ask_question` card or an `/update-docs` proposal. Record the answer as a `decision:` line, then continue phase B via `send_message` (or a new subagent with the same prompt plus the answer); it continues from its commits. `/tune-prompt` runs here in the main session. Phase C starts at step 10.
-10. **Verify** every AC with evidence: test names, command output, a browser check for web tickets, the smoke run for llm tickets.
-    - A visual/design check (`/implement-design`'s parity screenshots, or any other Playwright screenshot comparison) is never self-certified. Its screenshots are saved under `.acceptance/<n>/` and a human confirms the match at the acceptance gate (ADR-0019).
-    - Then commit, write the diff with `git -C <worktree> diff origin/main...HEAD > <worktree>/.acceptance/<n>/diff.patch` and the AC list to `<worktree>/.acceptance/<n>/acs.md`, and invoke **one** `ac-skeptic` subagent (`TypeName: "ac-skeptic"`) with both paths. It tries to disprove each "this AC is done" claim from the diff and the AC text alone.
-    - Fix every AC it successfully challenges. The challenge and its fix go in the PR body.
+10. **Verify & automated review.** Verify every AC with evidence: test names, command output, a `browser` subagent check for ad-hoc web behavior, the smoke run for llm tickets.
+    - **Ad-hoc web checks:** Delegate live UI behavior checks (rendering, HTMX swaps, forms, console/network errors) to Antigravity's built-in `browser` subagent (`invoke_subagent`, `TypeName: "browser"`). It runs in its own context so DOM snapshots don't bloat this session. Give it the start URL, exact interactions, and clear pass/fail criteria (seed a dev session first if needed).
+    - **Design parity:** Visual parity checks (`/implement-design` step 5) still use Playwright MCP for exact viewports, clean cookie injection, computed-style probes, and saving PNGs under `<worktree>/.acceptance/<n>/parity/`. Parity is never self-certified; a human confirms the match at the acceptance gate (ADR-0019).
+    - Then commit, write the diff with `git -C <worktree> diff origin/main...HEAD > <worktree>/.acceptance/<n>/diff.patch` and the AC list to `<worktree>/.acceptance/<n>/acs.md`, and invoke **`ac-skeptic`** (`TypeName: "ac-skeptic"`) and **`code-reviewer`** (`TypeName: "code-reviewer"`) **in parallel** (both read-only, `Model: "pro"` for `risk:high` else `"flash"`):
+      - `ac-skeptic` tries to disprove each AC from `diff.patch` and `acs.md` alone.
+      - `code-reviewer` performs the structured local diff review (bugs, security, tenancy, typing, ADR compliance). Never post review findings directly as PR comments with the owner's token.
+    - Fix every AC challenge and valid review finding, and record each with its outcome (fixed / not a bug, and why) for the PR body.
 11. **HUMAN GATE (acceptance)** — **UI tickets only** (the plan's `UI: yes`, or the diff touched templates, static files or a rendered route). A human tries the change before the PR opens (ADR-0001 invariant 10, ADR-0035 invariant 4). Never self-certify it.
-    - **Stack.** One `make start` serves one worktree at a time on :8000 (ADR-0035). The agent runs it.
-      1. Run `make stack-owner`. If it prints `other <path>`, ask with `ask_question` (Replace / Wait) before running `make stop`. That stack is another session's acceptance gate.
-      2. Run `make start` as a background daemon task (`IsDaemon: true`) in this worktree. It serves this branch against `ai_trainer_wt<n>` and reloads code, templates and CSS live.
-      3. Check `make health` until it answers. Seed the dev user once per worktree database with `uv run python scripts/dev_session.py`.
+    - **Stack.** One `make start` serves one worktree at a time on :8000 (ADR-0035). The agent runs it (always passing `-C <worktree>` / `--directory <worktree>` when not rooted in the worktree).
+      1. Run `make -C <worktree> stack-owner`. If it prints `other <path>`, ask with `ask_question` (Replace / Wait) before running `make -C <worktree> stop`. That stack is another session's acceptance gate.
+      2. Run `make -C <worktree> start` as a background daemon task (`IsDaemon: true`). It serves this branch against `ai_trainer_wt<n>` and reloads code, templates and CSS live.
+      3. Check `make -C <worktree> health` until it answers. Seed the dev user once per worktree database with `uv --directory <worktree> run python scripts/dev_session.py`.
       4. A new migration or dependency is picked up only at start, so restart the background task after one.
-      5. After the gate passes, run `make stop`.
+      5. After the gate passes, run `make -C <worktree> stop` and kill the daemon task via `manage_task` if it is still running.
 
       Never run `make up` alongside it: they use the same ports.
     - **Script.** In the gate message, write a numbered step-by-step click-through, one section per AC or behavior. Start it with "hard-reload first (⌘⇧R, or DevTools → Network → Disable cache)": the live CSS rebuild can leave the browser on a stale `app.css`. Each section gives:
@@ -80,10 +85,9 @@ Implements the delivery loop of ADR-0001 as amended by ADR-0035. If the user pas
       - the **expected result** after each step, with the viewport (390×844 phone or desktop) and theme where layout matters.
 
       At least one section exercises an edge or error case from the AC.
-    - **Screenshots.** When the ticket saved any:
-      - list every file as a clickable link under `.acceptance/<n>/`, paired mock | app per viewport and theme;
-      - give `open .acceptance/<n>` to browse the folder;
-      - include the probe table.
+    - **Screenshots.** When the ticket saved any under `<worktree>/.acceptance/<n>/parity/`:
+      - copy the PNGs into the conversation's artifact directory and present a user-facing Acceptance Artifact (`RequestFeedback: true`) containing a Markdown **Carousel** pairing mock `<!-- slide -->` app per viewport and theme, with the probe table right beneath it (do **not** `read_file` those full-size PNGs into context);
+      - also list clickable links to `<worktree>/.acceptance/<n>/parity/` and give `open <worktree>/.acceptance/<n>` if the owner wants to browse in Finder.
     - **Ask.** Make one `ask_question` call with:
       - the click-through question: Pass / Fail / Blocked;
       - when screenshots exist, "Screenshots match the mock": Approve / Request changes.
@@ -91,16 +95,16 @@ Implements the delivery loop of ADR-0001 as amended by ADR-0035. If the user pas
     - Keep `.acceptance/<n>/` after the gate, and never commit it.
 
     **Non-UI tickets** skip this gate. They instead write an **Acceptance** section for the PR: each command a human can run, with its captured output.
-12. **Automated review.** Run a structured local diff review against `origin/main...HEAD` (e.g., via a fresh read-only `research` subagent reviewing `.acceptance/<n>/diff.patch` for bugs, security, tenancy, typing, and ADR compliance). Never post review findings directly as PR comments with the owner's token. Fix what holds. Record each finding with its outcome (fixed / not a bug, and why) for the PR body.
-13. **Finish**, all on the ticket branch:
+12. **Re-review after acceptance fixes (if any).** If the acceptance gate loop modified code, re-run `ac-skeptic` and `code-reviewer` in parallel against the updated `diff.patch` before finishing. Otherwise proceed directly to step 13 (both already ran in step 10).
+13. **Finish**, all on the ticket branch (passing `-C <worktree>` / `--directory <worktree>` when not rooted in the worktree):
     - If stack or workflow changed, run `/update-docs` so the doc change ships in the same PR.
     - If the ticket changed how to build, run or operate the app, update `README.md` and the `Makefile` in the same change (`.agents/rules/operability.md`).
-    - `git fetch origin && git rebase origin/main`. This is the only rebase, before the first push.
+    - `git -C <worktree> fetch origin && git -C <worktree> rebase origin/main`. This is the only rebase, before the first push.
     - Then:
-      - `uv run alembic heads` must show one head;
-      - regenerate the OpenAPI snapshot if HTTP changed;
-      - `make check`.
-    - Commit with a message referencing `#<n>`, then `git push -u origin <area>/<n>-<slug>`.
+      - `uv --directory <worktree> run alembic heads` must show one head;
+      - regenerate the OpenAPI snapshot if HTTP changed (`uv --directory <worktree> run python scripts/generate_openapi.py`);
+      - `make -C <worktree> check`.
+    - Commit with a message referencing `#<n>` (`git -C <worktree> commit ...`), then `git -C <worktree> push -u origin <area>/<n>-<slug>`.
     - `gh pr create --draft --base main --title "<issue title> (#<n>)" --body-file <file>`. The body holds:
       - the summary;
       - the AC → evidence table;
@@ -145,18 +149,18 @@ Run after the owner left review comments on the PR. Operate in the ticket's work
    - An ambiguous one becomes an `ask_question` choice card.
    - One that asks for a decision no doc records becomes an `/update-docs` proposal.
 3. Fix with `/run-tdd`, then `/coverage`, ruff and mypy.
-4. `git fetch origin && git merge origin/main`. **Never rebase after the first push**: that would need a force push, which is denied (ADR-0035). Then:
-   - `uv run alembic heads` must show one head;
+4. `git -C <worktree> fetch origin && git -C <worktree> merge origin/main`. **Never rebase after the first push**: that would need a force push, which is denied (ADR-0035). Then:
+   - `uv --directory <worktree> run alembic heads` must show one head;
    - regenerate the OpenAPI snapshot if HTTP changed;
-   - run `make check`;
+   - run `make -C <worktree> check`;
    - re-run the acceptance gate if a UI behavior changed.
-5. Commit referencing `#<n>` and `git push`.
+5. Commit referencing `#<n>` (`git -C <worktree> commit ...`) and `git -C <worktree> push`.
 6. Post **one** summary comment with `gh pr comment <pr> --body-file <file>`: each thread, what changed (commit SHA) or why not. Don't reply thread by thread; the comments would appear as the owner's.
 
 ## Area branches
 
 - **backend** — layering (ADR-0003), user scoping (ADR-0004), migrations; use `/add-endpoint` for HTTP routes.
-- **web** — htmx 4 + daisyUI (ADR-0012, ADR-0019); build designed screens from their Claude Design mock with `/implement-design`, whose Playwright parity screenshots (390×844 and 1440×900, dark and light) are saved under `.acceptance/<n>/parity/` and confirmed by a human at the acceptance gate, not by the agent's own read of them. Don't `read_file` those full-size PNGs into context. Check with the computed-style probes, and look only at a downscaled pair the probes can't explain (`/implement-design` step 5). Verify other behavior ad hoc with the Playwright MCP tools against the running app, preferring `browser_snapshot` (text) to screenshots; add a pytest-playwright spec under `tests/e2e/` only for a flow critical enough to guard against regression forever, not by default (ADR-0013).
+- **web** — htmx 4 + daisyUI (ADR-0012, ADR-0019); build designed screens from their Claude Design mock with `/implement-design`, whose Playwright parity screenshots (390×844 and 1440×900, dark and light) are saved under `.acceptance/<n>/parity/` and confirmed by a human at the acceptance gate (presented in a Carousel artifact), not by the agent's own read of them. Don't `read_file` those full-size PNGs into context. Check with the computed-style probes, and look only at a downscaled pair the probes can't explain (`/implement-design` step 5). Verify other UI behavior ad hoc with Antigravity's built-in `browser` subagent (`invoke_subagent`, `TypeName: "browser"`) against the running app; add a pytest-playwright spec under `tests/e2e/` only for a flow critical enough to guard against regression forever, not by default (ADR-0013).
 - **llm** — templates and evals (ADR-0008, ADR-0034); `TestModel` in tests; the smoke run is evidence.
 - **knowledge** — ADR-0011; ingestion details follow ADR-0036.
 - **e2e** — committed specs against the running compose stack; external services mocked at the API boundary; signed-in pages through the seeded session from `scripts/dev_session.py`; behavior, not pixels.

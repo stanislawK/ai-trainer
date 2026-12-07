@@ -5,6 +5,8 @@ description: After tests are green, raise line coverage of the modules touched b
 
 # Coverage on touched modules (ADR-0013)
 
+When operating on a ticket worktree `<worktree>` from the main checkout, pass `-C <worktree>` to `git` and `--directory <worktree>` to `uv`.
+
 1. List the touched modules: `git diff --name-only main...HEAD -- 'src/**/*.py'`, plus uncommitted changes from `git status --short`.
 2. Measure all touched modules in one run, printing only the lines still missing: `uv run pytest -q --no-header --cov=<module> [--cov=<module> …] --cov-report=term-missing:skip-covered --tb=short`. Pass only the tests that exercise those modules when you know them.
 3. Cover each missing line through behaviour (the public API), not by testing private details.

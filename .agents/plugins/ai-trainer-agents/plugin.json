@@ -2,5 +2,5 @@
   "name": "ai-trainer-agents",
   "displayName": "ai-trainer delivery subagents",
   "version": "1.0.0",
-  "description": "Workspace-local read-only subagents (plan-critic and ac-skeptic) for the ai-trainer ticket delivery loop (ADR-0035)."
+  "description": "Workspace-local read-only subagents (plan-critic, ac-skeptic, and code-reviewer) for the ai-trainer ticket delivery loop (ADR-0035)."
 }
