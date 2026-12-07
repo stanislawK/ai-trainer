@@ -33,6 +33,6 @@ Never cite SEO or tutorial blogs, vendor marketing, forum answers, unattributed 
 - Copy [the template](../templates/research.md). One document per topic, named as above.
 - Every claim links its source, with a version or read date. A claim with no trusted source goes under Open questions, never in as fact.
 - Keep to choices this project has to make. Check every recommendation against the ADRs and the `CLAUDE.md` non-negotiables.
-- Reading is free: a research ticket makes no paid model call and sends no athlete data anywhere, unless the ticket names the spend and the owner approves it in the plan gate; the script stays outside the repo and nothing it reads or returns is committed.
+- Reading is free: a research ticket sends no athlete data anywhere and makes no paid model call, unless the ticket names the spend and the owner approves it in the plan gate (in which case the script stays outside the repo and no raw input, photo, or model response text is committed).
 - Tickets that implement the area list the document in References, and `/apply-ticket` reads it while grounding the plan.
 - When a later ticket proves a finding wrong, correct the document in that ticket's PR.
