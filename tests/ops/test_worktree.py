@@ -952,3 +952,87 @@ def test_current_checkout_reads_show_toplevel(tmp_path: Path) -> None:
         return f"{tmp_path}/wt\n"
 
     assert wt.current_checkout(run) == tmp_path / "wt"
+
+
+# --- .designs symlink into worktrees (ADR-0019) -----------------------------------------------
+
+
+def test_create_symlinks_designs_when_present(root: Path) -> None:
+    (root / ".designs").mkdir()
+    run, databases = FakeRun(), FakeDatabases(["ai_trainer"])
+
+    assert _create(root, run, databases) == 0
+
+    link = root.parent / "ai-trainer-351" / ".designs"
+    assert link.is_symlink()
+    assert link.resolve() == (root / ".designs").resolve()
+
+
+def test_create_skips_designs_symlink_when_absent(root: Path) -> None:
+    run, databases = FakeRun(), FakeDatabases(["ai_trainer"])
+
+    assert _create(root, run, databases) == 0
+
+    link = root.parent / "ai-trainer-351" / ".designs"
+    assert not link.exists()
+    assert not link.is_symlink()
+
+
+def test_init_symlinks_designs_when_present(root: Path, tmp_path: Path) -> None:
+    (root / ".designs").mkdir()
+    here = tmp_path / "antigravity-wt"
+    here.mkdir()
+    run, databases = FakeRun(), FakeDatabases(["ai_trainer"])
+
+    assert _init(root, here, run, databases) == 0
+
+    link = here / ".designs"
+    assert link.is_symlink()
+    assert link.resolve() == (root / ".designs").resolve()
+
+
+def test_init_keeps_existing_designs_directory_or_symlink(root: Path, tmp_path: Path) -> None:
+    (root / ".designs").mkdir()
+    here = tmp_path / "antigravity-wt"
+    here.mkdir()
+    existing = here / ".designs"
+    existing.mkdir()
+    (existing / "note.txt").write_text("keep")
+    run, databases = FakeRun(), FakeDatabases(["ai_trainer"])
+
+    assert _init(root, here, run, databases) == 0
+
+    assert existing.is_dir()
+    assert not existing.is_symlink()
+    assert (existing / "note.txt").read_text() == "keep"
+
+
+def test_init_keeps_existing_dangling_designs_symlink(root: Path, tmp_path: Path) -> None:
+    (root / ".designs").mkdir()
+    here = tmp_path / "antigravity-wt"
+    here.mkdir()
+    dangling = here / ".designs"
+    dangling.symlink_to(tmp_path / "missing-target")
+    run, databases = FakeRun(), FakeDatabases(["ai_trainer"])
+
+    assert _init(root, here, run, databases) == 0
+
+    assert dangling.is_symlink()
+    assert dangling.readlink() == tmp_path / "missing-target"
+
+
+def test_create_and_init_unlink_designs_symlink_on_rollback(root: Path, tmp_path: Path) -> None:
+    (root / ".designs").mkdir()
+
+    run_create, db_create = FakeRun(), FakeDatabases()
+    run_create.fail[("uv", "run", "alembic")] = "migration failed"
+    assert _create(root, run_create, db_create) == 1
+    assert not (root.parent / "ai-trainer-351" / ".designs").is_symlink()
+
+    here = tmp_path / "antigravity-wt"
+    here.mkdir()
+    run_init, db_init = FakeRun(), FakeDatabases()
+    run_init.fail[("uv", "sync")] = "sync failed"
+    assert _init(root, here, run_init, db_init) == 1
+    assert not (here / ".designs").is_symlink()
+    assert not (here / ".designs").exists()

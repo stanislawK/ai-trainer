@@ -8,7 +8,8 @@ Skills are step-by-step checklists for complex, recurring tasks. Invoke with `/s
 | [create-tickets](create-tickets/SKILL.md) | Scaffold GitHub issues from a template | Planning work for a milestone (e.g., M0, M1) | `/create-tickets <scope>` |
 | [apply-ticket](apply-ticket/SKILL.md) | Implement a single GitHub issue end-to-end | Delivering a ticket in its own worktree; a plan critic (human plan gate when risky), the acceptance gate for UI tickets, automated review, a draft PR, then the parallel-safe next tickets; `--review` handles PR comments | `/apply-ticket <issue#> [--review]` |
 | [tune-prompt](tune-prompt/SKILL.md) | Smoke-checked change to a prompt, decision set, threshold, model or router (ADR-0034) | Changing LLM behavior; smoke set from real chats, full runs only on demand | `/tune-prompt <template-id>` |
-| [implement-design](implement-design/SKILL.md) | Turn a Claude Design mock into daisyUI/Jinja and prove parity with Playwright | Any web ticket that builds or changes a designed screen (ADR-0019) | `/implement-design <screen>` |
+| [design-screen](design-screen/SKILL.md) | Design a new screen, component, or visual state locally in Antigravity (`docs/design/mocks/`) | Designing a new screen or visual state — 2–3 distinct options, `design-critic` audit, human option pick & final approval via `make design-studio` (ADR-0019) | `/design-screen <slug>` |
+| [implement-design](implement-design/SKILL.md) | Turn a Design Studio or Claude Design mock into daisyUI/Jinja and prove side-by-side parity with Playwright | Any web ticket that builds or changes a designed screen (ADR-0019) | `/implement-design <screen>` |
 | [add-endpoint](add-endpoint/SKILL.md) | Checklist for adding or changing a web route | Adding a page, form, API endpoint, or SSE stream | `/add-endpoint` |
 | [add-mcp-tool](add-mcp-tool/SKILL.md) | Add a tool or resource to the MCP server | Exposing app behavior to agents | `/add-mcp-tool <tool-name>` |
 | [add-decision](add-decision/SKILL.md) | Add a Jev decision set (classify, route, gate, score, closed-set draft field) | A step only picks a label, a yes/no, a level or a draft field's value from a fixed set, and Jev is faster or cheaper than an LLM call (ADR-0020) | `/add-decision <decision-id>` |
@@ -36,6 +37,7 @@ How `/apply-ticket` gates a ticket (ADR-0001 as amended by ADR-0035):
 
 `.agents/plugins/ai-trainer-agents/agents/` holds the read-only subagents the delivery loop spawns:
 - `plan-critic`: a closed-checklist gate on the plan;
+- `design-critic`: a closed-checklist Liquid Glass v4 & ADR-0019 gate on Design Studio mocks before human review (`/design-screen`);
 - `ac-skeptic`: tries to disprove each AC from the diff alone;
 - `code-reviewer`: structured local diff reviewer for bugs, security, tenancy, typing, and ADR compliance (runs in parallel with `ac-skeptic`).
 

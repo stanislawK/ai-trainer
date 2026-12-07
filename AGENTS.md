@@ -51,7 +51,7 @@ Locked by the ADRs cited below; `docs/adr/README.md` carries each ADR's current 
 - External route and crag reference data, grade conversion — ADR-0016
 - Geographic lookup, provider deferred to an M5 spike — ADR-0017
 - `llm_calls` accounting in Postgres; OpenTelemetry over OTLP, backend from settings — ADR-0018
-- Liquid Glass daisyUI themes (`trainer-dark` default), glass utilities, Claude Design handoff and Playwright parity; new elements use Liquid Glass v4 (`mat-content` content, `lg-*` controls, no glass on glass) — ADR-0019
+- Liquid Glass daisyUI themes (`trainer-dark` default), glass utilities, Claude Design / Design Studio handoff and Playwright parity; new elements use Liquid Glass v4 (`mat-content` content, `lg-*` controls, no glass on glass) — ADR-0019
 - Jev decision model (`typesafe/jev-1.13` on OpenRouter, via Pydantic AI `TypeSafeModel`) behind `DecisionGatewayPort`, the default for any step that only picks (classify, route, gate, score, a closed-set draft field) — ADR-0020
 - Conversations, prompt history per conversation, 14-day retention with a purge CLI — ADR-0021
 - Training-session tables: `training_sessions`, `training_session_sources`, `session_drafts`, `clarifications` — ADR-0022
@@ -82,6 +82,7 @@ make squawk                      # squawk on the SQL of migration revisions new 
 uv run python scripts/generate_openapi.py   # regenerate docs/api/openapi.json (never hand-edit it)
 docker compose up -d             # app + postgres
 make start                       # dev loop: app + postgres with uvicorn --reload and a live Tailwind CSS rebuild over src/ (foreground)
+make design-studio               # local Design Studio on :8010 (ADR-0019)
 make worktree issue=<n>          # ticket <n> in ../ai-trainer-<n> on <area>/<n>-<slug> with its own migrated database ai_trainer_wt<n> (ADR-0035)
 make antigravity-worktree issue=<n>   # init an Antigravity New Worktree checkout in place: <area>/<n>-<slug>, .env, migrated ai_trainer_wt<n>, uv sync
 make worktree-rm issue=<n>       # remove that worktree and drop its database; refuses on uncommitted changes, keeps the branch

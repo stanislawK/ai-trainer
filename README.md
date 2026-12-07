@@ -126,6 +126,7 @@ Run `make` targets from the repo root; see the [Makefile](Makefile) for the comp
 | `make backup-check` | Round-trip `deploy/backup.sh` and `deploy/restore-drill.sh` against the `make start` database: a throwaway age key, a local directory as the bucket, then a restore into a throwaway Postgres with every table's row count compared, in Debian 13 with the host's age and rclone — see [Production host](#production-host) |
 | `make install` | `uv sync` — install dependencies locally |
 | `make css` | Compile the Tailwind CSS v4 + daisyUI 5 stylesheet (no Node) |
+| `make design-studio` / `make design-studio-css` | Serve the local Design Studio on `http://127.0.0.1:8010` (mocks under `docs/design/mocks/`, archived Claude Design files under `.designs/claude-archive/`, and side-by-side parity reviews) or rebuild `.designs/_build/studio.css` (ADR-0019) |
 | `make test` | Run the full test suite |
 | `make test-fast` | Fast inner loop: `tests/unit` + `tests/integration`, parallel, failed-first, stops at the first failure (about 20 s; needs `make up`) |
 | `make test-ops` | Ops-script tests in `tests/ops/` (`deploy/`, `scripts/`, `compose*.yaml`, Grafana JSON); run it when those changed. `make test` and CI run them too |

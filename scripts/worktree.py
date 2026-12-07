@@ -201,6 +201,16 @@ def _rollback(undo: Sequence[Callable[[], object]]) -> None:
             print(f"worktree: could not undo: {undo_error}", file=sys.stderr)
 
 
+def _link_designs(root: Path, target: Path, undo: list[Callable[[], object]]) -> None:
+    """Symlink the main checkout's `.designs/` archive into the worktree when present (ADR-0019)."""
+    source = root / ".designs"
+    link = target / ".designs"
+    if not source.is_dir() or link.exists() or link.is_symlink():
+        return
+    link.symlink_to(source)
+    undo.append(lambda: link.unlink(missing_ok=True))
+
+
 def _setup_env_and_db(
     *,
     root: Path,
@@ -223,6 +233,7 @@ def _setup_env_and_db(
                 else env_path.unlink(missing_ok=True)
             )
         )
+    _link_designs(root, target, undo)
     databases.create(database)
     undo.append(lambda: databases.drop(database))
     run(["uv", "sync"], cwd=target)
