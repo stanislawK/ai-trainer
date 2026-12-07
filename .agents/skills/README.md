@@ -30,13 +30,14 @@ How `/apply-ticket` gates a ticket (ADR-0001 as amended by ADR-0035):
 
 - **Plan.** The `plan-critic` subagent checks the plan against a closed checklist. A human plan gate (`ask_question`) is added for `risk:high`, a second failed check, a doc conflict, a migration contract step or an L size. The plan is always posted on the issue. No product code before it passes.
 - **Acceptance.** For UI tickets only: a human tries the change on `make start`, served from the ticket's worktree, following the agent's step-by-step script. They also approve any screenshots under `.acceptance/<issue#>/`. The answer is Pass / Fail / Blocked; the agent never self-certifies (ADR-0001). Other tickets put their commands and output in the PR's Acceptance section.
-- **Review.** First the `ac-skeptic` subagent and a structured local diff review run locally. Then the agent opens a **draft** PR. The owner reviews it on GitHub, marks it ready and merges it. `/apply-ticket <n> --review` answers the review comments.
+- **Review.** First `ac-skeptic` and `code-reviewer` run in parallel locally against `.acceptance/<n>/diff.patch`. Then the agent opens a **draft** PR. The owner reviews it on GitHub, marks it ready and merges it. `/apply-ticket <n> --review` answers the review comments.
 
 ## Subagents
 
 `.agents/plugins/ai-trainer-agents/agents/` holds the read-only subagents the delivery loop spawns:
 - `plan-critic`: a closed-checklist gate on the plan;
-- `ac-skeptic`: tries to disprove each AC from the diff alone.
+- `ac-skeptic`: tries to disprove each AC from the diff alone;
+- `code-reviewer`: structured local diff reviewer for bugs, security, tenancy, typing, and ADR compliance (runs in parallel with `ac-skeptic`).
 
 Two orchestration shapes recur in the skills: Fan Out & Synthesize (`add-sport`) and Adversarial Verification (`apply-ticket`'s skeptic). Reuse those terms rather than inventing a new shape when editing a skill.
 
