@@ -1,6 +1,6 @@
 .PHONY: install css test test-fast test-ops test-unit test-integration coverage lint format format-check \
 	typecheck import-lint squawk uv-pins-check suppressions-check openapi openapi-check check up up-build start stop down logs ps \
-	health smoke-setup smoke-up smoke-down alloy-check cloud-init-check backup-check migrate purge-conversations import-exercises backfill-gym-sessions storage-check import-wger-pictures ingest-once rebuild-knowledge-index search-knowledge llm-report latency-scenario evals e2e-install e2e worktree worktree-rm worktree-prune stack-owner
+	health smoke-setup smoke-up smoke-down alloy-check cloud-init-check backup-check migrate purge-conversations import-exercises backfill-gym-sessions storage-check import-wger-pictures ingest-once rebuild-knowledge-index search-knowledge llm-report latency-scenario evals e2e-install e2e worktree antigravity-worktree worktree-rm worktree-prune stack-owner
 
 # The checkout's own database (ADR-0035): the last path segment of DATABASE_URL in its .env,
 # read by compose.yaml, so `make start` in a ticket's worktree serves `ai_trainer_wt<n>`.
@@ -153,6 +153,9 @@ backup-check: ## Round-trip deploy/backup.sh and deploy/restore-drill.sh against
 
 worktree: ## Start ticket <n> in ../ai-trainer-<n> on its <area>/<n>-<slug> branch with its own migrated database ai_trainer_wt<n> and print its path; /apply-ticket enters it from the same Claude tab (ADR-0035, #366). Needs Postgres up and gh access. Usage: make worktree issue=<n>
 	uv run python -m scripts.worktree create '$(issue)'
+
+antigravity-worktree: ## Initialize an already-created Antigravity worktree for ticket <n>: switch onto <area>/<n>-<slug> from origin/main, write .env, create and migrate ai_trainer_wt<n>, and run uv sync (ADR-0035). Run inside the worktree, never main. Usage: make antigravity-worktree issue=<n>
+	uv run python -m scripts.worktree init '$(issue)'
 
 worktree-rm: ## Remove ../ai-trainer-<n> and drop ai_trainer_wt<n>; refuses while the worktree has uncommitted changes, keeps the branch (ADR-0035). Usage: make worktree-rm issue=<n>
 	uv run python -m scripts.worktree remove '$(issue)'

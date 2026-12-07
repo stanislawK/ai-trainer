@@ -1,13 +1,16 @@
 """Start, remove or prune a ticket's own checkout and database (ADR-0035 parallel lanes, #351,
 #366).
 
-Run with `make worktree issue=<n>`, `make worktree-rm issue=<n>`, `make worktree-prune` and
-`make stack-owner`, or `uv run python -m scripts.worktree create|remove <n>` / `prune` /
-`stack-owner`.
+Run with `make worktree issue=<n>`, `make antigravity-worktree issue=<n>`,
+`make worktree-rm issue=<n>`, `make worktree-prune` and `make stack-owner`, or
+`uv run python -m scripts.worktree create|init|remove <n>` / `prune` / `stack-owner`.
 
 `create` makes `../ai-trainer-<n>` on `<area>/<n>-<slug>` from `origin/main`, copies `.env` with
 `DATABASE_URL` pointing at `ai_trainer_wt<n>`, creates and migrates that database, runs
 `uv sync` and prints the path, which the ticket's Claude tab then enters with `EnterWorktree`.
+`init` (`make antigravity-worktree`) runs inside an already-created linked worktree (such as
+Antigravity's New Worktree mode): it switches that worktree onto `<area>/<n>-<slug>` from
+`origin/main`, writes its `.env`, creates and migrates `ai_trainer_wt<n>`, and runs `uv sync`.
 Every check runs before anything is made; a step that fails afterwards undoes the earlier ones.
 `remove` removes the worktree (git refuses while it has uncommitted changes) and then drops its
 database; the branch stays for its PR. `prune` does the same for every ticket worktree whose PR
@@ -151,18 +154,16 @@ def _branch_exists_locally(run: Run, branch: str) -> bool:
     return True
 
 
-def _preflight(
-    number: int, *, root: Path, run: Run, databases: Databases, base_url: str
-) -> tuple[Path, str, str, str]:
-    """Every reason not to start, checked before anything is made."""
+def _require_env(root: Path) -> None:
     env_file = root / ".env"
     if not env_file.is_file():
         raise WorktreeError(f"{env_file} is missing; copy .env.example to .env first")
-    path = _worktree_path(root, number)
-    if path.exists() or path.is_symlink():
-        raise WorktreeError(f"{path} already exists")
-    if f"worktree {path}\n" in run(["git", "worktree", "list", "--porcelain"]):
-        raise WorktreeError(f"git still lists {path} as a worktree; run `git worktree prune`")
+
+
+def _preflight_issue_and_db(
+    number: int, *, run: Run, databases: Databases, base_url: str
+) -> tuple[str, str, str]:
+    """Validate issue branch availability and database availability."""
     issue = json.loads(run(["gh", "issue", "view", str(number), "--json", "title,labels"]))
     branch = branch_name(number, issue["title"], [label["name"] for label in issue["labels"]])
     if _branch_exists_locally(run, branch):
@@ -173,7 +174,59 @@ def _preflight(
     database = make_url(database_url).database or ""
     if databases.exists(database):
         raise WorktreeError(f"database {database} already exists")
+    return branch, database_url, database
+
+
+def _preflight(
+    number: int, *, root: Path, run: Run, databases: Databases, base_url: str
+) -> tuple[Path, str, str, str]:
+    """Every reason not to start, checked before anything is made."""
+    _require_env(root)
+    path = _worktree_path(root, number)
+    if path.exists() or path.is_symlink():
+        raise WorktreeError(f"{path} already exists")
+    if f"worktree {path}\n" in run(["git", "worktree", "list", "--porcelain"]):
+        raise WorktreeError(f"git still lists {path} as a worktree; run `git worktree prune`")
+    branch, database_url, database = _preflight_issue_and_db(
+        number, run=run, databases=databases, base_url=base_url
+    )
     return path, branch, database_url, database
+
+
+def _rollback(undo: Sequence[Callable[[], object]]) -> None:
+    for step in reversed(undo):
+        try:
+            step()
+        except WorktreeError as undo_error:
+            print(f"worktree: could not undo: {undo_error}", file=sys.stderr)
+
+
+def _setup_env_and_db(
+    *,
+    root: Path,
+    target: Path,
+    database_url: str,
+    database: str,
+    run: Run,
+    databases: Databases,
+    undo: list[Callable[[], object]],
+    restore_env: bool = False,
+) -> None:
+    env_path = target / ".env"
+    previous_env = env_path.read_text() if restore_env and env_path.is_file() else None
+    env_path.write_text(worktree_env((root / ".env").read_text(), database_url))
+    if restore_env:
+        undo.append(
+            lambda: (
+                env_path.write_text(previous_env)
+                if previous_env is not None
+                else env_path.unlink(missing_ok=True)
+            )
+        )
+    databases.create(database)
+    undo.append(lambda: databases.drop(database))
+    run(["uv", "sync"], cwd=target)
+    run(["uv", "run", "alembic", "upgrade", "head"], cwd=target, env={"DATABASE_URL": database_url})
 
 
 def create(number: int, *, root: Path, run: Run, databases: Databases, base_url: str) -> int:
@@ -194,25 +247,84 @@ def create(number: int, *, root: Path, run: Run, databases: Databases, base_url:
         )
         run(["git", "worktree", "add", "-b", branch, str(path), "origin/main"])
         undo.append(lambda: run(["git", "worktree", "remove", "--force", str(path)]))
-        (path / ".env").write_text(worktree_env((root / ".env").read_text(), database_url))
-        databases.create(database)
-        undo.append(lambda: databases.drop(database))
-        run(["uv", "sync"], cwd=path)
-        run(
-            ["uv", "run", "alembic", "upgrade", "head"],
-            cwd=path,
-            env={"DATABASE_URL": database_url},
+        _setup_env_and_db(
+            root=root,
+            target=path,
+            database_url=database_url,
+            database=database,
+            run=run,
+            databases=databases,
+            undo=undo,
         )
     except (WorktreeError, OSError) as error:
         print(f"worktree: {error}; undoing what was made", file=sys.stderr)
-        for step in reversed(undo):
-            try:
-                step()
-            except WorktreeError as undo_error:
-                print(f"worktree: could not undo: {undo_error}", file=sys.stderr)
+        _rollback(undo)
         return 1
 
     print(f"worktree: {path} on {branch}, database {database} at head")
+    return 0
+
+
+def _current_ref(run: Run, here: Path) -> tuple[str, bool]:
+    """`(ref, detached)` for `here` before switching branches, so rollback can restore it."""
+    try:
+        branch = run(["git", "symbolic-ref", "--quiet", "--short", "HEAD"], cwd=here).strip()
+    except CommandError:
+        return run(["git", "rev-parse", "HEAD"], cwd=here).strip(), True
+    return branch, False
+
+
+def init(
+    number: int, *, root: Path, here: Path, run: Run, databases: Databases, base_url: str
+) -> int:
+    """Initialize an existing linked worktree (e.g. Antigravity's New Worktree mode) for `#n`."""
+    try:
+        if here.resolve() == root.resolve():
+            raise WorktreeError(
+                "run this inside an Antigravity worktree, not the main checkout; "
+                "use `make worktree issue=<n>` from main"
+            )
+        if run(["git", "status", "--porcelain"], cwd=here).strip():
+            raise WorktreeError(f"{here} has uncommitted changes")
+        _require_env(root)
+        branch, database_url, database = _preflight_issue_and_db(
+            number, run=run, databases=databases, base_url=base_url
+        )
+        prev_ref, detached = _current_ref(run, here)
+    except WorktreeError as error:
+        print(f"worktree: {error}; nothing was created", file=sys.stderr)
+        return 1
+
+    restore_cmd = (
+        ["git", "switch", "--detach", prev_ref] if detached else ["git", "switch", prev_ref]
+    )
+    undo: list[Callable[[], object]] = []
+    try:
+        run(["git", "fetch", "origin", "main"], cwd=here)
+        undo.append(
+            lambda: (
+                _branch_exists_locally(run, branch)
+                and run(["git", "branch", "-D", branch], cwd=here)
+            )
+        )
+        run(["git", "switch", "-c", branch, "origin/main"], cwd=here)
+        undo.append(lambda: run(restore_cmd, cwd=here))
+        _setup_env_and_db(
+            root=root,
+            target=here,
+            database_url=database_url,
+            database=database,
+            run=run,
+            databases=databases,
+            undo=undo,
+            restore_env=True,
+        )
+    except (WorktreeError, OSError) as error:
+        print(f"worktree: {error}; undoing what was made", file=sys.stderr)
+        _rollback(undo)
+        return 1
+
+    print(f"worktree: {here} on {branch}, database {database} at head")
     return 0
 
 
@@ -318,9 +430,14 @@ def prune(*, root: Path, run: Run, databases: Databases, base_url: str) -> int:
     return 1 if failed else 0
 
 
+def current_checkout(run: Run) -> Path:
+    """The current checkout's root (main checkout or linked worktree)."""
+    return Path(run(["git", "rev-parse", "--show-toplevel"]).strip())
+
+
 def stack_owner(*, run: Run) -> int:
     """Prints `none`, `self` or `other <path>` for the checkout `make start` serves; 3 on other."""
-    here = Path(run(["git", "rev-parse", "--show-toplevel"]).strip())
+    here = current_checkout(run)
     served = _served_checkout(run)
     if served is None:
         print("none")
@@ -345,10 +462,10 @@ def shared_database_url(root: Path) -> str:
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=["create", "remove", "prune", "stack-owner"])
+    parser.add_argument("command", choices=["create", "init", "remove", "prune", "stack-owner"])
     parser.add_argument("issue", type=int, nargs="?")
     args = parser.parse_args(argv)
-    per_issue = args.command in ("create", "remove")
+    per_issue = args.command in ("create", "init", "remove")
     if per_issue and args.issue is None:
         parser.error(f"{args.command} needs an issue number")
     if not per_issue and args.issue is not None:
@@ -360,6 +477,15 @@ def main(argv: Sequence[str] | None = None) -> int:
     databases = PostgresDatabases(base_url)
     if args.command == "prune":
         return prune(root=root, run=subprocess_run, databases=databases, base_url=base_url)
+    if args.command == "init":
+        return init(
+            args.issue,
+            root=root,
+            here=current_checkout(subprocess_run),
+            run=subprocess_run,
+            databases=databases,
+            base_url=base_url,
+        )
     action = create if args.command == "create" else remove
     return action(args.issue, root=root, run=subprocess_run, databases=databases, base_url=base_url)
 

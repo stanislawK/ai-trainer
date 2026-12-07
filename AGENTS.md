@@ -83,6 +83,7 @@ uv run python scripts/generate_openapi.py   # regenerate docs/api/openapi.json (
 docker compose up -d             # app + postgres
 make start                       # dev loop: app + postgres with uvicorn --reload and a live Tailwind CSS rebuild over src/ (foreground)
 make worktree issue=<n>          # ticket <n> in ../ai-trainer-<n> on <area>/<n>-<slug> with its own migrated database ai_trainer_wt<n> (ADR-0035)
+make antigravity-worktree issue=<n>   # init an Antigravity New Worktree checkout in place: <area>/<n>-<slug>, .env, migrated ai_trainer_wt<n>, uv sync
 make worktree-rm issue=<n>       # remove that worktree and drop its database; refuses on uncommitted changes, keeps the branch
 make worktree-prune              # remove every ticket worktree whose PR is merged, with its database and branch (#366)
 make stack-owner                 # which checkout `make start` serves: none, self, or other <path> (exit 3)
