@@ -11,6 +11,7 @@ Cited findings that tickets and ADRs build on (ADR-0001, amended 2026-10-31). A 
 | [knowledge-ingestion-at-scale.md](knowledge-ingestion-at-scale.md) | Thousands of sources: bulk and bucket import, an admin token or MCP server for an agent pipeline, open-access supply (PMC, Europe PMC), licences, one document model and source template, enrichment, chunking by input type, ingestion load | Any ingestion, upload or chunking ticket after #422 (ADR-0033, #423–#427) |
 | [hybrid-search.md](hybrid-search.md) | Vector and full-text fusion, HNSW, English and Polish search, cheap retrieval checks | Search, or a better exercise shortlist (ADR-0031, ADR-0033) |
 | [exercise-media.md](exercise-media.md) | Where exercise pictures could come from: open sets and their licences, Gym visual, Claude-written SVGs, an image model; coverage of the first gym session; samples | Choosing or importing a media source for F24 (ADR-0031, M2m) |
+| [machine-photos.md](machine-photos.md) | `z-ai/glm-5.3-flash` at `effort: low` reading gym machine photos across OpenRouter upstreams: image support, ZDR, image tokens, cost, latency, accuracy and G14 headroom | Configuring `gym.machine_read` and M2p machine-photo tickets (ADR-0037, ADR-0026) |
 
 A link here may point at a document its research ticket hasn't written yet.
 
@@ -32,6 +33,6 @@ Never cite SEO or tutorial blogs, vendor marketing, forum answers, unattributed 
 - Copy [the template](../templates/research.md). One document per topic, named as above.
 - Every claim links its source, with a version or read date. A claim with no trusted source goes under Open questions, never in as fact.
 - Keep to choices this project has to make. Check every recommendation against the ADRs and the `CLAUDE.md` non-negotiables.
-- Reading is free: a research ticket makes no paid model call and sends no athlete data anywhere.
+- Reading is free: a research ticket makes no paid model call and sends no athlete data anywhere, unless the ticket names the spend and the owner approves it in the plan gate; the script stays outside the repo and nothing it reads or returns is committed.
 - Tickets that implement the area list the document in References, and `/apply-ticket` reads it while grounding the plan.
 - When a later ticket proves a finding wrong, correct the document in that ticket's PR.
