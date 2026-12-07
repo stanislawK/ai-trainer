@@ -78,7 +78,8 @@ Implements the delivery loop of ADR-0001 as amended by ADR-0035. If the user pas
       2. Run `make -C <worktree> start` as a background daemon task (`IsDaemon: true`). It serves this branch against `ai_trainer_wt<n>` and reloads code, templates and CSS live.
       3. Check `make -C <worktree> health` until it answers. Seed the dev user once per worktree database with `uv --directory <worktree> run python scripts/dev_session.py`.
       4. A new migration or dependency is picked up only at start, so restart the background task after one.
-      5. After the gate passes, run `make -C <worktree> stop` and kill the daemon task via `manage_task` if it is still running.
+      5. If the ticket has parity screenshots under `<worktree>/.acceptance/<n>/parity/`, also start `make -C <worktree> design-studio` as a background daemon (`IsDaemon: true`) and wait for `http://127.0.0.1:8010/health` so `http://127.0.0.1:8010/compare/<n>` is live for interactive curtain-slider review.
+      6. After the gate passes, run `make -C <worktree> stop` and kill both the `make start` and `make design-studio` daemon tasks via `manage_task` if still running.
 
       Never run `make up` alongside it: they use the same ports.
     - **Script.** In the gate message, write a numbered step-by-step click-through, one section per AC or behavior. Start it with "hard-reload first (⌘⇧R, or DevTools → Network → Disable cache)": the live CSS rebuild can leave the browser on a stale `app.css`. Each section gives:
@@ -89,8 +90,9 @@ Implements the delivery loop of ADR-0001 as amended by ADR-0035. If the user pas
 
       At least one section exercises an edge or error case from the AC.
     - **Screenshots.** When the ticket saved any under `<worktree>/.acceptance/<n>/parity/`:
-      - copy the PNGs into the conversation's artifact directory and present a user-facing Acceptance Artifact (`RequestFeedback: true`) containing a Markdown **Carousel** pairing mock `<!-- slide -->` app per viewport and theme, with the probe table right beneath it (do **not** `read_file` those full-size PNGs into context);
-      - also list clickable links to `<worktree>/.acceptance/<n>/parity/` and give `open <worktree>/.acceptance/<n>` if the owner wants to browse in Finder.
+      - ensure stitched side-by-side PNGs (`*-compare-<viewport>-<theme>.png`) exist via `uv --directory <worktree> run python -m scripts.design_studio stitch <worktree>/.acceptance/<n>/parity` (omit `--directory` if rooted in the worktree);
+      - copy the stitched `*-compare-*.png` files into the conversation's artifact directory and present a user-facing Acceptance Artifact (`RequestFeedback: true`) containing a Markdown **Carousel** showing **Design (left) | Implementation (right)** per viewport and theme, with the probe table right beneath it (do **not** `read_file` those full-size PNGs into context);
+      - include the live interactive curtain-slider comparison link `http://127.0.0.1:8010/compare/<n>` (served by `make design-studio`, optionally opened in the `browser` subagent) alongside clickable links to `<worktree>/.acceptance/<n>/parity/` and `open <worktree>/.acceptance/<n>` if the owner wants to browse in Finder.
     - **Ask.** Make one `ask_question` call with:
       - the click-through question: Pass / Fail / Blocked;
       - when screenshots exist, "Screenshots match the mock": Approve / Request changes.
@@ -163,7 +165,7 @@ Run after the owner left review comments on the PR. Operate in the ticket's work
 ## Area branches
 
 - **backend** — layering (ADR-0003), user scoping (ADR-0004), migrations; use `/add-endpoint` for HTTP routes.
-- **web** — htmx 4 + daisyUI (ADR-0012, ADR-0019); build designed screens from their Claude Design mock with `/implement-design`, whose Playwright parity screenshots (390×844 and 1440×900, dark and light) are saved under `.acceptance/<n>/parity/` and confirmed by a human at the acceptance gate (presented in a Carousel artifact), not by the agent's own read of them. Don't `read_file` those full-size PNGs into context. Check with the computed-style probes, and look only at a downscaled pair the probes can't explain (`/implement-design` step 5). Verify other UI behavior ad hoc with Antigravity's built-in `browser` subagent (`invoke_subagent`, `TypeName: "browser"`) against the running app; add a pytest-playwright spec under `tests/e2e/` only for a flow critical enough to guard against regression forever, not by default (ADR-0013).
+- **web** — htmx 4 + daisyUI (ADR-0012, ADR-0019). Design tickets run `/design-screen` (whose mandatory 2–3 options gate and final approval gate satisfy the human design gate before the PR opens). Implementation tickets build designed screens from their mock (`docs/design/mocks/` or `.designs/claude-archive/`) with `/implement-design`, whose Playwright parity screenshots (390×844 and 1440×900, dark and light) are saved under `.acceptance/<n>/parity/`, stitched into `*-compare-*.png` side-by-side composites (`scripts/design_studio.py stitch`), and confirmed by a human at the acceptance gate (presented in a Carousel artifact plus `http://127.0.0.1:8010/compare/<n>`), not by the agent's own read of them. Don't `read_file` those full-size PNGs into context. Check with the computed-style probes, and look only at a downscaled pair the probes can't explain (`/implement-design` step 5). Verify other UI behavior ad hoc with Antigravity's built-in `browser` subagent (`invoke_subagent`, `TypeName: "browser"`) against the running app; add a pytest-playwright spec under `tests/e2e/` only for a flow critical enough to guard against regression forever, not by default (ADR-0013).
 - **llm** — templates and evals (ADR-0008, ADR-0034); `TestModel` in tests; the smoke run is evidence.
 - **knowledge** — ADR-0011; ingestion details follow ADR-0036.
 - **e2e** — committed specs against the running compose stack; external services mocked at the API boundary; signed-in pages through the seeded session from `scripts/dev_session.py`; behavior, not pixels.

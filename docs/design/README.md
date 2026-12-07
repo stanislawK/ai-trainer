@@ -17,6 +17,14 @@ Liquid Glass v4 component files, the source for the v1 roll-out in #265–#268 (
 
 Choices made in Foundations: accent **1b** (Glacier azure, hue 232) and dock pattern **2c** (no dock on chat; the sections open from a header menu button, and every other screen keeps the dock). The app mark is **3b** (chosen 2026-09-23); the screens still show 3a until they are updated.
 
+## Local Design Studio & Archive (Antigravity)
+
+Because Claude Design's remote MCP authenticates only in Claude Code, Antigravity uses a local hybrid workflow (`make design-studio`, served on `http://127.0.0.1:8010`) alongside the Claude Design links above:
+
+- **Archived Claude Design export (`.designs/claude-archive/`, gitignored):** Local export of `ai-trainer · Liquid Glass` under `.designs/claude-archive/design-system/` (39 `.dc.html` files, `theme.css`, `glass-v2.css`, `LIQUID-GLASS-V3.md`, `support.js`, `icons.js`), indexed in `.designs/INDEX.md` and symlinked into ticket worktrees by `scripts/worktree.py`. Served at `/archive/<project>/<file>`. Exported Screens project files go under `.designs/claude-archive/screens/`.
+- **New Antigravity mocks (`docs/design/mocks/`, committed):** Zero-CDN HTML mocks authored with `/design-screen` (`<slug>-options.html` history + `<slug>.html` final), rendering against the repo's live `/studio.css`, `/mocks/studio-shell.js`, and `/static/icons/lucide/`. Served at `/mocks/<file>`.
+- **Parity comparison (`/compare/<issue>`):** Interactive side-by-side (`Design | Implementation`) and curtain-slider view over `.acceptance/<issue>/parity/`, paired with stitched `*-compare-<viewport>-<theme>.png` composites from `uv run python -m scripts.design_studio stitch <parity_dir>`.
+
 ## Handoff contract
 
 - `theme.css` in the design-system project defines `[data-theme="trainer-dark"]` and `[data-theme="trainer-light"]` with daisyUI's variable names, plus the glass utilities. In the repo, it becomes `src/ai_trainer/web/static/css/theme.css` (`@plugin "daisyui/theme"` blocks) and `glass.css` (`@utility` blocks).

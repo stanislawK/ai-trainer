@@ -249,3 +249,8 @@ src/ai_trainer/web/static/css/daisyui-theme.js
 # Claude Code's own worktrees (EnterWorktree, subagent isolation). Tickets use `make worktree`'s
 # ../ai-trainer-<n> instead (ADR-0035); .worktreeinclude copies .env into either.
 .claude/worktrees/
+
+# Local Claude Design export archive and Design Studio build cache (ADR-0019):
+# raw exports live under .designs/claude-archive/ and are symlinked into ticket worktrees.
+# New Antigravity mocks live committed under docs/design/mocks/.
+.designs/

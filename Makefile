@@ -1,4 +1,4 @@
-.PHONY: install css test test-fast test-ops test-unit test-integration coverage lint format format-check \
+.PHONY: install css design-studio design-studio-css test test-fast test-ops test-unit test-integration coverage lint format format-check \
 	typecheck import-lint squawk uv-pins-check suppressions-check openapi openapi-check check up up-build start stop down logs ps \
 	health smoke-setup smoke-up smoke-down alloy-check cloud-init-check backup-check migrate purge-conversations import-exercises backfill-gym-sessions storage-check import-wger-pictures ingest-once rebuild-knowledge-index search-knowledge llm-report latency-scenario evals e2e-install e2e worktree antigravity-worktree worktree-rm worktree-prune stack-owner
 
@@ -13,6 +13,12 @@ install: ## Install dependencies (uv sync)
 
 css: ## Compile the Tailwind CSS v4 + daisyUI 5 stylesheet locally (no Node, ADR-0012)
 	./scripts/build_css.sh
+
+design-studio: ## Serve the local Design Studio (mocks, archived Claude Design files, parity reviews) on http://127.0.0.1:8010 (ADR-0019). Usage: make design-studio [port=8010]
+	uv run python -m scripts.design_studio serve $(if $(port),--port $(port))
+
+design-studio-css: ## Compile .designs/_build/studio.css for local Design Studio mocks (no Node, ADR-0019)
+	uv run python -m scripts.design_studio build-css
 
 test: migrate ## Run the full test suite
 	uv run pytest
