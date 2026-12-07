@@ -134,7 +134,7 @@ Run `make` targets from the repo root; see the [Makefile](Makefile) for the comp
 | `make e2e` | Run the pytest-playwright specs in `tests/e2e/` (needs `make up` first) |
 | `make coverage` | Line coverage on `src/ai_trainer` |
 | `make migrate` | Apply database migrations (Alembic) |
-| `make worktree issue=<n>` / `make worktree-rm issue=<n>` / `make worktree-prune` / `make stack-owner` | Start a ticket in its own checkout and database, remove them, remove every merged one, or see which checkout `make start` serves — see [One ticket per worktree](#one-ticket-per-worktree) |
+| `make worktree issue=<n>` / `make antigravity-worktree issue=<n>` / `make worktree-rm issue=<n>` / `make worktree-prune` / `make stack-owner` | Start a ticket in its own checkout and database, initialize an Antigravity worktree in place, remove them, remove every merged one, or see which checkout `make start` serves — see [One ticket per worktree](#one-ticket-per-worktree) |
 | `make lint` / `make format` / `make typecheck` | ruff / ruff format / mypy --strict |
 | `make import-lint` | Check layer boundaries (import-linter, ADR-0003) |
 | `make squawk` | Lint the SQL of migration revisions new since `origin/main` with squawk (ADR-0024); `base=<ref>` overrides the base |
@@ -217,13 +217,15 @@ It's foreground on purpose (`docker compose watch` can't run detached), so use a
 Tickets run in parallel, each in its own checkout and database, and each from its own Claude tab in the main VS Code window (ADR-0035, #366). Open a tab, pick the model from the ticket's `model:` label, and run `/apply-ticket <n>`. The agent creates the worktree and works inside it. Once the PR is merged, reply "merged" and it cleans up. The commands it runs, from either checkout, with Postgres up (`make start`, `make up` or `docker compose up -d db`):
 
 ```bash
-make worktree issue=351      # ../ai-trainer-351 on infra/351-<slug>, database ai_trainer_wt351 at head; prints the path
-make worktree-rm issue=351   # removes ../ai-trainer-351 and drops ai_trainer_wt351; the branch stays
-make worktree-prune          # removes every ../ai-trainer-<n> whose PR is merged, with its database and branch
-make stack-owner             # which checkout `make start` serves: none, self, or other <path> (exit 3)
+make worktree issue=351              # ../ai-trainer-351 on infra/351-<slug>, database ai_trainer_wt351 at head; prints the path
+make antigravity-worktree issue=351  # inside an Antigravity New Worktree checkout: switch onto infra/351-<slug>, write .env, migrate ai_trainer_wt351
+make worktree-rm issue=351           # removes ../ai-trainer-351 and drops ai_trainer_wt351; the branch stays
+make worktree-prune                  # removes every ../ai-trainer-<n> whose PR is merged, with its database and branch
+make stack-owner                     # which checkout `make start` serves: none, self, or other <path> (exit 3)
 ```
 
 - `make worktree` branches from `origin/main` as `<area>/<n>-<slug>` (the issue's `area:` label; the title without its prefix and without a, an, the, at most five words, so `sign-in` stays one word), copies `.env` with only `DATABASE_URL`'s database changed, creates and migrates `ai_trainer_wt<n>`, runs `uv sync`, and prints the path. The tab then moves into it with `EnterWorktree`; no new VS Code window opens. It reads the issue with `gh`, so `gh` needs access to the repo (prefix `GH_TOKEN=…` if your active account has none).
+- `make antigravity-worktree` is the Antigravity helper for conversations started in Antigravity's **New Worktree** mode: run inside that already-created linked worktree (it refuses in the main checkout or with uncommitted changes), it fetches `origin/main`, switches onto `<area>/<n>-<slug>`, writes `.env`, creates and migrates `ai_trainer_wt<n>`, and runs `uv sync`.
 - It checks everything first: a missing `.env`, an existing folder (or one git still lists as a worktree), branch (local or on origin) or database, an unreachable Postgres or an issue without an `area:` label exits 1 with the reason and creates nothing. A step that fails later undoes the earlier ones.
 - `make worktree-rm` refuses while the worktree has uncommitted changes, and then keeps the database too.
 - `make worktree-prune` lists the PRs with one `gh` call. It removes a ticket worktree, its database and its branch only when all of these hold:

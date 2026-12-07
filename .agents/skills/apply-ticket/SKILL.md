@@ -18,6 +18,9 @@ Implements the delivery loop of ADR-0001 as amended by ADR-0035. If the user pas
 1. **Fetch.** `gh issue view <n> --json number,title,body,labels,state`. Stop if it is closed, if any `Blocked by #N` issue is still open (`gh issue view N --json state`), or if it names a non-issue blocker that still holds (an ADR still Proposed).
 2. **Worktree.** The ticket runs in `../ai-trainer-<n>` on `<area>/<n>-<slug>`, with its own database `ai_trainer_wt<n>`. One session per ticket (ADR-0035, #366).
    - **Already in that worktree** (`git branch --show-current` is the ticket's branch): continue.
+   - **In a fresh Antigravity worktree** (linked worktree whose root differs from the main checkout, not yet on `<area>/<n>-<slug>`):
+     1. Run `make antigravity-worktree issue=<n>` (if it reports Postgres unreachable, run `docker compose up -d --wait db` and retry once). It switches this worktree onto `<area>/<n>-<slug>` from `origin/main`, writes `.env` pointing at `ai_trainer_wt<n>`, creates and migrates that database, and runs `uv sync`.
+     2. Continue directly in this worktree—it is already your workspace root, so no `-C` / `--directory` flags are needed.
    - **In the main checkout (`main`):**
      1. Run `make worktree-prune`. It removes worktrees whose PR is merged and keeps the rest, with a line for each. Report those lines in one sentence.
      2. Check `git worktree list` for `../ai-trainer-<n>`.

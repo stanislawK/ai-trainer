@@ -41,6 +41,8 @@ class FakeRun:
         self.toplevel = ""
         self.tips: dict[str, str] = {}
         self.dirty: set[Path] = set()
+        self.current_branch: str | None = "worktree-auto"
+        self.head_sha = "deadbeef"
 
     def __call__(
         self, args: Sequence[str], *, cwd: Path | None = None, env: Mapping[str, str] | None = None
@@ -53,12 +55,20 @@ class FakeRun:
         for prefix, error in self.fail.items():
             if tuple(command[: len(prefix)]) == prefix:
                 raise wt.CommandError(command, error)
+        if command[:3] == ["git", "switch", "-c"]:
+            self.local_branches.add(command[3])
         if command[:3] == ["gh", "issue", "view"]:
             return json.dumps(self.issue)
         if command[:3] == ["gh", "pr", "list"]:
             return json.dumps(self.prs)
         if command[:3] == ["git", "status", "--porcelain"]:
             return " M src/app.py\n" if cwd in self.dirty else ""
+        if command[:2] == ["git", "symbolic-ref"]:
+            if self.current_branch is None:
+                raise wt.CommandError(command, "")
+            return self.current_branch + "\n"
+        if command == ["git", "rev-parse", "HEAD"]:
+            return self.head_sha + "\n"
         if command[:2] == ["git", "rev-parse"] and command[2].startswith("refs/heads/"):
             return self.tips.get(command[2].removeprefix("refs/heads/"), "") + "\n"
         if command[:2] == ["docker", "inspect"]:
@@ -122,6 +132,8 @@ def _create(root: Path, run: FakeRun, databases: FakeDatabases) -> int:
 def _mutating(run: FakeRun) -> list[list[str]]:
     reads = (
         ["git", "rev-parse"],
+        ["git", "symbolic-ref"],
+        ["git", "status", "--porcelain"],
         ["git", "ls-remote"],
         ["git", "worktree", "list"],
         ["gh", "issue"],
@@ -758,6 +770,7 @@ def test_main_dispatches_stack_owner(monkeypatch: pytest.MonkeyPatch) -> None:
     ("argv", "message"),
     [
         (["create"], "needs an issue number"),
+        (["init"], "needs an issue number"),
         (["remove"], "needs an issue number"),
         (["prune", "351"], "takes no issue number"),
         (["stack-owner", "351"], "takes no issue number"),
@@ -800,3 +813,142 @@ def test_shared_database_url_reads_the_main_checkouts_env(
     monkeypatch.chdir(elsewhere)
 
     assert wt.shared_database_url(root) == BASE_URL
+
+
+# --- make antigravity-worktree (init inside an existing linked worktree) ----------------------
+
+
+def _init(root: Path, here: Path, run: FakeRun, databases: FakeDatabases) -> int:
+    return wt.init(351, root=root, here=here, run=run, databases=databases, base_url=BASE_URL)
+
+
+def test_init_sets_up_branch_env_and_database_in_existing_worktree(
+    root: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    here = tmp_path / "antigravity-wt"
+    here.mkdir()
+    run, databases = FakeRun(), FakeDatabases(["ai_trainer"])
+
+    assert _init(root, here, run, databases) == 0
+
+    assert _mutating(run) == [
+        ["git", "fetch", "origin", "main"],
+        ["git", "switch", "-c", BRANCH, "origin/main"],
+        ["uv", "sync"],
+        ["uv", "run", "alembic", "upgrade", "head"],
+    ]
+    assert (here / ".env").read_text() == ENV_TEXT.replace(BASE_URL, WT_URL)
+    assert databases.log == ["create ai_trainer_wt351"]
+    migrate = next(call for call in run.calls if call[0][:3] == ["uv", "run", "alembic"])
+    assert migrate[1] == here
+    assert migrate[2] == {"DATABASE_URL": WT_URL}
+    assert next(call for call in run.calls if call[0] == ["uv", "sync"])[1] == here
+    out = capsys.readouterr().out
+    assert str(here) in out
+    assert BRANCH in out
+    assert "ai_trainer_wt351" in out
+
+
+def test_init_refuses_in_main_checkout(root: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    run, databases = FakeRun(), FakeDatabases()
+
+    assert _init(root, root, run, databases) == 1
+
+    assert _mutating(run) == []
+    assert databases.log == []
+    assert "not the main checkout" in capsys.readouterr().err
+
+
+def test_init_refuses_when_worktree_is_dirty(
+    root: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    here = tmp_path / "antigravity-wt"
+    here.mkdir()
+    run, databases = FakeRun(), FakeDatabases()
+    run.dirty.add(here)
+
+    assert _init(root, here, run, databases) == 1
+
+    assert _mutating(run) == []
+    assert databases.log == []
+    assert "uncommitted changes" in capsys.readouterr().err
+
+
+def test_init_refuses_when_database_already_exists(
+    root: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    here = tmp_path / "antigravity-wt"
+    here.mkdir()
+    run, databases = FakeRun(), FakeDatabases(["ai_trainer_wt351"])
+
+    assert _init(root, here, run, databases) == 1
+
+    assert _mutating(run) == []
+    assert databases.log == []
+    assert "database ai_trainer_wt351 already exists" in capsys.readouterr().err
+
+
+def test_init_rolls_back_branch_env_and_database_on_late_failure(
+    root: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    here = tmp_path / "antigravity-wt"
+    here.mkdir()
+    run, databases = FakeRun(), FakeDatabases()
+    run.fail[("uv", "run", "alembic")] = "alembic: revision not found"
+
+    assert _init(root, here, run, databases) == 1
+
+    assert databases.log == ["create ai_trainer_wt351", "drop ai_trainer_wt351"]
+    assert not (here / ".env").exists()
+    commands = run.commands()
+    switched_back = commands.index(["git", "switch", "worktree-auto"])
+    assert commands.index(["git", "branch", "-D", BRANCH]) > switched_back
+    assert "revision not found" in capsys.readouterr().err
+
+
+def test_init_rolls_back_detached_head_and_existing_env_on_failure(
+    root: Path, tmp_path: Path
+) -> None:
+    here = tmp_path / "antigravity-wt"
+    here.mkdir()
+    (here / ".env").write_text("OLD=1\n")
+    run, databases = FakeRun(), FakeDatabases()
+    run.current_branch = None
+    run.head_sha = "cafebabe"
+    run.fail[("uv", "sync")] = "network down"
+
+    assert _init(root, here, run, databases) == 1
+
+    assert databases.log == ["create ai_trainer_wt351", "drop ai_trainer_wt351"]
+    assert (here / ".env").read_text() == "OLD=1\n"
+    commands = run.commands()
+    switched_back = commands.index(["git", "switch", "--detach", "cafebabe"])
+    assert commands.index(["git", "branch", "-D", BRANCH]) > switched_back
+
+
+def test_main_dispatches_init(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: dict[str, Any] = {}
+
+    def fake(number: int, **kwargs: Any) -> int:
+        seen.update(kwargs, number=number)
+        return 9
+
+    monkeypatch.setattr(wt, "init", fake)
+    monkeypatch.setattr(wt, "main_checkout", lambda run: Path("/repo"))
+    monkeypatch.setattr(wt, "current_checkout", lambda run: Path("/antigravity-wt"))
+    monkeypatch.setattr(wt, "shared_database_url", lambda root: BASE_URL)
+
+    assert wt.main(["init", "351"]) == 9
+    assert seen["number"] == 351
+    assert seen["root"] == Path("/repo")
+    assert seen["here"] == Path("/antigravity-wt")
+    assert seen["base_url"] == BASE_URL
+    assert isinstance(seen["databases"], wt.PostgresDatabases)
+
+
+def test_current_checkout_reads_show_toplevel(tmp_path: Path) -> None:
+    def run(args: Sequence[str], **_: Any) -> str:
+        assert list(args) == ["git", "rev-parse", "--show-toplevel"]
+        return f"{tmp_path}/wt\n"
+
+    assert wt.current_checkout(run) == tmp_path / "wt"
