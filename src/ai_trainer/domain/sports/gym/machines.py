@@ -82,11 +82,11 @@ _MACHINE_EQUIPMENT_RULES: tuple[tuple[tuple[str, ...], frozenset[str]], ...] = (
     (("pulldown", "pushdown"), frozenset({"cable", "leverage machine"})),
     (("assisted",), frozenset({"assisted", "leverage machine"})),
     (("leg press", "hack squat", "sled"), frozenset({"sled machine", "leverage machine"})),
+    (("ergometer", "arm bike"), frozenset({"upper body ergometer"})),
     (("bike", "cycle", "spin"), frozenset({"stationary bike"})),
     (("elliptical", "cross trainer"), frozenset({"elliptical machine"})),
     (("stair", "stepmill", "stepper"), frozenset({"stepmill machine"})),
     (("ski",), frozenset({"skierg machine"})),
-    (("ergometer", "arm bike"), frozenset({"upper body ergometer"})),
     (("treadmill", "stretch", "rower", "rowing"), frozenset()),
 )
 _GENERAL_MACHINE_EQUIPMENT = frozenset(

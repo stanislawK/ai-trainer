@@ -555,6 +555,8 @@ def test_domain_helpers_cover_query_labels_equipment_and_measures() -> None:
     assert equipment_for_machine("smith machine") == frozenset({"smith machine"})
     assert equipment_for_machine("functional trainer") == frozenset({"cable"})
     assert equipment_for_machine("leg press") == frozenset({"sled machine", "leverage machine"})
+    assert equipment_for_machine("arm bike") == frozenset({"upper body ergometer"})
+    assert equipment_for_machine("stationary bike") == frozenset({"stationary bike"})
     assert equipment_for_machine("treadmill") == frozenset()
     assert "leverage machine" in equipment_for_machine("chest press")
     assert default_measure_for_machine("treadmill") == "time"
