@@ -7,6 +7,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from ai_trainer.domain.sports.gym.payload import MAX_MACHINE_DESCRIPTION
+
 
 class UnknownMachineError(Exception):
     """A draft names a `machine_id` the athlete doesn't have: another athlete's, or one deleted
@@ -96,15 +98,15 @@ class MachineReading(BaseModel):
     kind: str | None = None
     brand: str | None = None
     model: str | None = None
-    description: str | None = None
+    description: str | None = Field(default=None, max_length=MAX_MACHINE_DESCRIPTION)
     likely_exercises: list[str] = Field(default_factory=list, max_length=3)
 
-    @field_validator("kind", "brand", "model", "description", mode="after")
+    @field_validator("kind", "brand", "model", "description", mode="before")
     @classmethod
-    def _blank_to_none(cls, value: str | None) -> str | None:
-        if value is None:
-            return None
-        return value.strip() or None
+    def _blank_to_none(cls, value: object) -> object:
+        if isinstance(value, str):
+            return value.strip() or None
+        return value
 
     @field_validator("likely_exercises", mode="before")
     @classmethod

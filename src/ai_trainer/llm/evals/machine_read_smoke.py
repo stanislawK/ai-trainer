@@ -13,7 +13,6 @@ from pydantic_ai.messages import BinaryContent, UserContent
 from pydantic_ai.models import Model
 
 from ai_trainer.domain.sports.gym.machines import MachineReadDeps, MachineReading
-from ai_trainer.domain.sports.gym.payload import MAX_MACHINE_DESCRIPTION
 from ai_trainer.llm.evals.inputs import EvalCaseInputs
 from ai_trainer.llm.evals.smoke import SmokeCaseResult, SmokeError, SmokeSet
 from ai_trainer.llm.prompts.registry import PromptRegistry
@@ -131,8 +130,6 @@ def _check_description(description: str | None, extra_forbids: Sequence[str]) ->
     if not text:
         return ["empty description"]
     misses: list[str] = []
-    if len(text) > MAX_MACHINE_DESCRIPTION:
-        misses.append(f"description length {len(text)} > {MAX_MACHINE_DESCRIPTION}")
     for pattern in (*_FORBIDDEN_DESCRIPTION_TERMS, *extra_forbids):
         if re.search(pattern, text, re.IGNORECASE):
             misses.append(f"description mentions forbidden term /{pattern}/")

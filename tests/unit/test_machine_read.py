@@ -22,6 +22,7 @@ from ai_trainer.domain.sports.gym.machines import (
     MachineReadFailed,
     MachineReading,
 )
+from ai_trainer.domain.sports.gym.payload import MAX_MACHINE_DESCRIPTION
 from ai_trainer.domain.sports.registry import default_sport_registry
 from ai_trainer.llm.conversation import build_prompt_registry
 from ai_trainer.llm.gateway import OpenRouterGateway
@@ -234,6 +235,23 @@ def test_machine_reading_schema_forbids_people_settings_and_loads() -> None:
     schema = MachineReading.model_json_schema()
     assert schema["additionalProperties"] is False
     assert schema["properties"]["likely_exercises"]["maxItems"] == 3
+    assert any(
+        variant.get("maxLength") == MAX_MACHINE_DESCRIPTION
+        for variant in schema["properties"]["description"]["anyOf"]
+    )
+
+    padded = MachineReading(
+        is_machine=True, kind="leg press", description=f"  {'x' * MAX_MACHINE_DESCRIPTION}  "
+    )
+    assert padded.description == "x" * MAX_MACHINE_DESCRIPTION
+
+    with pytest.raises(ValidationError):
+        MachineReading(
+            is_machine=True, kind="leg press", description="x" * (MAX_MACHINE_DESCRIPTION + 1)
+        )
+
+    with pytest.raises(ValidationError):
+        MachineReading.model_validate({"is_machine": True, "kind": 123})
 
     for extra_key in ("people", "faces", "settings", "loads", "weight_kg", "pin_position"):
         with pytest.raises(ValidationError):

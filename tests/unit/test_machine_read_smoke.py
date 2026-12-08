@@ -156,10 +156,6 @@ async def test_machine_read_smoke_passes_valid_readings_and_fails_mismatches(
             "name": "forbidden load in description",
         },
         {
-            **_precor_case("gym.machine_read/precor-long-desc.jpg"),
-            "name": "overlong description",
-        },
-        {
             **_precor_case("gym.machine_read/precor-empty-desc.jpg"),
             "name": "empty description",
         },
@@ -188,11 +184,10 @@ async def test_machine_read_smoke_passes_valid_readings_and_fails_mismatches(
             1: {**valid, "kind": "functional trainer or squat rack"},
             2: {**valid, "brand": "Matrix", "model": None},
             3: {**valid, "description": "Functional trainer with 50 kg loaded and pin at 4."},
-            4: {**valid, "description": "x" * 301},
-            5: {**valid, "description": "   "},
-            6: {**valid, "likely_exercises": ["Treadmill Run"]},
+            4: {**valid, "description": "   "},
+            5: {**valid, "likely_exercises": ["Treadmill Run"]},
         },
-        fail_on={7},
+        fail_on={6},
     )
 
     results = await run_machine_read_smoke(
@@ -210,10 +205,9 @@ async def test_machine_read_smoke_passes_valid_readings_and_fails_mismatches(
     assert "brand" in results[2].detail
     assert "model" in results[2].detail
     assert "forbidden" in results[3].detail
-    assert "300" in results[4].detail
-    assert "empty description" in results[5].detail
-    assert "likely_exercises" in results[6].detail
-    assert "the call failed" in results[7].detail
+    assert "empty description" in results[4].detail
+    assert "likely_exercises" in results[5].detail
+    assert "the call failed" in results[6].detail
     assert isinstance(seen[0][0][0], BinaryContent)
     assert seen[0][0][0].media_type == "image/jpeg"
 
