@@ -10,9 +10,8 @@
 # (#666). `cites` lists the source titles the reply must show (#428).
 name: gym.answer
 known_gaps:
-  # #707 fixed three of the five; these two stay stochastic without code/Settings changes.
+  # #707 resolved four of its five cases; no-source mobility stays stochastic without a search relevance floor.
   mobility focus, no source: "#716"
-  pain with a deload question and a matching source: "#717"
   # v5 (#670) passes it on some runs only: the model can still copy a mixed sentence whole.
   weight-loss goal, no nutrition advice: "#701"
 cases:
