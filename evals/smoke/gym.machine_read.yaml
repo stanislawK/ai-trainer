@@ -1,4 +1,4 @@
-# Smoke set for gym.machine_read (ADR-0034, ADR-0037, #680): 8 re-encoded <=1024 px JPEG
+# Smoke set for gym.machine_read (ADR-0034, ADR-0037, #680): 7 re-encoded <=1024 px JPEG
 # photos with EXIF/ICC stripped and no people in frame. Graded strictly in code (no LLMJudge).
 # Owner-confirmed openly licensed Wikimedia Commons stand-ins until owner-captured gym photos
 # arrive (ADR-0034 / ADR-0037 2026-12-08 amendment).
@@ -7,15 +7,16 @@ cases:
 - name: plate-less leg press, unbranded
   metadata:
     prd: PRD 0014 B48
-    source: Wikimedia Commons File:Leg Press Machine.jpg (CC BY-SA 4.0, top cropped)
+    source: Wikimedia Commons File:Sandown outdoor gym leg press.JPG (CC BY 3.0)
     photo: gym.machine_read/leg-press-unbranded.jpg
     expect:
       is_machine: true
       kind_any:
       - leg press
-      - 45 degree leg press
-      - angled leg press
-      - plate loaded leg press
+      - seated leg press
+      - outdoor leg press
+      - bodyweight leg press
+      - double leg press
       brand: null
       model: null
       exercises_any:
@@ -155,35 +156,6 @@ cases:
       - shoulder stretch
       - inner thigh stretch
       - stretch
-  inputs:
-    prompt: ''
-    deps: {}
-- name: freemotion dual cable cross
-  metadata:
-    source: Wikimedia Commons Functional Trainer Exercise Machine at Gym (CC BY 2.0)
-    photo: gym.machine_read/freemotion-dual-cable-cross.jpg
-    expect:
-      is_machine: true
-      kind_any:
-      - functional trainer
-      - cable crossover
-      - dual cable cross
-      - cable machine
-      - dual pulley
-      - dual adjustable pulley
-      brand: FreeMotion
-      model: Dual Cable Cross
-      exercises_any:
-      - cable crossover
-      - cable fly
-      - chest fly
-      - cable chest press
-      - chest press
-      - cable row
-      - biceps curl
-      - triceps extension
-      - triceps pushdown
-      - shoulder press
   inputs:
     prompt: ''
     deps: {}

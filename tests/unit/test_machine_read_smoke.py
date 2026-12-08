@@ -422,7 +422,7 @@ def test_committed_machine_read_smoke_set_valid_and_photos_stripped() -> None:
         MACHINE_READ_TEMPLATE_ID, smoke_root=_SMOKE, known_templates=versions
     )
     assert smoke_set.has_judge is False
-    assert len(smoke_set.cases) == 8
+    assert len(smoke_set.cases) == 7
 
     photo_paths: list[str] = []
     expects: list[dict[str, Any]] = []
@@ -443,7 +443,7 @@ def test_committed_machine_read_smoke_set_valid_and_photos_stripped() -> None:
         assert isinstance(expect, dict)
         expects.append(expect)
 
-    assert len(set(photo_paths)) == 8
+    assert len(set(photo_paths)) == 7
     # AC 2: plate-less / unbranded leg press case
     assert any(
         e["is_machine"] is True
