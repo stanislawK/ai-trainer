@@ -46,7 +46,7 @@ class BudgetedLlmGateway:
         model_id: str,
         output_type: type[OutputT] | tuple[type[OutputT], ...],
         instructions: str,
-        prompt: str,
+        prompt: str = "",
         temperature: float | None = None,
         output_retries: int | None = None,
         provider: ProviderPreferences | None = None,

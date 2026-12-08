@@ -48,6 +48,7 @@ from ai_trainer.llm.evals.exercise_shortlist_smoke import (
 from ai_trainer.llm.evals.goal_kind_smoke import run_goal_kind_smoke
 from ai_trainer.llm.evals.jev_check import JevCheck, configure_jev_check
 from ai_trainer.llm.evals.machine_pick_smoke import run_machine_pick_smoke
+from ai_trainer.llm.evals.machine_read_smoke import run_machine_read_smoke
 from ai_trainer.llm.evals.picture_brief_check_smoke import run_picture_brief_check_smoke
 from ai_trainer.llm.evals.question_sport_smoke import run_question_sport_smoke
 from ai_trainer.llm.evals.router_fast import FastPathAccuracyError, run_router_fast_eval
@@ -72,6 +73,7 @@ from ai_trainer.llm.exercise_shortlist import EXERCISE_SHORTLIST_ID, EXERCISE_SH
 from ai_trainer.llm.extract import ActivitiesMatch, DateMatch, QuestionMatch, SessionMatch
 from ai_trainer.llm.goal_kind import GOAL_KIND_ID, GOAL_KIND_VERSION
 from ai_trainer.llm.machine_pick import MACHINE_PICK_ID, MACHINE_PICK_VERSION
+from ai_trainer.llm.machine_read import MACHINE_READ_TEMPLATE_ID, MACHINE_READ_VERSION
 from ai_trainer.llm.onboarding import (
     ABOUT_YOU_TEMPLATE_ID,
     ABOUT_YOU_VERSION,
@@ -227,6 +229,7 @@ def _active_versions(sports: SportRegistry) -> dict[str, int]:
         PICTURE_BRIEF_CHECK_ID: PICTURE_BRIEF_CHECK_VERSION,
         GOAL_KIND_ID: GOAL_KIND_VERSION,
         MACHINE_PICK_ID: MACHINE_PICK_VERSION,
+        MACHINE_READ_TEMPLATE_ID: MACHINE_READ_VERSION,
     }
 
 
@@ -584,13 +587,47 @@ def _model_under_test(
     return OpenRouterModel(model_id, provider=provider, settings=model_settings or None)
 
 
+def _template_runners(
+    settings: Settings,
+    registry: PromptRegistry,
+    versions: Mapping[str, int],
+) -> dict[str, DecisionSmokeRunner]:
+    """Prompt templates with custom smoke runners (answers and machine_read)."""
+
+    async def answer(smoke_set: SmokeSet, model: Model) -> list[SmokeCaseResult]:
+        return await run_answer_smoke(
+            smoke_set,
+            model,
+            registry=registry,
+            version=versions[smoke_set.template_id],
+            max_requests=settings.answer_max_requests,
+        )
+
+    async def machine_read(smoke_set: SmokeSet, model: Model) -> list[SmokeCaseResult]:
+        return await run_machine_read_smoke(
+            smoke_set,
+            model,
+            registry=registry,
+            version=versions[smoke_set.template_id],
+            smoke_root=_EVALS_ROOT / "smoke",
+        )
+
+    runners: dict[str, DecisionSmokeRunner] = {
+        plugin.answers.template_id: answer
+        for plugin in default_sport_registry().all()
+        if plugin.answers is not None
+    }
+    runners[MACHINE_READ_TEMPLATE_ID] = machine_read
+    return runners
+
+
 def _own_runners(
     settings: Settings,
     registry: PromptRegistry,
     versions: Mapping[str, int],
     live_shortlister: LiveShortlister | None = None,
 ) -> tuple[dict[str, DecisionSmokeRunner], dict[str, DecisionSmokeRunner]]:
-    """The sets with a runner of their own: the decision sets, then the answer templates."""
+    """The sets with a runner of their own: the decision sets, then the template runners."""
 
     async def exercise_shortlist(smoke_set: SmokeSet, model: Model) -> list[SmokeCaseResult]:
         if live_shortlister is None or not has_live_cases(smoke_set):
@@ -642,15 +679,6 @@ def _own_runners(
             smoke_set, model, threshold=settings.machine_pick_threshold
         )
 
-    async def answer(smoke_set: SmokeSet, model: Model) -> list[SmokeCaseResult]:
-        return await run_answer_smoke(
-            smoke_set,
-            model,
-            registry=registry,
-            version=versions[smoke_set.template_id],
-            max_requests=settings.answer_max_requests,
-        )
-
     decision_runners: dict[str, DecisionSmokeRunner] = {
         EXERCISE_SHORTLIST_ID: exercise_shortlist,
         ROUTER_FAST_ID: router_fast,
@@ -660,12 +688,7 @@ def _own_runners(
         GOAL_KIND_ID: goal_kind,
         MACHINE_PICK_ID: machine_pick,
     }
-    answer_runners: dict[str, DecisionSmokeRunner] = {
-        plugin.answers.template_id: answer
-        for plugin in default_sport_registry().all()
-        if plugin.answers is not None
-    }
-    return decision_runners, answer_runners
+    return decision_runners, _template_runners(settings, registry, versions)
 
 
 def _main_smoke(

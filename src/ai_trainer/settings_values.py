@@ -13,6 +13,7 @@ from pydantic import (
     BeforeValidator,
     Field,
     SecretStr,
+    ValidationInfo,
     field_validator,
     model_validator,
 )
@@ -199,12 +200,42 @@ class MachinePickSettings(BaseModel):
     machine_pick_threshold: float = Field(default=0.9, ge=0, le=1)
 
 
+# `gym.machine_read` (ADR-0037, #674): ZDR image-verified upstreams sorted by latency, effort low.
+DEFAULT_MACHINE_READ_MODEL = "z-ai/glm-5.3-flash"
+_ZDR_IMAGE_UPSTREAMS = ["wafer/us", "parasail/fp8"]
+DEFAULT_MACHINE_READ_PROVIDER = ProviderPreferences(only=_ZDR_IMAGE_UPSTREAMS, sort="latency")
+DEFAULT_MACHINE_READ_REASONING_EFFORT: ReasoningEffort = "low"
+DEFAULT_MACHINE_READ_TIMEOUT_SECONDS = 10.0
+_PositiveFloat = Annotated[float, Field(gt=0)]
+
+
+class MachineReadSettings(BaseModel):
+    """`gym.machine_read` model, ZDR upstream routing, effort and timeout (ADR-0037, #674)."""
+
+    machine_read_model: str = DEFAULT_MACHINE_READ_MODEL
+    machine_read_provider_preferences: ProviderPreferencesSetting = DEFAULT_MACHINE_READ_PROVIDER
+    machine_read_reasoning_effort: ReasoningEffort | None = DEFAULT_MACHINE_READ_REASONING_EFFORT
+    machine_read_call_timeout_seconds: _PositiveFloat = DEFAULT_MACHINE_READ_TIMEOUT_SECONDS
+
+    @field_validator(
+        "machine_read_model", "machine_read_provider_preferences",
+        "machine_read_reasoning_effort", "machine_read_call_timeout_seconds",
+        mode="before",
+    )  # fmt: skip
+    @classmethod
+    def _blank_machine_read_keeps_default(cls, value: object, info: ValidationInfo) -> object:
+        if isinstance(value, str) and not value.strip() and info.field_name is not None:
+            return cls.model_fields[info.field_name].default
+        return value
+
+
 class ExerciseCatalogueSettings(
     ExerciseSearchSettings,
     SimpleHowtoSettings,
     PictureBriefCheckSettings,
     CardPictureSettings,
     MachinePickSettings,
+    MachineReadSettings,
 ):
     """The catalogue's search, how-to, picture-check and card-picture settings, and the machine
     pick that comes before the catalogue (ADR-0037), as one base of `Settings`."""

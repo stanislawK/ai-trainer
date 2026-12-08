@@ -27,7 +27,10 @@ def check_images(
 
 
 def user_prompt(prompt: str, images: Sequence[ImageInput]) -> str | Sequence[UserContent]:
-    """The prompt alone, or the prompt followed by each image as `BinaryContent`."""
+    """The prompt alone, or each image as `BinaryContent` with any non-empty prompt before it."""
     if not images:
         return prompt
-    return [prompt, *(BinaryContent(data=i.data, media_type=i.media_type) for i in images)]
+    binary: list[UserContent] = [
+        BinaryContent(data=i.data, media_type=i.media_type) for i in images
+    ]
+    return [prompt, *binary] if prompt else binary

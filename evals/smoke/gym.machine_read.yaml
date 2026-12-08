@@ -1,0 +1,161 @@
+# Smoke set for gym.machine_read (ADR-0034, ADR-0037, #680): 7 re-encoded <=1024 px JPEG
+# photos with EXIF/ICC stripped and no people in frame. Graded strictly in code (no LLMJudge).
+# Owner-confirmed openly licensed Wikimedia Commons stand-ins until owner-captured gym photos
+# arrive (ADR-0034 / ADR-0037 2026-12-08 amendment).
+name: gym.machine_read
+cases:
+- name: plate-less leg press, unbranded
+  metadata:
+    prd: PRD 0014 B48
+    source: Wikimedia Commons File:Sandown outdoor gym leg press.JPG (CC BY 3.0)
+    photo: gym.machine_read/leg-press-unbranded.jpg
+    expect:
+      is_machine: true
+      kind_any:
+      - leg press
+      - seated leg press
+      - outdoor leg press
+      - bodyweight leg press
+      - double leg press
+      brand: null
+      model: null
+      exercises_any:
+      - leg press
+      - calf press
+  inputs:
+    prompt: ''
+    deps: {}
+- name: plain adjustable benches, no machine
+  metadata:
+    prd: PRD 0014 B48
+    source: Wikimedia Commons File:Weight benches.webp (CC0)
+    photo: gym.machine_read/bench-no-machine.jpg
+    expect:
+      is_machine: false
+      kind_any: []
+      brand: null
+      model: null
+      exercises_any: []
+  inputs:
+    prompt: ''
+    deps: {}
+- name: unbranded lat pulldown
+  metadata:
+    source: Wikimedia Commons Lat pulldown machine 20180112 (CC0)
+    photo: gym.machine_read/lat-pulldown-unbranded.jpg
+    expect:
+      is_machine: true
+      kind_any:
+      - lat pulldown
+      - lat pull down
+      - pulldown
+      - cable pulldown
+      brand: null
+      model: null
+      exercises_any:
+      - lat pulldown
+      - lat pull down
+      - pulldown
+  inputs:
+    prompt: ''
+    deps: {}
+- name: precor fts glide placard
+  metadata:
+    source: Wikimedia Commons Lohas Park Malibu Clubhouse Gym Px3 12 (CC BY-SA 4.0)
+    photo: gym.machine_read/precor-fts-glide-placard.jpg
+    expect:
+      is_machine: true
+      kind_any:
+      - functional trainer
+      - cable crossover
+      - cable machine
+      - dual pulley
+      - dual adjustable pulley
+      - multi gym
+      brand: Precor
+      model: FTS Glide
+      exercises_any:
+      - chest press
+      - diverging row
+      - cable row
+      - shoulder press
+      - biceps curl
+      - triceps extension
+  inputs:
+    prompt: ''
+    deps: {}
+- name: life fitness powermill stair climber
+  metadata:
+    source: Wikimedia Commons Life Fitness, Stair Climbing, Spain, 2016 (CC BY 2.0)
+    photo: gym.machine_read/lifefitness-powermill.jpg
+    expect:
+      is_machine: true
+      kind_any:
+      - stair climber
+      - stairmill
+      - stepmill
+      - stair stepper
+      - step climber
+      - climber
+      brand: Life Fitness
+      model: PowerMill
+      exercises_any:
+      - stair climb
+      - stairmill
+      - stepmill
+      - stair step
+      - step climb
+      - climbing
+  inputs:
+    prompt: ''
+    deps: {}
+- name: matrix smith machine
+  metadata:
+    source: Wikimedia Commons Smith machine.webp (CC BY-SA 4.0)
+    photo: gym.machine_read/matrix-smith-machine.jpg
+    expect:
+      is_machine: true
+      kind_any:
+      - smith machine
+      - smith
+      brand: Matrix
+      model: null
+      exercises_any:
+      - smith machine squat
+      - smith squat
+      - squat
+      - bench press
+      - shoulder press
+      - split squat
+      - lunge
+      - calf raise
+  inputs:
+    prompt: ''
+    deps: {}
+- name: precor stretch trainer
+  metadata:
+    source: Wikimedia Commons Lohas Park Malibu Clubhouse Gym Px3 19 (CC BY-SA 4.0)
+    photo: gym.machine_read/precor-stretch-trainer.jpg
+    expect:
+      is_machine: true
+      kind_any:
+      - stretch trainer
+      - stretching
+      - stretch
+      - stretching bench
+      - flexibility trainer
+      brand: Precor
+      model: null
+      exercises_any:
+      - hamstring stretch
+      - lower back stretch
+      - quad stretch
+      - hip stretch
+      - glute stretch
+      - upper back stretch
+      - shoulder stretch
+      - inner thigh stretch
+      - stretch
+  inputs:
+    prompt: ''
+    deps: {}

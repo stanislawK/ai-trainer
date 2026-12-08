@@ -18,6 +18,7 @@ from ai_trainer.application.ports.llm_gateway import ImageInput, StreamEnd, Text
 from ai_trainer.domain.llm_calls import LlmCallOutcome
 from ai_trainer.llm.debug_log import LlmDebugLog
 from ai_trainer.llm.gateway import OpenRouterGateway
+from ai_trainer.llm.image_inputs import user_prompt
 from ai_trainer.llm.prompts.registry import PromptRegistry
 from ai_trainer.llm.prompts.template import ImagesNotAllowedError, PromptTemplate
 from ai_trainer.main import _build_tracer_provider, create_app
@@ -269,3 +270,25 @@ async def test_image_traces_keep_include_content_false(
         assert base64.b64encode(JPEG).decode() not in serialized
         assert "fake jpeg" not in serialized
         assert "what machine is this" not in serialized
+
+
+async def test_user_prompt_omits_empty_text_part_when_images_present(tmp_path: Path) -> None:
+    assert user_prompt("", ()) == ""
+    assert user_prompt("", [IMAGE]) == [BinaryContent(data=JPEG, media_type="image/jpeg")]
+
+    gateway, _ = _gateway(tmp_path)
+    budgeted = BudgetedLlmGateway(gateway, ModelCallBudget(FixedClock(), per_hour=10, in_flight=2))
+    seen = _Seen()
+    with gateway.agent.override(model=FunctionModel(seen.respond)):
+        result = await budgeted.run(
+            user_id=uuid4(),
+            template_id="machine.read",
+            template_version=1,
+            model_id="z-ai/glm-5.3-flash",
+            output_type=Greeting,
+            instructions="Read the machine.",
+            images=[IMAGE],
+        )
+
+    assert result.outcome is LlmCallOutcome.SUCCESS
+    assert seen.prompts == [[BinaryContent(data=JPEG, media_type="image/jpeg")]]
