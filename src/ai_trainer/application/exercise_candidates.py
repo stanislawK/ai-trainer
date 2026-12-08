@@ -9,7 +9,7 @@ import asyncio
 import contextlib
 import logging
 from collections import OrderedDict
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from datetime import datetime, timedelta
 from uuid import UUID
 
@@ -44,6 +44,14 @@ REMEMBERED_SEARCHES = 256
 # seen within minutes; a failure only for the turn, so it can't keep a name off the search.
 ANSWER_MEMORY = timedelta(minutes=10)
 FAILURE_MEMORY = timedelta(seconds=30)
+
+
+def _filter_equipment(
+    candidates: Sequence[ExerciseCandidate], equipment: Collection[str] | None
+) -> Sequence[ExerciseCandidate]:
+    if not equipment:
+        return candidates
+    return [c for c in candidates if c.equipment in equipment] or candidates
 
 
 class SearchedExerciseNames:
@@ -91,6 +99,7 @@ class SearchedExerciseNames:
         measure: str,
         floor: float,
         limit: int,
+        equipment: Collection[str] | None = None,
     ) -> Sequence[ExerciseCandidate]:
         # The search starts first, so its embedding call overlaps the database read.
         searching = asyncio.ensure_future(self._similar(user_id, name))
@@ -102,6 +111,7 @@ class SearchedExerciseNames:
                 measure=measure,
                 floor=floor,
                 limit=max(limit, TRIGRAM_DEPTH),
+                equipment=equipment,
             )
         except BaseException:
             searching.cancel()
@@ -120,7 +130,7 @@ class SearchedExerciseNames:
         except Exception:  # the extra input never fails the log: today's list stands
             logger.warning("exercise search candidates unreadable, using the trigram shortlist")
             return list(trigram)[:limit]
-        return list(read)[:limit]
+        return list(_filter_equipment(read, equipment))[:limit]
 
     def _ranked(self, trigram: Sequence[ExerciseCandidate], found: Sequence[UUID]) -> list[UUID]:
         """Both rankings fused evenly while the typed name matches a catalogue name. When none of

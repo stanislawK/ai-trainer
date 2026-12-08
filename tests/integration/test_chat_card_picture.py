@@ -6,7 +6,7 @@ which leaves the text-only row; a custom exercise or one with a wger picture get
 brief writer, Jev's check and the image model are counting fakes: no model is called."""
 
 import re
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from decimal import Decimal
 from uuid import UUID, uuid4
 
@@ -101,6 +101,7 @@ class _Names:
         measure: str,
         floor: float,
         limit: int,
+        equipment: Collection[str] | None = None,
     ) -> Sequence[ExerciseCandidate]:
         return self.candidates
 

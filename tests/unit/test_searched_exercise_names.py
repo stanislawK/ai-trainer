@@ -3,7 +3,7 @@ the trigram shortlist and the search's exercises are fused by reciprocal rank, a
 search leaves today's shortlist, and a name history knows never reaches the search."""
 
 import asyncio
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from datetime import timedelta
 from uuid import UUID, uuid4
 
@@ -63,6 +63,7 @@ class _Names:
         measure: str,
         floor: float,
         limit: int,
+        equipment: Collection[str] | None = None,
     ) -> Sequence[ExerciseCandidate]:
         self.shortlisted.append(limit)
         return list(self.trigram)[:limit]
@@ -545,3 +546,40 @@ async def test_jev_is_shown_the_fused_shortlist_when_the_search_answers() -> Non
 
     [(_, _, shown)] = picker.asked
     assert {c.id for c in shown} == {_STABILITY.id, _LATERAL.id}
+
+
+async def test_shortlist_narrows_fused_candidates_by_equipment_with_fallback() -> None:
+    machine = ExerciseCandidate(
+        id=uuid4(), name="Lever Lateral Raise", equipment="leverage machine", target="delts"
+    )
+    reader = _Reader(visible={**_CATALOGUE, machine.id: machine})
+    names = SearchedExerciseNames(
+        _Names([_LATERAL]),
+        _Search([machine, _LATERAL]),
+        reader,
+        timeout_seconds=1.0,
+        name_match=_NAME_MATCH,
+        clock=FrozenClock(),
+    )
+
+    narrowed = await names.shortlist(
+        _USER,
+        sport_id="gym",
+        name=_TYPED,
+        measure="load_reps",
+        floor=0.25,
+        limit=4,
+        equipment=frozenset({"leverage machine"}),
+    )
+    assert [c.id for c in narrowed] == [machine.id]
+
+    fallback = await names.shortlist(
+        _USER,
+        sport_id="gym",
+        name=_TYPED,
+        measure="load_reps",
+        floor=0.25,
+        limit=4,
+        equipment=frozenset({"skierg machine"}),
+    )
+    assert {c.id for c in fallback} == {machine.id, _LATERAL.id}

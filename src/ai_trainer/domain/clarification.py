@@ -34,6 +34,20 @@ KEEP_NAME_OPTION = "keep"
 # Where a new resistance band colour ranks among the athlete's bands (B39, ADR-0032, ticket
 # #431). It blocks nothing: the log is saved, and the band shows by its label until it is placed.
 BAND_PURPOSE = "band"
+# Which of the athlete's saved machines a photo shows, or a new one (B48, ADR-0037, ticket #681).
+MACHINE_PURPOSE: Literal["machine"] = "machine"
+MACHINE_QUESTION_TEMPLATE_ID = "machine_question"
+# A photo that shows no gym machine or no likely exercise (B48, ADR-0037, ticket #681).
+NOT_A_MACHINE_PURPOSE: Literal["not_a_machine"] = "not_a_machine"
+NOT_A_MACHINE_QUESTION_TEMPLATE_ID = "not_a_machine_question"
+# Machine choice-card option IDs and copy keys (ADR-0015, ADR-0037).
+NEW_MACHINE_OPTION = "new"
+TYPE_EXERCISE_OPTION = "type_exercise"
+TRY_ANOTHER_PHOTO_OPTION = "try_another_photo"
+MACHINE_CANDIDATE_COPY_KEY = "gym_machine_candidate"
+MACHINE_NEW_COPY_KEY = "gym_machine_new"
+TYPE_EXERCISE_COPY_KEY = "gym_photo_type_exercise"
+TRY_ANOTHER_PHOTO_COPY_KEY = "gym_photo_try_another"
 
 type ClarificationMode = Literal["single", "multi"]
 type ClarificationStatus = Literal["open", "answered", "abandoned"]

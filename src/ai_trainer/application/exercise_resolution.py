@@ -9,7 +9,7 @@ pick or a tap changes the draft, and only the confirm stores an alias
 
 import asyncio
 from collections.abc import Callable, Collection, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from uuid import UUID
 
 from pydantic import JsonValue
@@ -21,6 +21,7 @@ from ai_trainer.application.reply.shared import LOG_KIND
 from ai_trainer.domain.clarification import KEEP_NAME_OPTION, ChoiceOption, Clarification
 from ai_trainer.domain.exercises import ExerciseCandidate, ExerciseLabel, ExercisePick
 from ai_trainer.domain.sports.gym import names as gym_names
+from ai_trainer.domain.sports.gym.machines import equipment_for_machine
 from ai_trainer.domain.sports.gym.names import GYM_SPORT_ID
 from ai_trainer.domain.sports.gym.payload import Exercise, GymPayload
 
@@ -36,6 +37,17 @@ class ResolutionLimits:
     near_match: float
     candidate_floor: float
     shortlist_size: int
+
+
+@dataclass(frozen=True, slots=True)
+class ExerciseMatch:
+    """Result of resolving candidate exercise names for a machine photo (ADR-0037 step 1)."""
+
+    name_as_typed: str
+    exercise_id: UUID | None = None
+    jev_pick: bool = False
+    candidate_scores: Mapping[UUID, float] = field(default_factory=dict)
+    clarification: Clarification | None = None
 
 
 def _candidate_option(candidate: ExerciseCandidate) -> ChoiceOption:
@@ -126,15 +138,90 @@ class ResolveExercises:
             return ExercisePick()  # Jev is never asked to pick from nothing.
         return await self._picker.pick(user_id, exercise.name_as_typed, candidates)
 
-    async def _shortlist(self, user_id: UUID, exercise: Exercise) -> Sequence[ExerciseCandidate]:
+    async def _shortlist_name(
+        self,
+        user_id: UUID,
+        name: str,
+        *,
+        measure: str,
+        equipment: Collection[str] | None = None,
+    ) -> Sequence[ExerciseCandidate]:
         return await self._names.shortlist(
             user_id,
             sport_id=GYM_SPORT_ID,
-            name=exercise.name_as_typed,
-            measure=exercise.measure,
+            name=name,
+            measure=measure,
             floor=self._limits.candidate_floor,
             limit=self._limits.shortlist_size,
+            equipment=equipment or None,
         )
+
+    async def _shortlist(self, user_id: UUID, exercise: Exercise) -> Sequence[ExerciseCandidate]:
+        equipment = (
+            equipment_for_machine(exercise.machine_new.kind)
+            if exercise.machine_new is not None
+            else None
+        )
+        return await self._shortlist_name(
+            user_id, exercise.name_as_typed, measure=exercise.measure, equipment=equipment
+        )
+
+    def question_for(
+        self,
+        name: str,
+        candidates: Sequence[ExerciseCandidate],
+        *,
+        scores: Mapping[UUID, float] | None = None,
+    ) -> Clarification:
+        """Build the exercise choice card for `name` over `candidates` plus "Keep my name"."""
+        ordered = _by_score(candidates, scores or {})
+        return Clarification(
+            question=self._question().text,
+            options=(
+                *(_candidate_option(candidate) for candidate in ordered),
+                ChoiceOption(
+                    id=KEEP_NAME_OPTION,
+                    copy_key=_KEEP_COPY_KEY,
+                    params={"name": name},
+                ),
+            ),
+            pending=LOG_KIND,
+            subject=name,
+        )
+
+    async def resolve_names(
+        self,
+        user_id: UUID,
+        names: Sequence[str],
+        *,
+        measure: str,
+        equipment: Collection[str] | None = None,
+    ) -> ExerciseMatch:
+        """ADR-0031 resolution across ordered candidate names (for a machine photo's likely
+        exercises): user aliases first, then equipment-narrowed catalogue shortlist + Jev pick."""
+        matched = await self._names.match_user_aliases(
+            user_id, sport_id=GYM_SPORT_ID, names=names, near=self._limits.near_match
+        )
+        for name in names:
+            if name in matched:
+                return ExerciseMatch(name_as_typed=name, exercise_id=matched[name])
+        for name in names:
+            candidates = await self._shortlist_name(
+                user_id, name, measure=measure, equipment=equipment
+            )
+            if candidates:
+                pick = await self._picker.pick(user_id, name, candidates)
+                if pick.chosen is not None:
+                    return ExerciseMatch(
+                        name_as_typed=name, exercise_id=pick.chosen.id, jev_pick=True
+                    )
+                return ExerciseMatch(
+                    name_as_typed=name,
+                    candidate_scores=pick.scores,
+                    clarification=self.question_for(name, candidates, scores=pick.scores),
+                )
+        primary = names[0]
+        return ExerciseMatch(name_as_typed=primary, clarification=self.question_for(primary, ()))
 
     def overridden_picks(
         self, before: Mapping[str, JsonValue], after: Mapping[str, JsonValue]
@@ -155,19 +242,10 @@ class ResolveExercises:
         if not still_open:
             return None
         exercise = still_open[0]
-        candidates = _by_score(await self._shortlist(user_id, exercise), exercise.candidate_scores)
-        return Clarification(
-            question=self._question().text,
-            options=(
-                *(_candidate_option(candidate) for candidate in candidates),
-                ChoiceOption(
-                    id=KEEP_NAME_OPTION,
-                    copy_key=_KEEP_COPY_KEY,
-                    params={"name": exercise.name_as_typed},
-                ),
-            ),
-            pending=LOG_KIND,
-            subject=exercise.name_as_typed,
+        return self.question_for(
+            exercise.name_as_typed,
+            await self._shortlist(user_id, exercise),
+            scores=exercise.candidate_scores,
         )
 
     def answered(

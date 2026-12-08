@@ -3,7 +3,7 @@ name asks on its own card, in place of the draft's, with its candidates, "Keep m
 type instead". A tap leaves a row above the card that follows; the name field keeps a typed name."""
 
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from uuid import UUID, uuid4
 
 import pytest
@@ -69,6 +69,7 @@ class _Names:
         measure: str,
         floor: float,
         limit: int,
+        equipment: Collection[str] | None = None,
     ) -> Sequence[ExerciseCandidate]:
         return self.candidates
 

@@ -2,7 +2,7 @@
 (ticket #401): each fake knows no exercise, so a tool call finds no match. And the real server
 with `search_knowledge` over fixed passages (#424, #428)."""
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from uuid import UUID
 
 from fastmcp import FastMCP
@@ -51,6 +51,7 @@ class EmptyExercises:
         measure: str,
         floor: float,
         limit: int,
+        equipment: Collection[str] | None = None,
     ) -> Sequence[ExerciseCandidate]:
         return []
 

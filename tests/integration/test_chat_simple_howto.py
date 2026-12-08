@@ -7,7 +7,7 @@ makes no request. "Looks wrong" (#593) flags a shown text for every athlete, rec
 content-free `howto_flagged` event and leaves the question open. The writer and Jev's check are
 fakes: no model is called."""
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from uuid import UUID, uuid4
 
 from fastapi import FastAPI
@@ -107,6 +107,7 @@ class _Names:
         measure: str,
         floor: float,
         limit: int,
+        equipment: Collection[str] | None = None,
     ) -> Sequence[ExerciseCandidate]:
         return self.candidates
 

@@ -1,4 +1,4 @@
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from typing import Protocol
 from uuid import UUID
 
@@ -44,11 +44,13 @@ class ExerciseNamesPort(Protocol):
         measure: str,
         floor: float,
         limit: int,
+        equipment: Collection[str] | None = None,
     ) -> Sequence[ExerciseCandidate]:
         """At most `limit` exercises at `floor` or above, by trigram and `simple` full-text search
-        over names and aliases in every language. Those measured like `measure` come first. Each
-        carries its whole English how-to text from `exercise_texts` on one line, when it has one
-        (F23, G5, #581)."""
+        over names and aliases in every language. Those measured like `measure` come first. When
+        `equipment` is given and non-empty, narrows to rows whose equipment is in `equipment`,
+        falling back to un-narrowed when none match (ADR-0037). Each carries its whole English
+        how-to text from `exercise_texts` on one line, when it has one (F23, G5, #581)."""
         ...
 
     async def labels(

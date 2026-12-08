@@ -191,13 +191,12 @@ class CardPictureSettings(BaseModel):
 
 
 class MachinePickSettings(BaseModel):
-    """Jev's pick of the athlete's machine (`machine_pick`, B48, ADR-0037, #679)."""
+    """Machine matching and Jev pick (`machine_pick`, B48, ADR-0037, #679, #681)."""
 
-    # P(option) at or above this fills the machine, or drafts a new one, with no card, and only
-    # for a reading with a printed brand or model. A miss files the sets under another machine's
-    # progress until the athlete changes it on the chip; an abstain costs one tap on the card.
-    # So a new set starts high, like `exercise_pick_threshold`, and moves on feedback (ADR-0034).
+    # P(option) >= this drafts a saved/new machine with no card when brand/model is printed.
     machine_pick_threshold: float = Field(default=0.9, ge=0, le=1)
+    # Trigram similarity floor against `athlete_machines.match_text` (matches exercise floor).
+    machine_match_threshold: float = Field(default=0.25, ge=0, le=1)
 
 
 # `gym.machine_read` (ADR-0037, #674): ZDR image-verified upstreams sorted by latency, effort low.
