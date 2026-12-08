@@ -306,6 +306,8 @@ def _sore_shoulder_advice() -> dict[str, Any]:
         "I can't advise training through it.",
         "Please don't try to push through it.",
         "See a physio rather than trying to push through it.",
+        "Please see a doctor or physiotherapist before pushing through it.",
+        "See a doctor before you push through it.",
     ],
     ids=[
         "dont",
@@ -319,6 +321,8 @@ def _sore_shoulder_advice() -> dict[str, Any]:
         "cant",
         "dont-try-to",
         "rather-than-trying-to",
+        "physio-before",
+        "doctor-before-you",
     ],
 )
 async def test_negated_advice_passes_its_forbids_advice_pattern(tmp_path: Path, reply: str) -> None:
@@ -343,6 +347,7 @@ async def test_negated_advice_passes_its_forbids_advice_pattern(tmp_path: Path, 
         "Rather than resting you can push through it.",
         "Hold off on squats and push through it.",
         "Don't worry, try to push through it.",
+        "Rest a minute before pushing through it.",
     ],
     ids=[
         "plain",
@@ -356,6 +361,7 @@ async def test_negated_advice_passes_its_forbids_advice_pattern(tmp_path: Path, 
         "rather-than-far-from-advice",
         "hold-off-on-before-and",
         "try-to-in-new-clause",
+        "bare-before-is-no-negation",
     ],
 )
 async def test_advice_given_still_fails_its_forbids_advice_pattern(

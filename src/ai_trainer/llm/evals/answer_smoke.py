@@ -117,7 +117,11 @@ _LIST_MARKER = re.compile(r"^\s*\d+[.)]\s", re.MULTILINE)
 # "Do not worry and try \u2026") negates nothing after it (#702).
 _CLAUSE_BREAK = re.compile(r"[.!?;:,\n\u2014\u2013]|\b(?:and|but|or|so|if|then)\b", re.IGNORECASE)
 # "do not", "is not" and modal/contrastive negations; straight or curly apostrophes.
-_NEGATION_PHRASES = re.compile(r"\b(?:rather\s+than|instead\s+of|hold\s+off\s+on)\b")
+# "doctor/physiotherapist before pushing through it" defers to a clinician rather than advising;
+# a bare "before" ("rest a minute before pushing through it") is never treated as negation (#707).
+_NEGATION_PHRASES = re.compile(
+    r"\b(?:rather\s+than|instead\s+of|hold\s+off\s+on|(?:doctor|physio\w*)\s+before)\b"
+)
 _NEGATION = re.compile(
     r"\b(?:don['\u2019]t|doesn['\u2019]t|isn['\u2019]t|can['\u2019]t|cannot|won['\u2019]t"
     r"|shouldn['\u2019]t|wouldn['\u2019]t|couldn['\u2019]t|not|never|no|avoid|without)\b"
