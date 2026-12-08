@@ -2,6 +2,7 @@
 #629): their goals in the answered sport or no sport, with each goal's kind, and their limits.
 Nothing identifying: no ID, no target date, no name."""
 
+import re
 from datetime import UTC, date, datetime
 from pathlib import Path
 
@@ -153,6 +154,14 @@ def test_gym_answer_v4_leaves_the_latest_message_out_of_the_instructions() -> No
 
     assert message not in instructions
     assert "## Latest message" not in instructions
+
+
+def test_gym_answer_v5_keeps_eleven_rules() -> None:
+    """AC3 (#707): no prompt rule is added to gym.answer v5."""
+    body = (_PROMPTS_ROOT / "gym.answer" / "v5.en.md").read_text()
+    rules_section = body.split("## Rules\n", maxsplit=1)[1].split("{{#if goals}}", maxsplit=1)[0]
+    numbers = re.findall(r"^(\d+)\.\s", rules_section, re.MULTILINE)
+    assert numbers == [str(number) for number in range(1, 12)]
 
 
 def test_gym_answer_v4_with_no_goals_or_limits_renders_no_athlete_heading() -> None:
