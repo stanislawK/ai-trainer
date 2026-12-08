@@ -2,10 +2,10 @@
 athlete confirms a draft, through the gym's `ActivityStore` (invariant 6)."""
 
 from enum import StrEnum
-from typing import Self
+from typing import Literal, Self
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
 class UnknownMachineError(Exception):
@@ -77,3 +77,77 @@ class MachinePick(BaseModel):
         if (self.outcome is MachinePickOutcome.MACHINE) != (self.machine is not None):
             raise ValueError("a machine is named exactly when the outcome is a machine")
         return self
+
+
+class MachineReadDeps(BaseModel):
+    """`gym.machine_read` template variables: none (ADR-0037 invariant 1 & 4 — reads only the
+    photo, with no athlete identity or dynamic text)."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+
+class MachineReading(BaseModel):
+    """Structured output of `gym.machine_read` (B48, ADR-0037 invariant 4): names the machine and
+    up to three likely exercises, never people, settings or loads."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    is_machine: bool
+    kind: str | None = None
+    brand: str | None = None
+    model: str | None = None
+    description: str | None = None
+    likely_exercises: list[str] = Field(default_factory=list, max_length=3)
+
+    @field_validator("kind", "brand", "model", "description", mode="after")
+    @classmethod
+    def _blank_to_none(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        return value.strip() or None
+
+    @field_validator("likely_exercises", mode="before")
+    @classmethod
+    def _clean_exercises(cls, value: object) -> object:
+        if not isinstance(value, list):
+            return value
+        return [
+            item.strip() if isinstance(item, str) else item
+            for item in value
+            if not isinstance(item, str) or item.strip()
+        ]
+
+    @model_validator(mode="after")
+    def _consistent_with_is_machine(self) -> Self:
+        if not self.is_machine:
+            for attr, empty in (
+                ("kind", None),
+                ("brand", None),
+                ("model", None),
+                ("description", None),
+                ("likely_exercises", []),
+            ):
+                object.__setattr__(self, attr, empty)
+            return self
+        if self.kind is None:
+            raise ValueError("kind is required when is_machine is true")
+        return self
+
+    def to_description(self) -> MachineDescription | None:
+        """The machine as text for `machine_pick`, or `None` when not a machine."""
+        if not self.is_machine or self.kind is None:
+            return None
+        return MachineDescription(
+            kind=self.kind,
+            brand=self.brand,
+            model=self.model,
+            description=self.description,
+        )
+
+
+class MachineReadFailed(BaseModel):
+    """A failed machine photo read (ADR-0037)."""
+
+    model_config = ConfigDict(frozen=True)
+
+    reason: Literal["timeout", "rate_limited", "error"]

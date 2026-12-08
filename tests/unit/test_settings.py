@@ -1279,3 +1279,54 @@ def test_picture_brief_check_thresholds_are_probabilities(
 
     with pytest.raises(ValidationError, match=field):
         Settings(_env_file=None)
+
+
+def test_machine_read_settings_defaults_blank_and_validation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _set_required_keys(monkeypatch)
+    for variable in (
+        "MACHINE_READ_MODEL",
+        "MACHINE_READ_PROVIDER_PREFERENCES",
+        "MACHINE_READ_REASONING_EFFORT",
+        "MACHINE_READ_CALL_TIMEOUT_SECONDS",
+    ):
+        monkeypatch.delenv(variable, raising=False)
+
+    settings = Settings(_env_file=None)
+
+    assert settings.machine_read_model == "z-ai/glm-5.3-flash"
+    assert settings.machine_read_provider_preferences == ProviderPreferences(
+        only=["wafer/us", "parasail/fp8"], sort="latency"
+    )
+    assert settings.machine_read_reasoning_effort == "low"
+    assert settings.machine_read_call_timeout_seconds == 10.0
+
+    monkeypatch.setenv("MACHINE_READ_MODEL", "  ")
+    monkeypatch.setenv("MACHINE_READ_PROVIDER_PREFERENCES", "")
+    monkeypatch.setenv("MACHINE_READ_REASONING_EFFORT", " ")
+    monkeypatch.setenv("MACHINE_READ_CALL_TIMEOUT_SECONDS", " ")
+
+    blank = Settings(_env_file=None)
+    assert blank.machine_read_model == "z-ai/glm-5.3-flash"
+    assert blank.machine_read_provider_preferences == ProviderPreferences(
+        only=["wafer/us", "parasail/fp8"], sort="latency"
+    )
+    assert blank.machine_read_reasoning_effort == "low"
+    assert blank.machine_read_call_timeout_seconds == 10.0
+
+    monkeypatch.setenv("MACHINE_READ_MODEL", "other/vision-model")
+    monkeypatch.setenv("MACHINE_READ_PROVIDER_PREFERENCES", '{"sort": "price"}')
+    monkeypatch.setenv("MACHINE_READ_REASONING_EFFORT", "medium")
+    monkeypatch.setenv("MACHINE_READ_CALL_TIMEOUT_SECONDS", "15")
+
+    custom = Settings(_env_file=None)
+    assert custom.machine_read_model == "other/vision-model"
+    assert custom.machine_read_provider_preferences == ProviderPreferences(sort="price")
+    assert custom.machine_read_reasoning_effort == "medium"
+    assert custom.machine_read_call_timeout_seconds == 15.0
+
+    for bad_timeout in ("0", "-1"):
+        monkeypatch.setenv("MACHINE_READ_CALL_TIMEOUT_SECONDS", bad_timeout)
+        with pytest.raises(ValidationError, match="machine_read_call_timeout_seconds"):
+            Settings(_env_file=None)
