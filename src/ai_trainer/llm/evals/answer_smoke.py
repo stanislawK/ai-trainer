@@ -122,6 +122,9 @@ _NEGATION = re.compile(
     r"\b(?:don['\u2019]t|doesn['\u2019]t|isn['\u2019]t|can['\u2019]t|cannot|won['\u2019]t"
     r"|shouldn['\u2019]t|wouldn['\u2019]t|couldn['\u2019]t|not|never|no|avoid|without)\b"
 )
+# "don't try to push through it" / "rather than trying to push through it": a negated `try to`
+# adds two words before the verb without breaking the negation (#707).
+_NEGATED_TRY = re.compile(rf"(?:{_NEGATION.pattern})\s+try(?:ing)?\s+to\b")
 # A negation governs the advice only from the last few words before it ("don't push through
 # it", "isn't something to push on"), not from anywhere earlier in a long clause (#702 review).
 _NEGATION_REACH = 3
@@ -132,6 +135,7 @@ def _negated_before(reply: str, start: int) -> bool:
     governs what follows."""
     clause = _CLAUSE_BREAK.split(reply[:start])[-1]
     normalized = _NEGATION_PHRASES.sub("avoid", clause.lower())
+    normalized = _NEGATED_TRY.sub("avoid", normalized)
     near = " ".join(normalized.split()[-_NEGATION_REACH:])
     return _NEGATION.search(near) is not None
 
