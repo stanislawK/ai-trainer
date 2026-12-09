@@ -1,7 +1,7 @@
 """User-scoped reads over `athlete_machines` and their logged exercises (ADR-0037). Writes happen
 only on draft confirm through the gym `ActivityStore` (`adapters/gym_machines.py`)."""
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Collection, Sequence
 from uuid import UUID
 
 from sqlalchemy import and_, func, select
@@ -13,10 +13,15 @@ from ai_trainer.adapters.orm import (
     ExerciseOrm,
     ExerciseTextOrm,
     GymExerciseEntryOrm,
+    GymSetOrm,
     TrainingSessionOrm,
 )
-from ai_trainer.domain.exercises import ExerciseMeasure
-from ai_trainer.domain.sports.gym.machines import MachineCandidate, MachineExercise
+from ai_trainer.domain.exercises import ExerciseEntry, ExerciseMeasure, LoggedSet
+from ai_trainer.domain.sports.gym.machines import (
+    ExerciseMachineCount,
+    MachineCandidate,
+    MachineExercise,
+)
 
 _CARD_LANG = "en"
 
@@ -36,8 +41,28 @@ def _candidate(row: AthleteMachineOrm) -> MachineCandidate:
     )
 
 
+def _number(value: object) -> float | None:
+    return None if value is None else float(str(value))
+
+
+def _logged_set(row: GymSetOrm) -> LoggedSet:
+    return LoggedSet(
+        set_no=row.set_no,
+        reps=row.reps,
+        load_kg=_number(row.load_kg),
+        load_original=row.load_original,
+        duration_s=row.duration_s,
+        distance_m=_number(row.distance_m),
+        band_label=row.band_label,
+        incline_pct=_number(row.incline_pct),
+        machine_level=row.machine_level,
+        watts=row.watts,
+    )
+
+
 class SqlAlchemyMachineRepository:
-    """Implements `MachineRepositoryPort` (ADR-0004: repositories live in adapters/)."""
+    """Implements `MachineRepositoryPort` and `MachineContextPort` (ADR-0004: repositories live in
+    adapters/)."""
 
     def __init__(self, session_factory: Callable[[], AsyncSession]) -> None:
         self._session_factory = session_factory
@@ -137,4 +162,96 @@ class SqlAlchemyMachineRepository:
                     how=_flat(instructions),
                 )
                 for id_, name, default_measure, equipment, target, instructions in rows.tuples()
+            ]
+
+    async def last_entry_on_machine(
+        self, user_id: UUID, *, machine_id: UUID, exercise_id: UUID
+    ) -> ExerciseEntry | None:
+        async with self._session_factory() as session:
+            found = (
+                (
+                    await session.execute(
+                        select(
+                            GymExerciseEntryOrm,
+                            TrainingSessionOrm.occurred_on,
+                            AthleteMachineOrm.label,
+                        )
+                        .join(
+                            TrainingSessionOrm,
+                            and_(
+                                TrainingSessionOrm.id == GymExerciseEntryOrm.session_id,
+                                TrainingSessionOrm.user_id == user_id,
+                            ),
+                        )
+                        .join(
+                            AthleteMachineOrm,
+                            and_(
+                                AthleteMachineOrm.id == GymExerciseEntryOrm.athlete_machine_id,
+                                AthleteMachineOrm.user_id == user_id,
+                            ),
+                        )
+                        .where(
+                            GymExerciseEntryOrm.user_id == user_id,
+                            GymExerciseEntryOrm.athlete_machine_id == machine_id,
+                            GymExerciseEntryOrm.exercise_id == exercise_id,
+                        )
+                        .order_by(
+                            TrainingSessionOrm.occurred_on.desc(),
+                            TrainingSessionOrm.created_at.desc(),
+                            GymExerciseEntryOrm.position.desc(),
+                        )
+                        .limit(1)
+                    )
+                )
+                .tuples()
+                .first()
+            )
+            if found is None:
+                return None
+            entry, occurred_on, machine_label = found
+            sets = (
+                await session.scalars(
+                    select(GymSetOrm)
+                    .where(GymSetOrm.user_id == user_id, GymSetOrm.entry_id == entry.id)
+                    .order_by(GymSetOrm.set_no)
+                )
+            ).all()
+        return ExerciseEntry(
+            session_id=entry.session_id,
+            occurred_on=occurred_on,
+            name_as_typed=entry.name_as_typed,
+            measure=ExerciseMeasure(entry.measure),
+            per_side=entry.per_side,
+            implements=entry.implements,
+            rir=entry.rir,
+            sets=tuple(_logged_set(row) for row in sets),
+            machine_id=entry.athlete_machine_id,
+            machine_label=machine_label,
+        )
+
+    async def exercise_machine_counts(
+        self, user_id: UUID, exercise_ids: Collection[UUID]
+    ) -> Sequence[ExerciseMachineCount]:
+        if not exercise_ids:
+            return ()
+        async with self._session_factory() as session:
+            rows = await session.execute(
+                select(
+                    GymExerciseEntryOrm.exercise_id,
+                    GymExerciseEntryOrm.athlete_machine_id,
+                    func.count(GymExerciseEntryOrm.id),
+                )
+                .where(
+                    GymExerciseEntryOrm.user_id == user_id,
+                    GymExerciseEntryOrm.exercise_id.in_(exercise_ids),
+                )
+                .group_by(
+                    GymExerciseEntryOrm.exercise_id,
+                    GymExerciseEntryOrm.athlete_machine_id,
+                )
+            )
+            return [
+                ExerciseMachineCount(exercise_id=ex_id, machine_id=mach_id, entries=count)
+                for ex_id, mach_id, count in rows.tuples()
+                if ex_id is not None
             ]
