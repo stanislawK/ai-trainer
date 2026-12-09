@@ -191,12 +191,14 @@ class CardPictureSettings(BaseModel):
 
 
 class MachinePickSettings(BaseModel):
-    """Machine matching and Jev pick (`machine_pick`, B48, ADR-0037, #679, #681)."""
+    """Machine matching and Jev pick (`machine_pick`, B48, B49, ADR-0037, #679, #681, #685)."""
 
     # P(option) >= this drafts a saved/new machine with no card when brand/model is printed.
     machine_pick_threshold: float = Field(default=0.9, ge=0, le=1)
     # Trigram similarity floor against `athlete_machines.match_text` (matches exercise floor).
     machine_match_threshold: float = Field(default=0.25, ge=0, le=1)
+    # Share of an exercise's entries on one machine that prefills it on a draft (B49, ADR-0037).
+    usual_machine_share: float = Field(default=0.8, gt=0, le=1)
 
 
 # `gym.machine_read` (ADR-0037, #674): ZDR image-verified upstreams sorted by latency, effort low.

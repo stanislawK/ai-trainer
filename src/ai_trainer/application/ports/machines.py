@@ -1,8 +1,13 @@
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from typing import Protocol
 from uuid import UUID
 
-from ai_trainer.domain.sports.gym.machines import MachineCandidate, MachineExercise
+from ai_trainer.domain.exercises import ExerciseEntry
+from ai_trainer.domain.sports.gym.machines import (
+    ExerciseMachineCount,
+    MachineCandidate,
+    MachineExercise,
+)
 
 
 class MachineRepositoryPort(Protocol):
@@ -30,4 +35,22 @@ class MachineRepositoryPort(Protocol):
     ) -> Sequence[MachineExercise]:
         """Distinct linked exercises `user_id` has logged on `machine_id`, most-logged and most
         recent first."""
+        ...
+
+
+class MachineContextPort(Protocol):
+    """User-scoped machine history reads for filling a gym draft's machine context (B49, B50,
+    ADR-0037, #685). Never writes."""
+
+    async def last_entry_on_machine(
+        self, user_id: UUID, *, machine_id: UUID, exercise_id: UUID
+    ) -> ExerciseEntry | None:
+        """Latest entry `user_id` logged for `exercise_id` on `machine_id`, or `None`."""
+        ...
+
+    async def exercise_machine_counts(
+        self, user_id: UUID, exercise_ids: Collection[UUID]
+    ) -> Sequence[ExerciseMachineCount]:
+        """Entry counts per `(exercise_id, athlete_machine_id)` for `user_id` across the given
+        exercises, including entries with `athlete_machine_id IS NULL`."""
         ...

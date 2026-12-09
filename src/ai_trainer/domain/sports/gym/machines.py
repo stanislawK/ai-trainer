@@ -76,6 +76,17 @@ class MachineExercise(BaseModel):
     how: str | None = None
 
 
+class ExerciseMachineCount(BaseModel):
+    """Entry count per `(exercise_id, machine_id)` for an athlete, including unlinked entries
+    (`machine_id=None`) so the share denominator counts every entry of the exercise (B49, #685)."""
+
+    model_config = ConfigDict(frozen=True)
+
+    exercise_id: UUID
+    machine_id: UUID | None
+    entries: int = Field(ge=1)
+
+
 _MACHINE_EQUIPMENT_RULES: tuple[tuple[tuple[str, ...], frozenset[str]], ...] = (
     (("smith",), frozenset({"smith machine"})),
     (("cable", "pulley", "functional trainer", "crossover"), frozenset({"cable"})),
