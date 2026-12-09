@@ -46,7 +46,7 @@ The owner works in the Claude Code VS Code extension. A tab can move its session
 
 **Plan step.**
 1. The agent writes `.acceptance/<n>/plan.md` and posts it as an issue comment, so the owner can stop it later.
-2. A read-only `plan-critic` subagent (`.claude/agents/`) reviews it: Sonnet by default, Opus for `risk:high`. It answers PASS only when this closed checklist holds:
+2. A read-only `plan-critic` subagent (`.claude/agents/`) reviews it: Sonnet by default, Opus for `risk:high` (in Antigravity, `risk:high` uses a cross-vendor `swarm` worker; amended 2026-12-09, see Consequences). It answers PASS only when this closed checklist holds:
    - every AC maps to a named test;
    - the cited ADRs and the `CLAUDE.md` non-negotiables hold;
    - a data-safety paragraph is present when `migrations/` is touched;
@@ -72,7 +72,7 @@ New tabs start on Sonnet, and a `model:opus` ticket stops until its tab runs on 
 
 **Review step.** Before the first push:
 1. One read-only `ac-skeptic` subagent checks every AC against `.acceptance/<n>/diff.patch`.
-2. `/code-review medium` runs locally, with no `--comment`. Agents use the owner's token, so comments would appear as the owner's.
+2. `/code-review medium` runs locally, with no `--comment`. Agents use the owner's token, so comments would appear as the owner's. (In Antigravity, Phase C runs the `code-reviewer` rubric on a cross-vendor `swarm` worker in parallel with `ac-skeptic`; amended 2026-12-09, see Consequences.)
 3. Rebase on `origin/main`, check `uv run alembic heads` shows one head, regenerate the OpenAPI snapshot, and run the full checks.
 4. Then push and open a **draft** PR. Its body holds the AC → evidence table, the critic verdict, every finding with its outcome, and the Acceptance section.
 
@@ -94,7 +94,7 @@ After the first push:
 4. A ticket that changes what a person sees never reaches its PR without the human acceptance gate (ADR-0001 invariant 10, ADR-0019).
 5. At most one ticket that adds a migration is in flight at a time. ADR and PRD numbers are taken only on `docs/*` branches.
 6. A worktree's tests and its `make start` use that worktree's own database, never another checkout's.
-7. One ticket is never split across concurrent agents; parallelism is between tickets. Its build phase may run as one subagent while the ticket's tab waits (amended 2026-11-07).
+7. One ticket is never split across concurrent agents; parallelism is between tickets. Its build phase may run as one subagent while the ticket's tab waits (amended 2026-11-07), and Phase C may run read-only verification (`ac-skeptic` and `code-reviewer`) concurrently after Phase B commits (amended 2026-12-09).
 
 ## Alternatives considered
 
@@ -154,3 +154,13 @@ After the first push:
 - **Measuring.** Compare the next 2–3 tickets with #455–#463, on two sets of numbers. If quality drops, move the build back to Opus first, then raise the compaction window.
   - **Usage:** `python3 -I ~/.claude/scripts/claude_usage.py --since <date>`. Context per phase should stay under ~200k, and weighted tokens per ticket should fall by at least 35%.
   - **Quality:** the critic's first-pass rate, the skeptic's and `/code-review`'s findings, the owner's review comments per PR, and re-opened ACs.
+
+**Amended 2026-12-09 at the owner's direction: cross-vendor review in Antigravity.**
+- **Why.** Models from the same vendor share blind spots and coding habits, for the same reason ADR-0009 separates `EVAL_JUDGE_MODEL` from the model under test. Claude Code runs only Claude models, so `.claude/` stays unchanged; Antigravity has access to models from multiple vendors (e.g., Gemini and Claude), letting a different model family review high-leverage gates without slowing down Phase B's TDD loop.
+- **What changed (Antigravity `.agents/` only; `.claude/` and `CLAUDE.md` unchanged).**
+  - **Phase C `code-reviewer`** runs on a cross-vendor model for every ticket, in parallel with the same-vendor `ac-skeptic` subagent.
+  - **Phase A `plan-critic`** runs on a cross-vendor model for `risk:high` tickets (`risk:low` stays a fast same-vendor `plan-critic` subagent).
+  - **Model routing.** The coordinator inspects `swarm(action="models")` dynamically and picks a model from a **different vendor** than its own session, tiered by risk (`risk:high` → top reasoning/pro tier of the opposite vendor, e.g., Claude Opus when on Gemini or Gemini Pro when on Claude; `risk:low` → standard tier of the opposite vendor, e.g., Claude Sonnet when on Gemini or Gemini Flash/Pro when on Claude).
+  - **Fallback & provenance.** If no opposite-vendor model is listed or the worker fails due to quota/capacity, `/apply-ticket` falls back immediately to `invoke_subagent` (`code-reviewer` or `plan-critic`, `Model: "pro"` for `risk:high` else `"flash"`). The reviewer model (cross-vendor or fallback reason) is recorded in `.acceptance/<n>/state.md` and the draft PR body.
+- **Tooling constraint & guardrails.** In Antigravity, `invoke_subagent` and `run_workflow` accept only same-vendor tier presets (`inherit`, `flash_lite`, `flash`, `pro`), whereas `swarm` (`action: "models"`, `action: "add"`, `action: "kill"`) accepts an explicit model name and permits skills to invoke it. Because `swarm` spawns a general worker rather than a tool-restricted custom subagent, `/apply-ticket` enforces read-only discipline in the worker's `brief` (no file edits, no mutating commands, no PR comments), passes `workspace: "inherit"` so it reads the ticket worktree directly, points it at the canonical rubric file (`.agents/plugins/ai-trainer-agents/agents/code-reviewer.md` or `plan-critic.md`) as the single source of truth, and calls `swarm(action="kill")` immediately after collecting the verdict.
+- **Every gate stays.** Plan critic, human plan gate, TDD with 100% coverage on touched modules, AC skeptic, local diff review, acceptance gate with parity for UI tickets, and draft PRs are unchanged.

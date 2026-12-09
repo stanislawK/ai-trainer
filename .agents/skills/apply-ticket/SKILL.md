@@ -13,6 +13,7 @@ Implements the delivery loop of ADR-0001 as amended by ADR-0035. If the user pas
 - **`.acceptance/<n>/state.md`** is the ticket's memory across sessions/compaction. Write it with `write_file`. Append a line per finished phase, `phase=<A|B|C> done <UTC time from date -u +%Y-%m-%dT%H:%M:%SZ>`, and a `decision:` line for every owner answer (plan gate, choice card, "don't touch X") and every gotcha the next phase needs.
 - **Progress UI.** Track the three phases (Plan, Build, Verify & PR) with `update_steps` and finer-grained steps with `update_focus` so parallel ticket sessions show live status in Antigravity.
 - **Model routing (ADR-0035).** Map ticket labels to `invoke_subagent`'s `Model` parameter: `risk:high` or `model:opus` → `"pro"` (or `"inherit"`); `risk:low` + `model:sonnet` → `"flash"` (unless the user explicitly asks to inherit).
+- **Cross-vendor review (ADR-0035, 2026-12-09).** Because `invoke_subagent` only accepts same-vendor tier presets, this skill explicitly authorizes using `swarm` (`action: "models"`, `action: "add"`, `action: "kill"`) for two read-only review gates only: **Phase C `code-reviewer` on every ticket** and **Phase A `plan-critic` on `risk:high` tickets**. See **Cross-vendor review (`swarm`)** below for opposite-vendor selection, read-only guardrails, cleanup, and `invoke_subagent` fallback. Never use `swarm` for Phase B coding.
 - **Resume.** After step 2, if `state.md` exists, read it with `plan.md` and go straight to the phase after the last `done` line. Never re-plan a ticket whose plan passed.
 
 1. **Fetch.** `gh issue view <n> --json number,title,body,labels,state`. Stop if it is closed, if any `Blocked by #N` issue is still open (`gh issue view N --json state`), or if it names a non-issue blocker that still holds (an ADR still Proposed).
@@ -46,9 +47,12 @@ Implements the delivery loop of ADR-0001 as amended by ADR-0035. If the user pas
    If the change touches `migrations/`, add a **data-safety** paragraph (ADR-0024): expand or contract, what happens to existing rows, and which backfill.
 
    Post the plan on the issue with `gh issue comment <n> --body-file <worktree>/.acceptance/<n>/plan.md`, so the owner can stop it later.
-5. **Plan critic.** Invoke the `plan-critic` subagent (`invoke_subagent`, `TypeName: "plan-critic"`, `Model: "pro"` for `risk:high` else `"flash"`) with the issue number, issue body, and plan path.
-   - **PASS** → step 7.
-   - **FAIL** → fix the failed items and run it once more. A second FAIL goes to the human plan gate with both verdicts.
+5. **Plan critic.**
+   - **`risk:low`:** Invoke the `plan-critic` subagent (`invoke_subagent`, `TypeName: "plan-critic"`, `Model: "flash"`) with the issue number, issue body, and plan path (`<worktree>/.acceptance/<n>/plan.md`).
+   - **`risk:high`:** Run `plan-critic` on a **cross-vendor `swarm` worker** (top tier of the opposite vendor via **Cross-vendor review (`swarm`)** below; roster name `plan-critic`, rubric `.agents/plugins/ai-trainer-agents/agents/plan-critic.md`, `workspace: "inherit"`), giving it the issue number, issue body, and `<worktree>/.acceptance/<n>/plan.md`. Kill the worker once its verdict arrives. Fall back to `invoke_subagent` (`TypeName: "plan-critic"`, `Model: "pro"`) if no opposite-vendor model is available or errors/hits quota.
+   - **PASS** → step 7 (or step 6 when a human plan gate holds).
+   - **FAIL** → fix the failed items and run it once more (for a cross-vendor re-check, use roster name `plan-critic-r2`). A second FAIL goes to the human plan gate with both verdicts.
+   - Record the critic verdict and model used (cross-vendor model name or fallback reason) in `state.md`.
 6. **HUMAN GATE (plan)**, only when one of these holds:
    - the ticket is `risk:high`;
    - the critic failed twice;
@@ -68,10 +72,10 @@ Implements the delivery loop of ADR-0001 as amended by ADR-0035. If the user pas
 10. **Verify & automated review.** Verify every AC with evidence: test names, command output, a `browser` subagent check for ad-hoc web behavior, the smoke run for llm tickets.
     - **Ad-hoc web checks:** Delegate live UI behavior checks (rendering, HTMX swaps, forms, console/network errors) to Antigravity's built-in `browser` subagent (`invoke_subagent`, `TypeName: "browser"`). It runs in its own context so DOM snapshots don't bloat this session. Give it the start URL, exact interactions, and clear pass/fail criteria (seed a dev session first if needed).
     - **Design parity:** Visual parity checks (`/implement-design` step 5) still use Playwright MCP for exact viewports, clean cookie injection, computed-style probes, and saving PNGs under `<worktree>/.acceptance/<n>/parity/`. Parity is never self-certified; a human confirms the match at the acceptance gate (ADR-0019).
-    - Then commit, write the diff with `git -C <worktree> diff origin/main...HEAD > <worktree>/.acceptance/<n>/diff.patch` and the AC list to `<worktree>/.acceptance/<n>/acs.md`, and invoke **`ac-skeptic`** (`TypeName: "ac-skeptic"`) and **`code-reviewer`** (`TypeName: "code-reviewer"`) **in parallel** (both read-only, `Model: "pro"` for `risk:high` else `"flash"`):
-      - `ac-skeptic` tries to disprove each AC from `diff.patch` and `acs.md` alone.
-      - `code-reviewer` performs the structured local diff review (bugs, security, tenancy, typing, ADR compliance). Never post review findings directly as PR comments with the owner's token.
-    - Fix every AC challenge and valid review finding, and record each with its outcome (fixed / not a bug, and why) for the PR body.
+    - Then commit, write the diff with `git -C <worktree> diff origin/main...HEAD > <worktree>/.acceptance/<n>/diff.patch` and the AC list to `<worktree>/.acceptance/<n>/acs.md`, and run **`ac-skeptic`** and **`code-reviewer`** **in parallel**:
+      - `ac-skeptic`: `invoke_subagent` (`TypeName: "ac-skeptic"`, `Model: "pro"` for `risk:high` else `"flash"`), read-only, trying to disprove each AC from `diff.patch` and `acs.md` alone.
+      - `code-reviewer`: **cross-vendor `swarm` worker** (risk-tiered opposite vendor via **Cross-vendor review (`swarm`)** below; roster name `code-reviewer`, rubric `.agents/plugins/ai-trainer-agents/agents/code-reviewer.md`, `workspace: "inherit"`) performing the structured local diff review (bugs, security, tenancy, typing, ADR compliance) against `diff.patch` and `<worktree>`. Kill the worker immediately once its verdict arrives. Fall back to `invoke_subagent` (`TypeName: "code-reviewer"`, `Model: "pro"` for `risk:high` else `"flash"`) if no opposite-vendor model is available or errors/hits quota. Never post review findings directly as PR comments with the owner's token.
+    - Fix every AC challenge and valid review finding, and record each with its outcome (fixed / not a bug, and why) plus the `code-reviewer` model used (cross-vendor or fallback) in `state.md` and for the PR body.
 11. **HUMAN GATE (acceptance)** — **UI tickets only** (the plan's `UI: yes`, or the diff touched templates, static files or a rendered route). A human tries the change before the PR opens (ADR-0001 invariant 10, ADR-0035 invariant 4). Never self-certify it.
     - **Stack.** One `make start` serves one worktree at a time on :8000 (ADR-0035). The agent runs it (always passing `-C <worktree>` / `--directory <worktree>` when not rooted in the worktree).
       1. Run `make -C <worktree> stack-owner`. If it prints `other <path>`, ask with `ask_question` (Replace / Wait) before running `make -C <worktree> stop`. That stack is another session's acceptance gate.
@@ -100,7 +104,7 @@ Implements the delivery loop of ADR-0001 as amended by ADR-0035. If the user pas
     - Keep `.acceptance/<n>/` after the gate, and never commit it.
 
     **Non-UI tickets** skip this gate. They instead write an **Acceptance** section for the PR: each command a human can run, with its captured output.
-12. **Re-review after acceptance fixes (if any).** If the acceptance gate loop modified code, re-run `ac-skeptic` and `code-reviewer` in parallel against the updated `diff.patch` before finishing. Otherwise proceed directly to step 13 (both already ran in step 10).
+12. **Re-review after acceptance fixes (if any).** If the acceptance gate loop modified code, regenerate `<worktree>/.acceptance/<n>/diff.patch` and re-run `ac-skeptic` (`invoke_subagent`) and `code-reviewer` (a fresh cross-vendor `swarm` worker, e.g., `name: "code-reviewer-r2"`, killed after reply, with the same fallback) in parallel against the updated `diff.patch` before finishing. Otherwise proceed directly to step 13 (both already ran in step 10).
 13. **Finish**, all on the ticket branch (passing `-C <worktree>` / `--directory <worktree>` when not rooted in the worktree):
     - If stack or workflow changed, run `/update-docs` so the doc change ships in the same PR.
     - If the ticket changed how to build, run or operate the app, update `README.md` and the `Makefile` in the same change (`.agents/rules/operability.md`).
@@ -113,9 +117,9 @@ Implements the delivery loop of ADR-0001 as amended by ADR-0035. If the user pas
     - `gh pr create --draft --base main --title "<issue title> (#<n>)" --body-file <file>`. The body holds:
       - the summary;
       - the AC → evidence table;
-      - the plan critic's verdict (and the human plan answer, if asked);
+      - the plan critic's verdict and model (noting cross-vendor or fallback, plus the human plan answer if asked);
       - the skeptic's challenges and their fixes;
-      - the local diff review findings with their outcomes;
+      - the local diff review findings with their outcomes and reviewer model (noting cross-vendor or fallback);
       - an **Acceptance** section: the script, the answer and any failed rounds for a UI ticket, or the commands and their output otherwise;
       - the data-safety paragraph with the squawk and upgrade-with-data results when `migrations/` changed (ADR-0024);
       - `Closes #<n>`.
@@ -162,6 +166,28 @@ Run after the owner left review comments on the PR. Operate in the ticket's work
 5. Commit referencing `#<n>` (`git -C <worktree> commit ...`) and `git -C <worktree> push`.
 6. Post **one** summary comment with `gh pr comment <pr> --body-file <file>`: each thread, what changed (commit SHA) or why not. Don't reply thread by thread; the comments would appear as the owner's.
 
+## Cross-vendor review (`swarm`)
+
+Used by step 5 (`plan-critic` on `risk:high`), step 10 (`code-reviewer` on every ticket), and step 12 (re-review after acceptance fixes).
+
+1. **Discover models.** Call `swarm(action="models")` (and retry with `all: true` if the suggested list has no model from another vendor).
+2. **Pick opposite vendor by risk tier.** Compare against this session's current model vendor (e.g., Gemini vs Claude):
+   - **`risk:high`:** top reasoning/pro tier of the opposite vendor (e.g., if running on Gemini → Claude Opus; if running on Claude → Gemini Pro).
+   - **`risk:low`:** standard/mid tier of the opposite vendor (e.g., if running on Gemini → Claude Sonnet; if running on Claude → Gemini Flash or Pro).
+   - If another non-matching vendor is available when the primary opposite vendor is missing, pick its matching tier.
+3. **Fallback.** If no model from a different vendor is available, or if spawning/running the worker fails (quota, capacity, unavailability), fall back immediately to `invoke_subagent` (`TypeName: "code-reviewer"` or `"plan-critic"`, `Model: "pro"` for `risk:high` else `"flash"`) and record the fallback reason. Never block a ticket waiting on cross-vendor capacity.
+4. **Spawn read-only worker.** Call `swarm(action="add")` with:
+   - `name`: `plan-critic` / `code-reviewer` (append `-r2`, `-r3` on re-runs after a killed worker);
+   - `model`: the exact model name chosen in step 2;
+   - `workspace: "inherit"` (reads the same worktree without cloning);
+   - `brief`: self-contained instructions (the worker starts fresh with no conversation history):
+     - **Hard read-only guardrail:** *"You are a strictly read-only reviewer. Do NOT edit or write files, do NOT run mutating commands, and do NOT post GitHub/PR comments."*
+     - **Canonical rubric:** *"First read `<worktree>/.agents/plugins/ai-trainer-agents/agents/<code-reviewer|plan-critic>.md` and follow its rules and exact reply format."*
+     - **Inputs:** exact absolute paths (`<worktree>/.acceptance/<n>/diff.patch` and `<worktree>` for `code-reviewer`; issue `#<n>`, the issue body, and `<worktree>/.acceptance/<n>/plan.md` for `plan-critic`).
+     - **Completion:** *"Inspect any referenced repo/ADR/rule files needed to verify suspected issues, then reply to `@coordinator` on the board in the rubric's exact format and stop."*
+5. **Collect & kill.** Wait for the worker's reply (in Phase C, run `ac-skeptic` via `invoke_subagent` in parallel while waiting). As soon as the verdict arrives, call `swarm(action="kill", name="<worker-name>")` so no review worker lingers.
+6. **Record provenance.** Log `reviewer=<role> model=<chosen model or fallback(...)>` in `<worktree>/.acceptance/<n>/state.md` and include the model in the draft PR body.
+
 ## Area branches
 
 - **backend** — layering (ADR-0003), user scoping (ADR-0004), migrations; use `/add-endpoint` for HTTP routes.
@@ -189,3 +215,4 @@ If the area label doesn't match the work, say so in the plan and ask.
 - Implementing blocked work.
 - Silently changing the locked stack.
 - Creating or pushing a tag, approving a deployment, or connecting to the production host (ADR-0023, ADR-0024).
+- Leaving a cross-vendor review `swarm` worker alive after collecting its verdict, or using `swarm` to split Phase B implementation across concurrent workers (ADR-0035 invariant 7).
