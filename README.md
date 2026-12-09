@@ -135,7 +135,7 @@ Run `make` targets from the repo root; see the [Makefile](Makefile) for the comp
 | `make e2e` | Run the pytest-playwright specs in `tests/e2e/` (needs `make up` first) |
 | `make coverage` | Line coverage on `src/ai_trainer` |
 | `make migrate` | Apply database migrations (Alembic) |
-| `make worktree issue=<n>` / `make antigravity-worktree issue=<n>` / `make worktree-rm issue=<n>` / `make worktree-prune` / `make stack-owner` | Start a ticket in its own checkout and database, initialize an Antigravity worktree in place, remove them, remove every merged one, or see which checkout `make start` serves — see [One ticket per worktree](#one-ticket-per-worktree) |
+| `make worktree issue=<n>` / `make antigravity-worktree issue=<n>` / `make worktree-rm issue=<n>` / `make worktree-prune` / `make stack-owner` / `make next-tickets` | Start a ticket in its own checkout and database, initialize an Antigravity worktree in place, remove them, remove every merged one, see which checkout `make start` serves, or list ready parallel-safe tickets — see [One ticket per worktree](#one-ticket-per-worktree) |
 | `make lint` / `make format` / `make typecheck` | ruff / ruff format / mypy --strict |
 | `make import-lint` | Check layer boundaries (import-linter, ADR-0003) |
 | `make squawk` | Lint the SQL of migration revisions new since `origin/main` with squawk (ADR-0024); `base=<ref>` overrides the base |
@@ -223,6 +223,7 @@ make antigravity-worktree issue=351  # inside an Antigravity New Worktree checko
 make worktree-rm issue=351           # removes ../ai-trainer-351 and drops ai_trainer_wt351; the branch stays
 make worktree-prune                  # removes every ../ai-trainer-<n> whose PR is merged, with its database and branch
 make stack-owner                     # which checkout `make start` serves: none, self, or other <path> (exit 3)
+make next-tickets                    # ready, parallel-safe todo tickets against in-flight work (`scripts/next_tickets.py`)
 ```
 
 - `make worktree` branches from `origin/main` as `<area>/<n>-<slug>` (the issue's `area:` label; the title without its prefix and without a, an, the, at most five words, so `sign-in` stays one word), copies `.env` with only `DATABASE_URL`'s database changed, creates and migrates `ai_trainer_wt<n>`, runs `uv sync`, and prints the path. The tab then moves into it with `EnterWorktree`; no new VS Code window opens. It reads the issue with `gh`, so `gh` needs access to the repo (prefix `GH_TOKEN=…` if your active account has none).

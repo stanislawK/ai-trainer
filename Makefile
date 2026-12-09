@@ -1,6 +1,6 @@
 .PHONY: install css design-studio design-studio-css test test-fast test-ops test-unit test-integration coverage lint format format-check \
 	typecheck import-lint squawk uv-pins-check suppressions-check openapi openapi-check check up up-build start stop down logs ps \
-	health smoke-setup smoke-up smoke-down alloy-check cloud-init-check backup-check migrate purge-conversations import-exercises backfill-gym-sessions storage-check import-wger-pictures ingest-once rebuild-knowledge-index search-knowledge llm-report latency-scenario evals e2e-install e2e worktree antigravity-worktree worktree-rm worktree-prune stack-owner
+	health smoke-setup smoke-up smoke-down alloy-check cloud-init-check backup-check migrate purge-conversations import-exercises backfill-gym-sessions storage-check import-wger-pictures ingest-once rebuild-knowledge-index search-knowledge llm-report latency-scenario evals e2e-install e2e worktree antigravity-worktree worktree-rm worktree-prune stack-owner next-tickets
 
 # The checkout's own database (ADR-0035): the last path segment of DATABASE_URL in its .env,
 # read by compose.yaml, so `make start` in a ticket's worktree serves `ai_trainer_wt<n>`.
@@ -171,6 +171,9 @@ worktree-prune: ## Remove every ../ai-trainer-<n> whose PR is merged, with its d
 
 stack-owner: ## Print which checkout `make start` serves: none, self, or other <path> (exit 3) (ADR-0035, #366)
 	uv run python -m scripts.worktree stack-owner
+
+next-tickets: ## List ready, parallel-safe todo tickets against in-flight work in one `gh` call (ADR-0035)
+	uv run python -m scripts.next_tickets
 
 migrate: ## Apply database migrations (Alembic)
 	uv run alembic upgrade head
