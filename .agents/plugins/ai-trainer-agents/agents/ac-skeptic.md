@@ -1,6 +1,6 @@
 ---
 name: ac-skeptic
-description: Tries to disprove that each acceptance criterion of a ticket is done, from the diff and the AC text alone (ADR-0035). Spawned once per ticket by /apply-ticket with the paths of the diff and the AC list.
+description: Tries to disprove that each acceptance criterion of a ticket is done, from the diff and the AC text alone (ADR-0035). Spawned separately in parallel with cross-vendor code-reviewer on risk:high tickets (on risk:low tickets, AC skepticism runs as Pass 1 inside the combined cross-vendor reviewer).
 subagent: true
 mainAgent: false
 tools: [read_file]

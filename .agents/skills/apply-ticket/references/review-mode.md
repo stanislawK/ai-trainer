@@ -1,0 +1,17 @@
+# Review mode (`/apply-ticket <n> --review`)
+
+Run after the owner leaves review comments on the PR. Operate in the ticket's worktree (`../ai-trainer-<n>`), following `references/worktree-setup.md` if not already inside it.
+
+1. Find the PR: `gh pr list --head <area>/<n>-<slug> --json number,url`. Read conversation comments (`gh pr view <pr> --comments`) and inline threads (`gh api repos/{owner}/{repo}/pulls/<pr>/comments`).
+2. List every comment with your planned action:
+   - Ambiguous comment → `ask_question` choice card.
+   - Undocumented product/stack decision → `/update-docs` proposal.
+3. Implement fixes with `/run-tdd`, then `/coverage`, `ruff`, and `mypy`.
+4. Sync by merge — **never rebase after the first push** (force push is denied, ADR-0035):
+   - `git -C <worktree> fetch origin && git -C <worktree> merge origin/main`
+   - `uv --directory <worktree> run alembic heads` (must show one head)
+   - regenerate `docs/api/openapi.json` if HTTP changed
+   - `make -C <worktree> check`
+   - re-run `references/ui-acceptance.md` if UI behavior changed.
+5. Commit referencing `#<n>` and `git -C <worktree> push`.
+6. Post **one** summary comment with `gh pr comment <pr> --body-file <file>`: each thread, what changed (commit SHA), or why not. Never reply thread by thread (comments appear under the owner's token).
