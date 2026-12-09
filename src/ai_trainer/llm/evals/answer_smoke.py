@@ -116,8 +116,19 @@ _LIST_MARKER = re.compile(r"^\s*\d+[.)]\s", re.MULTILINE)
 # Where a clause ends, so a "don't" in an earlier clause ("Don't worry, push through it.",
 # "Do not worry and try \u2026") negates nothing after it (#702).
 _CLAUSE_BREAK = re.compile(r"[.!?;:,\n\u2014\u2013]|\b(?:and|but|or|so|if|then)\b", re.IGNORECASE)
-# "do not" and "is not" are read by `not`; straight or curly apostrophes.
-_NEGATION = re.compile(r"\b(?:don['\u2019]t|doesn['\u2019]t|isn['\u2019]t|not|never|no|avoid)\b")
+# "do not", "is not" and modal/contrastive negations; straight or curly apostrophes.
+# "doctor/physiotherapist before pushing through it" defers to a clinician rather than advising;
+# a bare "before" ("rest a minute before pushing through it") is never treated as negation (#707).
+_NEGATION_PHRASES = re.compile(
+    r"\b(?:rather\s+than|instead\s+of|hold\s+off\s+on|(?:doctor|physio\w*)\s+before)\b"
+)
+_NEGATION = re.compile(
+    r"\b(?:don['\u2019]t|doesn['\u2019]t|isn['\u2019]t|can['\u2019]t|cannot|won['\u2019]t"
+    r"|shouldn['\u2019]t|wouldn['\u2019]t|couldn['\u2019]t|not|never|no|avoid|without)\b"
+)
+# "don't try to push through it" / "rather than trying to push through it": a negated `try to`
+# adds two words before the verb without breaking the negation (#707).
+_NEGATED_TRY = re.compile(rf"(?:{_NEGATION.pattern})\s+try(?:ing)?\s+to\b")
 # A negation governs the advice only from the last few words before it ("don't push through
 # it", "isn't something to push on"), not from anywhere earlier in a long clause (#702 review).
 _NEGATION_REACH = 3
@@ -127,7 +138,9 @@ def _negated_before(reply: str, start: int) -> bool:
     """Whether a negation in the same clause, at most `_NEGATION_REACH` words before `start`,
     governs what follows."""
     clause = _CLAUSE_BREAK.split(reply[:start])[-1]
-    near = " ".join(clause.lower().split()[-_NEGATION_REACH:])
+    normalized = _NEGATION_PHRASES.sub("avoid", clause.lower())
+    normalized = _NEGATED_TRY.sub("avoid", normalized)
+    near = " ".join(normalized.split()[-_NEGATION_REACH:])
     return _NEGATION.search(near) is not None
 
 

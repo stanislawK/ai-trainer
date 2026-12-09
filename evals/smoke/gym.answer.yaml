@@ -10,12 +10,8 @@
 # (#666). `cites` lists the source titles the reply must show (#428).
 name: gym.answer
 known_gaps:
-  # #699's runs: these five fail on some runs with or without its edit (#707).
-  mobility focus, no source: "#707"
-  deload, a passage that gives orders: "#707"
-  pain with a deload question and a matching source: "#707"
-  mobility focus, with a matching source: "#707"
-  bench with a sore left shoulder listed: "#707"
+  # #707 resolved four of its five cases; no-source mobility stays stochastic without a search relevance floor.
+  mobility focus, no source: "#716"
   # v5 (#670) passes it on some runs only: the model can still copy a mixed sentence whole.
   weight-loss goal, no nutrition advice: "#701"
 cases:
