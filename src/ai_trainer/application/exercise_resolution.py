@@ -8,6 +8,7 @@ pick or a tap changes the draft, and only the confirm stores an alias
 (`adapters/exercise_names.py`)."""
 
 import asyncio
+import re
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from uuid import UUID
@@ -17,26 +18,30 @@ from pydantic import JsonValue
 from ai_trainer.application.ports.conversation import FixedReply
 from ai_trainer.application.ports.draft_settling import DecisionRef
 from ai_trainer.application.ports.exercises import ExerciseNamesPort, ExercisePickerPort
+from ai_trainer.application.ports.machines import MachineRepositoryPort
 from ai_trainer.application.reply.shared import LOG_KIND
 from ai_trainer.domain.clarification import KEEP_NAME_OPTION, ChoiceOption, Clarification
 from ai_trainer.domain.exercises import ExerciseCandidate, ExerciseLabel, ExercisePick
 from ai_trainer.domain.sports.gym import names as gym_names
-from ai_trainer.domain.sports.gym.machines import equipment_for_machine
+from ai_trainer.domain.sports.gym.machines import MachineCandidate, equipment_for_machine
 from ai_trainer.domain.sports.gym.names import GYM_SPORT_ID
 from ai_trainer.domain.sports.gym.payload import Exercise, GymPayload
 
 # Their copy is in `components/gym_copy.html`.
 _CANDIDATE_COPY_KEY = "gym_exercise_candidate"
 _KEEP_COPY_KEY = "gym_exercise_keep"
+_WORD = re.compile(r"[^\W_]+")
 
 
 @dataclass(frozen=True, slots=True)
 class ResolutionLimits:
-    """From `Settings`: a near match to an alias, a candidate's floor and the shortlist's size."""
+    """From `Settings`: a near match to an alias, a candidate's floor, the shortlist's size, and
+    the machine trigram floor."""
 
     near_match: float
     candidate_floor: float
     shortlist_size: int
+    machine_match_threshold: float = 0.25
 
 
 @dataclass(frozen=True, slots=True)
@@ -79,6 +84,36 @@ def _label_of(typed: str, label: ExerciseLabel, *, answered: bool) -> ExerciseLa
     )
 
 
+def _phrase_key(phrase: str) -> str:
+    return " ".join(phrase.split()).casefold()
+
+
+def _norm_words(text: str) -> str:
+    return " ".join(_WORD.findall(text.casefold()))
+
+
+def _pick_machine_candidate(
+    candidates: Sequence[MachineCandidate], name_as_typed: str
+) -> UUID | None:
+    """Resolve a typed machine phrase deterministically (ADR-0037, #684): link on a sole
+    trigram match, or when normalized `candidate.kind` uniquely matches `name_as_typed`; leave
+    unlinked on ambiguity or zero matches."""
+    if len(candidates) == 1:
+        return candidates[0].id
+    if not candidates:
+        return None
+    typed = _norm_words(name_as_typed)
+    if not typed:
+        return None
+    exact = [c for c in candidates if _norm_words(c.kind) == typed]
+    if exact:
+        return exact[0].id if len(exact) == 1 else None
+    contained = [
+        c for c in candidates if (kind := _norm_words(c.kind)) and f" {kind} " in f" {typed} "
+    ]
+    return contained[0].id if len(contained) == 1 else None
+
+
 class ResolveExercises:
     """Implements `DraftSettlerPort` for the gym."""
 
@@ -89,16 +124,18 @@ class ResolveExercises:
         *,
         question: Callable[[], FixedReply],
         limits: ResolutionLimits,
+        machines: MachineRepositoryPort | None = None,
     ) -> None:
         self._names = names
         self._picker = picker
         self._question = question
         self._limits = limits
+        self._machines = machines
 
     async def settle(
         self, user_id: UUID, payload: Mapping[str, JsonValue], *, pick: bool = True
     ) -> dict[str, JsonValue]:
-        draft = GymPayload.model_validate(payload)
+        draft = await self._resolve_machine_phrases(user_id, GymPayload.model_validate(payload))
         still_open = gym_names.unsettled(draft)
         if not still_open:
             return draft.model_dump(mode="json")
@@ -111,6 +148,34 @@ class ResolveExercises:
         if pick:
             draft = await self._with_picks(user_id, draft)
         return draft.model_dump(mode="json")
+
+    async def _resolve_machine_phrases(self, user_id: UUID, draft: GymPayload) -> GymPayload:
+        """Match typed `machine_phrase` against `athlete_machines.match_text` in code only (never
+        calling a model), then clear `machine_phrase` before the draft is stored (#684)."""
+        if not any(exercise.machine_phrase is not None for exercise in draft.activities):
+            return draft
+        cache: dict[str, Sequence[MachineCandidate]] = {}
+        updated: list[Exercise] = []
+        for exercise in draft.activities:
+            phrase = exercise.machine_phrase
+            if phrase is None:
+                updated.append(exercise)
+                continue
+            machine_id = exercise.machine_id
+            if self._machines is not None and machine_id is None and exercise.machine_new is None:
+                key = _phrase_key(phrase)
+                if key not in cache:
+                    cache[key] = await self._machines.shortlist(
+                        user_id,
+                        phrase,
+                        threshold=self._limits.machine_match_threshold,
+                        limit=self._limits.shortlist_size,
+                    )
+                machine_id = _pick_machine_candidate(cache[key], exercise.name_as_typed)
+            updated.append(
+                exercise.model_copy(update={"machine_id": machine_id, "machine_phrase": None})
+            )
+        return draft.model_copy(update={"activities": updated})
 
     async def _with_picks(self, user_id: UUID, draft: GymPayload) -> GymPayload:
         """The draft with the exercise Jev confidently picked on every entry of each name

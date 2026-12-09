@@ -42,6 +42,7 @@ from ai_trainer.domain.sports.gym.payload import (
     GymPayload,
     GymSet,
     LoadUnit,
+    MachineText,
     check_circuits_hold_together,
     measure_of,
 )
@@ -109,6 +110,15 @@ class ExtractedExercise(BaseModel):
     # the message says rounds, a circuit or EMOM (B43, ticket #633). The fields hold one round.
     circuit: int | None = Field(default=None, ge=1, le=MAX_CIRCUIT)
     rounds: int | None = Field(default=None, ge=1, le=MAX_ROUNDS)
+    # A specific machine name, brand, model or qualifier typed in the log (B49, ticket #684).
+    machine_phrase: MachineText | None = None
+
+    @field_validator("machine_phrase", mode="before")
+    @classmethod
+    def _blank_machine_phrase_to_none(cls, value: object) -> object:
+        if isinstance(value, str):
+            return value.strip() or None
+        return value
 
     # Checked on the model's own output, so a bad circuit is sent back to it.
     @model_validator(mode="after")
@@ -148,6 +158,7 @@ class ExtractedExercise(BaseModel):
             sets=[gym_set] * (self.rounds or self.sets or 1),
             circuit=self.circuit,
             rounds=self.rounds,
+            machine_phrase=self.machine_phrase,
         )
 
 
@@ -285,6 +296,10 @@ def _merge_neighbours(exercises: Sequence[Exercise]) -> list[Exercise]:
     return merged
 
 
+def _phrase_key(phrase: str | None) -> str | None:
+    return None if phrase is None else _key(phrase)
+
+
 def _merges(first: Exercise, second: Exercise) -> bool:
     return (
         first.circuit is None
@@ -294,6 +309,7 @@ def _merges(first: Exercise, second: Exercise) -> bool:
         and first.implements == second.implements
         and first.rir == second.rir
         and first.measure == second.measure
+        and _phrase_key(first.machine_phrase) == _phrase_key(second.machine_phrase)
         and len(first.sets) + len(second.sets) <= MAX_SETS
     )
 

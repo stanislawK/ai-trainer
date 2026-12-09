@@ -62,6 +62,7 @@ from ai_trainer.adapters.llm_calls_repository import (
     SqlAlchemyPictureDaySpend,
 )
 from ai_trainer.adapters.log_records import configure_logging
+from ai_trainer.adapters.machine_repository import SqlAlchemyMachineRepository
 from ai_trainer.adapters.media_repository import SqlAlchemyExerciseMediaRepository
 from ai_trainer.adapters.metrics import OtelMetrics
 from ai_trainer.adapters.object_storage import ObstoreObjectStorage
@@ -282,7 +283,9 @@ def build_draft_settlers(
                 shortlist_size=min(
                     settings.exercise_shortlist_size, settings.max_clarification_options - 1
                 ),
+                machine_match_threshold=settings.machine_match_threshold,
             ),
+            machines=SqlAlchemyMachineRepository(session_factory),
         )
     }
 
