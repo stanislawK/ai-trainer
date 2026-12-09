@@ -189,7 +189,7 @@ async def test_typed_machine_phrase_drafts_saved_machine() -> None:
     assert len(conversation.extracted) == 1
     assert len(machines.shortlisted) == 1
     _, query, threshold, limit = machines.shortlisted[0]
-    assert (query, threshold, limit) == ("Technogym", 0.25, 4)
+    assert (query, threshold, limit) == ("Technogym", 0.25, _LIMITS.shortlist_size + 1)
     [entry] = GymPayload.model_validate(draft.draft.payload).activities
     assert entry.machine_id == technogym.id
     assert entry.machine_new is None
@@ -271,6 +271,36 @@ async def test_ambiguous_candidates_without_unique_kind_match_leave_machine_unse
     )
     payload = _extraction(
         {"name": exercise_name, "sets": 3, "reps": 10, "machine_phrase": "Technogym"}
+    ).to_payload()
+
+    settled = await resolver.settle(uuid4(), payload.model_dump(mode="json"))
+
+    [entry] = GymPayload.model_validate(settled).activities
+    assert entry.machine_id is None
+    assert entry.machine_phrase is None
+
+
+async def test_truncated_shortlist_page_leaves_machine_unset() -> None:
+    """When more than `shortlist_size` machines match the phrase, the page is truncated so kind
+    narrowing cannot prove uniqueness; leave `machine_id` unset instead of guessing."""
+    candidates = [
+        _machine("Technogym leg press", "leg press", brand="Technogym"),
+        _machine("Technogym chest press", "chest press", brand="Technogym"),
+        _machine("Technogym lat pulldown", "lat pulldown", brand="Technogym"),
+        _machine("Technogym seated row", "seated row", brand="Technogym"),
+        _machine("Technogym shoulder press", "shoulder press", brand="Technogym"),
+    ]
+    assert len(candidates) == _LIMITS.shortlist_size + 1
+    machines = _FakeMachines({"Technogym": candidates})
+    resolver = ResolveExercises(
+        _FakeNames({"leg press": _LEG_PRESS_EX.id}),
+        ScriptedPicker(),
+        question=ScriptedConversation().exercise_question,
+        limits=_LIMITS,
+        machines=machines,
+    )
+    payload = _extraction(
+        {"name": "leg press", "sets": 3, "reps": 10, "machine_phrase": "Technogym"}
     ).to_payload()
 
     settled = await resolver.settle(uuid4(), payload.model_dump(mode="json"))

@@ -165,13 +165,20 @@ class ResolveExercises:
             if self._machines is not None and machine_id is None and exercise.machine_new is None:
                 key = _phrase_key(phrase)
                 if key not in cache:
+                    # Fetch one past `shortlist_size` so a truncated page is detectable and never
+                    # falsely treated as a unique match (review finding on #684).
                     cache[key] = await self._machines.shortlist(
                         user_id,
                         phrase,
                         threshold=self._limits.machine_match_threshold,
-                        limit=self._limits.shortlist_size,
+                        limit=self._limits.shortlist_size + 1,
                     )
-                machine_id = _pick_machine_candidate(cache[key], exercise.name_as_typed)
+                candidates = cache[key]
+                machine_id = (
+                    None
+                    if len(candidates) > self._limits.shortlist_size
+                    else _pick_machine_candidate(candidates, exercise.name_as_typed)
+                )
             updated.append(
                 exercise.model_copy(update={"machine_id": machine_id, "machine_phrase": None})
             )
