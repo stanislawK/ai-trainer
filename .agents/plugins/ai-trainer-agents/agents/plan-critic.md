@@ -1,6 +1,6 @@
 ---
 name: plan-critic
-description: Checks one ticket's plan against a closed checklist before any product code is written (ADR-0035). Spawned by /apply-ticket with the issue number and the plan path; returns PASS or FAIL with the failed items.
+description: Checks one ticket's plan against a closed checklist before any product code is written (ADR-0035). Spawned by /apply-ticket as a subagent for risk:low tickets (or as the canonical rubric for a cross-vendor swarm worker on risk:high tickets, with subagent fallback); returns PASS or FAIL with the failed items.
 subagent: true
 mainAgent: false
 tools: [read_file]

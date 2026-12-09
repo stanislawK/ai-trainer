@@ -1,6 +1,6 @@
 ---
 name: code-reviewer
-description: Structured read-only diff reviewer for ai-trainer tickets (ADR-0035). Spawned in Phase C of /apply-ticket in parallel with ac-skeptic against .acceptance/<n>/diff.patch to catch bugs, security/tenancy gaps, typing issues, and ADR violations.
+description: Structured read-only diff reviewer for ai-trainer tickets (ADR-0035). Used as the canonical rubric by Phase C's cross-vendor swarm review worker in /apply-ticket (and invoked directly as a read-only subagent fallback) in parallel with ac-skeptic against .acceptance/<n>/diff.patch to catch bugs, security/tenancy gaps, typing issues, and ADR violations.
 subagent: true
 mainAgent: false
 tools: [read_file]
