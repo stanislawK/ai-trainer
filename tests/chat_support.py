@@ -709,6 +709,10 @@ SPORT_QUESTION_TEXT = "Which sport was that?"
 SAME_SESSION_QUESTION_TEXT = "Was this part of your earlier session?"
 READING_QUESTION_TEXT = "Which did you mean?"
 EXERCISE_QUESTION_TEXT = "Which exercise is this?"
+MACHINE_QUESTION_TEXT = "Which machine is this?"
+NOT_A_MACHINE_QUESTION_TEXT = (
+    "I didn't spot a gym machine in that photo — how would you like to continue?"
+)
 CHITCHAT_TEMPLATE = TemplateRef(id="chitchat", version=1)
 NOT_YET_TEMPLATE = TemplateRef(id="not_yet", version=1)
 DRAFT_READY_TEMPLATE = TemplateRef(id="draft_ready", version=1)
@@ -717,6 +721,8 @@ SPORT_QUESTION_TEMPLATE = TemplateRef(id="sport_question", version=1)
 SAME_SESSION_QUESTION_TEMPLATE = TemplateRef(id="same_session_question", version=1)
 READING_QUESTION_TEMPLATE = TemplateRef(id="reading_question", version=1)
 EXERCISE_QUESTION_TEMPLATE = TemplateRef(id="exercise_question", version=1)
+MACHINE_QUESTION_TEMPLATE = TemplateRef(id="machine_question", version=1)
+NOT_A_MACHINE_QUESTION_TEMPLATE = TemplateRef(id="not_a_machine_question", version=1)
 CLIMBING_EXTRACT_TEMPLATE = TemplateRef(id="climbing.extract", version=1)
 # "I climbed 3 6A and 2 6B boulders", sent at `FROZEN_NOW` with no date (Europe/Warsaw).
 THREE_6A_TWO_6B = ClimbingExtraction(
@@ -878,6 +884,14 @@ class ScriptedConversation:
 
     def exercise_question(self) -> FixedReply:
         return FixedReply(text=EXERCISE_QUESTION_TEXT, template=EXERCISE_QUESTION_TEMPLATE)
+
+    def machine_question(self) -> FixedReply:
+        return FixedReply(text=MACHINE_QUESTION_TEXT, template=MACHINE_QUESTION_TEMPLATE)
+
+    def not_a_machine_question(self) -> FixedReply:
+        return FixedReply(
+            text=NOT_A_MACHINE_QUESTION_TEXT, template=NOT_A_MACHINE_QUESTION_TEMPLATE
+        )
 
 
 @dataclass

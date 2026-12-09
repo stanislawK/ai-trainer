@@ -106,6 +106,7 @@ class _Names:
         measure: str,
         floor: float,
         limit: int,
+        equipment: Collection[str] | None = None,
     ) -> Sequence[ExerciseCandidate]:
         return self.candidates
 

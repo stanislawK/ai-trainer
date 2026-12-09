@@ -106,6 +106,7 @@ _XDIST_GROUPS = {
         "tests/integration/test_exercise_import.py",
         "tests/integration/test_exercise_repository.py",
         "tests/integration/test_exercise_resolution.py",
+        "tests/integration/test_machine_resolution.py",
         "tests/integration/test_mcp_exercise.py",
         "tests/integration/test_import_exercises_cli.py",
         # The replay picks a catalogue exercise by name, so it could pick the CLI test's committed

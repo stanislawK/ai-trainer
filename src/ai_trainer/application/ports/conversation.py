@@ -139,3 +139,13 @@ class ConversationModelPort(Protocol):
         """The question on a draft's card that asks which exercise a typed name is (B37, ticket
         #397)."""
         ...
+
+    def machine_question(self) -> FixedReply:
+        """The question above the choice card that asks which of the athlete's machines a photo
+        shows (B48, ADR-0037, ticket #681)."""
+        ...
+
+    def not_a_machine_question(self) -> FixedReply:
+        """The question above the choice card when a photo shows no machine or no likely exercise
+        (B48, ADR-0037, ticket #681)."""
+        ...

@@ -1,13 +1,16 @@
 """The athlete's machines (B49, ADR-0037): one per athlete across gyms, written only when the
 athlete confirms a draft, through the gym's `ActivityStore` (invariant 6)."""
 
+from collections.abc import Collection
+from datetime import datetime
 from enum import StrEnum
 from typing import Literal, Self
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from ai_trainer.domain.sports.gym.payload import MAX_MACHINE_DESCRIPTION
+from ai_trainer.domain.exercises import ExerciseMeasure
+from ai_trainer.domain.sports.gym.payload import MAX_MACHINE_DESCRIPTION, Measure
 
 
 class UnknownMachineError(Exception):
@@ -19,7 +22,7 @@ class UnknownMachineError(Exception):
         self.machine_id = machine_id
 
 
-def suffixed(label: str, taken: set[str]) -> str:
+def suffixed(label: str, taken: Collection[str]) -> str:
     """The first of `label`, `label 2`, `label 3`, … whose lowercase isn't in `taken`, as the
     label key `(user_id, lower(label))` compares them (ADR-0037)."""
     candidate, n = label, 1
@@ -57,6 +60,92 @@ class MachineCandidate(BaseModel):
     kind: str
     brand: str | None
     model: str | None
+    last_used_at: datetime | None = None
+
+
+class MachineExercise(BaseModel):
+    """An exercise the athlete has logged on a saved machine (ADR-0037 step 1)."""
+
+    model_config = ConfigDict(frozen=True)
+
+    id: UUID
+    name: str
+    default_measure: ExerciseMeasure
+    equipment: str | None = None
+    target: str | None = None
+    how: str | None = None
+
+
+_MACHINE_EQUIPMENT_RULES: tuple[tuple[tuple[str, ...], frozenset[str]], ...] = (
+    (("smith",), frozenset({"smith machine"})),
+    (("cable", "pulley", "functional trainer", "crossover"), frozenset({"cable"})),
+    (("pulldown", "pushdown"), frozenset({"cable", "leverage machine"})),
+    (("assisted",), frozenset({"assisted", "leverage machine"})),
+    (("leg press", "hack squat", "sled"), frozenset({"sled machine", "leverage machine"})),
+    (("ergometer", "arm bike"), frozenset({"upper body ergometer"})),
+    (("bike", "cycle", "spin"), frozenset({"stationary bike"})),
+    (("elliptical", "cross trainer"), frozenset({"elliptical machine"})),
+    (("stair", "stepmill", "stepper"), frozenset({"stepmill machine"})),
+    (("ski",), frozenset({"skierg machine"})),
+    (("treadmill", "stretch", "rower", "rowing"), frozenset()),
+)
+_GENERAL_MACHINE_EQUIPMENT = frozenset(
+    {"leverage machine", "sled machine", "cable", "smith machine", "assisted"}
+)
+_TIMED_MACHINE_KEYWORDS = (
+    "bike",
+    "cycle",
+    "spin",
+    "elliptical",
+    "cross trainer",
+    "stair",
+    "stepmill",
+    "stepper",
+    "ski",
+    "ergometer",
+    "arm bike",
+    "treadmill",
+    "stretch",
+    "rower",
+    "rowing",
+)
+
+
+def machine_query(reading: MachineDescription) -> str:
+    """The text compared against `athlete_machines.match_text` by trigram (ADR-0037 step 0)."""
+    return " ".join(
+        part.strip()
+        for part in (reading.kind, reading.brand, reading.model)
+        if part and part.strip()
+    )
+
+
+def default_machine_label(reading: MachineDescription) -> str:
+    """A prefilled label for a new machine from its reading (ADR-0037): `<brand> [model] <kind>`
+    when printed, else `<Kind>`."""
+    kind = reading.kind.strip()
+    parts = [part.strip() for part in (reading.brand, reading.model) if part and part.strip()]
+    if parts:
+        return " ".join((*parts, kind))
+    return f"{kind[:1].upper()}{kind[1:]}"
+
+
+def equipment_for_machine(kind: str) -> frozenset[str]:
+    """The `exercises-dataset` equipment tags for a machine `kind` (ADR-0037 step 1). Empty means
+    do not narrow (e.g. treadmill, rower, or stretch trainer)."""
+    norm = " ".join(kind.lower().split())
+    for keywords, equipment in _MACHINE_EQUIPMENT_RULES:
+        if any(keyword in norm for keyword in keywords):
+            return equipment
+    return _GENERAL_MACHINE_EQUIPMENT
+
+
+def default_measure_for_machine(kind: str) -> Measure:
+    """Default exercise measure when a machine photo arrives with no sets (B47, ADR-0037)."""
+    norm = " ".join(kind.lower().split())
+    if any(keyword in norm for keyword in _TIMED_MACHINE_KEYWORDS):
+        return "time"
+    return "load_reps"
 
 
 class MachinePickOutcome(StrEnum):

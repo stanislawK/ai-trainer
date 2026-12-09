@@ -29,6 +29,8 @@ from ai_trainer.llm.chitchat import build_chitchat_deps
 from ai_trainer.llm.conversation import (
     DRAFT_FAILED_REPLY_ID,
     DRAFT_READY_REPLY_ID,
+    MACHINE_QUESTION_REPLY_ID,
+    NOT_A_MACHINE_QUESTION_REPLY_ID,
     NOT_YET_REPLY_ID,
     READING_QUESTION_REPLY_ID,
     SAME_SESSION_QUESTION_REPLY_ID,
@@ -546,6 +548,28 @@ def test_reading_question_is_read_from_its_file_with_no_model_call() -> None:
 
     assert reply.template == TemplateRef(id=READING_QUESTION_REPLY_ID, version=1)
     assert reply.text == (_PROMPTS_ROOT / "reading_question" / "v1.en.md").read_text().strip()
+    assert reply.text
+    assert (gateway.runs, gateway.streams) == ([], [])
+
+
+def test_machine_question_is_read_from_its_file_with_no_model_call() -> None:
+    gateway = RecordingGateway()
+
+    reply = _conversation(gateway).machine_question()
+
+    assert reply.template == TemplateRef(id=MACHINE_QUESTION_REPLY_ID, version=1)
+    assert reply.text == (_PROMPTS_ROOT / "machine_question" / "v1.en.md").read_text().strip()
+    assert reply.text
+    assert (gateway.runs, gateway.streams) == ([], [])
+
+
+def test_not_a_machine_question_is_read_from_its_file_with_no_model_call() -> None:
+    gateway = RecordingGateway()
+
+    reply = _conversation(gateway).not_a_machine_question()
+
+    assert reply.template == TemplateRef(id=NOT_A_MACHINE_QUESTION_REPLY_ID, version=1)
+    assert reply.text == (_PROMPTS_ROOT / "not_a_machine_question" / "v1.en.md").read_text().strip()
     assert reply.text
     assert (gateway.runs, gateway.streams) == ([], [])
 

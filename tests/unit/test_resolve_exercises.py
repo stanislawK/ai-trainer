@@ -2,7 +2,7 @@
 with no question, an unsettled name gets one question at a time on the draft's card, a tap only
 changes the draft, and no model is called for any of it."""
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from uuid import UUID, uuid4
 
 import pytest
@@ -100,6 +100,7 @@ class _Names:
         measure: str,
         floor: float,
         limit: int,
+        equipment: Collection[str] | None = None,
     ) -> Sequence[ExerciseCandidate]:
         assert sport_id == "gym"
         self.shortlisted.append((name, measure, floor, limit))

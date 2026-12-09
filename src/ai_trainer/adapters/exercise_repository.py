@@ -1,4 +1,4 @@
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from uuid import UUID, uuid4
 
 from sqlalchemy import (
@@ -278,6 +278,7 @@ class SqlAlchemyExerciseRepository:
         measure: str,
         floor: float,
         limit: int,
+        equipment: Collection[str] | None = None,
     ) -> Sequence[ExerciseCandidate]:
         typed = func.exercise_name_norm(name)
         by_alias = (
@@ -292,41 +293,50 @@ class SqlAlchemyExerciseRepository:
             _name_score(func.exercise_name_norm(ExerciseOrm.name), typed, floor),
             func.coalesce(by_alias, 0.0),
         )
-        async with self._session_factory() as session:
-            rows = await session.execute(
-                select(
-                    ExerciseOrm.id,
-                    ExerciseOrm.name,
-                    ExerciseOrm.equipment,
-                    ExerciseOrm.target,
-                    ExerciseTextOrm.instructions,
-                    score,
-                )
-                .outerjoin(
-                    ExerciseTextOrm,
-                    and_(
-                        ExerciseTextOrm.exercise_id == ExerciseOrm.id,
-                        ExerciseTextOrm.lang == _CARD_LANG,
-                    ),
-                )
-                .where(ExerciseOrm.sport_id == sport_id, visible_to(user_id), score >= floor)
-                .order_by(
-                    (ExerciseOrm.default_measure == measure).desc(),
-                    score.desc(),
-                    ExerciseOrm.name,
-                )
-                .limit(limit)
+        base = (
+            select(
+                ExerciseOrm.id,
+                ExerciseOrm.name,
+                ExerciseOrm.equipment,
+                ExerciseOrm.target,
+                ExerciseTextOrm.instructions,
+                score,
             )
+            .outerjoin(
+                ExerciseTextOrm,
+                and_(
+                    ExerciseTextOrm.exercise_id == ExerciseOrm.id,
+                    ExerciseTextOrm.lang == _CARD_LANG,
+                ),
+            )
+            .where(ExerciseOrm.sport_id == sport_id, visible_to(user_id), score >= floor)
+            .order_by(
+                (ExerciseOrm.default_measure == measure).desc(),
+                score.desc(),
+                ExerciseOrm.name,
+            )
+            .limit(limit)
+        )
+        async with self._session_factory() as session:
+            rows = (
+                (await session.execute(base.where(ExerciseOrm.equipment.in_(equipment))))
+                .tuples()
+                .all()
+                if equipment
+                else []
+            )
+            if not rows:
+                rows = (await session.execute(base)).tuples().all()
             return [
                 ExerciseCandidate(
                     id=id_,
                     name=found,
-                    equipment=equipment,
+                    equipment=row_equipment,
                     target=target,
                     how=_flat(how),
                     name_score=float(fit),
                 )
-                for id_, found, equipment, target, how, fit in rows.tuples()
+                for id_, found, row_equipment, target, how, fit in rows
             ]
 
     async def candidates(

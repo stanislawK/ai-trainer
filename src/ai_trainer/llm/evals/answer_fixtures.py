@@ -2,7 +2,7 @@
 logged and the knowledge base's passages, behind the ports the MCP tools read. A case has one
 athlete and no real identity."""
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from datetime import date
 from uuid import NAMESPACE_URL, UUID, uuid5
 
@@ -160,6 +160,7 @@ class CaseHistory:
         measure: str,
         floor: float,
         limit: int,
+        equipment: Collection[str] | None = None,
     ) -> Sequence[ExerciseCandidate]:
         return [
             ExerciseCandidate(id=fixture_id(listed), name=listed)

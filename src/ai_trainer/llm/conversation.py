@@ -16,6 +16,8 @@ from ai_trainer.application.ports.conversation import (
 from ai_trainer.application.ports.llm_gateway import LlmGatewayPort, LlmStreamEvent, ToolLoop
 from ai_trainer.domain.chat import ChatMessage
 from ai_trainer.domain.clarification import (
+    MACHINE_QUESTION_TEMPLATE_ID,
+    NOT_A_MACHINE_QUESTION_TEMPLATE_ID,
     READING_QUESTION_TEMPLATE_ID,
     SPORT_QUESTION_TEMPLATE_ID,
 )
@@ -57,6 +59,12 @@ _EXERCISE_QUESTION_VERSION = 1
 # The question above the choice card that asks how to read a log, sent as written (ticket #164).
 READING_QUESTION_REPLY_ID = READING_QUESTION_TEMPLATE_ID
 _READING_QUESTION_VERSION = 1
+# The question above the choice card that asks which machine a photo shows (B48, ticket #681).
+MACHINE_QUESTION_REPLY_ID = MACHINE_QUESTION_TEMPLATE_ID
+_MACHINE_QUESTION_VERSION = 1
+# The question above the choice card when a photo shows no gym machine (B48, ticket #681).
+NOT_A_MACHINE_QUESTION_REPLY_ID = NOT_A_MACHINE_QUESTION_TEMPLATE_ID
+_NOT_A_MACHINE_QUESTION_VERSION = 1
 
 
 def build_prompt_registry(root: Path, sports: SportRegistry) -> PromptRegistry:
@@ -325,4 +333,22 @@ class LlmConversation:
                 EXERCISE_QUESTION_REPLY_ID, _EXERCISE_QUESTION_VERSION
             ),
             template=TemplateRef(id=EXERCISE_QUESTION_REPLY_ID, version=_EXERCISE_QUESTION_VERSION),
+        )
+
+    def machine_question(self) -> FixedReply:
+        return FixedReply(
+            text=self._registry.load_fixed_reply(
+                MACHINE_QUESTION_REPLY_ID, _MACHINE_QUESTION_VERSION
+            ),
+            template=TemplateRef(id=MACHINE_QUESTION_REPLY_ID, version=_MACHINE_QUESTION_VERSION),
+        )
+
+    def not_a_machine_question(self) -> FixedReply:
+        return FixedReply(
+            text=self._registry.load_fixed_reply(
+                NOT_A_MACHINE_QUESTION_REPLY_ID, _NOT_A_MACHINE_QUESTION_VERSION
+            ),
+            template=TemplateRef(
+                id=NOT_A_MACHINE_QUESTION_REPLY_ID, version=_NOT_A_MACHINE_QUESTION_VERSION
+            ),
         )
