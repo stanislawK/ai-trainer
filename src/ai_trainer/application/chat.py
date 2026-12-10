@@ -10,6 +10,7 @@ from ai_trainer.domain.chat import ChatMessage, ChatRole, Conversation, conversa
 MAX_MESSAGE_LENGTH = 4000
 HISTORY_LIMIT = 50
 CONVERSATION_LIST_LIMIT = 100
+PHOTO_MESSAGE_LABEL = "Photo of a machine"
 
 
 class EmptyMessageError(Exception):
@@ -94,6 +95,49 @@ async def send_message(
             user_id, conversation_id, conversations=conversations
         )
     message = await chat.add(user_id, conversation.id, ChatRole.USER, trimmed, now)
+    await conversations.touch(user_id, conversation.id, now)
+    return message
+
+
+def normalize_photo_text(text: str | None) -> str | None:
+    """Trimmed user text accompanying a machine photo, or `None` when no visible text exists."""
+    if text is None:
+        return None
+    trimmed = text.replace("\r\n", "\n").strip()
+    return trimmed if _has_visible_text(trimmed) else None
+
+
+def format_photo_message(text: str | None) -> str:
+    """The saved text of a photo turn: trimmed text above `PHOTO_MESSAGE_LABEL`, or
+    `PHOTO_MESSAGE_LABEL` alone (ADR-0037)."""
+    trimmed = normalize_photo_text(text)
+    return PHOTO_MESSAGE_LABEL if trimmed is None else f"{trimmed}\n{PHOTO_MESSAGE_LABEL}"
+
+
+def is_photo_message(text: str) -> bool:
+    """Whether `text` is a saved machine photo message (label alone or text + label)."""
+    return text == PHOTO_MESSAGE_LABEL or text.endswith(f"\n{PHOTO_MESSAGE_LABEL}")
+
+
+async def send_photo_message(
+    user_id: UUID,
+    conversation_id: UUID,
+    text: str | None,
+    *,
+    clock: ClockPort,
+    chat: ChatRepositoryPort,
+    conversations: ConversationRepositoryPort,
+) -> ChatMessage:
+    """Stores a photo turn's text-only user message (`PHOTO_MESSAGE_LABEL` plus optional text,
+    never bytes) and updates `last_message_at` (ADR-0037, ADR-0021)."""
+    trimmed = normalize_photo_text(text)
+    if trimmed is not None and len(trimmed) > MAX_MESSAGE_LENGTH:
+        raise MessageTooLongError
+    conversation = await open_conversation(user_id, conversation_id, conversations=conversations)
+    now = clock.now()
+    message = await chat.add(
+        user_id, conversation.id, ChatRole.USER, format_photo_message(trimmed), now
+    )
     await conversations.touch(user_id, conversation.id, now)
     return message
 

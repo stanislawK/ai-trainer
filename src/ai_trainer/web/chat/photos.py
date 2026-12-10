@@ -1,17 +1,20 @@
-"""`POST /c/{conversation_id}/photos`: a machine photo (ADR-0037 *Photo route*, #678).
+"""`POST /c/{conversation_id}/photos`: a machine photo (ADR-0037 *Photo route*, #678, #686).
 
 The guards run before the body is read: another user's or an unknown conversation is a 404, an
 athlete without gym a 403, and a day with no photo left a 429. The body is then read in memory
 under `machine_photo_max_bytes` (413 over it, 422 for any other form) and re-encoded (415 for
 what isn't a JPEG, PNG or WebP, 413 for too many pixels). A client that leaves mid-body gets a
-400 nobody reads, and nothing is logged. Until the photo becomes a chat turn
-(#686) the route answers 204 and keeps nothing. CSRF and the active-user gate are the
-middleware's, as on every chat route.
+400 nobody reads, and nothing is logged. On accept, the text-only user message (`Photo of a
+machine`) is saved, the re-encoded `AcceptedPhoto` is stashed in `PendingPhotoStore`, and the
+route answers `200 HTMLResponse` rendering `partials/chat/sent.html` so the client connects to
+`GET /messages/{message_id}/reply`. CSRF and the active-user gate are the middleware's, as on
+every chat route.
 """
 
 from fastapi import APIRouter, HTTPException, Request, Response
+from fastapi.responses import HTMLResponse
 
-from ai_trainer.application.chat import ConversationNotFoundError
+from ai_trainer.application.chat import ConversationNotFoundError, send_photo_message
 from ai_trainer.domain.machine_photos import (
     DailyPhotoLimitError,
     NotAGymAthleteError,
@@ -27,7 +30,6 @@ from ai_trainer.web.chat.photo_upload import (
     read_photo_upload,
 )
 
-NO_CONTENT = 204
 # Looked up by `isinstance`, in this order, so a subclass gets its parent's status.
 _REFUSALS: dict[type[Exception], int] = {
     ConversationNotFoundError: NOT_FOUND,
@@ -59,11 +61,22 @@ class _PhotoRoutes:
         try:
             await photos.check(user.id, user.timezone, conversation)
             upload = await read_photo_upload(request, max_photo_bytes=photos.max_bytes)
-            # Dropped here until #686 saves the turn and streams the reading.
-            await photos.accept(user.id, user.timezone, photo=upload.photo, text=upload.message)
+            accepted = await photos.accept(
+                user.id, user.timezone, photo=upload.photo, text=upload.message
+            )
+            message = await send_photo_message(
+                user.id,
+                conversation,
+                accepted.text,
+                clock=self._ctx.clock,
+                chat=self._ctx.chat,
+                conversations=self._ctx.conversations,
+            )
         except _REFUSED as refused:
             return Response(status_code=_status(refused))
-        return Response(status_code=NO_CONTENT)
+        if self._ctx.replies.pending_photos is not None:
+            self._ctx.replies.pending_photos.put_photo(user.id, message.id, accepted)
+        return await self._ctx.sent_response(request, user, message)
 
 
 def build_photos_router(ctx: ChatContext) -> APIRouter:
@@ -71,8 +84,8 @@ def build_photos_router(ctx: ChatContext) -> APIRouter:
     routes = _PhotoRoutes(ctx)
     router.post(
         "/c/{conversation_id}/photos",
-        status_code=NO_CONTENT,
-        response_class=Response,
+        status_code=200,
+        response_class=HTMLResponse,
         responses={
             400: {"description": "The client disconnected before the body ended"},
             403: {"description": "Gym is not among the athlete's sports"},

@@ -10,9 +10,11 @@ from uuid import UUID
 from zoneinfo import ZoneInfo
 
 from fastapi import HTTPException, Request
+from fastapi.responses import HTMLResponse
 from pydantic import ValidationError
 from starlette.templating import Jinja2Templates
 
+from ai_trainer.application.chat import MAX_MESSAGE_LENGTH, list_conversations
 from ai_trainer.application.exercise_card_media import (
     CardPicture,
     CardSlot,
@@ -31,6 +33,7 @@ from ai_trainer.application.reply import (
     asking_sports,
     open_exercise_question,
 )
+from ai_trainer.domain.chat import ChatMessage
 from ai_trainer.domain.clarification import (
     EXERCISE_PURPOSE,
     KEEP_NAME_OPTION,
@@ -43,6 +46,7 @@ from ai_trainer.domain.exercises import ExerciseLabel
 from ai_trainer.domain.sports.registry import SportRegistry
 from ai_trainer.domain.training import StoredDraft
 from ai_trainer.domain.users import User
+from ai_trainer.web.conversations import conversation_rows
 from ai_trainer.web.drafts import (
     DraftCard,
     answered_names,
@@ -119,6 +123,33 @@ class ChatContext:
 
     def local_today(self, user: User) -> date:
         return self.clock.now().astimezone(ZoneInfo(user.timezone)).date()
+
+    async def conversation_list(self, user: User, current: UUID | None) -> dict[str, Any]:
+        """The conversation list's context: the athlete's rows, which one is open, and the
+        retention window it covers (B25, B26, F17, ticket #213)."""
+        found = await list_conversations(user.id, conversations=self.conversations)
+        return {
+            "conversations": conversation_rows(found, now=self.clock.now(), timezone=user.timezone),
+            "current_conversation_id": current,
+            "retention_days": self.retention_days,
+        }
+
+    async def sent_response(
+        self, request: Request, user: User, message: ChatMessage
+    ) -> HTMLResponse:
+        """Renders `partials/chat/sent.html` for a newly stored text or photo user message."""
+        return self.templates.TemplateResponse(
+            request,
+            "partials/chat/sent.html",
+            {
+                "message": message,
+                "conversation_id": message.conversation_id,
+                "text": "",
+                "error": None,
+                "max_length": MAX_MESSAGE_LENGTH,
+                **await self.conversation_list(user, message.conversation_id),
+            },
+        )
 
     async def athlete_sports(self, user: User) -> Sequence[str]:
         """The athlete's own sports, the ones a pending card's chip can offer (#163)."""

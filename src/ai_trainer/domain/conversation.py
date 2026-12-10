@@ -17,6 +17,7 @@ IntentKind = Literal[
     "unclear",
 ]
 INTENT_KINDS: tuple[str, ...] = get_args(IntentKind)
+LOG_KIND: IntentKind = "log_session"
 
 
 class Intent(BaseModel):

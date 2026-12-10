@@ -17,8 +17,8 @@ from pydantic import JsonValue
 from ai_trainer.application.ports.conversation import FixedReply
 from ai_trainer.application.ports.draft_settling import DecisionRef
 from ai_trainer.application.ports.exercises import ExerciseNamesPort, ExercisePickerPort
-from ai_trainer.application.reply.shared import LOG_KIND
 from ai_trainer.domain.clarification import KEEP_NAME_OPTION, ChoiceOption, Clarification
+from ai_trainer.domain.conversation import LOG_KIND
 from ai_trainer.domain.exercises import ExerciseCandidate, ExerciseLabel, ExercisePick
 from ai_trainer.domain.sports.gym import names as gym_names
 from ai_trainer.domain.sports.gym.machines import equipment_for_machine

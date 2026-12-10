@@ -4,7 +4,6 @@ tickets #78, #146 and #147). Every pending draft and open question of the conver
 under the reply that introduced it (#154, #162)."""
 
 from collections.abc import Mapping, Sequence
-from typing import Any
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
@@ -17,7 +16,6 @@ from ai_trainer.application.chat import (
     EmptyMessageError,
     MessageTooLongError,
     latest_conversation,
-    list_conversations,
     list_history,
     open_conversation,
     send_message,
@@ -32,7 +30,6 @@ from ai_trainer.web.chat.context import (
     parse_id,
 )
 from ai_trainer.web.clarifications import ChoiceCard, choice_cards
-from ai_trainer.web.conversations import conversation_rows
 from ai_trainer.web.drafts import DraftCard, draft_cards
 
 _MORNING_FROM = 5
@@ -59,17 +56,6 @@ class _ThreadRoutes:
             return None
         before = await self._ctx.chat.list_before(user.id, history[0], 1)
         return before[0].id if before and before[0].role is ChatRole.USER else None
-
-    async def _conversation_list(self, user: User, current: UUID | None) -> dict[str, Any]:
-        """The conversation list's context: the athlete's rows, which one is open, and the
-        retention window it covers (B25, B26, F17, ticket #213)."""
-        ctx = self._ctx
-        found = await list_conversations(user.id, conversations=ctx.conversations)
-        return {
-            "conversations": conversation_rows(found, now=ctx.clock.now(), timezone=user.timezone),
-            "current_conversation_id": current,
-            "retention_days": ctx.retention_days,
-        }
 
     def _composer(
         self,
@@ -130,7 +116,7 @@ class _ThreadRoutes:
             "max_length": MAX_MESSAGE_LENGTH,
             # An htmx swap replaces only the chat, so the lists follow out of band.
             "list_oob": is_htmx(request),
-            **await self._conversation_list(
+            **await ctx.conversation_list(
                 user, conversation.id if conversation is not None else None
             ),
         }
@@ -187,18 +173,7 @@ class _ThreadRoutes:
             return self._composer(request, conversation_id, text=text, error="too_long")
         except ConversationNotFoundError:
             raise HTTPException(status_code=NOT_FOUND) from None
-        response = ctx.templates.TemplateResponse(
-            request,
-            "partials/chat/sent.html",
-            {
-                "message": message,
-                "conversation_id": message.conversation_id,
-                "text": "",
-                "error": None,
-                "max_length": MAX_MESSAGE_LENGTH,
-                **await self._conversation_list(user, message.conversation_id),
-            },
-        )
+        response = await ctx.sent_response(request, user, message)
         if conversation_id is None:
             # The first message started a conversation: the address follows it, so a reload
             # opens it rather than an empty chat.

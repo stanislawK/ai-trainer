@@ -13,7 +13,6 @@ from pydantic import JsonValue
 from ai_trainer.application.reply.band_question import BandPlaced, answer_band, skip_band
 from ai_trainer.application.reply.extract import extract, save
 from ai_trainer.application.reply.shared import (
-    LOG_KIND,
     TICK,
     ReplyDone,
     ReplyFailed,
@@ -37,6 +36,7 @@ from ai_trainer.domain.clarification import (
     StoredClarification,
     UnknownOptionError,
 )
+from ai_trainer.domain.conversation import LOG_KIND
 from ai_trainer.domain.exercises import MAX_EXERCISE_NAME, ExerciseNameError
 from ai_trainer.domain.feedback import FeedbackKind
 from ai_trainer.domain.training import StoredDraft

@@ -2,15 +2,22 @@
 follow-up log in the conversation's sport, else the LLM router (ADR-0026 step 5), or the sports
 to ask between when the log's sport stays split (B23, ADR-0015)."""
 
+import asyncio
 from collections.abc import Sequence
 from dataclasses import replace
 
+from ai_trainer.application.chat import normalize_photo_text
 from ai_trainer.application.ports.conversation import ReplyContext, Routing
 from ai_trainer.application.ports.fast_router import FastRoute
-from ai_trainer.application.reply.shared import LOG_KIND, ReplyServices, extractable
+from ai_trainer.application.reply.shared import (
+    ReplyServices,
+    extractable,
+    with_screened_safety,
+)
 from ai_trainer.domain.chat import ChatRole
-from ai_trainer.domain.conversation import Intent
+from ai_trainer.domain.conversation import LOG_KIND, Intent
 from ai_trainer.domain.llm_calls import LlmCallOutcome
+from ai_trainer.domain.sports.gym.names import GYM_SPORT_ID
 
 # A question needs at least two options (ADR-0015).
 _MIN_OPTIONS = 2
@@ -128,3 +135,40 @@ def _logged_sports(intents: Sequence[Intent]) -> tuple[str, ...]:
         if intent.kind == LOG_KIND and intent.sport is not None:
             sports.setdefault(intent.sport)
     return tuple(sports)
+
+
+async def route_photo_message(
+    user_text: str | None, context: ReplyContext, services: ReplyServices
+) -> Routing:
+    """Routes a machine photo turn directly to gym without asking which sport (ADR-0008,
+    ADR-0037). With no visible text, skips router and safety screen; with text, runs safety
+    screen and router on a gym-scoped context, coercing any `log_session` sport to `gym` and
+    clearing `sport_choice`."""
+    clean_text = normalize_photo_text(user_text)
+    if clean_text is None:
+        return Routing(
+            intents=[Intent(kind=LOG_KIND, sport=GYM_SPORT_ID)],
+            outcome=LlmCallOutcome.SUCCESS,
+            plausible_sports=(GYM_SPORT_ID,),
+        )
+    gym_context = replace(context, message=clean_text, athlete_sports=(GYM_SPORT_ID,))
+    screening = asyncio.ensure_future(
+        services.safety_screen.finds_pain(context.user_id, clean_text)
+    )
+    try:
+        routed = await route_message(gym_context, services)
+        pain = await screening
+    finally:
+        screening.cancel()
+    if routed.outcome is not LlmCallOutcome.SUCCESS:
+        return Routing(intents=(), outcome=routed.outcome)
+    coerced = [
+        Intent(kind=LOG_KIND, sport=GYM_SPORT_ID) if intent.kind == LOG_KIND else intent
+        for intent in routed.intents
+    ]
+    return Routing(
+        intents=with_screened_safety(coerced, pain=pain),
+        outcome=LlmCallOutcome.SUCCESS,
+        plausible_sports=(GYM_SPORT_ID,) if any(i.kind == LOG_KIND for i in coerced) else (),
+        sport_choice=(),
+    )

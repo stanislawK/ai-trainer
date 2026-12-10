@@ -1,9 +1,10 @@
-"""`POST /c/{conversation_id}/photos` (ADR-0037 *Photo route*, #678): a gym athlete's photo is
-read from the body in memory, re-encoded and dropped; until the chat turn lands (#686) the route
-answers 204 and keeps nothing. HEIC or text is a 415, a file over `machine_photo_max_bytes` or a
+"""`POST /c/{conversation_id}/photos` (ADR-0037 *Photo route*, #678, #686): a gym athlete's photo
+is read from the body in memory, re-encoded, stashed in memory for the SSE reply turn, and a
+text-only user message (`Photo of a machine`) is saved while returning `200 HTMLResponse`
+(`partials/chat/sent.html`). HEIC or text is a 415, a file over `machine_photo_max_bytes` or a
 pixel bomb a 413, a non-gym athlete a 403, another athlete's conversation a 404, and the photo
 after `machine_photo_daily_limit` in one local day a 429 before the body is read or any model
-runs. Nothing is written to disk or to the database on the way."""
+runs. No photo bytes are written to disk or to the database."""
 
 import builtins
 import logging
@@ -24,23 +25,34 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from starlette import formparsers
 from starlette.types import Message
 
+from ai_trainer.adapters.chat_repository import SqlAlchemyChatRepository
+from ai_trainer.adapters.clarification_repository import SqlAlchemyClarificationRepository
 from ai_trainer.adapters.conversation_repository import SqlAlchemyConversationRepository
 from ai_trainer.adapters.db import build_engine
 from ai_trainer.adapters.onboarding_repository import SqlAlchemyOnboardingRepository
 from ai_trainer.adapters.pillow_photos import PillowPhotoReencoder
+from ai_trainer.adapters.session_draft_repository import SqlAlchemySessionDraftRepository
 from ai_trainer.adapters.sessions_repository import SqlAlchemySessionsRepository
+from ai_trainer.adapters.training_session_repository import SqlAlchemyTrainingSessionRepository
 from ai_trainer.adapters.users_repository import SqlAlchemyUsersRepository
 from ai_trainer.application.chat import MAX_MESSAGE_LENGTH
 from ai_trainer.application.csrf import generate_csrf_token
-from ai_trainer.application.machine_photos import MachinePhotoDailyLimit, MachinePhotos
+from ai_trainer.application.machine_photos import (
+    MachinePhotoDailyLimit,
+    MachinePhotos,
+    PendingPhotoStore,
+)
 from ai_trainer.application.ports.llm_gateway import ImageInput
+from ai_trainer.application.reply import ReplyServices
 from ai_trainer.domain.chat import Conversation
 from ai_trainer.domain.machine_photos import UnsupportedPhotoError
 from ai_trainer.domain.sessions import NewSession
 from ai_trainer.domain.users import NewUser, User, UserStatus
+from ai_trainer.main import build_activity_stores
 from ai_trainer.settings import Settings
 from ai_trainer.web.active_user_gate import ActiveUserGateMiddleware
 from ai_trainer.web.auth import SESSION_COOKIE_NAME
+from ai_trainer.web.chat import build_chat_router
 from ai_trainer.web.chat.photo_upload import FORM_OVERHEAD_BYTES
 from ai_trainer.web.csrf import CSRF_HEADER_NAME, CsrfMiddleware
 from ai_trainer.web.templating import build_templates
@@ -50,8 +62,11 @@ from tests.chat_support import (
     InMemoryChatRepository,
     InMemoryProfile,
     ScriptedConversation,
+    ScriptedFastRouter,
+    ScriptedSafetyScreen,
     include_chat,
     sign_in_as,
+    sports_with_rowing,
 )
 
 PHOTOS = Path(__file__).resolve().parents[1] / "fixtures" / "photos"
@@ -123,7 +138,7 @@ def _conversation() -> Conversation:
     )
 
 
-def test_png_and_webp_are_accepted_with_204() -> None:
+def test_png_and_webp_are_accepted_with_200() -> None:
     app = _app(sports=["gym"])
     url = f"/c/{app.conversation_id}/photos"
 
@@ -132,8 +147,12 @@ def test_png_and_webp_are_accepted_with_204() -> None:
         url, files=_photo("photo.webp", "image/webp"), data={"message": "3x10 at 40"}
     )
 
-    assert png.status_code == 204
-    assert webp.status_code == 204
+    assert png.status_code == 200
+    assert "Photo of a machine" in png.text
+    assert "hx-sse:connect=" in png.text
+    assert webp.status_code == 200
+    assert "3x10 at 40" in webp.text
+    assert "Photo of a machine" in webp.text
     assert len(app.reencoder.calls) == 2
 
 
@@ -142,7 +161,8 @@ def test_a_jpeg_with_gps_exif_is_accepted() -> None:
 
     response = app.client.post(f"/c/{app.conversation_id}/photos", files=_photo("gps_rotated.jpg"))
 
-    assert response.status_code == 204
+    assert response.status_code == 200
+    assert "Photo of a machine" in response.text
 
 
 @pytest.mark.parametrize(
@@ -253,14 +273,14 @@ def test_thirty_first_photo_gets_429_before_any_model_call() -> None:
     app = _app(sports=["gym"], daily_limit=30)
     url = f"/c/{app.conversation_id}/photos"
     for _ in range(30):
-        assert app.client.post(url, files=_photo("photo.webp")).status_code == 204
+        assert app.client.post(url, files=_photo("photo.webp")).status_code == 200
 
     # Refused before the body is read: even a body that would be malformed gets the 429.
     response = app.client.post(url, content=b"not multipart at all")
 
     assert response.status_code == 429
     assert len(app.reencoder.calls) == 30
-    # No model runs on this route (#680 adds the reading, after this check).
+    # No model runs on this route (the reply runs on SSE).
     assert app.conversation.routed == []
 
 
@@ -269,7 +289,7 @@ def test_a_refused_photo_does_not_count_toward_the_limit() -> None:
     url = f"/c/{app.conversation_id}/photos"
 
     assert app.client.post(url, files=_photo("not_an_image.txt")).status_code == 415
-    assert app.client.post(url, files=_photo("photo.png")).status_code == 204
+    assert app.client.post(url, files=_photo("photo.png")).status_code == 200
     assert app.client.post(url, files=_photo("photo.png")).status_code == 429
 
 
@@ -356,7 +376,7 @@ def test_a_message_over_the_chat_limit_is_422() -> None:
         url, files=_photo("photo.png"), data={"message": "a" * (4 * MAX_MESSAGE_LENGTH + 1)}
     )
 
-    assert at_limit.status_code == 204
+    assert at_limit.status_code == 200
     assert over.status_code == 422
     assert far_over.status_code == 422
     assert len(app.reencoder.calls) == 1
@@ -427,18 +447,20 @@ def test_without_the_service_the_route_is_not_found() -> None:
 @dataclass
 class _Db:
     factory: Callable[[], AsyncSession]
-    writes: list[str]
+    writes: list[tuple[str, object]]
 
 
 @pytest.fixture
 async def recorded_db() -> AsyncIterator[_Db]:
     """`db_session_factory`'s rolled-back transaction, recording every statement that writes."""
     engine = build_engine(str(Settings().database_url))
-    writes: list[str] = []
+    writes: list[tuple[str, object]] = []
 
-    def record(conn: object, cursor: object, statement: str, *args: object) -> None:
+    def record(
+        conn: object, cursor: object, statement: str, parameters: object, *args: object
+    ) -> None:
         if statement.lstrip().split(None, 1)[0].upper() in {"INSERT", "UPDATE", "DELETE"}:
-            writes.append(statement)
+            writes.append((statement, parameters))
 
     event.listen(engine.sync_engine, "before_cursor_execute", record)
     try:
@@ -467,9 +489,9 @@ async def _signed_in(db: _Db, *, sub: str) -> _Signed:
     users = SqlAlchemyUsersRepository(db.factory)
     sessions = SqlAlchemySessionsRepository(db.factory)
     onboarding = SqlAlchemyOnboardingRepository(db.factory)
-    conversations = SqlAlchemyConversationRepository(
-        db.factory, clock=FixedClock(), retention_days=14
-    )
+    clock = FixedClock()
+    conversations = SqlAlchemyConversationRepository(db.factory, clock=clock, retention_days=14)
+    chat = SqlAlchemyChatRepository(db.factory)
     user: User = await users.create(
         NewUser(
             sub=sub, email=f"{sub}@example.com", name=sub, locale="en", status=UserStatus.ACTIVE
@@ -482,24 +504,50 @@ async def _signed_in(db: _Db, *, sub: str) -> _Signed:
     )
     conversation = await conversations.create(user.id, "Leg day", FROZEN_NOW)
 
+    sports = sports_with_rowing()
+    stores = build_activity_stores(sports)
+    replies = ReplyServices(
+        chat=chat,
+        conversations=conversations,
+        drafts=SqlAlchemySessionDraftRepository(db.factory, sports, stores=stores),
+        clarifications=SqlAlchemyClarificationRepository(db.factory),
+        sessions=SqlAlchemyTrainingSessionRepository(db.factory, stores=stores),
+        sports=sports,
+        profile=onboarding,
+        conversation=ScriptedConversation(),
+        fast_router=ScriptedFastRouter(),
+        safety_screen=ScriptedSafetyScreen(),
+        clock=clock,
+        history_turns=10,
+        merge_window=timedelta(minutes=30),
+        max_clarification_options=5,
+        recent_sessions=10,
+        pending_photos=PendingPhotoStore(clock=clock),
+    )
+
     app = FastAPI()
     templates = build_templates()
-    include_chat(
-        app,
-        templates,
-        machine_photos=MachinePhotos(
-            conversations=conversations,
-            profile=onboarding,
-            limit=MachinePhotoDailyLimit(limit=30, clock=FixedClock()),
-            reencoder=PillowPhotoReencoder(),
-            max_bytes=MAX_BYTES,
-        ),
+    app.include_router(
+        build_chat_router(
+            templates,
+            chat=chat,
+            replies=replies,
+            sports=sports,
+            retention_days=14,
+            machine_photos=MachinePhotos(
+                conversations=conversations,
+                profile=onboarding,
+                limit=MachinePhotoDailyLimit(limit=30, clock=clock),
+                reencoder=PillowPhotoReencoder(),
+                max_bytes=MAX_BYTES,
+            ),
+        )
     )
     app.add_middleware(
         ActiveUserGateMiddleware,
         users=users,
         sessions=sessions,
-        clock=FixedClock(),
+        clock=clock,
         templates=templates,
         admin_emails=[],
     )
@@ -575,7 +623,7 @@ def disk(monkeypatch: pytest.MonkeyPatch) -> DiskSpy:
     return spy
 
 
-async def test_accepted_photo_writes_nothing_to_disk_or_database(
+async def test_accepted_photo_writes_nothing_to_disk_and_only_text_message_to_database(
     recorded_db: _Db, disk: DiskSpy
 ) -> None:
     signed = await _signed_in(recorded_db, sub="photo-nothing-kept")
@@ -583,9 +631,9 @@ async def test_accepted_photo_writes_nothing_to_disk_or_database(
     headers = {CSRF_HEADER_NAME: signed.csrf}
     # A first photo warms every lazy load (time zones, codecs) the next ones must not repeat.
     first = signed.client.post(url, files=_photo("gps_rotated.jpg"), headers=headers)
-    assert first.status_code == 204
+    assert first.status_code == 200
     # The listener works: setting up the athlete wrote rows.
-    assert any(write.lstrip().upper().startswith("INSERT") for write in recorded_db.writes)
+    assert any(stmt.lstrip().upper().startswith("INSERT") for stmt, _ in recorded_db.writes)
     recorded_db.writes.clear()
     disk.armed = True
 
@@ -600,7 +648,16 @@ async def test_accepted_photo_writes_nothing_to_disk_or_database(
     plain = signed.client.post(url, files=_photo("gps_rotated.jpg"), headers=headers)
 
     disk.armed = False
-    assert accepted.status_code == 204
-    assert plain.status_code == 204
+    assert accepted.status_code == 200
+    assert plain.status_code == 200
     assert disk.touched == []
-    assert recorded_db.writes == []
+    # Only text-only chat_messages INSERT and conversations UPDATE ran; zero photo bytes stored.
+    tables = [stmt.lstrip().split()[2] for stmt, _ in recorded_db.writes]
+    assert all(
+        stmt.lstrip().upper().startswith(("INSERT INTO CHAT_MESSAGES", "UPDATE CONVERSATIONS"))
+        for stmt, _ in recorded_db.writes
+    ), tables
+    for _, params in recorded_db.writes:
+        assert not isinstance(params, bytes)
+        assert b"\xff\xd8" not in repr(params).encode()
+        assert "PNG" not in repr(params)

@@ -18,7 +18,8 @@ from ai_trainer.application.exercise_card_picture import CardPictures
 from ai_trainer.application.exercise_card_picture_flag import CardPictureFlag
 from ai_trainer.application.exercise_simple_howto import CardHowtos
 from ai_trainer.application.feedback import FeedbackRecorder
-from ai_trainer.application.machine_photos import MachinePhotos
+from ai_trainer.application.machine_photos import MachinePhotos, PendingPhotoStore
+from ai_trainer.application.machine_resolution import MachineResolverPort
 from ai_trainer.application.ports.band_order import BandOrderPort
 from ai_trainer.application.ports.clock import ClockPort
 from ai_trainer.application.ports.conversation import (
@@ -36,6 +37,7 @@ from ai_trainer.application.ports.llm_gateway import (
     StreamEnd,
     TextChunk,
 )
+from ai_trainer.application.ports.machine_reader import MachineReaderPort
 from ai_trainer.application.reply import ReplyServices
 from ai_trainer.domain.athlete_profile import AthleteProfile
 from ai_trainer.domain.chat import ChatMessage, ChatRole, Conversation
@@ -970,10 +972,15 @@ def reply_services(
     feedback: FeedbackRecorder | None = None,
     settlers: Mapping[str, DraftSettlerPort] | None = None,
     band_orders: Mapping[str, BandOrderPort] | None = None,
+    pending_photos: PendingPhotoStore | None = None,
+    machine_reader: MachineReaderPort | None = None,
+    machine_resolver: MachineResolverPort | None = None,
+    clock: ClockPort | None = None,
 ) -> ReplyServices:
     drafts = drafts or InMemoryDraftRepository()
     clarifications = clarifications or InMemoryClarificationRepository()
     drafts.questions = clarifications
+    active_clock = clock or FixedClock()
     return ReplyServices(
         chat=chat,
         conversations=chat.conversations,
@@ -986,7 +993,7 @@ def reply_services(
         fast_router=fast_router or ScriptedFastRouter(),
         safety_screen=safety_screen or ScriptedSafetyScreen(),
         question_sport=question_sport or ScriptedQuestionSport(),
-        clock=FixedClock(),
+        clock=active_clock,
         history_turns=history_turns,
         merge_window=MERGE_WINDOW,
         max_clarification_options=max_clarification_options,
@@ -994,6 +1001,9 @@ def reply_services(
         feedback=feedback,
         settlers=settlers or {},
         band_orders=band_orders or {},
+        pending_photos=pending_photos or PendingPhotoStore(clock=active_clock),
+        machine_reader=machine_reader,
+        machine_resolver=machine_resolver,
     )
 
 
@@ -1017,6 +1027,9 @@ def include_chat(
     card_pictures: CardPictures | None = None,
     card_picture_flag: CardPictureFlag | None = None,
     machine_photos: MachinePhotos | None = None,
+    pending_photos: PendingPhotoStore | None = None,
+    machine_reader: MachineReaderPort | None = None,
+    machine_resolver: MachineResolverPort | None = None,
 ) -> InMemoryChatRepository:
     """Mounts the chat router on an in-memory repository and a scripted conversation, and
     returns the repository. Without `card_media` the exercise card is text only (#558),
@@ -1036,6 +1049,9 @@ def include_chat(
         settlers=settlers,
         question_sport=question_sport,
         band_orders=band_orders,
+        pending_photos=pending_photos,
+        machine_reader=machine_reader,
+        machine_resolver=machine_resolver,
     )
     app.include_router(
         build_chat_router(
