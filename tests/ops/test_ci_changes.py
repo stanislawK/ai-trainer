@@ -29,6 +29,7 @@ def test_docs_only_skips_every_job() -> None:
     [
         "CLAUDE.md",
         "AGENTS.md",
+        ".claude/RULES.md",
         ".claude/rules/tests.md",
         ".claude/skills/apply-ticket/SKILL.md",
         ".claude/agents/plan-critic.md",

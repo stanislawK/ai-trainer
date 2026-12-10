@@ -30,6 +30,7 @@ Implements the delivery loop of ADR-0001 as amended by ADR-0035. With `--review`
 3. **Ground.** Read the current PRD's requirements the ticket cites, every referenced ADR and research document, the matching `.claude/rules/`, and the area branch below. Read by section, and read once. Everything you read is re-read on every later request of this session.
    - **PRD:** `grep -n '<ID>' docs/prd/<current>.md` for each cited requirement ID, then read only those ranges, not the whole PRD.
    - **ADR:** `grep -n '^## ' docs/adr/<file>` and read *Decision* and *Consequences* by line range. Read the whole ADR only when the ticket amends it.
+   - Phase B runs in its own context and reads the code itself. Here, look only at the paths, signatures or short excerpts the plan needs, not whole implementation files.
    - Batch independent reads and read-only commands in one turn. Copy the binding lines into the plan with their file and line range, and quote from there instead of reading a document again. Use `Explore`, not `general-purpose`, for a broad search.
 
    If the ticket contradicts an Accepted ADR or the Approved PRD, or needs an undocumented decision, put a doc proposal into the plan — never code around it.
@@ -113,19 +114,10 @@ Implements the delivery loop of ADR-0001 as amended by ADR-0035. With `--review`
       - `Closes #<n>`.
     - `gh issue edit <n> --add-label status:in-review --remove-label status:in-progress`.
     - Report the PR URL. The owner reviews the draft PR on GitHub, marks it ready and merges it: that is the review gate (ADR-0035). Ask them to reply **"merged"** in this tab once it's merged. See **Cleanup** below.
-    - **Suggest the next tickets, unasked.** Read-only:
-      1. List the candidates with `gh issue list --state open --label status:todo --json number,title,labels,body`.
-      2. List the work in flight with `gh issue list --state open --label status:in-progress` and `status:in-review`.
-      3. A candidate is **ready** when every `Blocked by` issue is closed (`gh issue view N --json state`) and no non-issue blocker holds.
-      4. It is **parallel-safe** when, compared with every ticket in flight:
-         - its `Touches` line names no shared module;
-         - it adds no migration while another in-flight ticket does;
-         - neither takes an ADR or PRD number.
-      5. List every ready, parallel-safe ticket, unblocking ones first, then smallest. For each give:
-         - its `model:` label with one sentence of why (ADR-0035 routing);
-         - the line to paste: open a new Claude tab → pick <model> → `/apply-ticket <n>`.
-
-      When nothing is ready, say so, list what blocks each ticket, and name what the human can do (accept an ADR, merge a PR). Never start one.
+    - **Suggest the next tickets, unasked.** Run `uv run python -m scripts.next_tickets` and present its output; add `--in-flight <n>` when GitHub doesn't show this ticket as `status:in-review` yet. It lists every ready, parallel-safe ticket against the work in flight by ADR-0035's rules (blockers, Proposed ADRs, shared `Touches` modules, concurrent migrations, ADR and PRD numbers), unblocking ones first, then smallest, each with its `model:` label. Don't read issue bodies to redo its work.
+      - For each ticket give the line to paste: open a new Claude tab → pick <model> → `/apply-ticket <n>`.
+      - When it lists none, pass on what blocks each ticket and name what the human can do (accept an ADR, merge a PR).
+      - Never start one.
     - Append `phase=C done` to `state.md`.
     - Stop. Never merge the PR yourself, and never commit to, push to or merge into `main`.
 

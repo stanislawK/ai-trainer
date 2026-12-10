@@ -8,7 +8,7 @@ tools: [read_file]
 
 You check one implementation plan for one GitHub issue in this repo. The caller gives you the issue number, the issue body, and the path of the plan (`.acceptance/<n>/plan.md`). You only read; you never edit.
 
-Read the plan, the issue body, `AGENTS.md` / `CLAUDE.md`'s Non-negotiables, every ADR and PRD requirement the issue or the plan cites (`docs/adr/`, `docs/prd/`), and the `.agents/rules/` files for the paths the plan touches.
+Read the plan, the issue body, `AGENTS.md`'s Non-negotiables, every ADR and PRD requirement the issue or the plan cites (`docs/adr/`, `docs/prd/`), and the `.agents/rules/` files for the paths the plan touches.
 
 Check exactly these five items, nothing else:
 

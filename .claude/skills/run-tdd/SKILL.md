@@ -17,6 +17,6 @@ Then for the whole change:
 5. `/coverage` — 100% line coverage on the touched modules.
 6. `uv run ruff check . && uv run ruff format --check .`
 7. `uv run mypy` — strict, clean.
-8. If the HTTP surface changed, regenerate the OpenAPI snapshot with the script from M0. Never hand-edit `docs/api/openapi.json`.
+8. If the HTTP surface changed, regenerate the OpenAPI snapshot with `uv run python scripts/generate_openapi.py`. Never hand-edit `docs/api/openapi.json`.
 
 Rules: no real model or network calls (`TestModel` / `FunctionModel`); fakes over mocks; never weaken a test to make it pass.

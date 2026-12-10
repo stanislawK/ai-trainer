@@ -12,7 +12,7 @@ Docs outrank chat. If a request contradicts an Accepted ADR or the Approved PRD,
 
 ## Guides & configuration
 
-- [**.claude/rules/README.md**](.claude/rules/README.md) — Rules by topic; loaded automatically when editing files in their scope (Python, tests, web, LLM, migrations, etc.)
+- [**.claude/RULES.md**](.claude/RULES.md) — Rules by topic; loaded automatically when editing files in their scope (Python, tests, web, LLM, migrations, etc.)
 - [**.claude/skills/README.md**](.claude/skills/README.md) — Structured workflows for docs, tickets, evals, routes, tools, sports and design (invoke with `/skill-name`)
 - [**docs/research/README.md**](docs/research/README.md) — Cited findings from trusted sources; read the document a ticket references (MCP, knowledge base, hybrid search) before implementing it
 - [**docs/design/README.md**](docs/design/README.md) — Claude Design projects, the screen → template → ticket map, and the design brief
@@ -70,7 +70,7 @@ Locked by the ADRs cited below; `docs/adr/README.md` carries each ADR's current 
 - Parallel agent delivery: `model:`/`risk:` labels per ticket, a checklist plan critic (human plan gate only for `risk:high`), the acceptance gate for UI tickets only, draft PRs as the review gate, one worktree and database per ticket, run from its own Claude tab in the main window — ADR-0035
 - Machine photos: `POST /c/{id}/photos` (2 MB Caddy cap), re-encoded with Pillow and read once by `gym.machine_read` on glm-5.3-flash at low effort through image inputs on `LlmGatewayPort`, then dropped; the athlete's machines in `athlete_machines` (one per athlete across gyms) linked from `gym_exercise_entries.athlete_machine_id`; resolution machine first with Jev's `machine_pick`; progress per machine; a ZDR upstream preferred, not required — ADR-0037
 
-## Commands (available once M0 lands)
+## Commands
 
 ```
 uv sync                          # install

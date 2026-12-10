@@ -8,7 +8,7 @@ globs: "**/AGENTS.md, **/.agents/**"
 These rules load automatically whenever editing `AGENTS.md` or anything under `.agents/`. They capture platform-specific differences between Antigravity and Claude Code discovered while setting up this workspace.
 
 - **Coexistence with Claude Code:** `CLAUDE.md`, `.claude/`, and `.mcp.json` remain active for Claude Code. Never modify or delete them when editing Antigravity configs unless the user explicitly asks. When an ADR changes stack or workflow, update both `.agents/` and `.claude/` (see [docs.md](docs.md)).
-- **`AGENTS.md` and rule 24 KB limit:** Antigravity caps each rule file at **24,000 bytes** and truncates beyond that on line boundaries. `AGENTS.md` is close to that cap (~23.5 KB); check `wc -c AGENTS.md` after every edit. If it approaches 24,000 bytes, shorten superseded PRD history in `Status` (linking `docs/prd/README.md`) rather than letting Antigravity silently truncate the bottom.
+- **`AGENTS.md` and rule 24 KB limit:** Antigravity caps each rule file at **24,000 bytes** and truncates beyond that on line boundaries. `tests/ops/test_agent_harness.py` fails when `AGENTS.md` or a file in `.agents/rules/` reaches it. Move detail into `docs/` and link it, so Antigravity never cuts the bottom off silently.
 - **Rule frontmatter (never Claude's `paths:` list):**
   - Path-scoped rules use `trigger: glob` with a **single comma-separated `globs:` string** where every workspace-relative path is prefixed with `**/` (e.g., `globs: "**/src/**/*.py, **/tests/**/*.py"`). Expand braces (`*.{ts,tsx}` → `*.ts, *.tsx`).
   - Content/topic-scoped rules (like [context7.md](context7.md) and [openrouter-mcp.md](openrouter-mcp.md)) use `trigger: model_decision` with a `description:` field.
