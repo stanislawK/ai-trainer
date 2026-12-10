@@ -422,6 +422,67 @@ cases:
       reps: 10
       circuit: null
       rounds: null
+# #684 (PRD 0014 B49): a typed machine phrase is extracted separately from the exercise name,
+# and left empty when no specific machine is named.
+- name: 'machine phrase: leg press on the Technogym'
+  inputs:
+    prompt: 3x10 60 leg press on the Technogym
+    deps:
+      <<: *deps
+      message: 3x10 60 leg press on the Technogym
+  metadata: &b49
+    reported: '#684'
+    prd: B49
+  expected_output:
+    occurred_on: '2026-10-28'
+    date_source: assumed_today
+    activities:
+    - name: leg press
+      sets: 3
+      reps: 10
+      load:
+        original: '60'
+        value: 60
+        unit: null
+      machine_phrase: Technogym
+- name: 'machine phrase: Polish log naming Matrix'
+  inputs:
+    prompt: ściąganie drążka na Matrix 3x12 45kg
+    deps:
+      <<: *deps
+      message: ściąganie drążka na Matrix 3x12 45kg
+  metadata: *b49
+  expected_output:
+    occurred_on: '2026-10-28'
+    date_source: assumed_today
+    activities:
+    - name: ściąganie drążka
+      sets: 3
+      reps: 12
+      load:
+        original: 45kg
+        value: 45
+        unit: kg
+      machine_phrase: Matrix
+- name: 'machine phrase: plain leg press leaves machine_phrase empty'
+  inputs:
+    prompt: 3x10 60 leg press
+    deps:
+      <<: *deps
+      message: 3x10 60 leg press
+  metadata: *b49
+  expected_output:
+    occurred_on: '2026-10-28'
+    date_source: assumed_today
+    activities:
+    - name: leg press
+      sets: 3
+      reps: 10
+      load:
+        original: '60'
+        value: 60
+        unit: null
+      machine_phrase: null
 evaluators:
 - DateMatch
 - ActivitiesMatch

@@ -27,7 +27,9 @@ from pydantic import (
 # no circuit (ticket #632).
 # Version 9 added an exercise's `machine_id` or `machine_new`; a v8 document reads as it is, with
 # no machine (ADR-0037, ticket #676).
-GYM_PAYLOAD_VERSION = 9
+# Version 10 added an exercise's optional `machine_phrase` (transient carrier from extraction to
+# draft settling, cleared before draft storage); v1-v9 documents read unchanged (ADR-0037, #684).
+GYM_PAYLOAD_VERSION = 10
 
 type LoadUnit = Literal["kg", "lb"]
 # `gym_exercise_entries.measure`.
@@ -176,7 +178,8 @@ class Exercise(BaseModel):
     done together for `rounds` rounds, each round a set, so set *n* is round *n* (B43, ticket
     #632); both are set or both empty, and a round count is never estimated. The exercise was
     done on the athlete's machine `machine_id`, or on `machine_new`, which a confirm adds to
-    their machines; never both (ADR-0037, ticket #676)."""
+    their machines; never both (ADR-0037, ticket #676). `machine_phrase` carries a typed machine
+    name from extraction to draft settling and is cleared before storage (#684)."""
 
     exercise_id: UUID | None = None
     keep_name: bool = False
@@ -192,6 +195,7 @@ class Exercise(BaseModel):
     rounds: int | None = Field(default=None, ge=1, le=MAX_ROUNDS)
     machine_id: UUID | None = None
     machine_new: MachineNew | None = None
+    machine_phrase: MachineText | None = None
 
     @model_validator(mode="before")
     @classmethod
