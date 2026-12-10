@@ -61,13 +61,16 @@ The files under `references/` hold the parts only some runs need. Read one when 
    - the worktree's absolute path and branch, to be checked with `git branch --show-current` before anything else;
    - `.acceptance/<n>/plan.md` and `state.md`, plus the issue number for `gh issue view <n> --json body`;
    - "Read `.claude/skills/run-tdd/SKILL.md` and `.claude/skills/coverage/SKILL.md` and follow them: one failing test per AC first, then implement against the docs only, then `/coverage`, ruff and mypy. Regenerate the OpenAPI snapshot if HTTP changed. For a designed screen, also follow `.claude/skills/implement-design/SKILL.md` steps 1–3; the parity check stays in phase C. Read the plan's cited ADR and PRD lines by range, never whole documents. Commit on the ticket branch, never on `main`; never push";
+   - "Run pytest, ruff, mypy and `make` checks without a pipe into `tail`, `head` or `grep`: a pipe hides the exit code, and the exit code is the evidence";
    - "If the plan contradicts a doc, needs a decision no doc records, or needs a prompt, model or router change (`/tune-prompt`), stop and return the question with the options. Don't guess";
-   - "Finish by appending `phase=B done <UTC time>` to `state.md`, then return at most 300 words: the commits, the test that covers each AC, the coverage, ruff and mypy results, and anything left open."
-9. **Back in the tab.** Read the summary, not the diff. An open question from B becomes an `AskUserQuestion` card or an `/update-docs` proposal. Record the answer as a `decision:` line, then spawn B again with the same prompt plus the answer; it continues from its commits. `/tune-prompt` runs here in the tab. Phase C starts at step 10.
+   - "Finish by appending `phase=B done <UTC time>` to `state.md`, then return at most 350 words: the commits; for each AC, its test and the one-line failure that test gave before the implementation existed; the coverage, ruff and mypy results; and anything left open. If a test passed before its implementation, say so, since it doesn't prove the AC."
+9. **Back in the tab.** Read the summary, not the diff. An AC whose test never failed first goes back to B. An open question from B becomes an `AskUserQuestion` card or an `/update-docs` proposal. Record the answer as a `decision:` line, then spawn B again with the same prompt plus the answer; it continues from its commits. `/tune-prompt` runs here in the tab. Phase C starts at step 10.
 10. **Verify** every AC with evidence: test names, command output, a browser check for web tickets, the smoke run for llm tickets.
+    - From here to the PR, run pytest, ruff, mypy and `make` checks without a pipe into `tail`, `head` or `grep`. A pipe hides the exit code, and the exit code is the evidence. Shorten output with flags (`-q --no-header --tb=short`) instead.
     - A visual/design check (`/implement-design`'s parity screenshots, or any other Playwright screenshot comparison) is never self-certified. Its screenshots are saved under `.acceptance/<n>/` and a human confirms the match at the acceptance gate (ADR-0019).
     - Then commit, write the diff with `git diff origin/main...HEAD > .acceptance/<n>/diff.patch` and the AC list to `.acceptance/<n>/acs.md`, and spawn **one** `ac-skeptic` agent with both paths. It tries to disprove each "this AC is done" claim from the diff and the AC text alone.
     - Fix every AC it successfully challenges. The challenge and its fix go in the PR body.
+    - For every AC it answers `NEEDS RUN`, do that run now and keep its output for the PR's evidence table. It needs no code change.
 11. **HUMAN GATE (acceptance)** — **UI tickets only** (the plan's `UI: yes`, or the diff touched templates, static files or a rendered route). A human tries the change before the PR opens (ADR-0001 invariant 10, ADR-0035 invariant 4). Never self-certify it. Read `.claude/skills/apply-ticket/references/ui-acceptance.md` now and follow all of it: serve this worktree on `make start`, write the step-by-step click-through script, list any screenshots, ask Pass / Fail / Blocked, and loop until Pass.
 
     **Non-UI tickets** skip this gate. They instead write an **Acceptance** section for the PR: each command a human can run, with its captured output.
@@ -81,9 +84,9 @@ The files under `references/` hold the parts only some runs need. Read one when 
       - regenerate the OpenAPI snapshot if HTTP changed;
       - `make check`.
     - Commit with a message referencing `#<n>`, then `git push -u origin <area>/<n>-<slug>`.
-    - `gh pr create --draft --base main --title "<issue title> (#<n>)" --body-file <file>`. The body holds:
+    - `gh pr create --draft --base main --title "<issue title> (#<n>)" --body-file <file>`. Every number and every output in the body is pasted from a command run after the last code change, never written from memory; a claim with no run or test behind it is left out. The body holds:
       - the summary;
-      - the AC → evidence table;
+      - the AC → evidence table, with the run for each `NEEDS RUN` AC;
       - the plan critic's verdict (and the human plan answer, if asked);
       - the skeptic's challenges and their fixes;
       - the `/code-review` findings with their outcomes;

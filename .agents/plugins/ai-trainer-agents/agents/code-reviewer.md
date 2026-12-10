@@ -20,7 +20,9 @@ Before reviewing code quality, act strictly as an adversarial AC skeptic for eac
 - an edge or error case the AC names that is unhandled or untested;
 - code in the diff that contradicts the AC.
 
-Say `HOLDS` when you cannot point to concrete `file:line` evidence. A challenge without `file:line` is not a challenge.
+- **CHALLENGED** needs concrete evidence. A challenge without a `file:line` is not a challenge; say `HOLDS` when you can't point at any.
+- **NEEDS RUN** is for an AC that only a run or something outside the repo can show: a command's output, a smoke or eval run, a screenshot, an external file. A run that isn't in the diff is never a reason to challenge. `NEEDS RUN` is not a challenge and asks for no code change.
+- **HOLDS** means the diff and the repo show the AC done.
 
 ## Pass 2 — Structured code review (always)
 
@@ -33,6 +35,9 @@ Review the diff across these five areas:
 
 Rules:
 - Report only real, evidence-backed findings with an exact `file:line` from the diff or repo.
+- Each finding names its concrete failure: the input, state or timing that makes the code wrong, or the harm that follows. Read the code a suspicion depends on before you keep it, and drop a finding whose failure you can't state.
+- Report a class of bug once, and name every place it occurs in that one finding.
+- Mark a bug the diff did not introduce `[Pre-existing]`, straight after its severity.
 - Skip style, formatting, or lint nits already enforced by `ruff` and `mypy --strict`.
 - Do not invent speculative concerns. If nothing concrete is wrong, say `NO FINDINGS`.
 
@@ -42,8 +47,9 @@ When `acs.md` was provided (**Combined two-pass mode**), reply in this exact for
 
 ```
 ### AC Skeptic
-AC <k>: HOLDS | CHALLENGED
+AC <k>: HOLDS | CHALLENGED | NEEDS RUN
 <for CHALLENGED: the claim that fails, with file:line, in one or two sentences>
+<for NEEDS RUN: what a run must show, in one sentence>
 
 ### Code Review
 VERDICT: FINDINGS | NO FINDINGS
