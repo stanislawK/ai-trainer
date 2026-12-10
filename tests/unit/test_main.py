@@ -477,12 +477,28 @@ def test_build_tracer_provider_samples_root_spans_by_the_ratio_and_follows_the_p
     assert child.is_recording()
 
 
-def test_create_app_builds_no_provider_and_applies_no_instrumentor_when_otel_disabled() -> None:
+def test_create_app_builds_no_provider_and_applies_no_instrumentor_when_otel_disabled(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def exporter_must_not_be_built(*_args: object, **_kwargs: object) -> None:
+        raise AssertionError("an exporter was built while otel is off")
+
+    monkeypatch.setattr(main_module, "_build_otlp_span_exporter", exporter_must_not_be_built)
+    monkeypatch.setattr(main_module, "OTLPMetricExporter", exporter_must_not_be_built)
+
     app = create_app(_settings(otel_enabled=False))
 
     assert isinstance(trace.get_tracer_provider(), ProxyTracerProvider)
     assert not getattr(app, "_is_instrumented_by_opentelemetry", False)
     assert not any(i.is_instrumented_by_opentelemetry for i in _db_and_httpx_instrumentors())
+
+
+def test_a_request_returns_normally_without_a_get_logger_type_error() -> None:
+    client = TestClient(create_app(_settings(otel_enabled=False)))
+
+    response = client.get("/health")
+
+    assert response.status_code == 200
 
 
 def test_create_app_sets_the_global_provider_and_instruments_requests_db_and_httpx() -> None:
