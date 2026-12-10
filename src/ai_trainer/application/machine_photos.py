@@ -9,7 +9,7 @@ photo and only then counts it, so a 413, 415 or 422 never uses one up.
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from typing import Protocol
 from uuid import UUID
 from zoneinfo import ZoneInfo
@@ -20,6 +20,7 @@ from ai_trainer.application.ports.clock import ClockPort
 from ai_trainer.application.ports.llm_gateway import ImageInput
 from ai_trainer.application.ports.photo_reencoder import PhotoReencoderPort
 from ai_trainer.domain.machine_photos import DailyPhotoLimitError, NotAGymAthleteError
+from ai_trainer.domain.sports.gym.machines import MachineReading
 from ai_trainer.domain.sports.gym.names import GYM_SPORT_ID
 
 
@@ -104,3 +105,68 @@ class MachinePhotos:
         image = await self.reencoder.reencode(photo)
         self.limit.take(user_id, timezone)
         return AcceptedPhoto(image=image, text=text)
+
+
+DEFAULT_PENDING_PHOTO_TTL = timedelta(seconds=60)
+
+
+@dataclass(frozen=True, slots=True)
+class CachedMachineReading:
+    """Text-only cached reading kept briefly for retry after a downstream failure (ADR-0037)."""
+
+    reading: MachineReading
+    user_text: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class _Expiring[T]:
+    value: T
+    expires_at: datetime
+
+
+class PendingPhotoStore:
+    """In-memory, user-scoped POST → SSE handoff for accepted photos and text-only retry
+    readings, swept by `ClockPort` on a 60 s TTL (ADR-0037)."""
+
+    def __init__(self, *, clock: ClockPort, ttl: timedelta = DEFAULT_PENDING_PHOTO_TTL) -> None:
+        self._clock = clock
+        self._ttl = ttl
+        self._photos: dict[tuple[UUID, UUID], _Expiring[AcceptedPhoto]] = {}
+        self._readings: dict[tuple[UUID, UUID], _Expiring[CachedMachineReading]] = {}
+
+    def _sweep(self, now: datetime) -> None:
+        self._photos = {k: v for k, v in self._photos.items() if v.expires_at > now}
+        self._readings = {k: v for k, v in self._readings.items() if v.expires_at > now}
+
+    def put_photo(self, user_id: UUID, message_id: UUID, accepted: AcceptedPhoto) -> None:
+        now = self._clock.now()
+        self._sweep(now)
+        key = (user_id, message_id)
+        self._readings.pop(key, None)
+        self._photos[key] = _Expiring(value=accepted, expires_at=now + self._ttl)
+
+    def pop_photo(self, user_id: UUID, message_id: UUID) -> AcceptedPhoto | None:
+        now = self._clock.now()
+        self._sweep(now)
+        entry = self._photos.pop((user_id, message_id), None)
+        return None if entry is None else entry.value
+
+    def put_reading(
+        self,
+        user_id: UUID,
+        message_id: UUID,
+        reading: MachineReading,
+        user_text: str | None,
+    ) -> None:
+        now = self._clock.now()
+        self._sweep(now)
+        self._readings[(user_id, message_id)] = _Expiring(
+            value=CachedMachineReading(reading=reading, user_text=user_text),
+            expires_at=now + self._ttl,
+        )
+
+    def pop_reading(self, user_id: UUID, message_id: UUID) -> CachedMachineReading | None:
+        now = self._clock.now()
+        self._sweep(now)
+        entry = self._readings.pop((user_id, message_id), None)
+        return None if entry is None else entry.value

@@ -6,99 +6,41 @@ message already answered replays what was saved."""
 import asyncio
 from collections.abc import AsyncGenerator, Mapping, Sequence
 from contextlib import aclosing
-from dataclasses import dataclass
-from typing import Literal
 from uuid import UUID
 
-from ai_trainer.application.ports.conversation import ReplyContext, TemplateRef
-from ai_trainer.application.ports.llm_gateway import LlmStreamEvent, StreamEnd
+from ai_trainer.application.chat import is_photo_message
+from ai_trainer.application.machine_photos import AcceptedPhoto, CachedMachineReading
+from ai_trainer.application.ports.conversation import ReplyContext
 from ai_trainer.application.reply.clarification import ask_sport
 from ai_trainer.application.reply.extract import draft_failed, extract, save
+from ai_trainer.application.reply.photo_turn import run_photo_turn
 from ai_trainer.application.reply.route import question_sport, route_message
 from ai_trainer.application.reply.shared import (
-    LOG_KIND,
+    _QUESTION_KINDS,
     PART_BREAK,
     Answer,
     ReplyChunk,
     ReplyDone,
     ReplyEvent,
     ReplyFailed,
+    ReplyPart,
     ReplyPhase,
     ReplyServices,
     answerable,
     extractable,
     find_message,
+    plan_reply,
     reply_context,
+    stream_reply_part,
+    with_screened_safety,
 )
 from ai_trainer.domain.chat import ChatMessage
-from ai_trainer.domain.conversation import Intent, IntentKind
+from ai_trainer.domain.conversation import LOG_KIND
 from ai_trainer.domain.llm_calls import LlmCallOutcome
 from ai_trainer.domain.training import StoredDraft
 
-# Until its specialist ships, each of these goes to `chitchat`; the persona carries G3 (ADR-0008).
-_CHITCHAT_KINDS = frozenset({"chitchat", "unclear", "wellbeing_or_injury"})
-_SAFETY_KIND: IntentKind = "wellbeing_or_injury"
-# A question about the athlete's training, in whichever words: "how is my bench going?" routes as
-# either (ADR-0008 amendment at #421's plan gate).
-_QUESTION_KINDS = frozenset({"ask_training_question", "request_report"})
-
-type _Specialist = Literal["answer", "chitchat", "extract", "not_yet"]
 # What a part streams: its text, then its answer once it came through, or the failure.
 type _PartEvent = ReplyChunk | ReplyFailed | Answer
-
-
-@dataclass(frozen=True, slots=True)
-class _Part:
-    specialist: _Specialist
-    sports: tuple[str, ...] = ()
-
-
-def with_screened_safety(intents: Sequence[Intent], *, pain: bool) -> list[Intent]:
-    """The router's intents, plus the safety intent when the screen found pain the router
-    missed. The screen only ever adds it, never removes or reorders an intent (ADR-0020
-    invariant 5); `_plan` puts it first."""
-    if pain and all(intent.kind != _SAFETY_KIND for intent in intents):
-        return [*intents, Intent(kind=_SAFETY_KIND)]
-    return list(intents)
-
-
-def _plan(
-    intents: Sequence[Intent],
-    loggable: frozenset[str],
-    *,
-    answering: frozenset[str] = frozenset(),
-    asked_sport: str | None = None,
-) -> list[_Part]:
-    """One part per specialist, safety first and then in message order (ADR-0008 invariant 4).
-    Intents bound for the same specialist share one part: the chitchat call sees the whole
-    message, one extraction per sport sees it too, one answer covers every question, and one
-    "not yet" reply covers every intent that has no specialist yet. `loggable` are the sports
-    whose plugin names an extraction template (ADR-0006), `answering` those that name an answer
-    template, and `asked_sport` the sport the message's questions count as."""
-    ordered = sorted(intents, key=lambda intent: intent.kind != _SAFETY_KIND)
-    keys: list[tuple[_Specialist, str | None]] = []
-    not_yet_sports: list[str] = []
-    for intent in ordered:
-        key: tuple[_Specialist, str | None]
-        sport = asked_sport if intent.kind in _QUESTION_KINDS else intent.sport
-        if intent.kind in _CHITCHAT_KINDS:
-            key = ("chitchat", None)
-        elif intent.kind == LOG_KIND and intent.sport in loggable:
-            key = ("extract", intent.sport)
-        elif intent.kind in _QUESTION_KINDS and asked_sport in answering:
-            key = ("answer", asked_sport)
-        else:
-            key = ("not_yet", None)
-            if sport is not None and sport not in not_yet_sports:
-                not_yet_sports.append(sport)
-        if key not in keys:
-            keys.append(key)
-    return [
-        _Part(specialist, (sport,) if sport is not None else ())
-        if specialist != "not_yet"
-        else _Part(specialist, tuple(not_yet_sports))
-        for specialist, sport in keys
-    ]
 
 
 async def find_saved_reply(
@@ -140,9 +82,31 @@ async def _reply(
             yield event
 
 
+def _pop_photo_input(
+    user_id: UUID, message: ChatMessage, services: ReplyServices
+) -> tuple[AcceptedPhoto | None, CachedMachineReading | None]:
+    if services.pending_photos is None:
+        return None, None
+    pending = services.pending_photos.pop_photo(user_id, message.id)
+    if pending is not None:
+        return pending, None
+    return None, services.pending_photos.pop_reading(user_id, message.id)
+
+
 async def _fresh_reply(
     user_id: UUID, message: ChatMessage, timezone: str, services: ReplyServices
 ) -> AsyncGenerator[ReplyEvent]:
+    pending, cached = _pop_photo_input(user_id, message, services)
+    if pending is not None or cached is not None:
+        async with aclosing(
+            run_photo_turn(user_id, message, timezone, services, pending=pending, cached=cached)
+        ) as photo_events:
+            async for photo_event in photo_events:
+                yield photo_event
+        return
+    if is_photo_message(message.text):
+        yield ReplyFailed(outcome=LlmCallOutcome.ERROR)
+        return
     context = await reply_context(user_id, message, timezone, services)
     # Started before the router is awaited, so the screen adds no wait when the router is
     # slower; cancelled with the reply if the reader leaves while routing.
@@ -186,7 +150,9 @@ async def _fresh_reply(
             if any(intent.kind in _QUESTION_KINDS for intent in intents)
             else None
         )
-        plan = _plan(intents, loggable, answering=answerable(services.sports), asked_sport=asked)
+        plan = plan_reply(
+            intents, loggable, answering=answerable(services.sports), asked_sport=asked
+        )
         async with aclosing(_answer(context, plan, extractions, services)) as events:
             async for event in events:
                 if isinstance(event, Answer):
@@ -206,7 +172,7 @@ async def _fresh_reply(
 
 async def _answer(
     context: ReplyContext,
-    plan: Sequence[_Part],
+    plan: Sequence[ReplyPart],
     extractions: Mapping[str, asyncio.Future[Answer | ReplyFailed]],
     services: ReplyServices,
 ) -> AsyncGenerator[_PartEvent]:
@@ -221,7 +187,7 @@ async def _answer(
             if answered:
                 yield ReplyChunk(PART_BREAK)
             if part.specialist in ("chitchat", "answer"):
-                async with aclosing(_streamed(context, part, services)) as stream:
+                async with aclosing(stream_reply_part(context, part, services)) as stream:
                     async for event in stream:
                         yield event
                         if isinstance(event, Answer):
@@ -243,7 +209,7 @@ async def _answer(
 
 
 async def _fixed(
-    part: _Part,
+    part: ReplyPart,
     extractions: Mapping[str, asyncio.Future[Answer | ReplyFailed]],
     services: ReplyServices,
 ) -> tuple[Answer, ReplyFailed | None, bool]:
@@ -256,34 +222,6 @@ async def _fixed(
     if isinstance(answer, ReplyFailed):
         return draft_failed(part.sports[0], services), answer, False
     return answer, None, True
-
-
-def _stream_of(
-    context: ReplyContext, part: _Part, services: ReplyServices
-) -> tuple[AsyncGenerator[LlmStreamEvent], TemplateRef]:
-    """The model stream of a part that streams, and the template that makes it."""
-    if part.specialist == "answer":
-        sport = part.sports[0]
-        return (
-            services.conversation.stream_answer(context, sport),
-            services.conversation.answer_template(sport),
-        )
-    return services.conversation.stream_chitchat(context), services.conversation.chitchat_template
-
-
-async def _streamed(
-    context: ReplyContext, part: _Part, services: ReplyServices
-) -> AsyncGenerator[_PartEvent]:
-    """A part that streams, as it comes, then its answer or its failure."""
-    model_stream, template = _stream_of(context, part, services)
-    async with aclosing(model_stream) as stream:
-        async for event in stream:
-            if not isinstance(event, StreamEnd):
-                yield ReplyChunk(event.text)
-            elif event.result.output is None:
-                yield ReplyFailed(outcome=event.result.outcome)
-            else:
-                yield Answer(event.result.output, template, part.sports, sources=event.sources)
 
 
 async def _replayed(

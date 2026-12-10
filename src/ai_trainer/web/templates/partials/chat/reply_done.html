@@ -1,2 +1,5 @@
 <template hx type="partial" hx-target="#reply-{{ message_id }}" hx-swap="innerHTML">{% for message in messages %}{% include "partials/chat/message.html" %}{% endfor %}</template>
+{%- for card in updated_cards | default([]) %}
+<template hx type="partial" hx-target="[data-draft-id='{{ card.draft.id }}']" hx-swap="outerHTML">{% include "partials/chat/draft_card.html" %}</template>
+{%- endfor %}
 {% include "partials/chat/send_restored.html" %}

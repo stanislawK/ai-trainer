@@ -7,15 +7,14 @@ narrowing. Nothing here writes: a machine row and its link are created only on c
 
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-from typing import Literal, assert_never
+from typing import Literal, Protocol, assert_never
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
-from ai_trainer.application.exercise_resolution import ResolveExercises
+from ai_trainer.application.exercise_resolution import ResolveExercises, as_exercise_candidate
 from ai_trainer.application.ports.conversation import FixedReply
 from ai_trainer.application.ports.machine_picker import MachinePickerPort
 from ai_trainer.application.ports.machines import MachineRepositoryPort
-from ai_trainer.application.reply.shared import LOG_KIND
 from ai_trainer.domain.clarification import (
     MACHINE_CANDIDATE_COPY_KEY,
     MACHINE_NEW_COPY_KEY,
@@ -29,11 +28,11 @@ from ai_trainer.domain.clarification import (
     ChoiceOption,
     Clarification,
 )
-from ai_trainer.domain.exercises import ExerciseCandidate, ExerciseMeasure
+from ai_trainer.domain.conversation import LOG_KIND
+from ai_trainer.domain.exercises import ExerciseMeasure
 from ai_trainer.domain.sports.gym.machines import (
     MachineCandidate,
     MachineDescription,
-    MachineExercise,
     MachinePickOutcome,
     MachineReading,
     UnknownMachineError,
@@ -91,6 +90,19 @@ class MachineChoice:
 type MachineResolution = MachineDrafted | MachineChoice
 
 
+class MachineResolverPort(Protocol):
+    """Resolves a machine photo reading into a gym draft or choice card (ADR-0037)."""
+
+    async def resolve(
+        self,
+        user_id: UUID,
+        reading: MachineReading,
+        *,
+        timezone: str,
+        sets: Sequence[GymSet] | None = None,
+    ) -> MachineResolution: ...
+
+
 def _machine_option(candidate: MachineCandidate, zone: ZoneInfo) -> ChoiceOption:
     last_used = (
         f"{candidate.last_used_at.astimezone(zone):%Y-%m-%d}"
@@ -101,16 +113,6 @@ def _machine_option(candidate: MachineCandidate, zone: ZoneInfo) -> ChoiceOption
         id=str(candidate.id),
         copy_key=MACHINE_CANDIDATE_COPY_KEY,
         params={"label": candidate.label, "last_used": last_used},
-    )
-
-
-def _as_exercise_candidate(exercise: MachineExercise) -> ExerciseCandidate:
-    return ExerciseCandidate(
-        id=exercise.id,
-        name=exercise.name,
-        equipment=exercise.equipment,
-        target=exercise.target,
-        how=exercise.how,
     )
 
 
@@ -321,7 +323,7 @@ class ResolveMachine:
                 )
                 primary = likely_exercises[0]
                 candidates = [
-                    _as_exercise_candidate(ex) for ex in logged[: self._limits.shortlist_size]
+                    as_exercise_candidate(ex) for ex in logged[: self._limits.shortlist_size]
                 ]
                 entry = Exercise(
                     name_as_typed=primary,

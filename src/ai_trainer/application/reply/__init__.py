@@ -32,7 +32,12 @@ from ai_trainer.application.reply.clarification import (
     keep_typed_name,
     open_exercise_question,
 )
-from ai_trainer.application.reply.retry import RetriedDraft, RetryFailed, retry_draft
+from ai_trainer.application.reply.retry import (
+    RetriedChoice,
+    RetriedDraft,
+    RetryFailed,
+    retry_draft,
+)
 from ai_trainer.application.reply.route import route_message
 from ai_trainer.application.reply.shared import (
     PART_BREAK,
@@ -45,8 +50,9 @@ from ai_trainer.application.reply.shared import (
     ReplyPhase,
     ReplyServices,
     find_message,
+    with_screened_safety,
 )
-from ai_trainer.application.reply.turn import find_saved_reply, start_reply, with_screened_safety
+from ai_trainer.application.reply.turn import find_saved_reply, start_reply
 
 __all__ = [
     "PART_BREAK",
@@ -60,6 +66,7 @@ __all__ = [
     "ReplyFailed",
     "ReplyPhase",
     "ReplyServices",
+    "RetriedChoice",
     "RetriedDraft",
     "RetryFailed",
     "SessionSettled",

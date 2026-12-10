@@ -19,6 +19,7 @@ from ai_trainer.application.reply import (
     ReplyDone,
     ReplyEvent,
     ReplyFailed,
+    RetriedChoice,
     RetriedDraft,
     RetryFailed,
     retry_draft,
@@ -86,7 +87,7 @@ class _Setup:
 
     async def retry(
         self, part_id: UUID, *, user_id: UUID | None = None
-    ) -> RetriedDraft | RetryFailed:
+    ) -> RetriedDraft | RetriedChoice | RetryFailed:
         return await retry_draft(
             user_id or self.user_id, part_id, timezone="Europe/Warsaw", services=self.services
         )

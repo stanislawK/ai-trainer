@@ -119,7 +119,12 @@ from ai_trainer.application.knowledge_ingestion import KnowledgeIngestion
 from ai_trainer.application.knowledge_search import KnowledgeSearch
 from ai_trainer.application.knowledge_sources import KnowledgeSources
 from ai_trainer.application.knowledge_staging import KnowledgeStaging
-from ai_trainer.application.machine_photos import MachinePhotoDailyLimit, MachinePhotos
+from ai_trainer.application.machine_photos import (
+    MachinePhotoDailyLimit,
+    MachinePhotos,
+    PendingPhotoStore,
+)
+from ai_trainer.application.machine_resolution import MachineResolutionLimits, ResolveMachine
 from ai_trainer.application.media_quarantine import MediaQuarantine, MediaTakedown
 from ai_trainer.application.metered_calls import MeteredLlmCallsRepository
 from ai_trainer.application.model_budget import ModelCallBudget
@@ -158,6 +163,8 @@ from ai_trainer.llm.exercise_shortlist import JevExercisePicker
 from ai_trainer.llm.gateway import OpenRouterGateway
 from ai_trainer.llm.goal_kind import GOAL_KIND_ID, GOAL_KIND_VERSION, JevGoalKind
 from ai_trainer.llm.images import PICTURE_TEMPLATE_ID, OpenRouterImageGenerator
+from ai_trainer.llm.machine_pick import JevMachinePicker
+from ai_trainer.llm.machine_read import LlmMachineReader, MachineReadCall
 from ai_trainer.llm.onboarding import LlmOnboardingReader
 from ai_trainer.llm.picture_brief import PICTURE_BRIEF_TEMPLATE_ID, LlmPictureBriefWriter
 from ai_trainer.llm.picture_brief_check import (
@@ -250,6 +257,44 @@ def build_activity_stores(
     return ActivityStores(sports, {"gym": gym})
 
 
+def build_gym_exercises(
+    settings: Settings,
+    session_factory: Callable[[], AsyncSession],
+    conversation: ConversationModelPort,
+    decisions: DecisionGatewayPort,
+    *,
+    sports: SportRegistry,
+    calls_repository: LlmCallsRepositoryPort,
+    http_client: httpx2.AsyncClient,
+    clock: ClockPort,
+    budget: ModelCallBudget | None,
+) -> ResolveExercises:
+    """The gym exercise name settler shared by `build_draft_settlers` and photo resolution
+    (ADR-0031, ADR-0037)."""
+    return ResolveExercises(
+        build_exercise_names(
+            settings,
+            session_factory,
+            sports,
+            calls_repository=calls_repository,
+            http_client=http_client,
+            clock=clock,
+            budget=budget,
+        ),
+        JevExercisePicker(decisions, threshold=settings.exercise_pick_threshold),
+        question=conversation.exercise_question,
+        limits=ResolutionLimits(
+            near_match=settings.exercise_near_match_threshold,
+            candidate_floor=settings.exercise_candidate_floor,
+            shortlist_size=min(
+                settings.exercise_shortlist_size, settings.max_clarification_options - 1
+            ),
+            machine_match_threshold=settings.machine_match_threshold,
+        ),
+        machines=SqlAlchemyMachineRepository(session_factory),
+    )
+
+
 def build_draft_settlers(
     settings: Settings,
     session_factory: Callable[[], AsyncSession],
@@ -265,29 +310,58 @@ def build_draft_settlers(
     """What each sport settles on its drafts: the gym's exercise names (ADR-0031, tickets #397
     and #399). "Keep my name" takes one of the card's `max_clarification_options`."""
     return {
-        "gym": ResolveExercises(
-            build_exercise_names(
-                settings,
-                session_factory,
-                sports,
-                calls_repository=calls_repository,
-                http_client=http_client,
-                clock=clock,
-                budget=budget,
-            ),
-            JevExercisePicker(decisions, threshold=settings.exercise_pick_threshold),
-            question=conversation.exercise_question,
-            limits=ResolutionLimits(
-                near_match=settings.exercise_near_match_threshold,
-                candidate_floor=settings.exercise_candidate_floor,
-                shortlist_size=min(
-                    settings.exercise_shortlist_size, settings.max_clarification_options - 1
-                ),
-                machine_match_threshold=settings.machine_match_threshold,
-            ),
-            machines=SqlAlchemyMachineRepository(session_factory),
+        "gym": build_gym_exercises(
+            settings,
+            session_factory,
+            conversation,
+            decisions,
+            sports=sports,
+            calls_repository=calls_repository,
+            http_client=http_client,
+            clock=clock,
+            budget=budget,
         )
     }
+
+
+def build_machine_reader(
+    settings: Settings, sports: SportRegistry, gateway: LlmGatewayPort
+) -> LlmMachineReader:
+    """`gym.machine_read` on the budgeted gateway (ADR-0037, #680, #686)."""
+    return LlmMachineReader(
+        registry=build_prompt_registry(_PROMPTS_ROOT, sports),
+        gateway=gateway,
+        call=MachineReadCall(
+            model=settings.machine_read_model,
+            provider=settings.machine_read_provider_preferences,
+            reasoning_effort=settings.machine_read_reasoning_effort,
+            timeout_seconds=settings.machine_read_call_timeout_seconds,
+        ),
+    )
+
+
+def build_machine_resolver(
+    settings: Settings,
+    session_factory: Callable[[], AsyncSession],
+    conversation: ConversationModelPort,
+    decisions: DecisionGatewayPort,
+    exercises: ResolveExercises,
+) -> ResolveMachine:
+    """Machine-first photo resolution on `SqlAlchemyMachineRepository` and budgeted Jev
+    (ADR-0037, #681, #686)."""
+    return ResolveMachine(
+        machines=SqlAlchemyMachineRepository(session_factory),
+        machine_picker=JevMachinePicker(decisions, threshold=settings.machine_pick_threshold),
+        exercises=exercises,
+        machine_question=conversation.machine_question,
+        not_a_machine_question=conversation.not_a_machine_question,
+        limits=MachineResolutionLimits(
+            match_threshold=settings.machine_match_threshold,
+            shortlist_size=min(
+                settings.exercise_shortlist_size, settings.max_clarification_options - 1
+            ),
+        ),
+    )
 
 
 def build_exercise_names(
@@ -1031,6 +1105,17 @@ def create_app(  # noqa: PLR0915 -- composition root: objects are built only her
     # Content-free feedback events from the athlete's edits, discards, undos, taps and how-to
     # flags (ADR-0034, #593).
     feedback = FeedbackRecorder(SqlAlchemyFeedbackEventsRepository(session_factory), clock=clock)
+    gym_exercises = build_gym_exercises(
+        settings,
+        session_factory,
+        conversation,
+        decisions,
+        sports=sport_registry,
+        calls_repository=llm_calls,
+        http_client=search_http,
+        clock=clock,
+        budget=budget,
+    )
     replies = ReplyServices(
         chat=chat,
         conversations=SqlAlchemyConversationRepository(
@@ -1068,18 +1153,13 @@ def create_app(  # noqa: PLR0915 -- composition root: objects are built only her
         recent_sessions=settings.extract_recent_sessions,
         metrics=metrics,
         feedback=feedback,
-        settlers=build_draft_settlers(
-            settings,
-            session_factory,
-            conversation,
-            decisions,
-            sports=app.state.sport_registry,
-            calls_repository=llm_calls,
-            http_client=search_http,
-            clock=clock,
-            budget=budget,
-        ),
+        settlers={"gym": gym_exercises},
         band_orders={"gym": SqlAlchemyBandOrder(session_factory)},
+        pending_photos=PendingPhotoStore(clock=clock),
+        machine_reader=build_machine_reader(settings, sport_registry, gateway),
+        machine_resolver=build_machine_resolver(
+            settings, session_factory, conversation, decisions, gym_exercises
+        ),
     )
     card_media = ExerciseCardMedia(
         media=SqlAlchemyExerciseMediaRepository(session_factory),

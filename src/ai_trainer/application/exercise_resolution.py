@@ -19,11 +19,15 @@ from ai_trainer.application.ports.conversation import FixedReply
 from ai_trainer.application.ports.draft_settling import DecisionRef
 from ai_trainer.application.ports.exercises import ExerciseNamesPort, ExercisePickerPort
 from ai_trainer.application.ports.machines import MachineRepositoryPort
-from ai_trainer.application.reply.shared import LOG_KIND
 from ai_trainer.domain.clarification import KEEP_NAME_OPTION, ChoiceOption, Clarification
+from ai_trainer.domain.conversation import LOG_KIND
 from ai_trainer.domain.exercises import ExerciseCandidate, ExerciseLabel, ExercisePick
 from ai_trainer.domain.sports.gym import names as gym_names
-from ai_trainer.domain.sports.gym.machines import MachineCandidate, equipment_for_machine
+from ai_trainer.domain.sports.gym.machines import (
+    MachineCandidate,
+    MachineExercise,
+    equipment_for_machine,
+)
 from ai_trainer.domain.sports.gym.names import GYM_SPORT_ID
 from ai_trainer.domain.sports.gym.payload import Exercise, GymPayload
 
@@ -53,6 +57,17 @@ class ExerciseMatch:
     jev_pick: bool = False
     candidate_scores: Mapping[UUID, float] = field(default_factory=dict)
     clarification: Clarification | None = None
+
+
+def as_exercise_candidate(exercise: MachineExercise) -> ExerciseCandidate:
+    """Projects a machine-linked exercise onto `ExerciseCandidate` (ADR-0037 step 1)."""
+    return ExerciseCandidate(
+        id=exercise.id,
+        name=exercise.name,
+        equipment=exercise.equipment,
+        target=exercise.target,
+        how=exercise.how,
+    )
 
 
 def _candidate_option(candidate: ExerciseCandidate) -> ChoiceOption:
@@ -229,11 +244,16 @@ class ResolveExercises:
         )
 
     async def _shortlist(self, user_id: UUID, exercise: Exercise) -> Sequence[ExerciseCandidate]:
-        equipment = (
-            equipment_for_machine(exercise.machine_new.kind)
-            if exercise.machine_new is not None
-            else None
-        )
+        equipment: Collection[str] | None = None
+        if exercise.machine_id is not None and self._machines is not None:
+            logged = await self._machines.exercises_on_machine(user_id, exercise.machine_id)
+            if logged:
+                return [as_exercise_candidate(ex) for ex in logged[: self._limits.shortlist_size]]
+            machine = await self._machines.get(user_id, exercise.machine_id)
+            if machine is not None:
+                equipment = equipment_for_machine(machine.kind)
+        elif exercise.machine_new is not None:
+            equipment = equipment_for_machine(exercise.machine_new.kind)
         return await self._shortlist_name(
             user_id, exercise.name_as_typed, measure=exercise.measure, equipment=equipment
         )

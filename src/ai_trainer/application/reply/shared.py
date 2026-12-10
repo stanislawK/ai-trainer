@@ -1,13 +1,16 @@
 """What every part of the reply service shares: the events a reply streams, the services it
 runs on, the athlete's own message it answers and the context its model calls read."""
 
-from collections.abc import Mapping, Sequence
+from collections.abc import AsyncGenerator, Mapping, Sequence
+from contextlib import aclosing
 from dataclasses import dataclass, field
 from datetime import timedelta
 from typing import Literal
 from uuid import UUID
 
 from ai_trainer.application.feedback import FeedbackRecorder
+from ai_trainer.application.machine_photos import PendingPhotoStore
+from ai_trainer.application.machine_resolution import MachineResolverPort
 from ai_trainer.application.ports.band_order import BandOrderPort
 from ai_trainer.application.ports.chat import ChatRepositoryPort, ConversationRepositoryPort
 from ai_trainer.application.ports.clarifications import ClarificationRepositoryPort
@@ -20,20 +23,29 @@ from ai_trainer.application.ports.conversation import (
 from ai_trainer.application.ports.draft_settling import DraftSettlerPort
 from ai_trainer.application.ports.drafts import SessionDraftRepositoryPort
 from ai_trainer.application.ports.fast_router import FastRouterPort
+from ai_trainer.application.ports.llm_gateway import LlmStreamEvent, StreamEnd
+from ai_trainer.application.ports.machine_reader import MachineReaderPort
 from ai_trainer.application.ports.metrics import NO_METRICS, MetricsPort
 from ai_trainer.application.ports.onboarding import OnboardingRepositoryPort
 from ai_trainer.application.ports.question_sport import NO_QUESTION_SPORT, QuestionSportPort
 from ai_trainer.application.ports.safety_screen import SafetyScreenPort
 from ai_trainer.application.ports.training import TrainingSessionRepositoryPort
 from ai_trainer.domain.chat import ChatMessage, ChatRole
-from ai_trainer.domain.clarification import Clarification, StoredClarification
-from ai_trainer.domain.conversation import IntentKind
+from ai_trainer.domain.clarification import READING_PURPOSE, Clarification, StoredClarification
+from ai_trainer.domain.conversation import LOG_KIND, Intent, IntentKind
 from ai_trainer.domain.knowledge_search import CitedSource
 from ai_trainer.domain.llm_calls import LlmCallOutcome
 from ai_trainer.domain.sports.registry import SportRegistry
 from ai_trainer.domain.training import SessionDraft, StoredDraft
 
-LOG_KIND: IntentKind = "log_session"
+# Until its specialist ships, each of these goes to `chitchat`; the persona carries G3 (ADR-0008).
+_CHITCHAT_KINDS = frozenset({"chitchat", "unclear", "wellbeing_or_injury"})
+_SAFETY_KIND: IntentKind = "wellbeing_or_injury"
+# A question about the athlete's training, in whichever words: "how is my bench going?" routes as
+# either (ADR-0008 amendment at #421's plan gate).
+_QUESTION_KINDS = frozenset({"ask_training_question", "request_report"})
+
+type Specialist = Literal["answer", "chitchat", "extract", "not_yet"]
 # Streamed between two parts of one reply, which are saved as two messages.
 PART_BREAK = "\n\n"
 # Each reply part is stamped this far after what it follows, so it sorts right under the
@@ -116,6 +128,10 @@ class ReplyServices:
     question_sport: QuestionSportPort = NO_QUESTION_SPORT
     # A sport's own scale of resistance bands, by sport ID: where a new colour ranks (ticket #431).
     band_orders: Mapping[str, BandOrderPort] = field(default_factory=dict)
+    # Machine photo turn services (ADR-0037, ticket #686).
+    pending_photos: PendingPhotoStore | None = None
+    machine_reader: MachineReaderPort | None = None
+    machine_resolver: MachineResolverPort | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -127,10 +143,92 @@ class Answer:
     sports: tuple[str, ...]
     # The draft an extraction part made, with its sport and payload version.
     draft: tuple[str, SessionDraft, int] | None = None
-    # The question an extraction part asked instead of a draft (ticket #164).
+    # The question an extraction or photo part asked instead of a draft (tickets #164, #686).
     question: Clarification | None = None
     # The knowledge sources an answer part cited (PRD B8, ADR-0036 #428).
     sources: tuple[CitedSource, ...] = ()
+    # The `clarifications.purpose` for `question` when saved directly (e.g. `machine`).
+    question_purpose: str = READING_PURPOSE
+    # Pre-settled photo draft (skip ADR-0031 settle; ask `pre_settled_question` if no same-session).
+    pre_settled: bool = False
+    pre_settled_question: Clarification | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class ReplyPart:
+    specialist: Specialist
+    sports: tuple[str, ...] = ()
+
+
+def with_screened_safety(intents: Sequence[Intent], *, pain: bool) -> list[Intent]:
+    """The router's intents, plus the safety intent when the screen found pain the router
+    missed. The screen only ever adds it, never removes or reorders an intent (ADR-0020
+    invariant 5); `plan_reply` puts it first."""
+    if pain and all(intent.kind != _SAFETY_KIND for intent in intents):
+        return [*intents, Intent(kind=_SAFETY_KIND)]
+    return list(intents)
+
+
+def plan_reply(
+    intents: Sequence[Intent],
+    loggable: frozenset[str],
+    *,
+    answering: frozenset[str] = frozenset(),
+    asked_sport: str | None = None,
+) -> list[ReplyPart]:
+    """One part per specialist, safety first and then in message order (ADR-0008 invariant 4)."""
+    ordered = sorted(intents, key=lambda intent: intent.kind != _SAFETY_KIND)
+    keys: list[tuple[Specialist, str | None]] = []
+    not_yet_sports: list[str] = []
+    for intent in ordered:
+        key: tuple[Specialist, str | None]
+        sport = asked_sport if intent.kind in _QUESTION_KINDS else intent.sport
+        if intent.kind in _CHITCHAT_KINDS:
+            key = ("chitchat", None)
+        elif intent.kind == LOG_KIND and intent.sport in loggable:
+            key = ("extract", intent.sport)
+        elif intent.kind in _QUESTION_KINDS and asked_sport in answering:
+            key = ("answer", asked_sport)
+        else:
+            key = ("not_yet", None)
+            if sport is not None and sport not in not_yet_sports:
+                not_yet_sports.append(sport)
+        if key not in keys:
+            keys.append(key)
+    return [
+        ReplyPart(specialist, (sport,) if sport is not None else ())
+        if specialist != "not_yet"
+        else ReplyPart(specialist, tuple(not_yet_sports))
+        for specialist, sport in keys
+    ]
+
+
+def _stream_of(
+    context: ReplyContext, part: ReplyPart, services: ReplyServices
+) -> tuple[AsyncGenerator[LlmStreamEvent], TemplateRef]:
+    """The model stream of a part that streams, and the template that makes it."""
+    if part.specialist == "answer":
+        sport = part.sports[0]
+        return (
+            services.conversation.stream_answer(context, sport),
+            services.conversation.answer_template(sport),
+        )
+    return services.conversation.stream_chitchat(context), services.conversation.chitchat_template
+
+
+async def stream_reply_part(
+    context: ReplyContext, part: ReplyPart, services: ReplyServices
+) -> AsyncGenerator[ReplyChunk | ReplyFailed | Answer]:
+    """A part that streams, as it comes, then its answer or its failure."""
+    model_stream, template = _stream_of(context, part, services)
+    async with aclosing(model_stream) as stream:
+        async for event in stream:
+            if not isinstance(event, StreamEnd):
+                yield ReplyChunk(event.text)
+            elif event.result.output is None:
+                yield ReplyFailed(outcome=event.result.outcome)
+            else:
+                yield Answer(event.result.output, template, part.sports, sources=event.sources)
 
 
 def extractable(sports: SportRegistry) -> frozenset[str]:
