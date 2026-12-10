@@ -20,11 +20,26 @@ def test_docs_only_skips_every_job() -> None:
         "docs/adr/0013-testing-and-quality.md",
         "docs/prd/README.md",
         "README.md",
-        "CLAUDE.md",
-        ".claude/rules/tests.md",
-        ".claude/skills/apply-ticket/SKILL.md",
     ]
     assert cc.flags(paths) == NONE
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "CLAUDE.md",
+        "AGENTS.md",
+        ".claude/rules/tests.md",
+        ".claude/skills/apply-ticket/SKILL.md",
+        ".claude/agents/plan-critic.md",
+        ".agents/rules/tests.md",
+        ".agents/skills/apply-ticket/references/review-mode.md",
+        ".agents/hooks/guard_release.py",
+    ],
+)
+def test_agent_instructions_run_ops_and_skip_e2e(path: str) -> None:
+    """`tests/ops/test_agent_harness.py` reads them, so a change to one runs it."""
+    assert cc.flags([path]) == {"static": True, "test": True, "ops": True, "e2e": False}
 
 
 def test_prompt_template_runs_static_test_and_e2e() -> None:
@@ -128,7 +143,7 @@ def test_ops_only_paths_skip_e2e(path: str) -> None:
 def test_docs_outside_the_skip_list_are_not_skipped() -> None:
     """Only `docs/**` is skippable, not any `*.md`: a nested README under `src/` runs."""
     assert cc.flags(["src/ai_trainer/README.md"])["test"]
-    assert cc.flags([".claude/agents/plan-critic.md"]) == ALL
+    assert cc.flags([".claude/settings.json"]) == ALL
 
 
 def test_empty_diff_runs_every_job() -> None:

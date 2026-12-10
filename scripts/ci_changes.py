@@ -20,7 +20,7 @@ _REPO_ROOT = Path(__file__).resolve().parent.parent
 JOBS = ("static", "test", "ops", "e2e")
 
 # A pull request touching only these skips every job but the `ci` gate.
-_SKIPPABLE = ("docs/**", "README.md", "CLAUDE.md", ".claude/rules/**", ".claude/skills/**")
+_SKIPPABLE = ("docs/**", "README.md")
 _NOT_SKIPPABLE = ("docs/api/openapi.json",)
 
 _OPS = (
@@ -34,6 +34,13 @@ _OPS = (
     "pyproject.toml",
     "uv.lock",
     ".github/workflows/**",
+    # The agent instructions, read by tests/ops/test_agent_harness.py.
+    "CLAUDE.md",
+    "AGENTS.md",
+    ".claude/rules/**",
+    ".claude/skills/**",
+    ".claude/agents/**",
+    ".agents/**",
     # Read or imported by tests in tests/ops; the guard in test_ci_changes.py keeps this current.
     ".env.example",
     "src/ai_trainer/cli.py",
