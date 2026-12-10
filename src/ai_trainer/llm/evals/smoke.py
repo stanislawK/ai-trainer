@@ -178,8 +178,12 @@ async def run_smoke_set(
         custom_evaluator_types=evaluator_types,  # type: ignore[arg-type]  # the output type is runtime-built
     )
     task = eval_task(registry, smoke_set.template_id, version, model=model)
+    # Bound concurrent OpenRouter calls so a 25-case smoke set doesn't trip in-flight credit caps.
     report = await dataset.evaluate(
-        task, name=f"{smoke_set.id} v{version} ({model_id})", progress=False
+        task,
+        name=f"{smoke_set.id} v{version} ({model_id})",
+        max_concurrency=4,
+        progress=False,
     )
 
     results: dict[str, SmokeCaseResult] = {}

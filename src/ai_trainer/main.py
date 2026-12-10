@@ -289,6 +289,7 @@ def build_gym_exercises(
             shortlist_size=min(
                 settings.exercise_shortlist_size, settings.max_clarification_options - 1
             ),
+            machine_match_threshold=settings.machine_match_threshold,
         ),
         machines=SqlAlchemyMachineRepository(session_factory),
     )

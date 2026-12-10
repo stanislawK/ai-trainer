@@ -249,6 +249,34 @@ def test_the_smoke_set_holds_the_633_circuit_cases() -> None:
     }
 
 
+def test_the_smoke_set_holds_the_684_machine_phrase_cases() -> None:
+    """English and Polish typed machine-phrase cases plus a plain log (#684, PRD 0014 B49)
+    validate as the v9 output type and preserve `machine_phrase` onto the payload."""
+    smoke = Dataset[EvalCaseInputs, GymExtraction | GymQuestion, Any].from_file(
+        _SMOKE_SET,
+        custom_evaluator_types=(DateMatch, ActivitiesMatch, SessionMatch, QuestionMatch),
+    )
+    ours = {
+        str(case.name): case
+        for case in smoke.cases
+        if (case.metadata or {}).get("reported") == "#684"
+    }
+    phrases: dict[str, list[tuple[str, str | None]]] = {}
+    for name, case in ours.items():
+        assert (case.metadata or {}).get("prd") == "B49", name
+        assert ExtractDeps.model_validate(case.inputs.deps).message == case.inputs.prompt, name
+        phrases[case.inputs.prompt] = [
+            (e.name_as_typed, e.machine_phrase)
+            for e in _expected_in(ours, case.inputs.prompt).to_payload().activities
+        ]
+
+    assert phrases == {
+        "3x10 60 leg press on the Technogym": [("leg press", "Technogym")],
+        "ściąganie drążka na Matrix 3x12 45kg": [("ściąganie drążka", "Matrix")],
+        "3x10 60 leg press": [("leg press", None)],
+    }
+
+
 def _expected_in(cases: dict[str, Any], prompt: str) -> GymExtraction:
     (expected,) = [case.expected_output for case in cases.values() if case.inputs.prompt == prompt]
     assert isinstance(expected, GymExtraction)
