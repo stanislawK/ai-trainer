@@ -54,7 +54,11 @@ def _no_real_telemetry(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     Agent._instrument_default = original
     # `create_app` with tracing on patches SQLAlchemy and httpx2 process-wide and sets the
     # global tracer provider, which OpenTelemetry allows only once per process (#271).
-    for instrumentor in (SQLAlchemyInstrumentor(), HTTPX2ClientInstrumentor()):
+    instrumentors = (
+        SQLAlchemyInstrumentor(),  # type: ignore[no-untyped-call]  # untyped in 0.67b1
+        HTTPX2ClientInstrumentor(),  # type: ignore[no-untyped-call]  # untyped in 0.67b1
+    )
+    for instrumentor in instrumentors:
         if instrumentor.is_instrumented_by_opentelemetry:
             instrumentor.uninstrument()
     trace._TRACER_PROVIDER_SET_ONCE = Once()

@@ -1434,9 +1434,13 @@ def _trace_every_request(app: FastAPI, engine: AsyncEngine, provider: TracerProv
         exclude_spans=["receive", "send"],
     )
     # The engine is async; SQLAlchemy's events fire on the sync engine inside it.
-    SQLAlchemyInstrumentor().instrument(engine=engine.sync_engine, tracer_provider=provider)
+    SQLAlchemyInstrumentor().instrument(  # type: ignore[no-untyped-call]  # untyped in 0.67b1
+        engine=engine.sync_engine, tracer_provider=provider
+    )
     # OpenRouter, Jev and the external lookups all go through httpx2.
-    HTTPX2ClientInstrumentor().instrument(tracer_provider=provider)
+    HTTPX2ClientInstrumentor().instrument(  # type: ignore[no-untyped-call]  # untyped in 0.67b1
+        tracer_provider=provider
+    )
     Agent.instrument_all(InstrumentationSettings(tracer_provider=provider, include_content=False))
 
 
