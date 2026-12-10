@@ -1,6 +1,7 @@
 """The PreToolUse hook that keeps agents from releasing or reaching production (ADR-0023)."""
 
 import importlib.util
+import io
 import json
 import subprocess
 import sys
@@ -779,3 +780,71 @@ def test_inherited_git_dir_is_ignored(
 
 def test_bare_assignments_allowed() -> None:
     assert not _denied("FOO=1 BAR=2; git status")
+
+
+# A guard that cannot run blocks: a crash is never read as "allowed".
+
+
+def test_hook_denies_when_the_check_itself_crashes(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def crash(command: str, cwd: str | None = None) -> str | None:
+        raise RuntimeError("boom")
+
+    payload = json.dumps({"tool_name": "Bash", "tool_input": {"command": "gh issue list"}})
+    monkeypatch.setattr(guard, "denial_reason", crash)
+    monkeypatch.setattr(sys, "stdin", io.StringIO(payload))
+
+    assert guard.main() == 0
+
+    output = json.loads(capsys.readouterr().out)["hookSpecificOutput"]
+    assert output["permissionDecision"] == "deny"
+    assert "RuntimeError" in output["permissionDecisionReason"]
+    assert "Edit tool" in output["permissionDecisionReason"]
+
+
+# A check piped into tail, head or grep hides its exit code (ADR-0013, run-tdd).
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "uv run pytest tests/unit -q | tail -5",
+        "uv run pytest tests/unit/test_x.py -q -n 0 2>&1 | tail -2",
+        "pytest -q | head",
+        "make check 2>&1 | tail -15",
+        "make test-fast | grep -E 'passed|failed'",
+        "PYTEST_ADDOPTS='-q' make test-ops 2>&1 | tail -3",
+        "uv run ruff check . 2>&1 | tail -3",
+        "uv run ruff format --check . | tail -1",
+        "uv run mypy | tail -1",
+        "git status && uv run pytest -q | tail -2",
+        "cd /tmp/repo; uv run mypy 2>&1 | head -20",
+    ],
+)
+def test_check_piped_into_a_filter_denied(command: str) -> None:
+    reason = guard.denial_reason(command)
+    assert reason is not None
+    assert "exit code" in reason
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "uv run pytest tests/unit -q",
+        "uv run pytest tests/unit -q --no-header --tb=short -n 0",
+        "make check",
+        "uv run ruff check . && uv run ruff format --check .",
+        "set -o pipefail; uv run pytest -q | tail -5",
+        "set -eo pipefail && make check 2>&1 | tail -15",
+        "grep -rn pytest pyproject.toml | head",
+        "git log --oneline | head -5",
+        "uv run pytest --help | head -30",
+        "uv run pytest tests/unit -q; echo exit=$?",
+        "uv run python scripts/ci_changes.py --all | grep ops",
+        "make health | head -1",
+        "echo 'uv run pytest -q | tail -2'",
+    ],
+)
+def test_other_pipes_and_unpiped_checks_allowed(command: str) -> None:
+    assert not _denied(command)

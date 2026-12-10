@@ -193,5 +193,8 @@ After the first push:
   - **Antigravity `code-reviewer`:** a finding names its concrete failure, a class of bug is reported once, and a bug the diff didn't introduce is marked `[Pre-existing]`.
   - **Antigravity `risk:low` fallback** runs `ac-skeptic` and `code-reviewer` as two subagents. One same-vendor `flash` run doing both passes was the weakest review in the flow.
   - **Antigravity `state.md`** records `build=fast-track` or `build=subagent`, so the 2026-12-09 fast-track can be measured.
+- **Guard hook (`.claude/hooks/guard_release.py`, which Antigravity's adapter calls too).**
+  - **A crash denies.** An uncaught exception made the hook exit non-zero, which Claude Code treats as a failed hook and runs the command anyway ([hooks](https://code.claude.com/docs/en/hooks.md)). The hook now denies with the error and a way to repair it. Input that isn't a Bash command still passes. Branch rules stay the real control (invariant 1).
+  - **A piped check is denied.** pytest, ruff, mypy, lint-imports, `make check` or `make test*` piped into `tail`, `head` or `grep` without `pipefail`. The written rule alone was broken in half the calls. It is a pattern over the command text, a guard against a habit, and `--help`, `--version` and `--collect-only` pass.
 - **Not ported, on the same transcripts.** The combined two-pass review: the Claude `ac-skeptic` starts at 5k tokens and runs 3 requests, and it found real defects (#692, #705), so merging it into a reviewer saves little and costs its independence. The in-session Phase B fast-track: a tab starts about 21k tokens heavier than a builder, so building in the tab costs more per request. Cross-vendor review needs a second vendor, which Claude Code doesn't have.
 - **Every gate stays.**
