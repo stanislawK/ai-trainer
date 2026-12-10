@@ -87,7 +87,7 @@ requires-dist = [
     { name = "sqlalchemy", extras = ["asyncio"], specifier = ">=2.0.54" },
     { name = "tzdata", specifier = ">=2026.6" },
     { name = "uvicorn", specifier = ">=0.54.0" },
-    { name = "webvtt-py", specifier = ">=0.5.1,<0.6" },
+    { name = "webvtt-py", specifier = ">=0.9.0,<0.10" },
 ]
 
 [package.metadata.requires-dev]
@@ -2872,11 +2872,11 @@ wheels = [
 
 [[package]]
 name = "webvtt-py"
-version = "0.5.1"
+version = "0.9.0"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/5e/f6/7c9c964681fb148e0293e6860108d378e09ccab2218f9063fd3eb87f840a/webvtt-py-0.5.1.tar.gz", hash = "sha256:2040dd325277ddadc1e0c6cc66cbc4a1d9b6b49b24c57a0c3364374c3e8a3dc1", size = 55128, upload-time = "2024-05-30T13:40:17.189Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/65/ee/c8dc116ea5b4814d40691fb68f003429ae12a687e27e5bba5504316905c5/webvtt_py-0.9.0.tar.gz", hash = "sha256:41dc52bb48a3a3cd0a01b2b57a1c6a87d085e6362e4bd0d45bc40fb24272463e", size = 178417, upload-time = "2026-12-06T11:11:17.798Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/f3/ed/aad7e0f5a462d679f7b4d2e0d8502c3096740c883b5bbed5103146480937/webvtt_py-0.5.1-py3-none-any.whl", hash = "sha256:9d517d286cfe7fc7825e9d4e2079647ce32f5678eb58e39ef544ffbb932610b7", size = 19802, upload-time = "2024-05-30T13:40:14.661Z" },
+    { url = "https://files.pythonhosted.org/packages/8b/04/8c670682d511e12fde4f2bf3a519a1826a848f67b7a4013a0623ff1ee8d1/webvtt_py-0.9.0-py3-none-any.whl", hash = "sha256:f2bb6d8858fa51ccaa605603610ffa5fe1596aae41dc73fc9a5b321fba85dc21", size = 71419, upload-time = "2026-12-06T11:11:16.7Z" },
 ]
 
 [[package]]
