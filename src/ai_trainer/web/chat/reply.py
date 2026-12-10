@@ -19,6 +19,7 @@ from ai_trainer.application.reply import (
     ReplyDone,
     ReplyEvent,
     ReplyPhase,
+    RetriedChoice,
     RetryFailed,
     find_message,
     find_saved_reply,
@@ -54,6 +55,7 @@ class _ReplyRoutes:
                 message_id=message_id,
                 messages=event.messages,
                 draft_cards=await ctx.reply_cards(user, message_id, event),
+                updated_cards=await ctx.updated_cards(user, message_id, event),
                 choice_cards=choice_cards(event.messages, event.clarifications, log_id=message_id),
             )
         else:
@@ -139,6 +141,20 @@ class _ReplyRoutes:
                     "draft_cards": {},
                     "choice_cards": {},
                     "retry_error": True,
+                },
+            )
+        if isinstance(retried, RetriedChoice):
+            return ctx.templates.TemplateResponse(
+                request,
+                "partials/chat/message.html",
+                {
+                    "message": retried.part,
+                    "draft_cards": {},
+                    "choice_cards": choice_cards(
+                        [retried.part],
+                        [retried.clarification],
+                        log_id=retried.clarification.message_id,
+                    ),
                 },
             )
         return ctx.templates.TemplateResponse(

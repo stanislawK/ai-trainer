@@ -11,7 +11,7 @@ from typing import Literal, Protocol, assert_never
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
-from ai_trainer.application.exercise_resolution import ResolveExercises
+from ai_trainer.application.exercise_resolution import ResolveExercises, as_exercise_candidate
 from ai_trainer.application.ports.conversation import FixedReply
 from ai_trainer.application.ports.machine_picker import MachinePickerPort
 from ai_trainer.application.ports.machines import MachineRepositoryPort
@@ -29,11 +29,10 @@ from ai_trainer.domain.clarification import (
     Clarification,
 )
 from ai_trainer.domain.conversation import LOG_KIND
-from ai_trainer.domain.exercises import ExerciseCandidate, ExerciseMeasure
+from ai_trainer.domain.exercises import ExerciseMeasure
 from ai_trainer.domain.sports.gym.machines import (
     MachineCandidate,
     MachineDescription,
-    MachineExercise,
     MachinePickOutcome,
     MachineReading,
     UnknownMachineError,
@@ -114,16 +113,6 @@ def _machine_option(candidate: MachineCandidate, zone: ZoneInfo) -> ChoiceOption
         id=str(candidate.id),
         copy_key=MACHINE_CANDIDATE_COPY_KEY,
         params={"label": candidate.label, "last_used": last_used},
-    )
-
-
-def _as_exercise_candidate(exercise: MachineExercise) -> ExerciseCandidate:
-    return ExerciseCandidate(
-        id=exercise.id,
-        name=exercise.name,
-        equipment=exercise.equipment,
-        target=exercise.target,
-        how=exercise.how,
     )
 
 
@@ -334,7 +323,7 @@ class ResolveMachine:
                 )
                 primary = likely_exercises[0]
                 candidates = [
-                    _as_exercise_candidate(ex) for ex in logged[: self._limits.shortlist_size]
+                    as_exercise_candidate(ex) for ex in logged[: self._limits.shortlist_size]
                 ]
                 entry = Exercise(
                     name_as_typed=primary,

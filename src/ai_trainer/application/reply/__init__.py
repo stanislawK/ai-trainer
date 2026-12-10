@@ -32,7 +32,12 @@ from ai_trainer.application.reply.clarification import (
     keep_typed_name,
     open_exercise_question,
 )
-from ai_trainer.application.reply.retry import RetriedDraft, RetryFailed, retry_draft
+from ai_trainer.application.reply.retry import (
+    RetriedChoice,
+    RetriedDraft,
+    RetryFailed,
+    retry_draft,
+)
 from ai_trainer.application.reply.route import route_message
 from ai_trainer.application.reply.shared import (
     PART_BREAK,
@@ -61,6 +66,7 @@ __all__ = [
     "ReplyFailed",
     "ReplyPhase",
     "ReplyServices",
+    "RetriedChoice",
     "RetriedDraft",
     "RetryFailed",
     "SessionSettled",

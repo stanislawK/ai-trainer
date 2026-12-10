@@ -3,7 +3,7 @@
 import asyncio
 from collections.abc import AsyncGenerator, Mapping, Sequence
 from contextlib import aclosing
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import date
 from typing import Literal
 from uuid import UUID
@@ -36,7 +36,7 @@ from ai_trainer.domain.llm_calls import LlmCallOutcome
 from ai_trainer.domain.sports.base import DateSource, ExtractionQuestion
 from ai_trainer.domain.sports.gym.machines import MachineReadFailed, MachineReading
 from ai_trainer.domain.sports.gym.names import GYM_SPORT_ID
-from ai_trainer.domain.sports.gym.payload import Exercise, GymPayload, first_given
+from ai_trainer.domain.sports.gym.payload import Exercise, GymPayload
 from ai_trainer.domain.training import SessionDraft
 
 _READ_OUTCOMES: Mapping[Literal["timeout", "rate_limited", "error"], LlmCallOutcome] = {
@@ -114,7 +114,7 @@ async def _read_photo(
 
 
 def _merge_exercise_modifiers(payload: GymPayload, extracted: Exercise | None) -> GymPayload:
-    if extracted is None or first_given(extracted.sets) is None:
+    if extracted is None:
         return payload
     head = payload.activities[0].model_copy(
         update={
@@ -166,16 +166,23 @@ async def _extract_photo_text(
     )
 
 
-async def _resolve_photo_log(photo: _PhotoContext, services: ReplyServices) -> Answer | ReplyFailed:
+async def resolve_photo_log(
+    context: ReplyContext,
+    reading: MachineReading,
+    user_text: str | None,
+    services: ReplyServices,
+) -> Answer | ReplyFailed:
+    """Runs gym text extraction (when present) and machine-first resolution (`ResolveMachine`)
+    for a machine reading, returning the draft/choice answer with reading context (ADR-0037)."""
     resolver = services.machine_resolver
     if resolver is None:
         return ReplyFailed(outcome=LlmCallOutcome.ERROR)
-    extracted = await _extract_photo_text(photo.context, photo.user_text, photo.reading, services)
+    extracted = await _extract_photo_text(context, user_text, reading, services)
     if isinstance(extracted, ReplyFailed):
         return extracted
     sets = None if extracted.first_exercise is None else extracted.first_exercise.sets
     resolved = await resolver.resolve(
-        photo.user_id, photo.reading, timezone=photo.context.timezone, sets=sets
+        context.user_id, reading, timezone=context.timezone, sets=sets
     )
     if isinstance(resolved, MachineChoice):
         fixed = (
@@ -184,7 +191,7 @@ async def _resolve_photo_log(photo: _PhotoContext, services: ReplyServices) -> A
             else services.conversation.not_a_machine_question()
         )
         return Answer(
-            _with_reading(fixed.text, photo.reading),
+            _with_reading(fixed.text, reading),
             fixed.template,
             (GYM_SPORT_ID,),
             question=resolved.clarification,
@@ -194,14 +201,14 @@ async def _resolve_photo_log(photo: _PhotoContext, services: ReplyServices) -> A
     draft = SessionDraft(
         occurred_on=extracted.occurred_on,
         date_source=extracted.date_source,
-        timezone=photo.context.timezone,
+        timezone=context.timezone,
         duration_min=extracted.duration_min,
         rpe=extracted.rpe,
         payload=payload.model_dump(mode="json"),
     )
     intro = services.conversation.draft_ready()
     return Answer(
-        _with_reading(intro.text, photo.reading),
+        _with_reading(intro.text, reading),
         extracted.template,
         (GYM_SPORT_ID,),
         draft=(GYM_SPORT_ID, draft, extracted.payload_version),
@@ -220,11 +227,62 @@ async def _fixed_photo_part(
             None,
             False,
         )
-    result = await _resolve_photo_log(photo, services)
+    result = await resolve_photo_log(photo.context, photo.reading, photo.user_text, services)
     if isinstance(result, ReplyFailed):
         failed = draft_failed(GYM_SPORT_ID, services)
         return replace(failed, text=_with_reading(failed.text, photo.reading)), result, False
     return result, None, True
+
+
+@dataclass(slots=True)
+class _PlanState:
+    answers: list[Answer] = field(default_factory=list)
+    failures: list[ReplyFailed] = field(default_factory=list)
+    answered: bool = False
+    came_through: bool = False
+    aborted: bool = False
+
+
+async def _run_streaming_part(
+    specialist_ctx: ReplyContext,
+    part: ReplyPart,
+    photo: _PhotoContext,
+    services: ReplyServices,
+    state: _PlanState,
+) -> AsyncGenerator[ReplyChunk | ReplyFailed]:
+    if state.answered:
+        yield ReplyChunk(PART_BREAK)
+    async with aclosing(stream_reply_part(specialist_ctx, part, services)) as stream:
+        async for event in stream:
+            if isinstance(event, Answer):
+                state.answered = state.came_through = True
+                state.answers.append(replace(event, text=_with_reading(event.text, photo.reading)))
+            elif isinstance(event, ReplyFailed):
+                _cache_reading(
+                    services, photo.user_id, photo.message.id, photo.reading, photo.user_text
+                )
+                state.aborted = True
+                yield event
+            else:
+                yield event
+
+
+async def _run_fixed_part(
+    part: ReplyPart,
+    photo: _PhotoContext,
+    services: ReplyServices,
+    state: _PlanState,
+) -> AsyncGenerator[ReplyChunk]:
+    answer, failure, made = await _fixed_photo_part(part, photo, services)
+    if failure is not None:
+        state.failures.append(failure)
+    state.came_through = state.came_through or made
+    if failure is None or state.came_through:
+        if state.answered:
+            yield ReplyChunk(PART_BREAK)
+        yield ReplyChunk(answer.text)
+        state.answered = True
+    state.answers.append(answer)
 
 
 async def _execute_photo_plan(
@@ -233,45 +291,24 @@ async def _execute_photo_plan(
     specialist_ctx = replace(
         photo.context, message=_context_message(photo.user_text, photo.reading)
     )
-    answers: list[Answer] = []
-    failures: list[ReplyFailed] = []
-    answered = came_through = False
+    state = _PlanState()
     for part in plan:
-        if answered:
-            yield ReplyChunk(PART_BREAK)
-        if part.specialist in ("chitchat", "answer"):
-            async with aclosing(stream_reply_part(specialist_ctx, part, services)) as stream:
-                async for event in stream:
-                    if isinstance(event, Answer):
-                        answered = came_through = True
-                        answers.append(
-                            replace(event, text=_with_reading(event.text, photo.reading))
-                        )
-                    elif isinstance(event, ReplyFailed):
-                        _cache_reading(
-                            services,
-                            photo.user_id,
-                            photo.message.id,
-                            photo.reading,
-                            photo.user_text,
-                        )
-                        yield event
-                        return
-                    else:
-                        yield event
-            continue
-        answer, failure, made = await _fixed_photo_part(part, photo, services)
-        if failure is not None:
-            failures.append(failure)
-        answered, came_through = True, came_through or made
-        if failure is None or came_through:
-            yield ReplyChunk(answer.text)
-        answers.append(answer)
-    if failures and not came_through:
+        stream = (
+            _run_streaming_part(specialist_ctx, part, photo, services, state)
+            if part.specialist in ("chitchat", "answer")
+            else _run_fixed_part(part, photo, services, state)
+        )
+        async with aclosing(stream) as events:
+            async for event in events:
+                yield event
+        if state.aborted:
+            return
+    if state.failures:
         _cache_reading(services, photo.user_id, photo.message.id, photo.reading, photo.user_text)
-        yield failures[0]
-        return
-    saving = asyncio.ensure_future(save(photo.user_id, photo.message, answers, services))
+        if not state.came_through:
+            yield state.failures[0]
+            return
+    saving = asyncio.ensure_future(save(photo.user_id, photo.message, state.answers, services))
     yield await asyncio.shield(saving)
 
 

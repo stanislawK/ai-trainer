@@ -69,7 +69,8 @@ from ai_trainer.application.machine_resolution import MachineResolutionLimits, R
 from ai_trainer.application.reply import ReplyServices
 from ai_trainer.application.training_history import ExerciseTrainingHistory, TrainingHistory
 from ai_trainer.domain.chat import ChatMessage, ChatRole
-from ai_trainer.domain.clarification import SPORT_PURPOSE
+from ai_trainer.domain.clarification import EXERCISE_PURPOSE, SAME_SESSION_PURPOSE, SPORT_PURPOSE
+from ai_trainer.domain.exercises import ExerciseMeasure
 from ai_trainer.domain.llm_calls import LlmCall, NewLlmCall
 from ai_trainer.domain.sports.gym.machines import MachineReading
 from ai_trainer.domain.sports.gym.payload import GymPayload, first_given
@@ -126,9 +127,12 @@ class _FakeJev(DecisionModel[None]):
     max_choice_options = 255
     max_score_levels = 10
 
-    def __init__(self, *, pick_first_exercise: bool = True) -> None:
+    def __init__(
+        self, *, pick_first_exercise: bool = True, pick_saved_machine: bool = False
+    ) -> None:
         super().__init__()
         self.pick_first_exercise = pick_first_exercise
+        self.pick_saved_machine = pick_saved_machine
         self.calls: list[list[str]] = []
 
     @property
@@ -174,7 +178,11 @@ class _FakeJev(DecisionModel[None]):
             q = request.questions["machine"]
             assert isinstance(q, ChoiceQuestion)
             opts = list(q.criteria)
-            pick = "new" if "new" in opts else opts[0]
+            pick = (
+                opts[0]
+                if self.pick_saved_machine and opts
+                else ("new" if "new" in opts else opts[0])
+            )
             answers["machine"] = ChoiceAnswer(
                 choice=pick,
                 confidence=0.95,
@@ -346,6 +354,7 @@ class _Harness:
     sessions: SqlAlchemyTrainingSessionRepository
     calls: SqlAlchemyLlmCallsRepository
     machines: SqlAlchemyMachineRepository
+    exercises: SqlAlchemyExerciseRepository
     pending_photos: PendingPhotoStore
     model: _ScriptedModel
     jev: _FakeJev
@@ -361,6 +370,7 @@ async def _harness(
     scripted: _ScriptedModel | None = None,
     clock: _SteppingClock | None = None,
     pick_first_exercise: bool = True,
+    pick_saved_machine: bool = False,
     debug_log_dir: Path | None = None,
 ) -> _Harness:
     exercises_repo = SqlAlchemyExerciseRepository(factory)
@@ -421,13 +431,14 @@ async def _harness(
         extract_model=settings.extract_model,
         history_turns=settings.chat_history_turns,
     )
+    machines_repo = SqlAlchemyMachineRepository(factory)
     gym_exercises = ResolveExercises(
         exercises_repo,
         JevExercisePicker(decisions, threshold=settings.exercise_pick_threshold),
         question=conversation.exercise_question,
         limits=ResolutionLimits(near_match=0.75, candidate_floor=0.25, shortlist_size=4),
+        machines=machines_repo,
     )
-    machines_repo = SqlAlchemyMachineRepository(factory)
     machine_resolver = ResolveMachine(
         machines=machines_repo,
         machine_picker=JevMachinePicker(decisions, threshold=settings.machine_pick_threshold),
@@ -503,7 +514,7 @@ async def _harness(
     )
     sign_in_as(app, user)
     script = scripted or _ScriptedModel()
-    jev = _FakeJev(pick_first_exercise=pick_first_exercise)
+    jev = _FakeJev(pick_first_exercise=pick_first_exercise, pick_saved_machine=pick_saved_machine)
     app.add_middleware(
         _ModelOverride,
         gateways=(gateway, decisions),
@@ -521,6 +532,7 @@ async def _harness(
         sessions=sessions,
         calls=raw_calls,
         machines=machines_repo,
+        exercises=exercises_repo,
         pending_photos=pending_photos,
         model=script,
         jev=jev,
@@ -691,7 +703,12 @@ async def test_photo_turn_alone_then_sets_fills_single_entry(
     original_name = initial_payload.activities[0].name_as_typed
 
     h.clock.current = FROZEN_NOW + timedelta(minutes=5)
-    await _send_text_and_reply(h, "3x10 60")
+    _, sse = await _send_text_and_reply(h, "3x10 60")
+
+    assert f"hx-target=\"[data-draft-id='{initial.id}']\"" in sse
+    assert 'hx-swap="outerHTML"' in sse
+    assert "60" in sse
+    assert "10" in sse
 
     drafts = await h.drafts.list_shown(h.user.id, h.conversation_id)
     assert len(drafts) == 1
@@ -865,3 +882,231 @@ async def test_photo_turn_missing_pending_photo_fails_without_routing_text(
     assert script.machine_read_calls == 0
     assert h.jev.calls == []
     assert await h.calls.list_for_user(h.user.id) == []
+
+
+async def test_photo_turn_same_session_then_exercise_preserves_saved_machine_candidates(
+    db_session_factory: SessionFactory,
+) -> None:
+    """When same_session is asked first on a saved machine, answering same_session runs
+    ResolveExercises.next_question over that machine's logged exercises (ADR-0037 step 1)."""
+    h = await _harness(
+        db_session_factory,
+        "photo-same-session-step1",
+        pick_first_exercise=False,
+        pick_saved_machine=True,
+    )
+    ex_a = await h.exercises.create_custom(
+        h.user.id,
+        sport_id="gym",
+        name="Seated Press Variant A",
+        default_measure=ExerciseMeasure.LOAD_REPS,
+    )
+    ex_b = await h.exercises.create_custom(
+        h.user.id,
+        sport_id="gym",
+        name="Seated Press Variant B",
+        default_measure=ExerciseMeasure.LOAD_REPS,
+    )
+    t1 = FROZEN_NOW - timedelta(hours=3)
+    m1 = await h.chat.add(h.user.id, h.conversation_id, ChatRole.USER, "set a", t1)
+    d1 = await h.drafts.add(
+        h.user.id,
+        h.conversation_id,
+        m1.id,
+        "gym",
+        SessionDraft(
+            occurred_on=t1.date(),
+            date_source="assumed_today",
+            timezone="Europe/Warsaw",
+            payload={
+                "sport": "gym",
+                "activities": [
+                    {
+                        "exercise_id": str(ex_a.id),
+                        "name_as_typed": ex_a.name,
+                        "measure": "load_reps",
+                        "sets": [
+                            {
+                                "reps": 10,
+                                "load": {"original": "50", "value": 50, "unit": "kg", "kg": 50},
+                            }
+                        ],
+                        "machine_new": {
+                            "label": "Technogym Selection 900 leg press",
+                            "kind": "leg press",
+                            "brand": "Technogym",
+                            "model": "Selection 900",
+                        },
+                    }
+                ],
+            },
+        ),
+        payload_version=9,
+        created_at=t1,
+    )
+    await h.drafts.confirm(h.user.id, d1.id, confirmed_at=t1)
+    [saved_machine] = await h.machines.shortlist(
+        h.user.id, "Technogym Selection 900 leg press", threshold=0.1, limit=5
+    )
+
+    t2 = FROZEN_NOW - timedelta(hours=2)
+    m2 = await h.chat.add(h.user.id, h.conversation_id, ChatRole.USER, "set b", t2)
+    d2 = await h.drafts.add(
+        h.user.id,
+        h.conversation_id,
+        m2.id,
+        "gym",
+        SessionDraft(
+            occurred_on=t2.date(),
+            date_source="assumed_today",
+            timezone="Europe/Warsaw",
+            payload={
+                "sport": "gym",
+                "activities": [
+                    {
+                        "exercise_id": str(ex_b.id),
+                        "name_as_typed": ex_b.name,
+                        "measure": "load_reps",
+                        "sets": [
+                            {
+                                "reps": 12,
+                                "load": {"original": "40", "value": 40, "unit": "kg", "kg": 40},
+                            }
+                        ],
+                        "machine_id": str(saved_machine.id),
+                    }
+                ],
+            },
+        ),
+        payload_version=9,
+        created_at=t2,
+    )
+    await h.drafts.confirm(h.user.id, d2.id, confirmed_at=t2)
+
+    h.clock.current = FROZEN_NOW
+    await _upload_and_reply(h, None)
+
+    open_same_session = [
+        q
+        for q in await h.clarifications.list_shown(h.user.id, h.conversation_id)
+        if q.status == "open"
+    ]
+    assert len(open_same_session) == 1
+    assert open_same_session[0].purpose == SAME_SESSION_PURPOSE
+
+    ans = h.client.post(
+        f"/clarifications/{open_same_session[0].id}/answer",
+        data={"option_ids": "new"},
+        headers=_HTMX,
+    )
+    assert ans.status_code == 200
+
+    open_exercise = [
+        q
+        for q in await h.clarifications.list_shown(h.user.id, h.conversation_id)
+        if q.status == "open"
+    ]
+    assert len(open_exercise) == 1
+    assert open_exercise[0].purpose == EXERCISE_PURPOSE
+    opt_ids = {opt.id for opt in open_exercise[0].clarification.options}
+    assert {str(ex_a.id), str(ex_b.id)} <= opt_ids
+
+
+async def test_photo_turn_partial_failure_and_retry_draft_route(
+    db_session_factory: SessionFactory,
+) -> None:
+    """Partial photo failure (chitchat ok, extract fails) caches reading for retry-draft."""
+    script = _ScriptedModel(
+        router_intents={
+            "hi there, 3x10 60": [
+                {"kind": "chitchat", "confidence": 0.95, "span": "hi there"},
+                {"kind": "log_session", "sport": "gym", "confidence": 0.95, "span": "3x10 60"},
+            ]
+        },
+        extractions=[
+            RuntimeError("extract down"),
+            _gym_extraction(name="leg press", sets=3, reps=10, load_kg=60),
+        ],
+    )
+    h = await _harness(db_session_factory, "photo-partial-retry", scripted=script)
+
+    user_msg, sse = await _upload_and_reply(h, "hi there, 3x10 60")
+
+    replies = await h.chat.list_replies(h.user.id, user_msg)
+    assert len(replies) == 2
+    failed_part = replies[1]
+    assert failed_part.template_id == "draft_failed"
+    assert f'hx-post="/messages/{failed_part.id}/retry-draft"' in sse
+    assert script.machine_read_calls == 1
+
+    retried = h.client.post(f"/messages/{failed_part.id}/retry-draft", headers=_HTMX)
+    assert retried.status_code == 200
+    assert script.machine_read_calls == 1
+    assert "Technogym Selection 900 leg press" in retried.text
+    assert "60" in retried.text
+    drafts = await h.drafts.list_shown(h.user.id, h.conversation_id)
+    assert len(drafts) == 1
+
+    # Retrying a partial photo failure resolving to MachineChoice uses RetriedChoice cleanly.
+    h2 = await _harness(
+        db_session_factory,
+        "photo-partial-choice",
+        pick_saved_machine=False,
+        scripted=_ScriptedModel(
+            router_intents={
+                "hi there, 3x10 60": [
+                    {"kind": "chitchat", "confidence": 0.95, "span": "hi there"},
+                    {"kind": "log_session", "sport": "gym", "confidence": 0.95, "span": "3x10 60"},
+                ]
+            },
+            machine_readings=[
+                MachineReading(
+                    is_machine=True,
+                    kind="leg press",
+                    description="Unbranded seated leg press",
+                    likely_exercises=["Leg press"],
+                )
+            ],
+            extractions=[
+                RuntimeError("extract down"),
+                _gym_extraction(name="leg press", sets=3, reps=10, load_kg=60),
+            ],
+        ),
+    )
+    seed_msg = await h2.chat.add(h2.user.id, h2.conversation_id, ChatRole.USER, "seed", FROZEN_NOW)
+    seed_draft = await h2.drafts.add(
+        h2.user.id,
+        h2.conversation_id,
+        seed_msg.id,
+        "gym",
+        SessionDraft(
+            occurred_on=FROZEN_NOW.date(),
+            date_source="assumed_today",
+            timezone="Europe/Warsaw",
+            payload={
+                "sport": "gym",
+                "activities": [
+                    {
+                        "name_as_typed": "leg press",
+                        "measure": "load_reps",
+                        "sets": [
+                            {
+                                "reps": 10,
+                                "load": {"original": "50", "value": 50, "unit": "kg", "kg": 50},
+                            }
+                        ],
+                        "machine_new": {"label": "Leg press", "kind": "leg press"},
+                    }
+                ],
+            },
+        ),
+        payload_version=9,
+        created_at=FROZEN_NOW,
+    )
+    await h2.drafts.confirm(h2.user.id, seed_draft.id, confirmed_at=FROZEN_NOW)
+    h2.clock.current = FROZEN_NOW + timedelta(seconds=10)
+    u2, _ = await _upload_and_reply(h2, "hi there, 3x10 60")
+    failed2 = (await h2.chat.list_replies(h2.user.id, u2))[1]
+    choice_res = h2.client.post(f"/messages/{failed2.id}/retry-draft", headers=_HTMX)
+    assert choice_res.status_code == 200
+    assert "Machine photo: leg press" in choice_res.text

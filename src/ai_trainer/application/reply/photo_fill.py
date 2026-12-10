@@ -11,7 +11,13 @@ from ai_trainer.application.reply.shared import ReplyServices
 from ai_trainer.domain.chat import ChatMessage
 from ai_trainer.domain.sports.gym.names import GYM_SPORT_ID
 from ai_trainer.domain.sports.gym.payload import Exercise, GymPayload, first_given
-from ai_trainer.domain.training import SessionDraft, StoredDraft, joins_day
+from ai_trainer.domain.training import (
+    DraftConfirmedError,
+    DraftDiscardedError,
+    SessionDraft,
+    StoredDraft,
+    joins_day,
+)
 
 _WORD_RE = re.compile(r"[^\W\d_]+")
 _OMITTED_EXERCISE_NAMES = frozenset(
@@ -236,6 +242,9 @@ async def try_fill_photo_draft(
             "payload": updated_payload.model_dump(mode="json"),
         }
     )
-    return await services.drafts.update(
-        user_id, candidate.id, updated_draft, payload_version=payload_version
-    )
+    try:
+        return await services.drafts.update(
+            user_id, candidate.id, updated_draft, payload_version=payload_version
+        )
+    except DraftConfirmedError, DraftDiscardedError:
+        return None

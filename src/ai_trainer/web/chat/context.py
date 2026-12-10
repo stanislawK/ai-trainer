@@ -288,6 +288,15 @@ class ChatContext:
             howtos=await self.exercise_howtos(done.clarifications),
         )
 
+    async def updated_cards(self, user: User, message_id: UUID, done: ReplyDone) -> list[DraftCard]:
+        """Cards for earlier drafts updated in place by a follow-up turn (`message_id` differs),
+        swapped into their existing card slots on SSE completion (B47, #686)."""
+        return [
+            await self.shown_card(user, draft)
+            for draft in done.drafts
+            if draft.message_id != message_id
+        ]
+
     async def shown_card(self, user: User, draft: StoredDraft) -> DraftCard:
         """A pending draft whose payload no longer reads has no card, so it is not found. A
         pending one asks its open same-session question (#166), and its chip offers no sport

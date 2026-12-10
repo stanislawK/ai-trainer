@@ -1,8 +1,9 @@
 """Unit tests for machine photo chat turn helpers (PRD-0014 B47, ADR-0037, #686)."""
 
-from collections.abc import Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, timedelta
+from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
@@ -16,6 +17,7 @@ from ai_trainer.application.chat import (
     is_photo_message,
     send_photo_message,
 )
+from ai_trainer.application.exercise_resolution import ResolutionLimits, ResolveExercises
 from ai_trainer.application.machine_photos import (
     AcceptedPhoto,
     CachedMachineReading,
@@ -26,19 +28,28 @@ from ai_trainer.application.machine_resolution import (
     MachineDrafted,
     MachineResolution,
 )
-from ai_trainer.application.ports.conversation import ReplyContext
+from ai_trainer.application.ports.conversation import FixedReply, ReplyContext, TemplateRef
 from ai_trainer.application.ports.llm_gateway import ImageInput
 from ai_trainer.application.reply import (
     PART_BREAK,
     ReplyChunk,
     ReplyDone,
     ReplyFailed,
+    RetriedChoice,
+    RetriedDraft,
+    RetryFailed,
+    retry_draft,
     start_reply,
 )
-from ai_trainer.application.reply.extract import fill_empty_photo_draft
+from ai_trainer.application.reply.extract import fill_empty_photo_draft, save
 from ai_trainer.application.reply.photo_fill import try_fill_photo_draft
-from ai_trainer.application.reply.photo_turn import format_machine_reading, run_photo_turn
+from ai_trainer.application.reply.photo_turn import (
+    _merge_exercise_modifiers,
+    format_machine_reading,
+    run_photo_turn,
+)
 from ai_trainer.application.reply.route import route_photo_message
+from ai_trainer.application.reply.shared import Answer
 from ai_trainer.domain.chat import ChatRole
 from ai_trainer.domain.clarification import (
     MACHINE_CANDIDATE_COPY_KEY,
@@ -50,13 +61,25 @@ from ai_trainer.domain.clarification import (
     Clarification,
 )
 from ai_trainer.domain.conversation import LOG_KIND, Intent
+from ai_trainer.domain.exercises import (
+    ExerciseCandidate,
+    ExerciseLabel,
+    ExerciseMeasure,
+    ExercisePick,
+)
 from ai_trainer.domain.llm_calls import LlmCallOutcome
 from ai_trainer.domain.sports.gym.extraction import (
     ExtractedExercise,
     ExtractedLoad,
     GymExtraction,
 )
-from ai_trainer.domain.sports.gym.machines import MachineReadFailed, MachineReading
+from ai_trainer.domain.sports.gym.machines import (
+    MachineCandidate,
+    MachineExercise,
+    MachineReadFailed,
+    MachineReading,
+    equipment_for_machine,
+)
 from ai_trainer.domain.sports.gym.names import GYM_SPORT_ID
 from ai_trainer.domain.sports.gym.payload import (
     Exercise,
@@ -65,7 +88,7 @@ from ai_trainer.domain.sports.gym.payload import (
     Load,
     MachineNew,
 )
-from ai_trainer.domain.training import SessionDraft, SessionSpan
+from ai_trainer.domain.training import DraftStatus, SessionDraft, SessionSpan, StoredDraft
 from tests.chat_support import (
     FROZEN_NOW,
     InMemoryChatRepository,
@@ -942,3 +965,530 @@ async def test_run_photo_turn_keeps_partial_chitchat_when_extract_fails() -> Non
     assert len(done.messages) == 2
     assert done.messages[1].template_id == "draft_failed"
     assert "Machine photo: leg press" in done.messages[1].text
+
+
+async def test_resolve_exercises_next_question_uses_machine_step1_and_kind_fallback() -> None:
+    user_id = uuid4()
+    machine_id = uuid4()
+    ex_logged = uuid4()
+    ex_catalogue = uuid4()
+
+    class _FakeNames:
+        def __init__(self) -> None:
+            self.shortlist_calls: list[Collection[str] | None] = []
+
+        async def match_user_aliases(
+            self, user_id: UUID, *, sport_id: str, names: Sequence[str], near: float
+        ) -> Mapping[str, UUID]:
+            del user_id, sport_id, names, near
+            return {}
+
+        async def shortlist(
+            self,
+            user_id: UUID,
+            *,
+            sport_id: str,
+            name: str,
+            measure: str,
+            floor: float,
+            limit: int,
+            equipment: Collection[str] | None = None,
+        ) -> Sequence[ExerciseCandidate]:
+            del user_id, sport_id, name, measure, floor, limit
+            self.shortlist_calls.append(equipment)
+            return [ExerciseCandidate(id=ex_catalogue, name="Leg Press (catalogue)")]
+
+        async def labels(
+            self, user_id: UUID, *, named: Mapping[str, UUID], near: float
+        ) -> Mapping[str, ExerciseLabel]:
+            del user_id, named, near
+            return {}
+
+    class _FakePicker:
+        decision_id = "exercise_pick"
+        decision_version = 1
+
+        async def pick(
+            self, user_id: UUID, name: str, candidates: Sequence[ExerciseCandidate]
+        ) -> ExercisePick:
+            del user_id, name, candidates
+            return ExercisePick()
+
+    class _FakeMachines:
+        def __init__(
+            self,
+            *,
+            logged: Sequence[MachineExercise],
+            machine: MachineCandidate | None,
+        ) -> None:
+            self._logged = logged
+            self._machine = machine
+
+        async def shortlist(
+            self, user_id: UUID, query: str, *, threshold: float, limit: int
+        ) -> Sequence[MachineCandidate]:
+            del user_id, query, threshold, limit
+            return ()
+
+        async def get(self, user_id: UUID, machine_id: UUID) -> MachineCandidate | None:
+            del user_id, machine_id
+            return self._machine
+
+        async def label_set(self, user_id: UUID) -> frozenset[str]:
+            del user_id
+            return frozenset()
+
+        async def exercises_on_machine(
+            self, user_id: UUID, machine_id: UUID
+        ) -> Sequence[MachineExercise]:
+            del user_id, machine_id
+            return self._logged
+
+    payload = GymPayload(
+        activities=[
+            Exercise(
+                name_as_typed="Leg Press",
+                measure="load_reps",
+                sets=[GymSet()],
+                machine_id=machine_id,
+            )
+        ]
+    ).model_dump(mode="json")
+    fixed = FixedReply(text="Which exercise?", template=TemplateRef(id="ex_q", version=1))
+
+    names_with_logged = _FakeNames()
+    resolver_logged = ResolveExercises(
+        names_with_logged,
+        _FakePicker(),
+        question=lambda: fixed,
+        limits=ResolutionLimits(near_match=0.75, candidate_floor=0.25, shortlist_size=4),
+        machines=_FakeMachines(
+            logged=[
+                MachineExercise(
+                    id=ex_logged,
+                    name="My Machine Press",
+                    default_measure=ExerciseMeasure.LOAD_REPS,
+                )
+            ],
+            machine=None,
+        ),
+    )
+    q_logged = await resolver_logged.next_question(user_id, payload)
+    assert q_logged is not None
+    assert q_logged.options[0].id == str(ex_logged)
+    assert names_with_logged.shortlist_calls == []
+
+    names_fallback = _FakeNames()
+    resolver_kind = ResolveExercises(
+        names_fallback,
+        _FakePicker(),
+        question=lambda: fixed,
+        limits=ResolutionLimits(near_match=0.75, candidate_floor=0.25, shortlist_size=4),
+        machines=_FakeMachines(
+            logged=(),
+            machine=MachineCandidate(
+                id=machine_id,
+                label="Technogym",
+                kind="leg press",
+                brand="Technogym",
+                model=None,
+            ),
+        ),
+    )
+    q_kind = await resolver_kind.next_question(user_id, payload)
+    assert q_kind is not None
+    assert q_kind.options[0].id == str(ex_catalogue)
+    assert names_fallback.shortlist_calls == [equipment_for_machine("leg press")]
+
+    names_missing_machine = _FakeNames()
+    resolver_missing = ResolveExercises(
+        names_missing_machine,
+        _FakePicker(),
+        question=lambda: fixed,
+        limits=ResolutionLimits(near_match=0.75, candidate_floor=0.25, shortlist_size=4),
+        machines=_FakeMachines(logged=(), machine=None),
+    )
+    await resolver_missing.next_question(user_id, payload)
+    assert names_missing_machine.shortlist_calls == [None]
+
+
+def test_merge_exercise_modifiers_preserves_rir_implements_per_side_without_sets() -> None:
+    resolved = GymPayload(
+        activities=[
+            Exercise(
+                exercise_id=uuid4(),
+                name_as_typed="Leg Press",
+                measure="load_reps",
+                sets=[GymSet(), GymSet(), GymSet()],
+                machine_new=MachineNew(label="Leg press", kind="leg press"),
+            )
+        ]
+    )
+    extracted = Exercise(
+        name_as_typed="exercise",
+        measure="load_reps",
+        sets=[GymSet(), GymSet(), GymSet()],
+        rir=2,
+        implements=2,
+        per_side=True,
+    )
+
+    merged = _merge_exercise_modifiers(resolved, extracted)
+
+    assert merged.activities[0].rir == 2
+    assert merged.activities[0].implements == 2
+    assert merged.activities[0].per_side is True
+    assert _merge_exercise_modifiers(resolved, None) == resolved
+
+
+async def test_failing_fixed_part_before_answer_omits_leading_part_break_and_retries() -> None:
+    chat = InMemoryChatRepository()
+    drafts = InMemoryDraftRepository()
+    clarifications = InMemoryClarificationRepository()
+    drafts.questions = clarifications
+    store = PendingPhotoStore(clock=_SteppingClock())
+    user_id = uuid4()
+    conv = await chat.conversations.create(user_id, "Gym", FROZEN_NOW)
+    reading = MachineReading(is_machine=True, kind="leg press", likely_exercises=["Leg Press"])
+    msg = await send_photo_message(
+        user_id,
+        conv.id,
+        "3x10 60. How do I use this?",
+        clock=_SteppingClock(),
+        chat=chat,
+        conversations=chat.conversations,
+    )
+    draft_payload = GymExtraction(
+        occurred_on=FROZEN_NOW.date(),
+        date_source="assumed_today",
+        activities=[
+            ExtractedExercise(
+                name="Leg press",
+                sets=3,
+                reps=10,
+                load=ExtractedLoad(original="60", value=60),
+            )
+        ],
+    )
+    resolver = _FakeMachineResolver(
+        resolution=MachineDrafted(
+            payload=GymPayload(
+                activities=[
+                    Exercise(
+                        exercise_id=uuid4(),
+                        name_as_typed="Leg Press",
+                        measure="load_reps",
+                        sets=[
+                            GymSet(reps=10, load=Load(original="60", value=60, unit="kg", kg=60))
+                        ],
+                        machine_new=MachineNew(label="Leg press", kind="leg press"),
+                    )
+                ]
+            )
+        )
+    )
+    services = reply_services(
+        chat,
+        drafts=drafts,
+        clarifications=clarifications,
+        pending_photos=store,
+        machine_reader=_FakeMachineReader(result=reading),
+        machine_resolver=resolver,
+        conversation=ScriptedConversation(
+            intents=[
+                [
+                    Intent(kind="log_session", sport=GYM_SPORT_ID),
+                    Intent(kind="ask_training_question"),
+                ]
+            ],
+            answer_chunks=["Adjust the seat pin."],
+            extract_outcomes=[LlmCallOutcome.ERROR, LlmCallOutcome.ERROR, LlmCallOutcome.SUCCESS],
+            sport_extractions={GYM_SPORT_ID: draft_payload},
+        ),
+    )
+    pending = AcceptedPhoto(
+        image=ImageInput(data=b"x", media_type="image/jpeg"),
+        text="3x10 60. How do I use this?",
+    )
+    events = [
+        e async for e in run_photo_turn(user_id, msg, "Europe/Warsaw", services, pending=pending)
+    ]
+
+    chunks = [e.text for e in events if isinstance(e, ReplyChunk)]
+    assert chunks == ["Adjust the seat pin."]
+    assert ReplyChunk(PART_BREAK) not in events
+    done = events[-1]
+    assert isinstance(done, ReplyDone)
+    failed_part = done.messages[0]
+    assert failed_part.template_id == "draft_failed"
+
+    # First retry fails -> re-caches reading so second retry succeeds.
+    first_retry = await retry_draft(
+        user_id, failed_part.id, timezone="Europe/Warsaw", services=services
+    )
+    assert isinstance(first_retry, RetryFailed)
+    second_retry = await retry_draft(
+        user_id, failed_part.id, timezone="Europe/Warsaw", services=services
+    )
+    assert isinstance(second_retry, RetriedDraft)
+    assert "Machine photo: leg press" in second_retry.part.text
+    assert second_retry.draft.message_id == msg.id
+
+
+async def test_retry_draft_photo_missing_reading_and_machine_choice() -> None:
+    chat = InMemoryChatRepository()
+    clarifications = InMemoryClarificationRepository()
+    store = PendingPhotoStore(clock=_SteppingClock())
+    user_id = uuid4()
+    conv = await chat.conversations.create(user_id, "Gym", FROZEN_NOW)
+    reading = MachineReading(is_machine=True, kind="leg press", likely_exercises=["Leg Press"])
+    msg = await send_photo_message(
+        user_id,
+        conv.id,
+        "3x10 60",
+        clock=_SteppingClock(),
+        chat=chat,
+        conversations=chat.conversations,
+    )
+    done = await save(
+        user_id,
+        msg,
+        [Answer("Draft failed.", TemplateRef(id="draft_failed", version=1), (GYM_SPORT_ID,))],
+        reply_services(chat),
+    )
+    part = done.messages[0]
+
+    # Missing/expired cached reading returns RetryFailed without touching plain extract.
+    no_reading_conv = ScriptedConversation()
+    missing = await retry_draft(
+        user_id,
+        part.id,
+        timezone="Europe/Warsaw",
+        services=reply_services(chat, pending_photos=store, conversation=no_reading_conv),
+    )
+    assert isinstance(missing, RetryFailed)
+    assert missing.outcome is LlmCallOutcome.ERROR
+    assert no_reading_conv.extracted == []
+
+    # Cached reading resolving to MachineChoice returns RetriedChoice cleanly.
+    store.put_reading(user_id, msg.id, reading, "3x10 60")
+    choice_resolver = _FakeMachineResolver(
+        resolution=MachineChoice(
+            purpose=MACHINE_PURPOSE,
+            clarification=Clarification(
+                question="Which machine?",
+                options=(ChoiceOption(id="opt1", copy_key=MACHINE_CANDIDATE_COPY_KEY),),
+                pending=LOG_KIND,
+                sport=GYM_SPORT_ID,
+            ),
+        )
+    )
+    choice_services = reply_services(
+        chat,
+        clarifications=clarifications,
+        pending_photos=store,
+        machine_resolver=choice_resolver,
+        conversation=ScriptedConversation(
+            sport_extractions={
+                GYM_SPORT_ID: GymExtraction(
+                    occurred_on=FROZEN_NOW.date(),
+                    date_source="assumed_today",
+                    activities=[
+                        ExtractedExercise(
+                            name="Leg press",
+                            sets=3,
+                            reps=10,
+                            load=ExtractedLoad(original="60", value=60),
+                        )
+                    ],
+                )
+            }
+        ),
+    )
+    retried_choice = await retry_draft(
+        user_id, part.id, timezone="Europe/Warsaw", services=choice_services
+    )
+    assert isinstance(retried_choice, RetriedChoice)
+    assert retried_choice.clarification.purpose == MACHINE_PURPOSE
+
+
+async def test_try_fill_photo_draft_ignores_concurrent_confirm_or_discard() -> None:
+    class _RacingDraftRepository(InMemoryDraftRepository):
+        def __init__(self) -> None:
+            super().__init__()
+            self.race_status: DraftStatus = "confirmed"
+
+        async def update(
+            self, user_id: UUID, draft_id: UUID, draft: SessionDraft, *, payload_version: int
+        ) -> StoredDraft:
+            self.rows = [
+                (
+                    owner,
+                    row.model_copy(update={"status": self.race_status})
+                    if row.id == draft_id
+                    else row,
+                )
+                for owner, row in self.rows
+            ]
+            return await super().update(user_id, draft_id, draft, payload_version=payload_version)
+
+    chat = InMemoryChatRepository()
+    drafts = _RacingDraftRepository()
+    user_id = uuid4()
+    conv = await chat.conversations.create(user_id, "Leg day", FROZEN_NOW)
+    photo_msg = await chat.add(user_id, conv.id, ChatRole.USER, PHOTO_MESSAGE_LABEL, FROZEN_NOW)
+    empty_payload = GymPayload(
+        activities=[
+            Exercise(
+                exercise_id=uuid4(),
+                name_as_typed="Leg Press",
+                measure="load_reps",
+                sets=[GymSet()],
+                machine_new=MachineNew(label="Leg press", kind="leg press"),
+            )
+        ]
+    ).model_dump(mode="json")
+    stored = await drafts.add(
+        user_id,
+        conv.id,
+        photo_msg.id,
+        GYM_SPORT_ID,
+        SessionDraft(
+            occurred_on=FROZEN_NOW.date(),
+            date_source="assumed_today",
+            timezone="Europe/Warsaw",
+            payload=empty_payload,
+        ),
+        payload_version=9,
+        created_at=FROZEN_NOW,
+    )
+    follow_payload = GymPayload(
+        activities=[
+            Exercise(
+                name_as_typed="exercise",
+                measure="load_reps",
+                sets=[GymSet(reps=10, load=Load(original="60", value=60, unit="kg", kg=60))],
+            )
+        ]
+    ).model_dump(mode="json")
+    follow_draft = SessionDraft(
+        occurred_on=FROZEN_NOW.date(),
+        date_source="assumed_today",
+        timezone="Europe/Warsaw",
+        payload=follow_payload,
+    )
+    services = reply_services(chat, drafts=drafts)
+    follow_msg = await chat.add(
+        user_id, conv.id, ChatRole.USER, "3x10 60", FROZEN_NOW + timedelta(minutes=2)
+    )
+
+    drafts.race_status = "confirmed"
+    assert (
+        await try_fill_photo_draft(
+            user_id, follow_msg, follow_draft, payload_version=9, services=services
+        )
+        is None
+    )
+
+    drafts.rows = [
+        (owner, row.model_copy(update={"status": "pending"}) if row.id == stored.id else row)
+        for owner, row in drafts.rows
+    ]
+    drafts.race_status = "discarded"
+    assert (
+        await try_fill_photo_draft(
+            user_id, follow_msg, follow_draft, payload_version=9, services=services
+        )
+        is None
+    )
+
+
+async def test_fixed_not_yet_before_chitchat_emits_part_break_and_retry_db_rollback() -> None:
+    chat = InMemoryChatRepository()
+    store = PendingPhotoStore(clock=_SteppingClock())
+    user_id = uuid4()
+    conv = await chat.conversations.create(user_id, "Gym", FROZEN_NOW)
+    reading = MachineReading(is_machine=True, kind="leg press", likely_exercises=["Leg Press"])
+    msg = await send_photo_message(
+        user_id,
+        conv.id,
+        "give me a plan, also hi!",
+        clock=_SteppingClock(),
+        chat=chat,
+        conversations=chat.conversations,
+    )
+    plan_then_chat = reply_services(
+        chat,
+        pending_photos=store,
+        machine_reader=_FakeMachineReader(result=reading),
+        conversation=ScriptedConversation(
+            intents=[[Intent(kind="request_plan"), Intent(kind="chitchat")]],
+        ),
+    )
+    pending = AcceptedPhoto(
+        image=ImageInput(data=b"x", media_type="image/jpeg"), text="give me a plan, also hi!"
+    )
+    events = [
+        e
+        async for e in run_photo_turn(
+            user_id, msg, "Europe/Warsaw", plan_then_chat, pending=pending
+        )
+    ]
+    assert ReplyChunk(PART_BREAK) in events
+
+    # DB failure during retry_draft restores draft_failed and puts cached reading back.
+    class _FailingDrafts(InMemoryDraftRepository):
+        async def add(self, *args: Any, **kwargs: Any) -> StoredDraft:
+            raise RuntimeError("db write failed")
+
+    store.put_reading(user_id, msg.id, reading, "3x10 60")
+    failed_part = (
+        await save(
+            user_id,
+            msg,
+            [Answer("Draft failed.", TemplateRef(id="draft_failed", version=1), (GYM_SPORT_ID,))],
+            reply_services(chat),
+        )
+    ).messages[0]
+    resolver = _FakeMachineResolver(
+        resolution=MachineDrafted(
+            payload=GymPayload(
+                activities=[
+                    Exercise(
+                        exercise_id=uuid4(),
+                        name_as_typed="Leg Press",
+                        measure="load_reps",
+                        sets=[GymSet()],
+                        machine_new=MachineNew(label="Leg press", kind="leg press"),
+                    )
+                ]
+            )
+        )
+    )
+    rollback_services = reply_services(
+        chat,
+        drafts=_FailingDrafts(),
+        pending_photos=store,
+        machine_resolver=resolver,
+        conversation=ScriptedConversation(
+            sport_extractions={
+                GYM_SPORT_ID: GymExtraction(
+                    occurred_on=FROZEN_NOW.date(),
+                    date_source="assumed_today",
+                    activities=[
+                        ExtractedExercise(
+                            name="Leg press",
+                            sets=3,
+                            reps=10,
+                            load=ExtractedLoad(original="60", value=60),
+                        )
+                    ],
+                )
+            }
+        ),
+    )
+    with pytest.raises(RuntimeError, match="db write failed"):
+        await retry_draft(
+            user_id, failed_part.id, timezone="Europe/Warsaw", services=rollback_services
+        )
+    assert store.pop_reading(user_id, msg.id) is not None

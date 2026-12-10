@@ -290,6 +290,7 @@ def build_gym_exercises(
                 settings.exercise_shortlist_size, settings.max_clarification_options - 1
             ),
         ),
+        machines=SqlAlchemyMachineRepository(session_factory),
     )
 
 
