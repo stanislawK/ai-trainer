@@ -2,10 +2,13 @@
 amendment). Nutrition is a non-goal (PRD 0013, B46), and a prompt rule alone let a mixed
 sentence through (#670).
 
-Each sentence is split into clauses at `,` `;` ` and ` ` with ` ` while `. A clause that names
+A sentence ends at `.` `!` or `?` and at a line break, so a list item is its own sentence. Each
+sentence is split into clauses at `,` `;` ` and ` ` with ` ` while `. A clause that names
 nutrition is dropped, and what remains of a trimmed sentence is kept only if it has at least
-`MIN_TRIMMED_WORDS` words. A sentence that names no nutrition is kept exactly as it was. The terms
-are tightened from feedback, never per failed case."""
+`MIN_TRIMMED_WORDS` words. A sentence that names no nutrition is kept exactly as it was. A bare
+"deficit" is an exercise name (the deficit deadlift), so only an energy deficit counts; a calorie
+or kcal deficit is caught by its first word. The terms are tightened from feedback, never per
+failed case."""
 
 import re
 
@@ -13,16 +16,18 @@ MIN_TRIMMED_WORDS = 4
 
 _NUTRITION = re.compile(
     r"\b(?:"
-    r"calori\w*|caloric|kcal|proteins?|deficits?|surplus(?:es)?"
+    r"calori\w*|caloric|kcal|proteins?|energy\s+deficits?|surplus(?:es)?"
     r"|macros?|macronutrients?|carbs?|carbohydrates?|meals?|diet\w*"
     r"|eat|eats|eating|ate"
-    r"|kalori\w*|białk\w*|deficyt\w*|posiłk\w*"
+    r"|kalori\w*|białk\w*|deficyt\w*\s+energetyczn\w*|posiłk\w*"
     r")\b"
-    r"|\bg(?:rams?)?\s*(?:/|per)\s*kg\b",
+    # Grams per kilogram, also written after a digit with no space: 1.6g/kg.
+    r"|(?<![^\W\d_])g(?:rams?)?\s*(?:/|per)\s*kg\b",
     re.IGNORECASE,
 )
-# A sentence ends at `.` `!` or `?` followed by whitespace; the whitespace is kept as a token.
-_SENTENCES = re.compile(r"(?<=[.!?])(\s+)")
+# A sentence ends at `.` `!` or `?` followed by whitespace, or at a line break; the separator is
+# kept as a token.
+_SENTENCES = re.compile(r"((?<=[.!?])\s+|\s*\n\s*)")
 # One separator token: a comma or semicolon with an optional joining word, or a joining word alone.
 _CLAUSES = re.compile(r"(\s*[,;]\s*(?:(?:and|with|while)\s+)?|\s+(?:and|with|while)\s+)")
 

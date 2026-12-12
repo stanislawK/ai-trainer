@@ -72,6 +72,34 @@ def test_a_sentence_that_is_only_nutrition_is_dropped(sentence: str) -> None:
     assert strip_nutrition(f"Squat twice a week. {sentence}") == "Squat twice a week."
 
 
+@pytest.mark.parametrize(
+    "sentence",
+    ["Aim for 1.6g/kg of body weight daily.", "Take 2 grams per kg every single day."],
+    ids=["no-space-g-per-kg", "grams-per-kg"],
+)
+def test_grams_per_kg_written_without_a_space_is_dropped(sentence: str) -> None:
+    assert strip_nutrition(f"Squat twice a week. {sentence}") == "Squat twice a week."
+
+
+def test_a_line_without_end_punctuation_is_trimmed_on_its_own() -> None:
+    passage = "- Squat 3x5 on Monday\n- Eat more protein\n- Sleep eight hours a night"
+
+    assert strip_nutrition(passage) == "- Squat 3x5 on Monday\n- Sleep eight hours a night"
+
+
+@pytest.mark.parametrize(
+    "passage",
+    [
+        "Stand on a 5 cm plate, and perform the deficit deadlift with a flat back.",
+        "Do deficit push-ups with your hands on two plates.",
+        "Martwy ciąg z deficytu wykonuj stojąc na krążku.",
+    ],
+    ids=["deficit-deadlift", "deficit-push-up", "polish-deficit-deadlift"],
+)
+def test_deficit_as_an_exercise_name_is_kept(passage: str) -> None:
+    assert strip_nutrition(passage) == passage
+
+
 def test_untouched_sentences_keep_their_spacing_and_line_breaks() -> None:
     passage = "Bench on Monday.\n\nSquat heavy on Friday, and eat a big meal after."
 
