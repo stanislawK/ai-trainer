@@ -46,6 +46,6 @@ Set `disable-model-invocation: true` in the frontmatter when the skill writes to
 
 ## Related
 
-- **Rules** (path-based coding standards): [../rules/README.md](../rules/README.md)
+- **Rules** (path-based coding standards): [../RULES.md](../RULES.md)
 - **Main instructions**: [../../CLAUDE.md](../../CLAUDE.md)
 - **Ticket templates**: [../../docs/templates/README.md](../../docs/templates/README.md)

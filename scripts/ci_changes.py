@@ -37,6 +37,7 @@ _OPS = (
     # The agent instructions, read by tests/ops/test_agent_harness.py.
     "CLAUDE.md",
     "AGENTS.md",
+    ".claude/RULES.md",
     ".claude/rules/**",
     ".claude/skills/**",
     ".claude/agents/**",

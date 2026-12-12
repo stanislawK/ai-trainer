@@ -18,6 +18,8 @@ AGENTS_MD = ROOT / "AGENTS.md"
 # Named one by one, so `scripts/ci_changes.py` can list each as a path that runs these tests.
 CLAUDE_DIRS = (ROOT / ".claude/rules", ROOT / ".claude/skills", ROOT / ".claude/agents")
 AGENTS_DIR = ROOT / ".agents"
+CLAUDE_RULES_INDEX = ROOT / ".claude/RULES.md"
+CLAUDE_RULES = ROOT / ".claude/rules"
 CLAUDE_SKILLS = ROOT / ".claude/skills"
 AGENTS_SKILLS = ROOT / ".agents/skills"
 CLAUDE_AGENTS = ROOT / ".claude/agents"
@@ -27,6 +29,9 @@ AGENTS_AGENTS = ROOT / ".agents/plugins/ai-trainer-agents/agents"
 ANTIGRAVITY_ONLY_SKILLS = {
     "design-screen",  # Claude Code designs in Claude Design, which Antigravity cannot reach
 }
+# Claude Code loads a rule without a `paths:` list into every session, so each one here is a
+# deliberate choice: it applies by topic, not by path.
+CLAUDE_ALWAYS_ON_RULES = {"context7.md", "openrouter-mcp.md"}
 # Antigravity truncates a rule file, `AGENTS.md` included, past this many bytes.
 ANTIGRAVITY_RULE_BYTES = 24_000
 # Claude Code names that mean nothing to Antigravity.
@@ -61,7 +66,7 @@ _MIN_LINKS = 90
 
 
 def _instruction_files() -> list[Path]:
-    files = [CLAUDE_MD, AGENTS_MD]
+    files = [CLAUDE_MD, AGENTS_MD, CLAUDE_RULES_INDEX]
     for directory in (*CLAUDE_DIRS, AGENTS_DIR):
         files += sorted(directory.rglob("*.md"))
     return files
@@ -210,3 +215,18 @@ def test_antigravity_files_use_no_claude_only_names() -> None:
 
     assert not found, "\n".join(found)
     assert len(files) > 20
+
+
+def test_only_the_named_claude_rules_load_in_every_session() -> None:
+    rules = sorted(CLAUDE_RULES.rglob("*.md"))
+    always_on = {rule.name for rule in rules if "paths" not in _frontmatter(rule)}
+
+    assert len(rules) > 5
+    assert always_on == CLAUDE_ALWAYS_ON_RULES
+
+
+def test_the_claude_rules_index_names_every_rule() -> None:
+    index = CLAUDE_RULES_INDEX.read_text()
+    rules = sorted(CLAUDE_RULES.glob("*.md"))
+
+    assert [rule.name for rule in rules if f"rules/{rule.name}" not in index] == []
