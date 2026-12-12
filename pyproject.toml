@@ -126,8 +126,19 @@ pythonpath = ["."]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 # Parallel by default (#328); `-n 0` runs serially. `loadgroup` keeps each `xdist_group`
-# on one worker (tests/conftest.py).
-addopts = ["--strict-markers", "--strict-config", "-n", "auto", "--dist", "loadgroup"]
+# on one worker (tests/conftest.py). Tracebacks are short and the header is off, so a run needs
+# no pipe into `tail` to stay readable (the guard hook denies that pipe); `--tb=long` brings the
+# detail back. `-q` is left to the caller: tests/unit/test_xdist_groups.py reads the default output.
+addopts = [
+    "--strict-markers",
+    "--strict-config",
+    "-n",
+    "auto",
+    "--dist",
+    "loadgroup",
+    "--no-header",
+    "--tb=short",
+]
 filterwarnings = [
     "error",
     # starlette 1.6.0's TestClient references the deprecated anyio.abc.BlockingPortal
