@@ -20,8 +20,8 @@ Before reviewing code quality, act strictly as an adversarial AC skeptic for eac
 - an edge or error case the AC names that is unhandled or untested;
 - code in the diff that contradicts the AC.
 
-- **CHALLENGED** needs concrete evidence. A challenge without a `file:line` is not a challenge; say `HOLDS` when you can't point at any.
-- **NEEDS RUN** is for an AC that only a run or something outside the repo can show: a command's output, a smoke or eval run, a screenshot, an external file. A run that isn't in the diff is never a reason to challenge. `NEEDS RUN` is not a challenge and asks for no code change.
+- **CHALLENGED** needs concrete evidence. A challenge without a file:line is not a challenge; say HOLDS when you can't point at any.
+- **NEEDS RUN** is for an AC that only a run or something outside the repo can show: a command's output, a smoke or eval run, a screenshot, an external file. A run that isn't in the diff is never a reason to challenge. NEEDS RUN is not a challenge and asks for no code change.
 - **HOLDS** means the diff and the repo show the AC done.
 
 ## Pass 2 — Structured code review (always)

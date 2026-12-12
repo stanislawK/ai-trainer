@@ -7,6 +7,7 @@ which Antigravity cuts it off. They check that a path exists, never that the pro
 true.
 """
 
+import difflib
 import re
 from pathlib import Path
 
@@ -32,6 +33,18 @@ ANTIGRAVITY_ONLY_SKILLS = {
 # Claude Code loads a rule without a `paths:` list into every session, so each one here is a
 # deliberate choice: it applies by topic, not by path.
 CLAUDE_ALWAYS_ON_RULES = {"context7.md", "openrouter-mcp.md"}
+# How many lines of each rule may differ between the harnesses once `.claude/` and `.agents/` read
+# the same. A rule not named here must be identical. The differences are the places where the two
+# tools really differ (the browser subagent, the Design Studio, where a server is configured), so
+# raise a number only for another such place, never to let a one-sided edit through.
+RULE_LINES_THAT_MAY_DIFFER = {
+    "context7.md": 3,
+    "docs.md": 2,
+    "openrouter-mcp.md": 7,
+    "operability.md": 4,
+    "tests.md": 4,
+    "web.md": 3,
+}
 # Antigravity truncates a rule file, `AGENTS.md` included, past this many bytes.
 ANTIGRAVITY_RULE_BYTES = 24_000
 # Claude Code names that mean nothing to Antigravity.
@@ -230,3 +243,35 @@ def test_the_claude_rules_index_names_every_rule() -> None:
     rules = sorted(CLAUDE_RULES.glob("*.md"))
 
     assert [rule.name for rule in rules if f"rules/{rule.name}" not in index] == []
+
+
+def _differing_lines(claude: Path, agents: Path) -> int:
+    ours = _body(claude).replace(".claude/", "<harness>/").splitlines()
+    theirs = _body(agents).replace(".agents/", "<harness>/").splitlines()
+    diff = difflib.unified_diff(ours, theirs, lineterm="", n=0)
+    return sum(1 for line in diff if line[:1] in "+-" and line[:3] not in ("+++", "---"))
+
+
+def test_a_rule_reads_the_same_in_both_harnesses() -> None:
+    rules = sorted(CLAUDE_RULES.glob("*.md"))
+    drifted = {}
+    for rule in rules:
+        differing = _differing_lines(rule, AGENTS_DIR / "rules" / rule.name)
+        if differing > RULE_LINES_THAT_MAY_DIFFER.get(rule.name, 0):
+            drifted[rule.name] = differing
+
+    assert len(rules) > 5
+    assert drifted == {}
+
+
+def test_the_combined_reviewer_carries_the_skeptics_verdict_rules() -> None:
+    skeptic = (CLAUDE_AGENTS / "ac-skeptic.md").read_text()
+    reviewer = (AGENTS_AGENTS / "code-reviewer.md").read_text()
+    verdict_rules = [
+        line
+        for line in skeptic.splitlines()
+        if line.startswith(("- **CHALLENGED**", "- **NEEDS RUN**", "- **HOLDS**"))
+    ]
+
+    assert len(verdict_rules) == 3
+    assert [rule for rule in verdict_rules if rule not in reviewer] == []
