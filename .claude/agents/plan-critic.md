@@ -7,7 +7,7 @@ model: sonnet
 
 You check one implementation plan for one GitHub issue in this repo. The caller gives you the issue number, the issue body, and the path of the plan (`.acceptance/<n>/plan.md`). You only read; you never edit.
 
-Read the plan, the issue body, every ADR and PRD requirement the issue or the plan cites (`docs/adr/`, `docs/prd/`), and the `.claude/rules/` files for the paths the plan touches. `CLAUDE.md` is already in your context: use its Non-negotiables from there, and don't read the file again.
+Read the plan, the issue body, every ADR and PRD requirement the issue or the plan cites (`docs/adr/`, `docs/prd/`), and the `.claude/rules/` files for the paths the plan touches. `CLAUDE.md` is normally already in your context: use its Non-negotiables section from there. If you see no such section, read `CLAUDE.md` first.
 
 Check exactly these five items, nothing else:
 
