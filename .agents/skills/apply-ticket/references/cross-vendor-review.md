@@ -17,7 +17,7 @@ Never use `swarm` for Phase B coding (ADR-0035 invariant 7).
    - If another non-matching vendor is available when the primary opposite vendor is missing, pick its matching tier.
 3. **Fallback.** If no opposite-vendor model is available, or spawning/running the worker fails (quota, capacity, error), fall back immediately to `invoke_subagent` and record the fallback reason (never block a ticket on cross-vendor capacity):
    - `plan-critic` (`risk:high`): `invoke_subagent(TypeName="plan-critic", Model="pro")`.
-   - Phase C (`risk:low` combined): `invoke_subagent(TypeName="code-reviewer", Model="flash")` passed **both** `diff.patch` and `acs.md` for the two-pass combined review.
+   - Phase C (`risk:low` combined): two same-vendor subagents in parallel, `invoke_subagent(TypeName="ac-skeptic", Model="flash")` with `diff.patch` and `acs.md`, and `invoke_subagent(TypeName="code-reviewer", Model="flash")` with `diff.patch` only (**Code review only** mode). One same-vendor `flash` run doing both passes would be the weakest review in the flow, so the fallback keeps the two readers apart.
    - Phase C (`risk:high` split): `invoke_subagent(TypeName="code-reviewer", Model="pro")` (alongside `ac-skeptic`).
 4. **Spawn read-only worker.** Call `swarm(action="add")` with:
    - `name`: `plan-critic` or `code-reviewer` (append `-r2`, `-r3` on re-runs after a killed worker);
