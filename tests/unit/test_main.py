@@ -1,3 +1,5 @@
+import subprocess
+import sys
 from datetime import timedelta
 from typing import Any
 
@@ -59,6 +61,13 @@ def _settings(**overrides: object) -> Settings:
         **overrides,
     }
     return Settings(**values)  # type: ignore[arg-type]
+
+
+def _db_and_httpx_instrumentors() -> tuple[SQLAlchemyInstrumentor, HTTPX2ClientInstrumentor]:
+    """The process-wide instrumentors `create_app` applies; each class is a singleton."""
+    sqlalchemy = SQLAlchemyInstrumentor()  # type: ignore[no-untyped-call]  # untyped in 0.67b1
+    httpx = HTTPX2ClientInstrumentor()  # type: ignore[no-untyped-call]  # untyped in 0.67b1
+    return sqlalchemy, httpx
 
 
 def test_create_app_refuses_a_host_other_than_the_public_base_url_hosts() -> None:
@@ -468,13 +477,28 @@ def test_build_tracer_provider_samples_root_spans_by_the_ratio_and_follows_the_p
     assert child.is_recording()
 
 
-def test_create_app_builds_no_provider_and_applies_no_instrumentor_when_otel_disabled() -> None:
+def test_create_app_builds_no_provider_and_applies_no_instrumentor_when_otel_disabled(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def exporter_must_not_be_built(*_args: object, **_kwargs: object) -> None:
+        raise AssertionError("an exporter was built while otel is off")
+
+    monkeypatch.setattr(main_module, "_build_otlp_span_exporter", exporter_must_not_be_built)
+    monkeypatch.setattr(main_module, "OTLPMetricExporter", exporter_must_not_be_built)
+
     app = create_app(_settings(otel_enabled=False))
 
     assert isinstance(trace.get_tracer_provider(), ProxyTracerProvider)
     assert not getattr(app, "_is_instrumented_by_opentelemetry", False)
-    assert not SQLAlchemyInstrumentor().is_instrumented_by_opentelemetry
-    assert not HTTPX2ClientInstrumentor().is_instrumented_by_opentelemetry
+    assert not any(i.is_instrumented_by_opentelemetry for i in _db_and_httpx_instrumentors())
+
+
+def test_a_request_returns_normally_without_a_get_logger_type_error() -> None:
+    client = TestClient(create_app(_settings(otel_enabled=False)))
+
+    response = client.get("/health")
+
+    assert response.status_code == 200
 
 
 def test_create_app_sets_the_global_provider_and_instruments_requests_db_and_httpx() -> None:
@@ -482,8 +506,26 @@ def test_create_app_sets_the_global_provider_and_instruments_requests_db_and_htt
 
     assert isinstance(trace.get_tracer_provider(), TracerProvider)
     assert getattr(app, "_is_instrumented_by_opentelemetry", False)
-    assert SQLAlchemyInstrumentor().is_instrumented_by_opentelemetry
-    assert HTTPX2ClientInstrumentor().is_instrumented_by_opentelemetry
+    assert all(i.is_instrumented_by_opentelemetry for i in _db_and_httpx_instrumentors())
+
+
+def test_importing_the_app_does_not_warn_on_legacy_otel_logs() -> None:
+    # A fresh interpreter, since this one imported both long ago. FastAPI imports its telemetry
+    # runtime only when the app starts, so the script imports it too.
+    imported = subprocess.run(
+        [
+            sys.executable,
+            "-W",
+            "error",
+            "-c",
+            "import ai_trainer.main, fastapi.telemetry._runtime",
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert imported.returncode == 0, imported.stderr
 
 
 def test_health_produces_no_span_while_other_requests_do() -> None:
