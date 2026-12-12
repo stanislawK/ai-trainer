@@ -3,6 +3,7 @@
 import importlib.util
 import io
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -378,6 +379,43 @@ def test_hook_allows_input_that_is_not_a_bash_command(payload: str) -> None:
     result = _run(payload)
     assert result.returncode == 0
     assert result.stdout == ""
+
+
+def _settings_hook_command() -> str:
+    settings = json.loads((HOOK.parents[1] / "settings.json").read_text())
+    (entry,) = [e for e in settings["hooks"]["PreToolUse"] if e["matcher"] == "Bash"]
+    (hook,) = entry["hooks"]
+    return str(hook["command"])
+
+
+def _run_settings_command(project: Path, command: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        ["sh", "-c", _settings_hook_command()],
+        input=json.dumps({"tool_name": "Bash", "tool_input": {"command": command}}),
+        env={**os.environ, "CLAUDE_PROJECT_DIR": str(project)},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def test_the_registered_command_passes_an_allowed_call() -> None:
+    result = _run_settings_command(HOOK.parents[2], "gh issue list")
+
+    assert result.returncode == 0
+    assert result.stdout == ""
+
+
+def test_the_registered_command_blocks_when_the_hook_cannot_start(tmp_path: Path) -> None:
+    """A syntax error exits 1, which Claude Code would read as "run the command anyway"."""
+    broken = tmp_path / ".claude" / "hooks" / "guard_release.py"
+    broken.parent.mkdir(parents=True)
+    broken.write_text("def (\n")
+
+    result = _run_settings_command(tmp_path, "gh issue list")
+
+    assert result.returncode == 2
+    assert "tell the owner" in result.stderr
 
 
 def test_settings_register_the_hook_on_every_bash_call() -> None:
@@ -799,11 +837,13 @@ def test_hook_denies_when_the_check_itself_crashes(
 
     output = json.loads(capsys.readouterr().out)["hookSpecificOutput"]
     assert output["permissionDecision"] == "deny"
-    assert "RuntimeError" in output["permissionDecisionReason"]
-    assert "Edit tool" in output["permissionDecisionReason"]
+    reason = output["permissionDecisionReason"]
+    assert "RuntimeError" in reason
+    assert "tell the owner" in reason
+    assert "Don't edit the hook" in reason
 
 
-# A check piped into tail, head or grep hides its exit code (ADR-0013, run-tdd).
+# A check piped into another command hides its exit code (ADR-0013, run-tdd).
 
 
 @pytest.mark.parametrize(
@@ -820,6 +860,17 @@ def test_hook_denies_when_the_check_itself_crashes(
         "uv run mypy | tail -1",
         "git status && uv run pytest -q | tail -2",
         "cd /tmp/repo; uv run mypy 2>&1 | head -20",
+        "uv run python -m pytest -q | tail -2",
+        "python3 -m pytest tests/unit -q | tail -2",
+        "timeout 600 uv run pytest -q | tail -2",
+        "uv run pytest -q |& tail -2",
+        "uv run pytest -q | tee log.txt | tail -2",
+        "uv run pytest -q 2>&1 | tee .acceptance/1/out.txt",
+        "uv run pytest -q | cut -c1-200",
+        "make coverage | tail -5",
+        "make lint | tail -3",
+        "make typecheck | tail -3",
+        "uv run lint-imports | tail -2",
     ],
 )
 def test_check_piped_into_a_filter_denied(command: str) -> None:
@@ -844,7 +895,67 @@ def test_check_piped_into_a_filter_denied(command: str) -> None:
         "uv run python scripts/ci_changes.py --all | grep ops",
         "make health | head -1",
         "echo 'uv run pytest -q | tail -2'",
+        "pytest --co -q | grep test_x",
+        "uv run pytest --collect-only -q | wc -l",
+        "make check | tail -5; echo ${PIPESTATUS[0]}",
+        "uv run pytest -q > out.txt 2>&1",
+        "uv run pytest -q || true",
+        "make help | grep test",
     ],
 )
 def test_other_pipes_and_unpiped_checks_allowed(command: str) -> None:
     assert not _denied(command)
+
+
+# Antigravity runs the same check through `.agents/hooks/guard_release.py`, and denies every
+# command when that adapter prints no decision.
+
+ADAPTER = HOOK.parents[2] / ".agents" / "hooks" / "guard_release.py"
+
+
+def _run_adapter(command: str) -> dict[str, str]:
+    payload = {"toolCall": {"name": "run_command", "args": {"CommandLine": command}}}
+    result = subprocess.run(
+        [sys.executable, "-I", str(ADAPTER)],
+        input=json.dumps(payload),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0
+    return dict(json.loads(result.stdout))
+
+
+def test_adapter_allows_with_an_explicit_decision() -> None:
+    assert _run_adapter("gh issue list") == {"decision": "allow"}
+
+
+@pytest.mark.parametrize("command", ["git tag v0.0.0", "make check | tail -5"])
+def test_adapter_denies_what_the_guard_denies(command: str) -> None:
+    decision = _run_adapter(command)
+
+    assert decision["decision"] == "deny"
+    assert decision["reason"]
+
+
+def test_adapter_denies_when_the_guard_cannot_load(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    spec = importlib.util.spec_from_file_location("antigravity_guard_adapter", ADAPTER)
+    assert spec is not None
+    assert spec.loader is not None
+    adapter = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(adapter)
+
+    def crash() -> ModuleType:
+        raise RuntimeError("boom")
+
+    payload = {"toolCall": {"name": "run_command", "args": {"CommandLine": "gh issue list"}}}
+    monkeypatch.setattr(adapter, "_load_claude_guard", crash)
+    monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps(payload)))
+
+    assert adapter.main() == 0
+
+    decision = json.loads(capsys.readouterr().out)
+    assert decision["decision"] == "deny"
+    assert "tell the owner" in decision["reason"]

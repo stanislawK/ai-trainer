@@ -9,13 +9,17 @@ pull request merge, and a commit, merge, cherry-pick, revert or am while the bra
 where the command runs is main: the hook input's `cwd`, moved by any `cd`, `git -C`,
 `--git-dir` or `GIT_DIR=` in the command. Everything else passes silently.
 
-It also denies a check (pytest, ruff, mypy, lint-imports, `make check`, `make test*`) piped into
-`tail`, `head` or `grep` without `pipefail`: the pipe's exit code is the filter's, so a failed
-check reads as passed (ADR-0013). That match is a pattern over the command text, not a parse.
+It also denies a check (pytest, ruff, mypy, lint-imports, and the `make` targets that run them)
+piped into another command without `pipefail` or `PIPESTATUS`: the pipe's exit code is the last
+command's, so a failed check reads as passed (ADR-0013). That match is a pattern over the command
+text, not a parse. It catches the habit, and a check started in a way the pattern doesn't know
+(through a script, an alias, another wrapper) gets past it.
 
-If the check itself crashes, the hook denies the command and names the error. A crash would
-otherwise exit non-zero, which Claude Code reads as "the hook failed, run the command anyway".
-Input that isn't a Bash command still passes.
+If the check itself crashes, the hook denies the command, names the error and tells the agent to
+stop for the owner. A crash would otherwise exit non-zero, which Claude Code reads as "the hook
+failed, run the command anyway". A hook that cannot start at all (a syntax error, no `python3`)
+never reaches that code, so the command registered in `.claude/settings.json` turns any non-zero
+exit into exit 2, which blocks. Input that isn't a Bash command still passes.
 
 Standard library only, and kept compatible with the system `python3`, so the hook runs without the
 project environment. The command is split on shell operators, `$( )`, backticks and `bash -c`, so
@@ -151,20 +155,26 @@ _NESTED = re.compile(r"\$\(([^()]*)\)|`([^`]*)`")
 _ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 _REMOTE_SPEC = re.compile(r"^[^/\s-][^/\s]*:")
 _HIDDEN_EXIT_CODE = (
-    "Piping a check into tail, head or grep is blocked: the pipe's exit code is the filter's, so "
-    "a failed check reads as passed (ADR-0013). Run it without the pipe and shorten the output "
-    "with flags such as `-q --no-header --tb=short`, or start the command with "
-    "`set -o pipefail;`."
+    "Piping a check into another command is blocked: the pipe's exit code is the last command's, "
+    "so a failed check reads as passed (ADR-0013). Run it without the pipe: shorten the output "
+    "with flags such as `-q --tb=short`, and save it with `> file 2>&1`. Or start the command "
+    "with `set -o pipefail;`."
 )
 _QUOTED = re.compile(r"'[^']*'|\"[^\"]*\"")
-# A check at the start of a command, after any `VAR=value` and `uv run`, whose output is piped.
+# A check at the start of a command, after any `VAR=value`, `timeout N`, `uv run` and
+# `python -m`, whose output goes into a pipe (`|` or `|&`, never `||`).
 _PIPED_CHECK = re.compile(
-    r"(?:^|&&|\|\||;|\n)\s*(?:[A-Za-z_]\w*=\S*\s+)*(?:uv\s+run\s+)?"
-    r"(?:pytest|ruff\s+(?:check|format)|mypy|lint-imports|make\s+(?:check|test[\w-]*))\b"
-    r"(?P<args>(?:>&|[^|;&\n])*)\|\s*(?:tail|head|grep)\b"
+    r"(?:^|&&|\|\||;|\n)\s*"
+    r"(?:(?:[A-Za-z_]\w*=\S*|timeout\s+\S+|time|env|nice)\s+)*"
+    r"(?:uv\s+run\s+)?(?:python3?\s+-m\s+)?"
+    r"(?:pytest|ruff\s+(?:check|format)|mypy|lint-imports"
+    r"|make\s+(?:check|test[\w-]*|coverage|lint|typecheck|format-check|import-lint))\b"
+    r"(?P<args>(?:>&|[^|;&\n])*)\|(?!\|)"
 )
 # With one of these the command prints text and checks nothing, so its exit code says nothing.
-_PRINTS_ONLY = re.compile(r"--(?:help|version|collect-only)\b")
+_PRINTS_ONLY = re.compile(r"--(?:help|version|collect-only|co|fixtures|markers)\b")
+# With one of these in the command, the check's own exit code is still read.
+_KEEPS_EXIT_CODE = ("pipefail", "PIPESTATUS")
 
 
 def _tokenize(command: str) -> list[str]:
@@ -351,8 +361,8 @@ def denial_reason(command: str, cwd: str | None = None) -> str | None:
 
 
 def _hides_exit_code(command: str) -> bool:
-    """True when a check's output is piped into a filter and `pipefail` is not set."""
-    if "pipefail" in command:
+    """True when a check's output is piped on and nothing in the command reads its exit code."""
+    if any(word in command for word in _KEEPS_EXIT_CODE):
         return False
     unquoted = _QUOTED.sub("", command)
     return any(
@@ -691,8 +701,8 @@ def main() -> int:
     except Exception as error:  # any crash must deny: an uncaught one lets the command run
         reason = (
             f"The guard hook crashed ({type(error).__name__}: {error}), so this command is "
-            "blocked instead of running unchecked. Bash stays blocked until the hook runs again: "
-            "repair `.claude/hooks/guard_release.py` with the Edit tool, or tell the owner."
+            "blocked instead of running unchecked, and Bash stays blocked until the hook runs "
+            "again. Stop and tell the owner. Don't edit the hook yourself."
         )
     if reason:
         decision = {

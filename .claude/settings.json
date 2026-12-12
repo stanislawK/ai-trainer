@@ -10,7 +10,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 -I \"$CLAUDE_PROJECT_DIR/.claude/hooks/guard_release.py\""
+            "command": "python3 -I \"$CLAUDE_PROJECT_DIR/.claude/hooks/guard_release.py\" || { echo 'The guard hook could not run, so this command is blocked. Stop and tell the owner. Do not edit the hook yourself.' >&2; exit 2; }"
           }
         ]
       }
