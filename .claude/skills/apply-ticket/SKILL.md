@@ -7,7 +7,9 @@ disable-model-invocation: true
 
 # Apply ticket $ARGUMENTS
 
-Implements the delivery loop of ADR-0001 as amended by ADR-0035. With `--review` in the arguments, skip to **Review mode** below.
+Implements the delivery loop of ADR-0001 as amended by ADR-0035. With `--review` in the arguments, read `.claude/skills/apply-ticket/references/review-mode.md` and follow it in place of the steps below.
+
+The files under `references/` hold the parts only some runs need. Read one when a step names it, never before.
 
 **Phases (ADR-0035, amended 2026-11-07).** **A** is steps 1–7, in this tab. **B** is steps 8–9, run as one subagent. **C** is steps 10–13, back in this tab. Every request re-reads the whole session, so B runs in a fresh context and its file reads never reach this tab.
 - **`.acceptance/<n>/state.md`** is the ticket's memory across `/clear`. Write it with the Write tool. Append a line per finished phase, `phase=<A|B|C> done <UTC time from date -u +%Y-%m-%dT%H:%M:%SZ>`, and a `decision:` line for every owner answer (plan gate, choice card, "don't touch X") and every gotcha the next phase needs.
@@ -27,7 +29,7 @@ Implements the delivery loop of ADR-0001 as amended by ADR-0035. With `--review`
      4. If the ticket is `model:opus` or `risk:high` and the tab isn't on Opus, stop and ask the owner to run `/model opus`, then `/apply-ticket <n>` again. New tabs start on Sonnet, the default for every other ticket. For any other mismatch, say so in one line and carry on. A running tab can't switch its own model.
    - **Anywhere else:** stop and say where you are.
    - **Inside the worktree, keep shell commands plain and separate.** The session refuses compound commands it can't verify stay in the worktree (a heredoc chained with `gh` was refused at #366). Write files with the Write tool, then run the command on its own.
-3. **Ground.** Read the current PRD's requirements the ticket cites, every referenced ADR and research document, the matching `.claude/rules/`, and the area branch below. Read by section, and read once. Everything you read is re-read on every later request of this session.
+3. **Ground.** Read the current PRD's requirements the ticket cites, every referenced ADR and research document, the matching `.claude/rules/`, and the entry for the ticket's `area:` label in `.claude/skills/apply-ticket/references/area-branches.md`. Read by section, and read once. Everything you read is re-read on every later request of this session.
    - **PRD:** `grep -n '<ID>' docs/prd/<current>.md` for each cited requirement ID, then read only those ranges, not the whole PRD.
    - **ADR:** `grep -n '^## ' docs/adr/<file>` and read *Decision* and *Consequences* by line range. Read the whole ADR only when the ticket amends it.
    - Phase B runs in its own context and reads the code itself. Here, look only at the paths, signatures or short excerpts the plan needs, not whole implementation files.
@@ -66,31 +68,7 @@ Implements the delivery loop of ADR-0001 as amended by ADR-0035. With `--review`
     - A visual/design check (`/implement-design`'s parity screenshots, or any other Playwright screenshot comparison) is never self-certified. Its screenshots are saved under `.acceptance/<n>/` and a human confirms the match at the acceptance gate (ADR-0019).
     - Then commit, write the diff with `git diff origin/main...HEAD > .acceptance/<n>/diff.patch` and the AC list to `.acceptance/<n>/acs.md`, and spawn **one** `ac-skeptic` agent with both paths. It tries to disprove each "this AC is done" claim from the diff and the AC text alone.
     - Fix every AC it successfully challenges. The challenge and its fix go in the PR body.
-11. **HUMAN GATE (acceptance)** — **UI tickets only** (the plan's `UI: yes`, or the diff touched templates, static files or a rendered route). A human tries the change before the PR opens (ADR-0001 invariant 10, ADR-0035 invariant 4). Never self-certify it.
-    - **Stack.** One `make start` serves one worktree at a time on :8000 (ADR-0035). The agent runs it.
-      1. Run `make stack-owner`. If it prints `other <path>`, ask with `AskUserQuestion` (Replace / Wait) before running `make stop`. That stack is another tab's acceptance gate.
-      2. Run `make start` as a background task in this worktree. It serves this branch against `ai_trainer_wt<n>` and reloads code, templates and CSS live.
-      3. Poll `make health` until it answers. Seed the dev user once per worktree database with `uv run python scripts/dev_session.py`.
-      4. A new migration or dependency is picked up only at start, so restart the background task after one.
-      5. After the gate passes, run `make stop`.
-
-      Never run `make up` alongside it: they use the same ports.
-    - **Script.** In the gate message, write a numbered step-by-step click-through, one section per AC or behavior. Start it with "hard-reload first (⌘⇧R, or DevTools → Network → Disable cache)": the live CSS rebuild can leave the browser on a stale `app.css`. Each section gives:
-      - the **account**: which one and how to get it into the needed state (an admin email from `ADMIN_EMAILS`, a second Google account left `pending`, or the seeded `scripts/dev_session.py` user, seeded once per worktree database);
-      - the **start URL**, as a full `http://localhost:8000/…` link;
-      - **each action** spelled out ("click *Continue with Google*", "type `…` in the composer and press Enter");
-      - the **expected result** after each step, with the viewport (390×844 phone or desktop) and theme where layout matters.
-
-      At least one section exercises an edge or error case from the AC.
-    - **Screenshots.** When the ticket saved any:
-      - list every file as a clickable link under `.acceptance/<n>/`, paired mock | app per viewport and theme;
-      - give `open .acceptance/<n>` to browse the folder;
-      - include the probe table.
-    - **Ask.** Make one `AskUserQuestion` call with:
-      - the click-through question: Pass / Fail / Blocked;
-      - when screenshots exist, "Screenshots match the mock": Approve / Request changes.
-    - **Loop.** On Fail, Blocked or Request changes, ask what went wrong if the answer doesn't say. Fix it in the tab when it's a few lines. For anything larger, spawn phase B again with the failure as its task (step 8). Then re-verify (step 10) and run this gate again with an updated script. Record every round.
-    - Keep `.acceptance/<n>/` after the gate, and never commit it.
+11. **HUMAN GATE (acceptance)** — **UI tickets only** (the plan's `UI: yes`, or the diff touched templates, static files or a rendered route). A human tries the change before the PR opens (ADR-0001 invariant 10, ADR-0035 invariant 4). Never self-certify it. Read `.claude/skills/apply-ticket/references/ui-acceptance.md` now and follow all of it: serve this worktree on `make start`, write the step-by-step click-through script, list any screenshots, ask Pass / Fail / Blocked, and loop until Pass.
 
     **Non-UI tickets** skip this gate. They instead write an **Acceptance** section for the PR: each command a human can run, with its captured output.
 12. **Automated review.** Run `/code-review medium` on the branch. Never pass `--comment`: agents post with the owner's token. Fix what holds. Record each finding with its outcome (fixed / not a bug, and why) for the PR body.
@@ -123,43 +101,7 @@ Implements the delivery loop of ADR-0001 as amended by ADR-0035. With `--review`
 
 ## Cleanup (the owner replies "merged")
 
-1. Check `gh pr view <pr> --json state`. If it isn't `MERGED`, say its state and stop.
-2. `ExitWorktree` with `action: keep`. It never removes a worktree that `make worktree` created.
-3. Back in the main checkout:
-   - `git pull --ff-only` on `main`;
-   - `make worktree-prune`, which removes this worktree, `ai_trainer_wt<n>` and the branch.
-4. Report what was removed.
-
-A tab closed before this step loses nothing. The next `/apply-ticket` run prunes merged worktrees first (step 2).
-
-## Review mode (`/apply-ticket <n> --review`)
-
-Run in a fresh Claude tab after the owner left review comments on the PR. Enter the ticket's worktree first, as in step 2.
-
-1. Find the PR with `gh pr list --head <area>/<n>-<slug> --json number,url`. Read its conversation with `gh pr view <pr> --comments`, and its inline threads with `gh api repos/{owner}/{repo}/pulls/<pr>/comments`.
-2. List each comment with what you'll do about it.
-   - An ambiguous one becomes an `AskUserQuestion` choice card.
-   - One that asks for a decision no doc records becomes an `/update-docs` proposal.
-3. Fix with `/run-tdd`, then `/coverage`, ruff and mypy.
-4. `git fetch origin && git merge origin/main`. **Never rebase after the first push**: that would need a force push, which is denied (ADR-0035). Then:
-   - `uv run alembic heads` must show one head;
-   - regenerate the OpenAPI snapshot if HTTP changed;
-   - run `make check`;
-   - re-run the acceptance gate if a UI behavior changed.
-5. Commit referencing `#<n>` and `git push`.
-6. Post **one** summary comment with `gh pr comment <pr> --body-file <file>`: each thread, what changed (commit SHA) or why not. Don't reply thread by thread; the comments would appear as the owner's.
-
-## Area branches
-
-- **backend** — layering (ADR-0003), user scoping (ADR-0004), migrations; use `/add-endpoint` for HTTP routes.
-- **web** — htmx 4 + daisyUI (ADR-0012, ADR-0019); build designed screens from their Claude Design mock with `/implement-design`, whose Playwright parity screenshots (390×844 and 1440×900, dark and light) are saved under `.acceptance/<n>/parity/` and confirmed by a human at the acceptance gate, not by the agent's own read of them. Don't `Read` those PNGs into context. Check with the computed-style probes, and look only at a downscaled pair the probes can't explain (`/implement-design` step 5). Verify other behavior ad hoc with the Playwright MCP tools against the running app, preferring `browser_snapshot` (text) to screenshots; add a pytest-playwright spec under `tests/e2e/` only for a flow critical enough to guard against regression forever, not by default (ADR-0013).
-- **llm** — templates and evals (ADR-0008, ADR-0034); `TestModel` in tests; the smoke run is evidence.
-- **knowledge** — ADR-0011; ingestion details wait for the M3 ADR.
-- **e2e** — committed specs against the running compose stack; external services mocked at the API boundary; signed-in pages through the seeded session from `scripts/dev_session.py`; behavior, not pixels.
-- **infra** — compose, Dockerfile, CI; verify with `make start` / `docker compose up` and a CI run; the Acceptance section is the commands and their output.
-- **docs** — `/update-docs`; no code.
-
-If the area label doesn't match the work, say so in the plan and ask.
+Read `.claude/skills/apply-ticket/references/worktree-cleanup.md` and follow it: check the PR is merged, leave the worktree, pull `main`, and prune.
 
 ## Anti-patterns
 

@@ -1,6 +1,6 @@
 # Commands
 
-Full CLI and `Makefile` command reference for `ai-trainer`. Everyday dev/check commands are also summarized in [AGENTS.md](../AGENTS.md) and [Makefile](../Makefile).
+Full CLI and `Makefile` command reference for `ai-trainer`. Everyday dev/check commands are also summarized in [AGENTS.md](../AGENTS.md), [CLAUDE.md](../CLAUDE.md) and [Makefile](../Makefile).
 
 ## Dev, checks & migrations
 
