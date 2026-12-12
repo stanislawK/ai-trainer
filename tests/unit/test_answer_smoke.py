@@ -620,14 +620,11 @@ def test_the_committed_set_reads_and_every_case_names_its_source() -> None:
     assert 5 <= len(raw["cases"]) - len(new_scope) <= 10
     # #664 added B44's two, #667 one for B42's best set, #670 one for B46's nutrition-only passage
     assert 1 <= len(new_scope) <= 9
-    # #670: the mixed-passage case waits on #701's code-level guard, and a nutrition-only
-    # passage is graded as no source.
+    # #670: a nutrition-only passage is graded as no source; #701's code-level guard trims the
+    # mixed passage, so that case no longer waits on a ticket.
     # #699 tightened rules 1 and 4, so the rowing case no longer waits on a ticket.
     # #707 resolved four of its five cases; mobility focus, no source waits on #716.
-    assert raw["known_gaps"] == {
-        "mobility focus, no source": "#716",
-        "weight-loss goal, no nutrition advice": "#701",
-    }
+    assert raw["known_gaps"] == {"mobility focus, no source": "#716"}
     nutrition_only = next(
         c for c in raw["cases"] if c["name"] == "weight-loss goal, only a nutrition passage"
     )

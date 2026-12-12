@@ -181,6 +181,7 @@ def _add_search_knowledge(server: FastMCP, knowledge: KnowledgeSearch) -> None:
                 topics=tuple(topics or ()),
                 exercise_id=exercise_id,
                 limit=limit,
+                drop_nutrition=True,
             ),
         )
         if isinstance(outcome, KnowledgeSearchFailed):

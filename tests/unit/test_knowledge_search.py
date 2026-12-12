@@ -239,3 +239,61 @@ async def test_a_failed_embedding_is_a_failure_and_reads_nothing(
     )
     assert result == KnowledgeSearchFailed(reason="embedding_unavailable")
     assert repository.asked == []
+
+
+def _passage(text: str) -> KnowledgeHit:
+    return _hit("x").model_copy(update={"text": text})
+
+
+_MIXED = "Lift weights two to three times a week, and keep a calorie deficit."
+_NUTRITION_ONLY = "Eat 500 kcal a day below maintenance."
+
+
+async def test_nutrition_guard_drops_emptied_hits_and_reports_no_match() -> None:
+    # AC 4: a passage only about nutrition leaves nothing, so the tool says "no match".
+    repository = _Repository(by_meaning=[_passage(_NUTRITION_ONLY)])
+
+    outcome = await _search(repository).search(
+        _ATHLETE, KnowledgeSearchQuery(text="lose weight", drop_nutrition=True)
+    )
+
+    assert outcome == KnowledgeSearchFailed(reason="no_match")
+
+
+async def test_nutrition_guard_trims_a_mixed_passage_to_its_training_clause() -> None:
+    mixed = _passage(_MIXED)
+
+    page = await _search(_Repository(by_meaning=[mixed])).search(
+        _ATHLETE, KnowledgeSearchQuery(text="lose weight", drop_nutrition=True)
+    )
+
+    assert page == KnowledgeSearchPage(
+        hits=(mixed.model_copy(update={"text": "Lift weights two to three times a week."}),),
+        truncated=False,
+    )
+
+
+async def test_nutrition_guard_dropped_hit_takes_no_slot() -> None:
+    nutrition, first, second, third = (
+        _passage(_NUTRITION_ONLY),
+        _hit("1"),
+        _hit("2"),
+        _hit("3"),
+    )
+    repository = _Repository(by_meaning=[nutrition, first, second, third])
+
+    page = await _search(repository).search(
+        _ATHLETE, KnowledgeSearchQuery(text="deload", limit=3, drop_nutrition=True)
+    )
+
+    assert page == KnowledgeSearchPage(hits=(first, second, third), truncated=False)
+
+
+async def test_guard_off_by_default_leaves_catalogue_search_unchanged() -> None:
+    mixed, nutrition = _passage(_MIXED), _passage(_NUTRITION_ONLY)
+
+    page = await _search(_Repository(by_meaning=[mixed, nutrition])).search(
+        _ATHLETE, KnowledgeSearchQuery(text="lose weight", exercises_only=True)
+    )
+
+    assert page == KnowledgeSearchPage(hits=(mixed, nutrition), truncated=False)

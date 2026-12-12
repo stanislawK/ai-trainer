@@ -1,6 +1,7 @@
 """`search_knowledge`'s use case (ADR-0033 *Retrieval*, ADR-0036, #424): embed the question,
 read a vector leg and a full-text leg under the same filters, fuse them by reciprocal rank
-fusion at k = 60, and cut at `limit`.
+fusion at k = 60, and cut at `limit`. With `drop_nutrition`, nutrition is trimmed from each
+fused passage first, and a passage with nothing left takes no slot (ADR-0036 #701 amendment).
 
 When the embedding call fails, the search fails: a full-text-only answer would silently drop the
 passages in the other language, which only the vector leg finds (hybrid-search.md finding 5)."""
@@ -12,11 +13,13 @@ from ai_trainer.application.ports.knowledge import KnowledgeSearchPort
 from ai_trainer.domain.embeddings import Embedded
 from ai_trainer.domain.knowledge_search import (
     KnowledgeFilters,
+    KnowledgeHit,
     KnowledgeSearchFailed,
     KnowledgeSearchPage,
     KnowledgeSearchQuery,
     rrf_fuse,
 )
+from ai_trainer.domain.nutrition_guard import strip_nutrition
 from ai_trainer.domain.sports.registry import SportRegistry, UnknownSportError
 
 
@@ -70,13 +73,31 @@ class KnowledgeSearch:
         hits = {hit.chunk_id: hit for hit in (*candidates.by_meaning, *candidates.by_words)}
         if not hits:
             return KnowledgeSearchFailed(reason="no_match")
-        fused = rrf_fuse(
-            [
-                [hit.chunk_id for hit in candidates.by_meaning],
-                [hit.chunk_id for hit in candidates.by_words],
-            ]
-        )
+        fused = [
+            hits[chunk_id]
+            for chunk_id in rrf_fuse(
+                [
+                    [hit.chunk_id for hit in candidates.by_meaning],
+                    [hit.chunk_id for hit in candidates.by_words],
+                ]
+            )
+        ]
+        if query.drop_nutrition:
+            fused = _without_nutrition(fused)
+            if not fused:
+                return KnowledgeSearchFailed(reason="no_match")
         return KnowledgeSearchPage(
-            hits=tuple(hits[chunk_id] for chunk_id in fused[: query.limit]),
+            hits=tuple(fused[: query.limit]),
             truncated=len(fused) > query.limit,
         )
+
+
+def _without_nutrition(hits: list[KnowledgeHit]) -> list[KnowledgeHit]:
+    trimmed: list[KnowledgeHit] = []
+    for hit in hits:
+        text = strip_nutrition(hit.text)
+        if text == hit.text:
+            trimmed.append(hit)
+        elif text:
+            trimmed.append(hit.model_copy(update={"text": text}))
+    return trimmed

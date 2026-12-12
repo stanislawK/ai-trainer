@@ -89,6 +89,9 @@ class KnowledgeSearchQuery:
     task: QueryTask = QueryTask.QUESTION
     # Only the catalogue's exercise texts, so a paper never takes a slot (#429).
     exercises_only: bool = False
+    # Trim nutrition from each passage before the cut at `limit`: only `search_knowledge`, the
+    # answer specialists' tool, sets it (ADR-0036 #701 amendment, PRD 0013 B46).
+    drop_nutrition: bool = False
 
 
 @dataclass(frozen=True, slots=True)

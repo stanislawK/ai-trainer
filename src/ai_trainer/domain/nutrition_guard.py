@@ -1,0 +1,63 @@
+"""Nutrition trimmed from a knowledge passage before an answer specialist reads it (ADR-0036 #701
+amendment). Nutrition is a non-goal (PRD 0013, B46), and a prompt rule alone let a mixed
+sentence through (#670).
+
+Each sentence is split into clauses at `,` `;` ` and ` ` with ` ` while `. A clause that names
+nutrition is dropped, and what remains of a trimmed sentence is kept only if it has at least
+`MIN_TRIMMED_WORDS` words. A sentence that names no nutrition is kept exactly as it was. The terms
+are tightened from feedback, never per failed case."""
+
+import re
+
+MIN_TRIMMED_WORDS = 4
+
+_NUTRITION = re.compile(
+    r"\b(?:"
+    r"calori\w*|caloric|kcal|proteins?|deficits?|surplus(?:es)?"
+    r"|macros?|macronutrients?|carbs?|carbohydrates?|meals?|diet\w*"
+    r"|eat|eats|eating|ate"
+    r"|kalori\w*|białk\w*|deficyt\w*|posiłk\w*"
+    r")\b"
+    r"|\bg(?:rams?)?\s*(?:/|per)\s*kg\b",
+    re.IGNORECASE,
+)
+# A sentence ends at `.` `!` or `?` followed by whitespace; the whitespace is kept as a token.
+_SENTENCES = re.compile(r"(?<=[.!?])(\s+)")
+# One separator token: a comma or semicolon with an optional joining word, or a joining word alone.
+_CLAUSES = re.compile(r"(\s*[,;]\s*(?:(?:and|with|while)\s+)?|\s+(?:and|with|while)\s+)")
+
+
+def strip_nutrition(text: str) -> str:
+    """`text` without its nutrition clauses; empty when nothing else is left."""
+    if not _NUTRITION.search(text):
+        return text
+    tokens = _SENTENCES.split(text)
+    kept: list[str] = []
+    for index in range(0, len(tokens), 2):
+        sentence = _strip_sentence(tokens[index])
+        if sentence:
+            if kept:
+                kept.append(tokens[index - 1])
+            kept.append(sentence)
+    return "".join(kept).strip()
+
+
+def _strip_sentence(sentence: str) -> str:
+    if not _NUTRITION.search(sentence):
+        return sentence
+    sentence = sentence.strip()
+    body = sentence.rstrip(".!?")
+    ending = sentence[len(body) :]
+    parts = _CLAUSES.split(body)
+    kept: list[str] = []
+    for index in range(0, len(parts), 2):
+        clause = parts[index]
+        if not clause.strip() or _NUTRITION.search(clause):
+            continue
+        if kept:
+            kept.append(parts[index - 1])
+        kept.append(clause)
+    remaining = "".join(kept).strip()
+    if len(remaining.split()) < MIN_TRIMMED_WORDS:
+        return ""
+    return remaining + ending
