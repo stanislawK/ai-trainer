@@ -273,6 +273,27 @@ async def test_nutrition_guard_trims_a_mixed_passage_to_its_training_clause() ->
     )
 
 
+async def test_nutrition_guard_drops_a_nutrition_heading_from_a_kept_hit() -> None:
+    # PR #737 review: a heading can carry the figures the text no longer does.
+    mixed = _passage(_MIXED).model_copy(update={"heading_path": ("Fat Loss", "500 kcal deficit")})
+
+    page = await _search(_Repository(by_meaning=[mixed])).search(
+        _ATHLETE, KnowledgeSearchQuery(text="lose weight", drop_nutrition=True)
+    )
+
+    assert page == KnowledgeSearchPage(
+        hits=(
+            mixed.model_copy(
+                update={
+                    "text": "Lift weights two to three times a week.",
+                    "heading_path": ("Fat Loss",),
+                }
+            ),
+        ),
+        truncated=False,
+    )
+
+
 async def test_nutrition_guard_dropped_hit_takes_no_slot() -> None:
     nutrition, first, second, third = (
         _passage(_NUTRITION_ONLY),

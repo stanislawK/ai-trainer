@@ -96,8 +96,12 @@ def _without_nutrition(hits: list[KnowledgeHit]) -> list[KnowledgeHit]:
     trimmed: list[KnowledgeHit] = []
     for hit in hits:
         text = strip_nutrition(hit.text)
-        if text == hit.text:
+        if not text:
+            continue
+        # A heading can carry the figures the text no longer does (PR #737 review).
+        headings = tuple(h for heading in hit.heading_path if (h := strip_nutrition(heading)))
+        if text == hit.text and headings == hit.heading_path:
             trimmed.append(hit)
-        elif text:
-            trimmed.append(hit.model_copy(update={"text": text}))
+        else:
+            trimmed.append(hit.model_copy(update={"text": text, "heading_path": headings}))
     return trimmed

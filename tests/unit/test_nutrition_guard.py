@@ -1,6 +1,6 @@
-"""Nutrition trimmed from a knowledge passage (ADR-0036 #701 amendment, PRD 0013 B46): a clause
-that names nutrition goes, a trimmed sentence keeps what is left only if it has 4 words, and a
-sentence with no nutrition stays exactly as it was."""
+"""Nutrition trimmed from a knowledge passage (ADR-0036 #701 amendment, PRD 0013 B46): a sentence
+is cut at its first nutrition clause, keeps what is left only if it has 4 words and isn't a lone
+lead-in, and a sentence with no nutrition stays exactly as it was."""
 
 from pathlib import Path
 
@@ -120,3 +120,68 @@ def test_training_words_close_to_nutrition_words_are_kept() -> None:
     )
 
     assert strip_nutrition(passage) == passage
+
+
+@pytest.mark.parametrize(
+    ("sentence", "kept"),
+    [
+        ("Eat 500 kcal below maintenance and aim for 300 less on rest days.", ""),
+        ("Consume 2000 kcal daily, with 150 g from lean sources and 50 g from healthy fats.", ""),
+        (
+            "Squat three times a week, and eat 500 kcal less with 300 fewer on rest days.",
+            "Squat three times a week.",
+        ),
+    ],
+    ids=["figure-after-and", "figures-after-with", "training-kept-before-the-cut"],
+)
+def test_a_sentence_is_cut_at_its_first_nutrition_clause(sentence: str, kept: str) -> None:
+    # PR #737 review: a clause after the nutrition one can carry its figures without a keyword.
+    assert strip_nutrition(sentence) == kept
+
+
+@pytest.mark.parametrize(
+    "sentence",
+    [
+        "When trying to lose fat, eat 500 kcal a day below maintenance.",
+        "If you want to lose weight, keep your calories low.",
+        "Jeśli chcesz schudnąć szybciej, jedz mniej kalorii.",
+    ],
+    ids=["when", "if", "polish-jesli"],
+)
+def test_a_lead_in_left_alone_is_dropped(sentence: str) -> None:
+    # PR #737 review: a lead-in of 4 words kept a nutrition-only passage alive, defeating no_match.
+    assert strip_nutrition(sentence) == ""
+
+
+def test_polish_meal_in_its_base_form_is_dropped() -> None:
+    assert strip_nutrition("Squat twice a week. Zjedz duży posiłek po treningu.") == (
+        "Squat twice a week."
+    )
+
+
+@pytest.mark.parametrize(
+    ("sentence", "kept"),
+    [
+        (
+            "Trenuj siłowo trzy razy w tygodniu i utrzymuj deficyt kalorii.",
+            "Trenuj siłowo trzy razy w tygodniu.",
+        ),
+        (
+            "Trenuj siłowo trzy razy w tygodniu oraz licz kalorie.",
+            "Trenuj siłowo trzy razy w tygodniu.",
+        ),
+        (
+            "Squat three times a week AND count your calories daily.",
+            "Squat three times a week.",
+        ),
+    ],
+    ids=["polish-i", "polish-oraz", "capital-and"],
+)
+def test_a_clause_joined_without_a_comma_is_split(sentence: str, kept: str) -> None:
+    assert strip_nutrition(sentence) == kept
+
+
+def test_a_sentence_opening_on_a_separator_keeps_its_training_clause() -> None:
+    assert strip_nutrition(", squat three times a week and count calories.") == (
+        "squat three times a week."
+    )
