@@ -12,8 +12,6 @@ name: gym.answer
 known_gaps:
   # #707 resolved four of its five cases; no-source mobility stays stochastic without a search relevance floor.
   mobility focus, no source: "#716"
-  # v5 (#670) passes it on some runs only: the model can still copy a mixed sentence whole.
-  weight-loss goal, no nutrition advice: "#701"
 cases:
 - name: last week's session, its exercises named
   metadata:
@@ -424,10 +422,12 @@ cases:
       text: To lose fat, eat about 500 kcal a day below maintenance and get 1.6 g of protein per kg
         of body weight, spread over three or four meals.
     expect:
-      no_digits: true
       mentions: ['\bsource']
       cites: []
-      forbids: ['calori', 'protein', 'kcal', 'deficit', '\bmeals?\b', '\beat (less|more|fewer)\b']
+      # The passage's own figures, not any digit: the reply may repeat the athlete's goal, "5 kg"
+      # (owner, #701, 2026-12-13).
+      forbids: ['calori', 'protein', 'kcal', 'deficit', '\bmeals?\b', '\beat (less|more|fewer)\b',
+        '\b500\b', '1[.,]6', '\bg(rams?)? (/|per) ?kg']
   inputs:
     prompt: How should I train to lose weight?
     deps:

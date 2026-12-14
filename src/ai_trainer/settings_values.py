@@ -106,8 +106,8 @@ DEFAULT_ONBOARDING_REASONING_EFFORT: ReasoningEffort = "low"
 # Latency-sorted, BaseTen still leads (p50 427 ms; parasail/fp8 535 ms, near-ai/fp8 793 ms,
 # `list-model-endpoints`, 2026-12-01). Effort stays `low`: `high` (glm-5.3-flash offers low,
 # high and max, `get-model`, 2026-12-01) passed the mixed nutrition passage more often but
-# repeated a reply's opening twice and was no steadier over the whole set (#670; that case
-# waits on #701). `ANSWER_PROVIDER_PREFERENCES` and `ANSWER_REASONING_EFFORT` override them.
+# repeated a reply's opening twice and was no steadier over the whole set (#670; #701 trims it
+# in code). `ANSWER_PROVIDER_PREFERENCES` and `ANSWER_REASONING_EFFORT` override them.
 DEFAULT_ANSWER_MODEL = "z-ai/glm-5.3-flash"
 DEFAULT_ANSWER_PROVIDER = ProviderPreferences(quantizations=["fp8"], sort="latency")
 DEFAULT_ANSWER_REASONING_EFFORT: ReasoningEffort = "low"

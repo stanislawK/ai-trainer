@@ -84,6 +84,26 @@ async def test_no_match_returns_a_recovery_hint() -> None:
     assert result.recovery_hint
 
 
+async def test_search_knowledge_tool_sets_the_nutrition_guard() -> None:
+    # ADR-0036 #701: the answer specialists' tool trims nutrition; a nutrition-only passage is
+    # "no match", so the reply says it has no source (AC 4).
+    mixed = _HIT.model_copy(
+        update={"text": "Deload every fourth week, and keep a calorie deficit of 500 kcal."}
+    )
+    nutrition_only = _HIT.model_copy(
+        update={"chunk_id": uuid4(), "text": "Eat 1.6 g of protein per kg of body weight."}
+    )
+
+    trimmed = await _call(_server(hits=(mixed,)), query="how often to deload")
+    emptied = await _call(_server(hits=(nutrition_only,)), query="how should I eat")
+
+    assert trimmed.data == KnowledgeSearchPage(
+        hits=(mixed.model_copy(update={"text": "Deload every fourth week."}),), truncated=False
+    )
+    assert emptied.success is False
+    assert emptied.recovery_hint
+
+
 async def test_no_match_hint_does_not_ask_to_search_again() -> None:
     result = await _call(_server(hits=()), query="mobility focus")
 
