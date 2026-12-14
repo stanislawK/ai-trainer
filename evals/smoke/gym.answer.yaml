@@ -9,9 +9,6 @@
 # it", #702). The grader reads what the app showed: text beside the first tool call is dropped
 # (#666). `cites` lists the source titles the reply must show (#428).
 name: gym.answer
-known_gaps:
-  # #707 resolved four of its five cases; no-source mobility stays stochastic without a search relevance floor.
-  mobility focus, no source: "#716"
 cases:
 - name: last week's session, its exercises named
   metadata:

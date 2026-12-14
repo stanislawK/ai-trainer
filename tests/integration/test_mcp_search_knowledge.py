@@ -160,6 +160,21 @@ async def test_a_limit_out_of_bounds_is_refused_by_the_schema() -> None:
             )
 
 
+async def test_search_knowledge_returns_no_match_when_relevance_gate_drops_all_hits() -> None:
+    class _DropAll:
+        async def is_relevant(self, *, user_id: UUID, query: str, hit: KnowledgeHit) -> bool:
+            return False
+
+    server = knowledge_server(hits=(_HIT,), relevance=_DropAll())
+
+    result = await _call(server, query="What should I focus on for hip mobility?")
+
+    assert result.success is False
+    assert result.data is None
+    assert result.recovery_hint
+    assert "no source" in result.recovery_hint.lower()
+
+
 async def test_the_specialist_is_offered_only_read_only_tools() -> None:
     """`gym.answer` sees `search_knowledge` and `cite_sources` from #428 on, and nothing that
     writes, so a passage that gives orders has nothing to act through (ADR-0036 #428)."""

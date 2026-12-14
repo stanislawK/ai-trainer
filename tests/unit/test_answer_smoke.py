@@ -13,7 +13,16 @@ import pytest
 import yaml
 from pydantic_ai import ModelResponse, TextPart, ToolCallPart, models
 from pydantic_ai.messages import ModelMessage, ModelRequest, ToolReturnPart
+from pydantic_ai.models.decision import (
+    DecisionAnswer,
+    DecisionModel,
+    DecisionModelSettings,
+    DecisionRequest,
+    DecisionResponse,
+    NoulAnswer,
+)
 from pydantic_ai.models.function import AgentInfo, FunctionModel
+from pydantic_ai.usage import RequestUsage
 
 from ai_trainer.domain.sports.registry import default_sport_registry
 from ai_trainer.llm.conversation import build_prompt_registry
@@ -21,6 +30,8 @@ from ai_trainer.llm.evals import cli as cli_module
 from ai_trainer.llm.evals.answer_smoke import _read_cases, run_answer_smoke
 from ai_trainer.llm.evals.cli import main
 from ai_trainer.llm.evals.smoke import SmokeError, read_smoke_set
+from ai_trainer.llm.passage_relevance import PASSAGE_RELEVANCE_QUESTION
+from ai_trainer.settings import Settings
 
 _REPO = Path(__file__).parents[2]
 _PROMPTS = _REPO / "src" / "ai_trainer" / "llm" / "prompts"
@@ -623,8 +634,9 @@ def test_the_committed_set_reads_and_every_case_names_its_source() -> None:
     # #670: a nutrition-only passage is graded as no source; #701's code-level guard trims the
     # mixed passage, so that case no longer waits on a ticket.
     # #699 tightened rules 1 and 4, so the rowing case no longer waits on a ticket.
-    # #707 resolved four of its five cases; mobility focus, no source waits on #716.
-    assert raw["known_gaps"] == {"mobility focus, no source": "#716"}
+    # #707 resolved four of its five cases; #716 gated search_knowledge via passage_relevance, so
+    # mobility focus, no source no longer waits on a ticket.
+    assert "known_gaps" not in raw
     nutrition_only = next(
         c for c in raw["cases"] if c["name"] == "weight-loss goal, only a nutrition passage"
     )
@@ -751,3 +763,151 @@ async def test_fixture_reads_machine_settings(tmp_path: Path) -> None:
     assert '"incline_pct":5.0' in history
     assert '"machine_level":3' in history
     assert '"watts":120' in history
+
+
+class _RelevanceJev(DecisionModel[None]):
+    max_choice_options = 255
+    max_score_levels = 10
+
+    def __init__(self, score: float, *, fail: bool = False) -> None:
+        super().__init__()
+        self._score = score
+        self._fail = fail
+        self.states: list[object] = []
+
+    @property
+    def model_name(self) -> str:
+        return "typesafe/jev-1.13"
+
+    @property
+    def system(self) -> str:
+        return "fake"
+
+    @property
+    def base_url(self) -> str:
+        return "https://jev.invalid"
+
+    async def decide(
+        self, request: DecisionRequest, model_settings: DecisionModelSettings
+    ) -> DecisionResponse:
+        if self._fail:
+            raise RuntimeError("jev down")
+        self.states.append(request.state)
+        answers: dict[str, DecisionAnswer] = {
+            PASSAGE_RELEVANCE_QUESTION: NoulAnswer(noul=self._score)
+        }
+        return DecisionResponse(
+            answers=answers, model_name=self.model_name, usage=RequestUsage(input_tokens=100)
+        )
+
+
+async def test_run_answer_smoke_wires_passage_relevance_into_knowledge_search(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(models, "ALLOW_MODEL_REQUESTS", True)
+    seen: list[str] = []
+    unrelated = {
+        "title": "Bench Press Technique",
+        "author": "A. Coach",
+        "evidence_tier": "article_or_transcript",
+        "source_type": "article",
+        "locator": {"kind": "section", "section": "Grip width"},
+        "text": "Take a grip slightly wider than shoulder width.",
+    }
+    root = _set_with(
+        tmp_path,
+        _case(
+            {
+                "knowledge": [unrelated],
+                "expect": {"called": ["search_knowledge"], "cites": []},
+            }
+        ),
+    )
+
+    def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        returns = _returns(messages)
+        if not returns:
+            return ModelResponse(
+                parts=[ToolCallPart("search_knowledge", {"query": "hip mobility"})]
+            )
+        seen.extend(returns)
+        return ModelResponse(parts=[TextPart("I have no source for that yet.")])
+
+    jev = _RelevanceJev(0.1)
+    (result,) = await run_answer_smoke(
+        read_smoke_set("gym.answer", smoke_root=root),
+        FunctionModel(respond),
+        registry=_REGISTRY,
+        version=_VERSION,
+        max_requests=6,
+        decision_model=jev,
+        relevance_threshold=0.6,
+    )
+
+    assert result.passed, result.detail
+    assert '"success": false' in seen[0]
+    assert len(jev.states) == 1
+    assert json.loads(str(jev.states[0]))["title"] == "Bench Press Technique"
+
+
+async def test_run_answer_smoke_fails_open_when_decision_model_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(models, "ALLOW_MODEL_REQUESTS", True)
+    seen: list[str] = []
+    root = _set_with(
+        tmp_path,
+        _case({"knowledge": [_DELOAD_PASSAGE], "expect": {"cites": ["Periodization"]}}),
+    )
+
+    def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        returns = _returns(messages)
+        if not returns:
+            return ModelResponse(parts=[ToolCallPart("search_knowledge", {"query": "deload"})])
+        seen.extend(returns)
+        if len(returns) == 1:
+            found = json.loads(returns[0])
+            ids = [hit["chunk_id"] for hit in (found["data"] or {"hits": []})["hits"]]
+            return ModelResponse(parts=[ToolCallPart("cite_sources", {"chunk_ids": ids})])
+        return ModelResponse(parts=[TextPart("Bompa suggests a lighter week.")])
+
+    (result,) = await run_answer_smoke(
+        read_smoke_set("gym.answer", smoke_root=root),
+        FunctionModel(respond),
+        registry=_REGISTRY,
+        version=_VERSION,
+        max_requests=6,
+        decision_model=_RelevanceJev(0.0, fail=True),
+        relevance_threshold=0.6,
+    )
+
+    assert result.passed, result.detail
+    assert '"success": true' in seen[0]
+
+
+async def test_cli_answer_runner_passes_decision_model_and_threshold(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("DATABASE_URL", "postgresql+psycopg://u:p@localhost:5432/db")
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
+    monkeypatch.setenv("EVAL_JUDGE_MODEL", "judge/model")
+    monkeypatch.setenv("PASSAGE_RELEVANCE_THRESHOLD", "0.75")
+    captured: list[dict[str, object]] = []
+
+    async def fake_run_answer_smoke(*args: object, **kwargs: object) -> list[Any]:
+        captured.append(kwargs)
+        return []
+
+    monkeypatch.setattr(cli_module, "run_answer_smoke", fake_run_answer_smoke)
+    _, template_runners = cli_module._own_runners(
+        Settings(_env_file=None), _REGISTRY, {"gym.answer": _VERSION}, None
+    )
+    root = _set_with(tmp_path, _case({"expect": {}}))
+
+    await template_runners["gym.answer"](
+        read_smoke_set("gym.answer", smoke_root=root),
+        FunctionModel(lambda m, i: ModelResponse(parts=[TextPart("ok")])),
+    )
+
+    assert captured[0]["relevance_threshold"] == 0.75
+    assert captured[0]["decision_model"] is not None

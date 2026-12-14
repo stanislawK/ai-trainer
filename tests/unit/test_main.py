@@ -42,6 +42,7 @@ from ai_trainer.application.model_budget import ModelCallBudget
 from ai_trainer.domain.sports.registry import default_sport_registry
 from ai_trainer.llm.decision_gateway import OpenRouterDecisionGateway
 from ai_trainer.llm.gateway import OpenRouterGateway
+from ai_trainer.llm.passage_relevance import JevPassageRelevance
 from ai_trainer.main import _build_tracer_provider, _traces_endpoint, app_factory, create_app
 from ai_trainer.settings import Settings
 from tests.picture_support import FrozenClock
@@ -714,3 +715,47 @@ async def test_picture_service_check_rows_do_not_stop_the_run(
     [repository] = repositories
     assert isinstance(repository, SqlAlchemyLlmCallsRepository)
     assert not isinstance(repository, RunSpend)
+
+
+async def test_build_knowledge_search_wires_passage_relevance_only_with_decisions() -> None:
+    settings = _settings(passage_relevance_threshold=0.72)
+    calls = SqlAlchemyLlmCallsRepository(_no_session)
+    decisions = OpenRouterDecisionGateway(settings, calls)
+    async with httpx2.AsyncClient() as client:
+        ungated = main_module.build_knowledge_search(
+            settings,
+            _no_session,
+            default_sport_registry(),
+            calls_repository=calls,
+            http_client=client,
+        )
+        gated = main_module.build_knowledge_search(
+            settings,
+            _no_session,
+            default_sport_registry(),
+            calls_repository=calls,
+            http_client=client,
+            decisions=decisions,
+        )
+
+    assert ungated._relevance is None
+    assert isinstance(gated._relevance, JevPassageRelevance)
+    assert gated._relevance._threshold == 0.72
+
+
+def test_create_app_wires_budgeted_decisions_into_app_mcp_server(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seen: list[object] = []
+    real = main_module.build_app_mcp_server
+
+    def recording(*args: Any, **kwargs: Any) -> Any:
+        seen.append(kwargs.get("decisions"))
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(main_module, "build_app_mcp_server", recording)
+
+    create_app(_settings())
+
+    assert len(seen) == 1
+    assert isinstance(seen[0], BudgetedDecisionGateway)

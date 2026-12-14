@@ -49,6 +49,7 @@ from ai_trainer.llm.evals.goal_kind_smoke import run_goal_kind_smoke
 from ai_trainer.llm.evals.jev_check import JevCheck, configure_jev_check
 from ai_trainer.llm.evals.machine_pick_smoke import run_machine_pick_smoke
 from ai_trainer.llm.evals.machine_read_smoke import run_machine_read_smoke
+from ai_trainer.llm.evals.passage_relevance_smoke import run_passage_relevance_smoke
 from ai_trainer.llm.evals.picture_brief_check_smoke import run_picture_brief_check_smoke
 from ai_trainer.llm.evals.question_sport_smoke import run_question_sport_smoke
 from ai_trainer.llm.evals.router_fast import FastPathAccuracyError, run_router_fast_eval
@@ -88,6 +89,11 @@ from ai_trainer.llm.onboarding import (
     ScheduleMatch,
 )
 from ai_trainer.llm.openrouter_settings import provider_config, reasoning_at
+from ai_trainer.llm.passage_relevance import (
+    PASSAGE_RELEVANCE_ID,
+    PASSAGE_RELEVANCE_QUESTION,
+    PASSAGE_RELEVANCE_VERSION,
+)
 from ai_trainer.llm.picture_brief import (
     PICTURE_BRIEF_TEMPLATE_ID,
     PICTURE_BRIEF_VERSION,
@@ -144,6 +150,7 @@ _DECISION_THRESHOLDS: dict[str, dict[str, str]] = {
         "same_movement": "picture_brief_check_movement_threshold",
         "keeps_rules": "picture_brief_check_rules_threshold",
     },
+    PASSAGE_RELEVANCE_ID: {PASSAGE_RELEVANCE_QUESTION: "passage_relevance_threshold"},
 }
 
 
@@ -230,6 +237,7 @@ def _active_versions(sports: SportRegistry) -> dict[str, int]:
         GOAL_KIND_ID: GOAL_KIND_VERSION,
         MACHINE_PICK_ID: MACHINE_PICK_VERSION,
         MACHINE_READ_TEMPLATE_ID: MACHINE_READ_VERSION,
+        PASSAGE_RELEVANCE_ID: PASSAGE_RELEVANCE_VERSION,
     }
 
 
@@ -601,6 +609,10 @@ def _template_runners(
             registry=registry,
             version=versions[smoke_set.template_id],
             max_requests=settings.answer_max_requests,
+            decision_model=_decision_model(
+                settings, model_override=None, api_key=_require_api_key(settings)
+            ),
+            relevance_threshold=settings.passage_relevance_threshold,
         )
 
     async def machine_read(smoke_set: SmokeSet, model: Model) -> list[SmokeCaseResult]:
@@ -679,6 +691,11 @@ def _own_runners(
             smoke_set, model, threshold=settings.machine_pick_threshold
         )
 
+    async def passage_relevance(smoke_set: SmokeSet, model: Model) -> list[SmokeCaseResult]:
+        return await run_passage_relevance_smoke(
+            smoke_set, model, threshold=settings.passage_relevance_threshold
+        )
+
     decision_runners: dict[str, DecisionSmokeRunner] = {
         EXERCISE_SHORTLIST_ID: exercise_shortlist,
         ROUTER_FAST_ID: router_fast,
@@ -687,6 +704,7 @@ def _own_runners(
         PICTURE_BRIEF_CHECK_ID: picture_brief_check,
         GOAL_KIND_ID: goal_kind,
         MACHINE_PICK_ID: machine_pick,
+        PASSAGE_RELEVANCE_ID: passage_relevance,
     }
     return decision_runners, _template_runners(settings, registry, versions)
 
@@ -700,10 +718,7 @@ def _main_smoke(
     def openrouter() -> OpenRouterProvider:
         nonlocal provider
         if provider is None:
-            api_key = _api_key(settings)
-            if api_key is None:
-                raise SmokeError("No OpenRouter key; nothing was run")
-            provider = OpenRouterProvider(api_key=api_key)
+            provider = OpenRouterProvider(api_key=_require_api_key(settings))
         return provider
 
     versions = _active_versions(default_sport_registry())
@@ -711,10 +726,9 @@ def _main_smoke(
 
     def model_for(template_id: str) -> tuple[Model, str]:
         if template_id in decision_runners:
-            api_key = _api_key(settings)
-            if api_key is None:
-                raise SmokeError("No OpenRouter key; nothing was run")
-            decision_model = _decision_model(settings, model_override=args.model, api_key=api_key)
+            decision_model = _decision_model(
+                settings, model_override=args.model, api_key=_require_api_key(settings)
+            )
             return decision_model, decision_model.model_name
         template = registry.get(template_id, versions[template_id])
         model = _model_under_test(
@@ -826,6 +840,13 @@ def _api_key(settings: Settings) -> str | None:
             file=sys.stderr,
         )
         return None
+    return api_key
+
+
+def _require_api_key(settings: Settings) -> str:
+    api_key = _api_key(settings)
+    if api_key is None:
+        raise SmokeError("No OpenRouter key; nothing was run")
     return api_key
 
 

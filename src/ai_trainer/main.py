@@ -166,6 +166,7 @@ from ai_trainer.llm.images import PICTURE_TEMPLATE_ID, OpenRouterImageGenerator
 from ai_trainer.llm.machine_pick import JevMachinePicker
 from ai_trainer.llm.machine_read import LlmMachineReader, MachineReadCall
 from ai_trainer.llm.onboarding import LlmOnboardingReader
+from ai_trainer.llm.passage_relevance import JevPassageRelevance
 from ai_trainer.llm.picture_brief import PICTURE_BRIEF_TEMPLATE_ID, LlmPictureBriefWriter
 from ai_trainer.llm.picture_brief_check import (
     PICTURE_BRIEF_CHECK_ID,
@@ -664,12 +665,14 @@ def build_knowledge_search(
     calls_repository: LlmCallsRepositoryPort,
     http_client: httpx2.AsyncClient,
     embeddings: QueryEmbeddingPort | None = None,
+    decisions: DecisionGatewayPort | None = None,
 ) -> KnowledgeSearch:
     """`search_knowledge`'s use case (ADR-0036, #424 amendment). Its query embedding isn't
     charged to ADR-0029's budget separately by default: it runs inside a specialist's tool loop,
     which already holds one slot. A caller outside a loop passes `embeddings` already wrapped in
-    the budget (`build_exercise_names`). The caller owns `http_client` and closes it
-    (`query_http_client`)."""
+    the budget (`build_exercise_names`). When `decisions` is given, candidate passages are gated
+    through `JevPassageRelevance` when `gate_relevance=True` (ADR-0036 #716 amendment). The caller
+    owns `http_client` and closes it (`query_http_client`)."""
     return KnowledgeSearch(
         embeddings=embeddings
         or build_query_embeddings(
@@ -679,6 +682,11 @@ def build_knowledge_search(
         sports=sports,
         embedding_model=settings.embedding_model,
         depth=settings.knowledge_search_depth,
+        relevance=(
+            JevPassageRelevance(decisions, threshold=settings.passage_relevance_threshold)
+            if decisions is not None
+            else None
+        ),
     )
 
 
@@ -818,10 +826,12 @@ def build_app_mcp_server(
     calls_repository: LlmCallsRepositoryPort,
     http_client: httpx2.AsyncClient,
     clock: ClockPort,
+    decisions: DecisionGatewayPort | None = None,
 ) -> FastMCP:
     """The app's MCP server with every tool (ADR-0010), for the specialists' toolset and for
     `scripts/search_knowledge.py`. `http_client` carries the search's embedding calls, from
-    `query_http_client`; the caller closes it."""
+    `query_http_client`; the caller closes it. When `decisions` is given, `search_knowledge`
+    gates candidate passages through `JevPassageRelevance` (ADR-0036 #716 amendment)."""
     exercise_repository = SqlAlchemyExerciseRepository(session_factory)
     exercise_history = SqlAlchemyExerciseHistory(session_factory)
     return build_mcp_server(
@@ -841,6 +851,7 @@ def build_app_mcp_server(
             sports,
             calls_repository=calls_repository,
             http_client=http_client,
+            decisions=decisions,
         ),
     )
 
@@ -1065,6 +1076,9 @@ def create_app(  # noqa: PLR0915 -- composition root: objects are built only her
         in_flight=settings.llm_calls_in_flight_per_user,
         metrics=metrics,
     )
+    decisions = BudgetedDecisionGateway(
+        OpenRouterDecisionGateway(settings, llm_calls, debug_log=debug_log), budget
+    )
     training_sessions = SqlAlchemyTrainingSessionRepository(session_factory, stores=activity_stores)
     # The MCP server in process, which the answer specialists read through (ADR-0010). Nothing
     # mounts it over HTTP: that waits for an amendment on how tokens are issued.
@@ -1077,6 +1091,7 @@ def create_app(  # noqa: PLR0915 -- composition root: objects are built only her
             calls_repository=llm_calls,
             http_client=search_http,
             clock=clock,
+            decisions=decisions,
         )
     )
     gateway = BudgetedLlmGateway(
@@ -1091,9 +1106,6 @@ def create_app(  # noqa: PLR0915 -- composition root: objects are built only her
         budget,
     )
     conversation = build_llm_conversation(settings, sport_registry, gateway)
-    decisions = BudgetedDecisionGateway(
-        OpenRouterDecisionGateway(settings, llm_calls, debug_log=debug_log), budget
-    )
     app.state.simple_howto = build_simple_howto(
         settings,
         session_factory,

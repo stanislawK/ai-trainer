@@ -1330,3 +1330,20 @@ def test_machine_read_settings_defaults_blank_and_validation(
         monkeypatch.setenv("MACHINE_READ_CALL_TIMEOUT_SECONDS", bad_timeout)
         with pytest.raises(ValidationError, match="machine_read_call_timeout_seconds"):
             Settings(_env_file=None)
+
+
+def test_passage_relevance_threshold_defaults_and_validates(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _set_required_keys(monkeypatch)
+    monkeypatch.delenv("PASSAGE_RELEVANCE_THRESHOLD", raising=False)
+
+    assert Settings(_env_file=None).passage_relevance_threshold == 0.6
+
+    monkeypatch.setenv("PASSAGE_RELEVANCE_THRESHOLD", "0.75")
+    assert Settings(_env_file=None).passage_relevance_threshold == 0.75
+
+    for invalid in ("-0.1", "1.1"):
+        monkeypatch.setenv("PASSAGE_RELEVANCE_THRESHOLD", invalid)
+        with pytest.raises(ValidationError, match="passage_relevance_threshold"):
+            Settings(_env_file=None)
