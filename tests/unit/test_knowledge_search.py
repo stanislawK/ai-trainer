@@ -392,3 +392,27 @@ async def test_gate_relevance_sees_nutrition_trimmed_passage_and_tolerates_none_
     assert relevance.calls == [(_ATHLETE, "lose weight", trimmed)]
     assert gated == KnowledgeSearchPage(hits=(trimmed,), truncated=False)
     assert ungated == KnowledgeSearchPage(hits=(trimmed,), truncated=False)
+
+
+async def test_gate_relevance_bounds_concurrency_to_default_hits() -> None:
+    import asyncio
+
+    hits = [_hit(str(i)) for i in range(10)]
+    in_flight = 0
+    peak_in_flight = 0
+
+    class _SlowRelevance:
+        async def is_relevant(self, *, user_id: UUID, query: str, hit: KnowledgeHit) -> bool:
+            nonlocal in_flight, peak_in_flight
+            in_flight += 1
+            peak_in_flight = max(peak_in_flight, in_flight)
+            await asyncio.sleep(0)
+            in_flight -= 1
+            return True
+
+    page = await _search(_Repository(by_meaning=hits), relevance=_SlowRelevance()).search(
+        _ATHLETE, KnowledgeSearchQuery(text="hip mobility", limit=10, gate_relevance=True)
+    )
+
+    assert page == KnowledgeSearchPage(hits=tuple(hits), truncated=False)
+    assert peak_in_flight == 5

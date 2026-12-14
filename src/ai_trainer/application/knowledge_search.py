@@ -16,6 +16,7 @@ from ai_trainer.application.ports.embeddings import QueryEmbeddingPort
 from ai_trainer.application.ports.knowledge import KnowledgeSearchPort, PassageRelevancePort
 from ai_trainer.domain.embeddings import Embedded
 from ai_trainer.domain.knowledge_search import (
+    DEFAULT_HITS,
     KnowledgeFilters,
     KnowledgeHit,
     KnowledgeSearchFailed,
@@ -115,9 +116,15 @@ async def _relevant_hits(
     query: str,
     hits: Sequence[KnowledgeHit],
 ) -> list[KnowledgeHit]:
-    kept = await asyncio.gather(
-        *(relevance.is_relevant(user_id=user_id, query=query, hit=hit) for hit in hits)
-    )
+    # Cap concurrent Jev calls at DEFAULT_HITS (5) so limit=10 stays under the per-user in-flight
+    # model budget (8) alongside the active answer stream.
+    gate = asyncio.Semaphore(DEFAULT_HITS)
+
+    async def check(hit: KnowledgeHit) -> bool:
+        async with gate:
+            return await relevance.is_relevant(user_id=user_id, query=query, hit=hit)
+
+    kept = await asyncio.gather(*(check(hit) for hit in hits))
     return [hit for hit, keep in zip(hits, kept, strict=True) if keep]
 
 
