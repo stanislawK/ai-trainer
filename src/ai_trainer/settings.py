@@ -16,6 +16,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from ai_trainer.domain.knowledge_document import EMBEDDING_DIMENSIONS
 from ai_trainer.domain.llm_calls import ReasoningEffort
+from ai_trainer.settings_knowledge import KnowledgeIngestSettings
 from ai_trainer.settings_values import (
     DEFAULT_ANSWER_MODEL,
     DEFAULT_ANSWER_PROVIDER,
@@ -41,7 +42,13 @@ from ai_trainer.settings_values import (
 )
 
 
-class Settings(ExerciseCatalogueSettings, GoalKindSettings, ObjectStorageSettings, BaseSettings):
+class Settings(
+    ExerciseCatalogueSettings,
+    GoalKindSettings,
+    KnowledgeIngestSettings,
+    ObjectStorageSettings,
+    BaseSettings,
+):
     """All configuration; the only reader of the environment (ADR-0002)."""
 
     model_config = SettingsConfigDict(
@@ -232,23 +239,10 @@ class Settings(ExerciseCatalogueSettings, GoalKindSettings, ObjectStorageSetting
     # (pgvector's `rrf.py` reads 20). Both provisional until the retrieval checks.
     knowledge_query_timeout_seconds: float = Field(default=10.0, gt=0)
     knowledge_search_depth: int = Field(default=20, ge=1, le=100)
-    # The worker's lease, renewed every third of it; a lapsed one is taken over, so a killed
-    # worker's source restarts within about a minute (#462). The idle poll interval. A source
-    # taken over more than `max_takeovers` times fails as `worker_crashed`.
-    knowledge_ingest_lease_seconds: float = Field(default=60.0, ge=30)
-    knowledge_ingest_poll_seconds: float = Field(default=5.0, gt=0)
-    knowledge_ingest_max_takeovers: int = Field(default=2, ge=0)
-    # `rebuild-knowledge-index`'s maintenance_work_mem, at most the db's 256 MiB shm (#462).
-    knowledge_index_build_memory_mb: int = Field(default=256, ge=64, le=256)
-    # PMC's Cloud Service bucket, public and anonymous, read by PMC ID when an admin token stages
-    # papers (ADR-0036, #458). The timeout bounds one article's two GETs together; at most 10, so
-    # a request's 20 articles, five at a time, answer well inside Cloudflare's 100 seconds.
-    pmc_bucket_url: PublicOrigin = "https://pmc-oa-opendata.s3.amazonaws.com"
-    pmc_timeout_seconds: float = Field(default=8.0, gt=0, le=10)
-    # The `ingest` worker's download of an approved article's JATS (#463): one deadline for the
-    # file's GET. Longer than the staging request's, since it is off any request and a file can
-    # be several megabytes; well under the worker's lease.
-    pmc_jats_timeout_seconds: float = Field(default=30.0, gt=0, le=120)
+    # P(answers_query) at or above this keeps a candidate passage in `search_knowledge`
+    # (`passage_relevance`, ADR-0036 #716 amendment). A miss leaks an unrelated passage; a false
+    # drop hides a matching source, so it starts conservative and moves via `/tune-prompt`.
+    passage_relevance_threshold: float = Field(default=0.6, ge=0, le=1)
     # wger.de, the first media source (ADR-0031, #552), read anonymously by
     # `import-wger-pictures`. The timeout bounds each request: a listing page or one image file.
     wger_base_url: PublicOrigin = "https://wger.de"

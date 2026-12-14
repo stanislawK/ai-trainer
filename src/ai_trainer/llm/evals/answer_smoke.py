@@ -4,10 +4,10 @@ runs on the real MCP server and identity hook, so the model reads the descriptio
 publishes, over an in-memory history built from the case. Graded in code, once, with no judge. No
 `llm_calls` row: no user is acting, and a case holds no real athlete's identity.
 
-A case may carry `knowledge` passages, which `search_knowledge` returns whatever the query, as the
-app's search does with no relevance floor yet (ADR-0036 #424). `cites` grades the titles the reply
-showed, read from the run as the app reads them (ADR-0036 #428). With no passages the knowledge
-base is empty, so a search finds nothing."""
+A case may carry `knowledge` passages, which `search_knowledge` gates through
+`JevPassageRelevance` when `decision_model` is provided, as the app's search does (ADR-0036
+#716 amendment). `cites` grades the titles the reply showed, read from the run as the app reads
+them (ADR-0036 #428). With no passages the knowledge base is empty, so a search finds nothing."""
 
 import re
 from collections.abc import Sequence
@@ -22,7 +22,9 @@ from pydantic_ai.models import Model
 from ai_trainer.application.exercise_lookup import ExerciseFinder
 from ai_trainer.application.exercise_resolution import ResolutionLimits
 from ai_trainer.application.knowledge_search import KnowledgeSearch
+from ai_trainer.application.ports.decision_gateway import DecisionResult
 from ai_trainer.application.training_history import ExerciseTrainingHistory, TrainingHistory
+from ai_trainer.domain.llm_calls import LlmCallOutcome
 from ai_trainer.domain.sports.registry import default_sport_registry
 from ai_trainer.llm.evals.answer_fixtures import (
     EMBEDDING_MODEL,
@@ -33,6 +35,7 @@ from ai_trainer.llm.evals.answer_fixtures import (
 )
 from ai_trainer.llm.evals.inputs import EvalCaseInputs
 from ai_trainer.llm.evals.smoke import SmokeCaseResult, SmokeError, SmokeSet
+from ai_trainer.llm.passage_relevance import JevPassageRelevance
 from ai_trainer.llm.prompts.registry import PromptRegistry
 from ai_trainer.llm.tool_loop import shown_text
 from ai_trainer.mcp.citations import cited_sources
@@ -175,6 +178,35 @@ def _misses(reply: str, called: set[str], cited: list[str], expect: _Expect) -> 
     return misses
 
 
+class EvalDecisionGateway:
+    """Lightweight `DecisionGatewayPort` for smoke runs (ADR-0034): calls a Pydantic AI
+    `Model` without writing `llm_calls` rows."""
+
+    def __init__(self, model: Model) -> None:
+        self._model = model
+
+    async def decide[OutputT: BaseModel](
+        self,
+        *,
+        user_id: UUID,
+        decision_id: str,
+        decision_version: int,
+        output_type: type[OutputT],
+        state: str,
+    ) -> DecisionResult[OutputT]:
+        agent: Agent[None, OutputT] = Agent(self._model, output_type=output_type)
+        try:
+            result = await agent.run(state)
+        except Exception:
+            return DecisionResult(output=None, outcome=LlmCallOutcome.ERROR)
+        details = result.response.provider_details or {}
+        return DecisionResult(
+            output=result.output,
+            outcome=LlmCallOutcome.SUCCESS,
+            probabilities=details.get("probabilities", {}),
+        )
+
+
 async def run_answer_smoke(
     smoke_set: SmokeSet,
     model: Model,
@@ -182,10 +214,17 @@ async def run_answer_smoke(
     registry: PromptRegistry,
     version: int,
     max_requests: int,
+    decision_model: Model | None = None,
+    relevance_threshold: float = 0.6,
 ) -> list[SmokeCaseResult]:
     """Runs each case once, in order. A case whose call fails fails alone."""
     sport_id = _sport_of(smoke_set.template_id)
     template = registry.get(smoke_set.template_id, version)
+    relevance = (
+        JevPassageRelevance(EvalDecisionGateway(decision_model), threshold=relevance_threshold)
+        if decision_model is not None
+        else None
+    )
     results: list[SmokeCaseResult] = []
     for case in _read_cases(smoke_set):
         fake = CaseHistory(sport_id, case.metadata.logged, case.metadata.catalogue)
@@ -200,6 +239,7 @@ async def run_answer_smoke(
                 sports=default_sport_registry(),
                 embedding_model=EMBEDDING_MODEL,
                 depth=20,
+                relevance=relevance,
             ),
         )
         agent: Agent[_Deps, str] = Agent(model, deps_type=_Deps, toolsets=[build_toolset(server)])

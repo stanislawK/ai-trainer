@@ -8,6 +8,7 @@ from uuid import UUID, uuid4
 import pytest
 
 from ai_trainer.application.knowledge_search import KnowledgeSearch
+from ai_trainer.application.ports.knowledge import PassageRelevancePort
 from ai_trainer.domain.embeddings import (
     Embedded,
     EmbeddingFailed,
@@ -85,8 +86,22 @@ class _Repository:
         return self.answer
 
 
+class _Relevance:
+    def __init__(self, keep: set[UUID] | None = None) -> None:
+        self._keep = keep if keep is not None else set()
+        self.calls: list[tuple[UUID, str, KnowledgeHit]] = []
+
+    async def is_relevant(self, *, user_id: UUID, query: str, hit: KnowledgeHit) -> bool:
+        self.calls.append((user_id, query, hit))
+        return hit.chunk_id in self._keep
+
+
 def _search(
-    repository: _Repository, embeddings: _Embeddings | None = None, *, depth: int = 20
+    repository: _Repository,
+    embeddings: _Embeddings | None = None,
+    *,
+    depth: int = 20,
+    relevance: PassageRelevancePort | None = None,
 ) -> KnowledgeSearch:
     return KnowledgeSearch(
         embeddings=embeddings or _Embeddings(),
@@ -94,6 +109,7 @@ def _search(
         sports=default_sport_registry(),
         embedding_model=_MODEL,
         depth=depth,
+        relevance=relevance,
     )
 
 
@@ -318,3 +334,85 @@ async def test_guard_off_by_default_leaves_catalogue_search_unchanged() -> None:
     )
 
     assert page == KnowledgeSearchPage(hits=(mixed, nutrition), truncated=False)
+
+
+async def test_gate_relevance_drops_unrelated_hits_and_returns_no_match() -> None:
+    unrelated = _hit("bench")
+    relevance = _Relevance(keep=set())
+
+    outcome = await _search(_Repository(by_meaning=[unrelated]), relevance=relevance).search(
+        _ATHLETE, KnowledgeSearchQuery(text="hip mobility", gate_relevance=True)
+    )
+
+    assert outcome == KnowledgeSearchFailed(reason="no_match")
+    assert relevance.calls == [(_ATHLETE, "hip mobility", unrelated)]
+
+
+async def test_gate_relevance_keeps_relevant_hits_in_rrf_order() -> None:
+    first, dropped, second, past_limit = _hit("first"), _hit("drop"), _hit("second"), _hit("extra")
+    relevance = _Relevance(keep={first.chunk_id, second.chunk_id, past_limit.chunk_id})
+
+    page = await _search(
+        _Repository(by_meaning=[first, dropped, second, past_limit]), relevance=relevance
+    ).search(_ATHLETE, KnowledgeSearchQuery(text="hip mobility", limit=3, gate_relevance=True))
+
+    assert page == KnowledgeSearchPage(hits=(first, second), truncated=True)
+    assert [hit.chunk_id for _, _, hit in relevance.calls] == [
+        first.chunk_id,
+        dropped.chunk_id,
+        second.chunk_id,
+    ]
+
+
+async def test_gate_relevance_false_skips_relevance_port() -> None:
+    hit = _hit("exercise")
+    relevance = _Relevance(keep=set())
+
+    page = await _search(_Repository(by_meaning=[hit]), relevance=relevance).search(
+        _ATHLETE,
+        KnowledgeSearchQuery(text="bench press", exercises_only=True, gate_relevance=False),
+    )
+
+    assert page == KnowledgeSearchPage(hits=(hit,), truncated=False)
+    assert relevance.calls == []
+
+
+async def test_gate_relevance_sees_nutrition_trimmed_passage_and_tolerates_none_port() -> None:
+    mixed = _passage(_MIXED)
+    relevance = _Relevance(keep={mixed.chunk_id})
+
+    gated = await _search(_Repository(by_meaning=[mixed]), relevance=relevance).search(
+        _ATHLETE, KnowledgeSearchQuery(text="lose weight", drop_nutrition=True, gate_relevance=True)
+    )
+    ungated = await _search(_Repository(by_meaning=[mixed]), relevance=None).search(
+        _ATHLETE, KnowledgeSearchQuery(text="lose weight", drop_nutrition=True, gate_relevance=True)
+    )
+
+    trimmed = mixed.model_copy(update={"text": "Lift weights two to three times a week."})
+    assert relevance.calls == [(_ATHLETE, "lose weight", trimmed)]
+    assert gated == KnowledgeSearchPage(hits=(trimmed,), truncated=False)
+    assert ungated == KnowledgeSearchPage(hits=(trimmed,), truncated=False)
+
+
+async def test_gate_relevance_bounds_concurrency_to_default_hits() -> None:
+    import asyncio
+
+    hits = [_hit(str(i)) for i in range(10)]
+    in_flight = 0
+    peak_in_flight = 0
+
+    class _SlowRelevance:
+        async def is_relevant(self, *, user_id: UUID, query: str, hit: KnowledgeHit) -> bool:
+            nonlocal in_flight, peak_in_flight
+            in_flight += 1
+            peak_in_flight = max(peak_in_flight, in_flight)
+            await asyncio.sleep(0)
+            in_flight -= 1
+            return True
+
+    page = await _search(_Repository(by_meaning=hits), relevance=_SlowRelevance()).search(
+        _ATHLETE, KnowledgeSearchQuery(text="hip mobility", limit=10, gate_relevance=True)
+    )
+
+    assert page == KnowledgeSearchPage(hits=tuple(hits), truncated=False)
+    assert peak_in_flight == 5

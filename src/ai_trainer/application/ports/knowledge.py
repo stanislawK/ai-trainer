@@ -22,7 +22,7 @@ from ai_trainer.domain.knowledge_document import (
     Unreadable,
 )
 from ai_trainer.domain.knowledge_ingestion import EmbeddedChunk, FileRecord, IngestFailure
-from ai_trainer.domain.knowledge_search import KnowledgeCandidates, KnowledgeFilters
+from ai_trainer.domain.knowledge_search import KnowledgeCandidates, KnowledgeFilters, KnowledgeHit
 from ai_trainer.domain.source_template import LicenceTerms
 
 
@@ -244,4 +244,14 @@ class KnowledgeSearchPort(Protocol):
     ) -> KnowledgeCandidates:
         """Up to `depth` chunks nearest `vector` by cosine distance, and up to `depth` chunks
         matching `query`'s words, each best first, both under `filters`."""
+        ...
+
+
+class PassageRelevancePort(Protocol):
+    """Whether a candidate passage from `search_knowledge` actually answers the athlete's
+    question (ADR-0036 #716 amendment, ADR-0020). Never raises; fails open so an outage falls back
+    to the answer template's own rules."""
+
+    async def is_relevant(self, *, user_id: UUID, query: str, hit: KnowledgeHit) -> bool:
+        """True to keep `hit` for `query`, False to drop it."""
         ...

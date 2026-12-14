@@ -92,6 +92,9 @@ class KnowledgeSearchQuery:
     # Trim nutrition from each passage before the cut at `limit`: only `search_knowledge`, the
     # answer specialists' tool, sets it (ADR-0036 #701 amendment, PRD 0013 B46).
     drop_nutrition: bool = False
+    # Drop passages Jev judges unrelated before they reach the answer model: only `search_knowledge`
+    # sets it (ADR-0036 #716 amendment, PRD 0014 B40).
+    gate_relevance: bool = False
 
 
 @dataclass(frozen=True, slots=True)

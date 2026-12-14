@@ -11,6 +11,7 @@ from fastmcp import Client
 from fastmcp.exceptions import ToolError
 
 from ai_trainer.application.training_history import SessionOverview, SessionPage, TrainingHistory
+from ai_trainer.domain.knowledge_search import KnowledgeSearchFailed, KnowledgeSearchQuery
 from ai_trainer.domain.sports.registry import default_sport_registry
 from ai_trainer.domain.training import SessionSummary
 from ai_trainer.mcp.identity import USER_ID_META_KEY
@@ -179,3 +180,26 @@ def test_tool_result_constructors() -> None:
     assert ToolResult[SessionPage].failed("bad", "retry") == ToolResult[SessionPage](
         success=False, error="bad", recovery_hint="retry"
     )
+
+
+async def test_search_knowledge_sets_gate_relevance_true() -> None:
+    seen: list[KnowledgeSearchQuery] = []
+
+    class _RecordingKnowledge:
+        async def search(self, user_id: UUID, query: KnowledgeSearchQuery) -> KnowledgeSearchFailed:
+            seen.append(query)
+            return KnowledgeSearchFailed(reason="no_match")
+
+    history = TrainingHistory(_FakeHistory({}), default_sport_registry(), NoSessions())
+    server = build_mcp_server(
+        history,
+        *no_exercise_tools(),
+        knowledge=_RecordingKnowledge(),  # type: ignore[arg-type]
+    )
+
+    async with Client(server) as client:
+        await client.call_tool("search_knowledge", {"query": "hip mobility"}, meta=_meta(_ALICE))
+
+    assert len(seen) == 1
+    assert seen[0].drop_nutrition is True
+    assert seen[0].gate_relevance is True

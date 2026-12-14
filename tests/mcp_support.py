@@ -11,6 +11,7 @@ from ai_trainer.application.exercise_lookup import ExerciseFinder
 from ai_trainer.application.exercise_resolution import ResolutionLimits
 from ai_trainer.application.knowledge_search import KnowledgeSearch
 from ai_trainer.application.ports.activities import ExerciseDigest
+from ai_trainer.application.ports.knowledge import PassageRelevancePort
 from ai_trainer.application.training_history import ExerciseTrainingHistory, TrainingHistory
 from ai_trainer.domain.embeddings import Embedded, EmbeddingOutcome, QueryTask
 from ai_trainer.domain.exercises import (
@@ -148,7 +149,10 @@ class NoSessions:
 
 
 def knowledge_server(
-    hits: Sequence[KnowledgeHit] = (), embeddings: QueryEmbeddings | None = None
+    hits: Sequence[KnowledgeHit] = (),
+    embeddings: QueryEmbeddings | None = None,
+    *,
+    relevance: PassageRelevancePort | None = None,
 ) -> FastMCP:
     """The real server with `search_knowledge` over `hits` and no training data."""
     registry = default_sport_registry()
@@ -161,5 +165,6 @@ def knowledge_server(
             sports=registry,
             embedding_model=EMBEDDING_MODEL,
             depth=20,
+            relevance=relevance,
         ),
     )
