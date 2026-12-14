@@ -26,12 +26,16 @@ class DuplicateMachineLabelError(Exception):
     """The athlete already has another machine with that label (case-insensitive, ADR-0037)."""
 
 
-class MachineLabelError(Exception):
-    """One or more edited machine labels on a draft confirm were blank or duplicated (#687)."""
+MAX_MACHINE_LABEL = 100
+type MachineLabelIssue = Literal["blank", "duplicate", "too_long"]
 
-    def __init__(self, errors: Mapping[int, Literal["blank", "duplicate"]]) -> None:
+
+class MachineLabelError(Exception):
+    """Edited machine labels on a draft confirm were blank, too long or duplicated (#687)."""
+
+    def __init__(self, errors: Mapping[int, MachineLabelIssue]) -> None:
         super().__init__("invalid machine label")
-        self.errors: dict[int, Literal["blank", "duplicate"]] = dict(errors)
+        self.errors: dict[int, MachineLabelIssue] = dict(errors)
 
 
 def suffixed(label: str, taken: Collection[str]) -> str:

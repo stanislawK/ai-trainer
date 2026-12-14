@@ -14,7 +14,7 @@
     <div class="flex items-end {{ 'gap-1' if has_gym | default(false) else 'gap-2' }}">
     {% if has_gym | default(false) %}
     <button type="button" class="lg lg-ghost lg-icon shrink-0" aria-label="Photo of a machine" data-photo-trigger>{{ icon("camera", "size-5") }}</button>
-    <input type="file" accept="image/*" capture="environment" class="sr-only" tabindex="-1" aria-hidden="true" data-photo-input data-photo-max-bytes="{{ photo_max_bytes | default(1500000) }}">
+    <input type="file" accept="image/*" capture="environment" class="sr-only" tabindex="-1" aria-hidden="true" data-photo-input data-photo-max-bytes="{{ photo_max_bytes | default(1500000) }}" data-photo-network-error="Couldn't send the photo. Check your connection and try again.">
     {% endif %}
     <textarea
       name="message"

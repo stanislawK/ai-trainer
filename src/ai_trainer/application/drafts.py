@@ -6,7 +6,6 @@ athlete's edit changes only a pending draft (ticket #158)."""
 from collections.abc import Mapping
 from contextlib import suppress
 from dataclasses import dataclass
-from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel, JsonValue, ValidationError
@@ -20,8 +19,10 @@ from ai_trainer.application.ports.machines import MachineRepositoryPort
 from ai_trainer.domain.clarification import ClarificationResolvedError
 from ai_trainer.domain.feedback import FeedbackKind
 from ai_trainer.domain.sports.gym.machines import (
+    MAX_MACHINE_LABEL,
     DuplicateMachineLabelError,
     MachineLabelError,
+    MachineLabelIssue,
 )
 from ai_trainer.domain.sports.gym.payload import Exercise, GymPayload
 from ai_trainer.domain.sports.registry import SportRegistry, UnknownSportError
@@ -60,17 +61,24 @@ async def confirm_draft(
     """Saves the athlete's own draft as a training session, now, applying any edited machine
     labels on confirm (ADR-0037 invariant 6). Confirming again returns the same session; another
     user's draft is not found, and a discarded one is refused."""
+    id_renames: dict[UUID, tuple[int, str]] = {}
     if machine_labels:
-        await _apply_machine_labels(
+        id_renames = await _prepare_machine_labels(
             user_id,
             draft_id,
             machine_labels,
             drafts=drafts,
             machines=machines,
             clarifications=clarifications,
-            clock=clock,
         )
-    return await drafts.confirm(user_id, draft_id, confirmed_at=clock.now())
+    confirmed = await drafts.confirm(user_id, draft_id, confirmed_at=clock.now())
+    if machines is not None and id_renames:
+        for machine_id, (index, clean) in id_renames.items():
+            try:
+                await machines.rename(user_id, machine_id, clean, updated_at=clock.now())
+            except DuplicateMachineLabelError:
+                raise MachineLabelError({index: "duplicate"}) from None
+    return confirmed
 
 
 async def _check_machine_label(
@@ -79,24 +87,27 @@ async def _check_machine_label(
     clean: str,
     *,
     taken: set[str],
-    seen_new: set[str],
+    seen_targets: set[str],
     machines: MachineRepositoryPort | None,
-) -> tuple[Literal["blank", "duplicate"] | None, str | None, str | None]:
+) -> tuple[MachineLabelIssue | None, str | None, str | None]:
     if not clean or "\x00" in clean:
         return "blank", None, None
+    if len(clean) > MAX_MACHINE_LABEL:
+        return "too_long", None, None
     lower = clean.lower()
     if exercise.machine_new is not None:
-        if (clean != exercise.machine_new.label and lower in taken) or lower in seen_new:
+        if (clean != exercise.machine_new.label and lower in taken) or lower in seen_targets:
             return "duplicate", None, None
-        seen_new.add(lower)
+        seen_targets.add(lower)
         new_label = clean if clean != exercise.machine_new.label else None
         return None, new_label, None
     if exercise.machine_id is not None and machines is not None:
         current = await machines.get(user_id, exercise.machine_id)
         if current is None or clean == current.label:
             return None, None, None
-        if lower != current.label.lower() and lower in taken:
+        if (lower != current.label.lower() and lower in taken) or lower in seen_targets:
             return "duplicate", None, None
+        seen_targets.add(lower)
         return None, None, clean
     return None, None, None
 
@@ -108,11 +119,11 @@ async def _validate_machine_labels(
     *,
     machines: MachineRepositoryPort | None,
 ) -> tuple[dict[int, str], dict[UUID, tuple[int, str]]]:
-    errors: dict[int, Literal["blank", "duplicate"]] = {}
+    errors: dict[int, MachineLabelIssue] = {}
     new_updates: dict[int, str] = {}
     id_renames: dict[UUID, tuple[int, str]] = {}
     taken = set(await machines.label_set(user_id)) if machines is not None else set()
-    seen_new: set[str] = set()
+    seen_targets: set[str] = set()
     for index, raw in machine_labels.items():
         if not 0 <= index < len(payload.activities):
             continue
@@ -122,7 +133,7 @@ async def _validate_machine_labels(
             exercise,
             raw.strip(),
             taken=taken,
-            seen_new=seen_new,
+            seen_targets=seen_targets,
             machines=machines,
         )
         if err is not None:
@@ -136,7 +147,7 @@ async def _validate_machine_labels(
     return new_updates, id_renames
 
 
-async def _apply_machine_labels(
+async def _prepare_machine_labels(
     user_id: UUID,
     draft_id: UUID,
     machine_labels: Mapping[int, str],
@@ -144,20 +155,19 @@ async def _apply_machine_labels(
     drafts: SessionDraftRepositoryPort,
     machines: MachineRepositoryPort | None,
     clarifications: ClarificationRepositoryPort | None,
-    clock: ClockPort,
-) -> None:
+) -> dict[UUID, tuple[int, str]]:
     stored = await drafts.get(user_id, draft_id)
     if stored.status != "pending":
-        return
+        return {}
     if clarifications is not None:
         asked = await clarifications.list_shown(user_id, stored.conversation_id)
         if any(q.draft_id == draft_id and q.status == "open" for q in asked):
-            return
+            return {}
     payload: GymPayload | None = None
     with suppress(ValidationError):
         payload = GymPayload.model_validate(stored.draft.payload)
     if payload is None:
-        return
+        return {}
     new_updates, id_renames = await _validate_machine_labels(
         user_id, payload, machine_labels, machines=machines
     )
@@ -177,12 +187,7 @@ async def _apply_machine_labels(
             stored.draft.model_copy(update={"payload": updated.model_dump(mode="json")}),
             payload_version=stored.payload_version,
         )
-    if machines is not None:
-        for machine_id, (index, clean) in id_renames.items():
-            try:
-                await machines.rename(user_id, machine_id, clean, updated_at=clock.now())
-            except DuplicateMachineLabelError:
-                raise MachineLabelError({index: "duplicate"}) from None
+    return id_renames
 
 
 async def discard_draft(

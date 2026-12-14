@@ -123,12 +123,28 @@
     });
   }
 
+  function showNetworkError(message) {
+    clearPhotoErrors();
+    var history = document.getElementById("chat-history");
+    if (!history || !message) {
+      return;
+    }
+    var card = document.createElement("div");
+    card.className = "mat-content rounded-box p-4 text-[14px] text-error";
+    card.setAttribute("role", "alert");
+    card.setAttribute("data-photo-error", "network");
+    card.textContent = message;
+    history.appendChild(card);
+    window.scrollTo({ top: document.documentElement.scrollHeight });
+  }
+
   async function uploadPhoto(input) {
     var file = input.files && input.files[0];
     if (!file) {
       return;
     }
     var maxBytes = parseInt(input.getAttribute("data-photo-max-bytes") || "1500000", 10);
+    var networkError = input.getAttribute("data-photo-network-error") || "";
     var form = input.closest("[data-chat-form]");
     var convField = form && form.querySelector('input[name="conversation_id"]');
     var conversationId = (convField && convField.value) || "new";
@@ -175,7 +191,11 @@
           await htmx.swap({ text: html, target: "#chat-history", swap: "beforeend" });
         }
         window.scrollTo({ top: document.documentElement.scrollHeight });
+      } else {
+        showNetworkError(networkError);
       }
+    } catch (_err) {
+      showNetworkError(networkError);
     } finally {
       var currentTrigger = document.querySelector("[data-photo-trigger]");
       if (currentTrigger) {

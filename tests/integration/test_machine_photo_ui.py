@@ -491,7 +491,9 @@ async def _catalogue_exercises(h: _Harness) -> list[ExerciseOrm]:
         return list((await session.scalars(select(ExerciseOrm))).all())
 
 
-async def _seed_machine_with_entry(h: _Harness) -> AthleteMachineOrm:
+async def _seed_machine_with_entry(
+    h: _Harness, *, label: str = "Technogym Selection 900 leg press"
+) -> AthleteMachineOrm:
     """Seeds one saved Technogym leg press machine and a prior logged entry on it."""
     [ex] = [e for e in await _catalogue_exercises(h) if "sled 45" in e.name.lower()]
     payload = GymPayload(
@@ -508,7 +510,7 @@ async def _seed_machine_with_entry(h: _Harness) -> AthleteMachineOrm:
                     for _ in range(3)
                 ],
                 machine_new=MachineNew(
-                    label="Technogym Selection 900 leg press",
+                    label=label,
                     kind="leg press",
                     brand="Technogym",
                     model="Selection 900",
@@ -534,7 +536,9 @@ async def _seed_machine_with_entry(h: _Harness) -> AthleteMachineOrm:
     await h.drafts.confirm(h.user.id, draft.id, confirmed_at=FROZEN_NOW)
     async with h.factory() as session:
         row = await session.scalar(
-            select(AthleteMachineOrm).where(AthleteMachineOrm.user_id == h.user.id)
+            select(AthleteMachineOrm).where(
+                AthleteMachineOrm.user_id == h.user.id, AthleteMachineOrm.label == label
+            )
         )
         assert row is not None
         return row
@@ -807,3 +811,58 @@ async def test_machine_and_not_a_machine_choice_cards_render_and_answer(
     assert answered_not.status_code == 200
     assert 'role="status"' in answered_not.text
     assert "Type the exercise" in answered_not.text
+
+
+async def test_machine_label_over_limit_and_colliding_id_renames_fail_cleanly(
+    db_session_factory: SessionFactory,
+) -> None:
+    h = await _harness(db_session_factory, "ac2-edge-labels")
+    saved_a = await _seed_machine_with_entry(h, label="Leg press A")
+    saved_b = await _seed_machine_with_entry(h, label="Leg press B")
+
+    # 1) Label > 100 chars rejected with 422 before confirm.
+    posted = h.client.post(
+        f"/c/{h.conversation_id}/photos", files=_photo("photo.png", "image/png"), headers=_HTMX
+    )
+    msg_id = re.search(r'hx-sse:connect="/messages/([0-9a-f-]+)/reply"', posted.text)
+    assert msg_id is not None
+    h.client.get(f"/messages/{msg_id.group(1)}/reply")
+    [draft] = [
+        d for d in await h.drafts.list_shown(h.user.id, h.conversation_id) if d.status == "pending"
+    ]
+    too_long = h.client.post(
+        f"/drafts/{draft.id}/confirm",
+        data={"machine_label.0": "x" * 101},
+        headers=_HTMX,
+    )
+    assert too_long.status_code == 422
+    assert "Keep the machine name under 100 characters." in too_long.text
+    assert (await h.drafts.get(h.user.id, draft.id)).status == "pending"
+
+    # 2) Two exercises renaming two saved machines to the same label fail before any write.
+    payload = GymPayload.model_validate(draft.draft.payload)
+    base_ex = payload.activities[0]
+    two_ex = payload.model_copy(
+        update={
+            "activities": [
+                base_ex.model_copy(update={"machine_id": saved_a.id, "machine_new": None}),
+                base_ex.model_copy(update={"machine_id": saved_b.id, "machine_new": None}),
+            ]
+        }
+    )
+    await h.drafts.update(
+        h.user.id,
+        draft.id,
+        draft.draft.model_copy(update={"payload": two_ex.model_dump(mode="json")}),
+        payload_version=draft.payload_version,
+    )
+    clash = h.client.post(
+        f"/drafts/{draft.id}/confirm",
+        data={"machine_label.0": "Shared Name", "machine_label.1": "shared name"},
+        headers=_HTMX,
+    )
+    assert clash.status_code == 422
+    assert "You already have a machine with that name." in clash.text
+    assert (await h.drafts.get(h.user.id, draft.id)).status == "pending"
+    assert (await h.machines.get(h.user.id, saved_a.id)).label == "Leg press A"  # type: ignore[union-attr]
+    assert (await h.machines.get(h.user.id, saved_b.id)).label == "Leg press B"  # type: ignore[union-attr]
