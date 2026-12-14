@@ -2128,7 +2128,7 @@
     },
     "/drafts/{draft_id}/confirm": {
       "post": {
-        "description": "The draft card's Confirm (F2, ADR-0022): saves the athlete's draft once and answers\nwith its \"Logged \u2026 to <date>\" row, which replaces the card. A second confirm answers\nwith the same row. A discarded draft, or one whose card still asks whether it is the\nsame session (#166), is a 409 and writes nothing.",
+        "description": "The draft card's Confirm (F2, ADR-0022): saves the athlete's draft once and answers\nwith its \"Logged \u2026 to <date>\" row, which replaces the card. Any edited `machine_label.<idx>`\nfields are validated and persisted on confirm (B49, ADR-0037). A second confirm answers\nwith the same row. A discarded draft, or one whose card still asks whether it is the\nsame session (#166), is a 409 and writes nothing.",
         "operationId": "confirm_drafts__draft_id__confirm_post",
         "parameters": [
           {

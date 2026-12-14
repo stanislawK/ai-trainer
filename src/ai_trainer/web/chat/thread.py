@@ -57,9 +57,10 @@ class _ThreadRoutes:
         before = await self._ctx.chat.list_before(user.id, history[0], 1)
         return before[0].id if before and before[0].role is ChatRole.USER else None
 
-    def _composer(
+    async def _composer(
         self,
         request: Request,
+        user: User,
         conversation_id: UUID | None,
         *,
         text: str = "",
@@ -73,6 +74,8 @@ class _ThreadRoutes:
                 "text": text,
                 "error": error,
                 "max_length": MAX_MESSAGE_LENGTH,
+                "has_gym": await self._ctx.has_gym(user),
+                "photo_max_bytes": self._ctx.photo_max_bytes,
             },
             status_code=UNPROCESSABLE if error else 200,
         )
@@ -100,6 +103,7 @@ class _ThreadRoutes:
                 answers=ctx.draft_answers(shown, asked),
                 pictures=await ctx.exercise_pictures(asked),
                 howtos=await ctx.exercise_howtos(asked),
+                machines=await ctx.draft_machines(user, shown),
             )
             questions = choice_cards(history, asked, log_id=log_id)
         local_hour = ctx.clock.now().astimezone(ZoneInfo(user.timezone)).hour
@@ -114,6 +118,8 @@ class _ThreadRoutes:
             "text": "",
             "error": None,
             "max_length": MAX_MESSAGE_LENGTH,
+            "has_gym": await ctx.has_gym(user),
+            "photo_max_bytes": ctx.photo_max_bytes,
             # An htmx swap replaces only the chat, so the lists follow out of band.
             "list_oob": is_htmx(request),
             **await ctx.conversation_list(
@@ -168,9 +174,9 @@ class _ThreadRoutes:
                 conversations=ctx.conversations,
             )
         except EmptyMessageError:
-            return self._composer(request, conversation_id, error="empty")
+            return await self._composer(request, user, conversation_id, error="empty")
         except MessageTooLongError:
-            return self._composer(request, conversation_id, text=text, error="too_long")
+            return await self._composer(request, user, conversation_id, text=text, error="too_long")
         except ConversationNotFoundError:
             raise HTTPException(status_code=NOT_FOUND) from None
         response = await ctx.sent_response(request, user, message)

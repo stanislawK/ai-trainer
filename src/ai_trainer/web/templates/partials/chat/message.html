@@ -1,5 +1,6 @@
 {%- from "components/avatar.html" import avatar -%}
 {%- from "components/choice_card.html" import choice_card, exercise_answer -%}
+{%- from "components/icon.html" import icon -%}
 {%- from "components/reply_sources.html" import reply_sources -%}
 {%- if message.role == "assistant" -%}
 {%- set cards = draft_cards.get(message.id, []) -%}
@@ -38,5 +39,17 @@
 </div>
 {%- endif -%}
 {%- else -%}
+{%- set is_photo, photo_caption = photo_message_parts(message.text) -%}
+{%- if is_photo -%}
+{%- if photo_caption -%}
+<div class="chat-message self-end max-w-[80%] lg:max-w-[70%] flex flex-col items-end gap-1.5">
+  <div class="mat-bubble rounded-3xl rounded-br-lg px-4 py-2.5 text-[16px] leading-6 whitespace-pre-wrap break-words">{{ photo_caption }}</div>
+  <div class="flex items-center gap-2 rounded-[22px] bg-primary/15 px-4 min-h-11 text-[15px]" data-photo-message>{{ icon("camera", "size-4") }}Photo of a machine</div>
+</div>
+{%- else -%}
+<div class="chat-message self-end flex items-center gap-2 rounded-[22px] bg-primary/15 px-4 min-h-11 text-[15px]" data-photo-message>{{ icon("camera", "size-4") }}Photo of a machine</div>
+{%- endif -%}
+{%- else -%}
 <div class="chat-message self-end max-w-[80%] lg:max-w-[70%] mat-bubble rounded-3xl rounded-br-lg px-4 py-2.5 text-[16px] leading-6 whitespace-pre-wrap break-words">{{ message.text }}</div>
+{%- endif -%}
 {%- endif -%}

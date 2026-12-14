@@ -1,6 +1,7 @@
 """Unit tests for typed machine phrases in gym logs (PRD-0014 B49, ADR-0037, ticket #684)."""
 
 from collections.abc import Collection, Mapping, Sequence
+from datetime import datetime
 from pathlib import Path
 from typing import Any, cast
 from uuid import UUID, uuid4
@@ -101,6 +102,11 @@ class _FakeMachines:
         self, user_id: UUID, machine_id: UUID
     ) -> Sequence[MachineExercise]:
         return ()  # pragma: no cover -- not called by ResolveExercises
+
+    async def rename(
+        self, user_id: UUID, machine_id: UUID, label: str, *, updated_at: datetime
+    ) -> MachineCandidate:
+        raise NotImplementedError  # pragma: no cover -- not called by ResolveExercises
 
 
 def _machine(label: str, kind: str, *, brand: str | None = None) -> MachineCandidate:

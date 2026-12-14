@@ -3,7 +3,6 @@
 the pick (ticket #164); and a draft's same-session question, which the tap settles (B16,
 ticket #166)."""
 
-import asyncio
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, replace
 from uuid import UUID
@@ -11,7 +10,12 @@ from uuid import UUID
 from pydantic import JsonValue
 
 from ai_trainer.application.reply.band_question import BandPlaced, answer_band, skip_band
-from ai_trainer.application.reply.extract import extract, save
+from ai_trainer.application.reply.extract import extract
+from ai_trainer.application.reply.machine_question import (
+    answer_photo_choice,
+    record_choice,
+    save_resumed_answer,
+)
 from ai_trainer.application.reply.shared import (
     TICK,
     ReplyDone,
@@ -25,7 +29,9 @@ from ai_trainer.domain.clarification import (
     BAND_PURPOSE,
     EXERCISE_PURPOSE,
     KEEP_NAME_OPTION,
+    MACHINE_PURPOSE,
     NEW_SESSION_OPTION,
+    NOT_A_MACHINE_PURPOSE,
     READING_PURPOSE,
     SAME_SESSION_PURPOSE,
     SPORT_PURPOSE,
@@ -38,7 +44,6 @@ from ai_trainer.domain.clarification import (
 )
 from ai_trainer.domain.conversation import LOG_KIND
 from ai_trainer.domain.exercises import MAX_EXERCISE_NAME, ExerciseNameError
-from ai_trainer.domain.feedback import FeedbackKind
 from ai_trainer.domain.training import StoredDraft
 
 _ANSWERED_PURPOSES = (
@@ -47,6 +52,8 @@ _ANSWERED_PURPOSES = (
     SAME_SESSION_PURPOSE,
     EXERCISE_PURPOSE,
     BAND_PURPOSE,
+    MACHINE_PURPOSE,
+    NOT_A_MACHINE_PURPOSE,
 )
 
 
@@ -136,13 +143,22 @@ async def answer_clarification(
         raise ClarificationResolvedError(clarification_id)
     if question.purpose == BAND_PURPOSE:
         placed = await answer_band(user_id, question, option_ids, services=services)
-        await _record_choice(
+        await record_choice(
             user_id, question, template_id=None, template_version=None, services=services
         )
         return placed
     if question.purpose in (SAME_SESSION_PURPOSE, EXERCISE_PURPOSE):
         settled = await _settle_on_card(user_id, question, option_ids, services)
         return await _recorded(user_id, question, settled, services)
+    if question.purpose in (NOT_A_MACHINE_PURPOSE, MACHINE_PURPOSE):
+        picked = _chosen(question, option_ids)
+        photo_outcome = await answer_photo_choice(
+            user_id, question, picked, timezone=timezone, services=services
+        )
+        if isinstance(photo_outcome, ReplyFailed):
+            return photo_outcome
+        resolved, reply = photo_outcome
+        return ClarificationAnswered(clarification=resolved, reply=reply)
     picked = _chosen(question, option_ids)
     reading = question.purpose == READING_PURPOSE
     sport = question.clarification.sport if reading else picked
@@ -159,67 +175,17 @@ async def answer_clarification(
     answer = await extract(context, sport, services, answer=option if reading else None)
     if isinstance(answer, ReplyFailed):
         return answer
-
-    async def resume() -> ClarificationAnswered:
-        resolved = await services.clarifications.resolve(
-            user_id,
-            clarification_id,
-            "answered",
-            option_ids=[picked],
-            resolved_at=services.clock.now(),
-        )
-        asked = await services.chat.list_replies(user_id, message)
-        try:
-            reply = await save(
-                user_id,
-                message,
-                [answer],
-                services,
-                after=max((part.created_at for part in asked), default=None),
-            )
-        except BaseException:
-            # The draft did not come through, so the card goes back to be tapped again.
-            await asyncio.shield(services.clarifications.reopen(user_id, clarification_id))
-            raise
-        return ClarificationAnswered(clarification=resolved, reply=reply)
-
-    # Saved in its own task: a reader who leaves now can't cut the draft off after the answer.
-    resumed = await asyncio.shield(asyncio.ensure_future(resume()))
-    await _record_choice(
-        user_id,
-        question,
-        template_id=answer.template.id,
-        template_version=answer.template.version,
-        services=services,
+    resolved, reply = await save_resumed_answer(
+        user_id, question, message=message, picked=picked, answer=answer, services=services
     )
-    return resumed
-
-
-async def _record_choice(
-    user_id: UUID,
-    question: StoredClarification,
-    *,
-    template_id: str | None,
-    template_version: int | None,
-    services: ReplyServices,
-) -> None:
-    """One `choice_answered` feedback event (ADR-0034): the template of what the answer made,
-    and the question's purpose as its only field; never the option picked or any text."""
-    if services.feedback is not None:
-        await services.feedback.record(
-            user_id,
-            FeedbackKind.CHOICE_ANSWERED,
-            template_id=template_id,
-            template_version=template_version,
-            fields=(question.purpose,),
-        )
+    return ClarificationAnswered(clarification=resolved, reply=reply)
 
 
 async def _recorded(
     user_id: UUID, question: StoredClarification, settled: SessionSettled, services: ReplyServices
 ) -> SessionSettled:
     """An answer on a draft's card, once its feedback event is recorded."""
-    await _record_choice(
+    await record_choice(
         user_id,
         question,
         template_id=settled.draft.template_id,

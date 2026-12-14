@@ -112,6 +112,11 @@ class _FakeMachineRepo:
     ) -> Sequence[MachineExercise]:
         return list(self.logged.get(machine_id, ()))
 
+    async def rename(
+        self, user_id: UUID, machine_id: UUID, label: str, *, updated_at: datetime
+    ) -> MachineCandidate:
+        raise NotImplementedError
+
 
 class _FakeMachinePicker:
     decision_id = "machine_pick"

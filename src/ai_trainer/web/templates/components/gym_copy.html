@@ -1,4 +1,5 @@
 {#- User-facing gym formats (G5), shared by the gym draft card, its edit fields and its logged card (tickets #159 and #398). Import with `{% from "components/gym_copy.html" import exercise_name, kg, kg_value, done, exercise_blocks %}`. A name keeps how it was typed but starts upper case ("Squat", "RDL"); a load shows in kg to one decimal ("142.9", "100"). `done` is the one line of what was done (Gym Measures mock, layout B, ticket #398): sets that are all alike read "3 × 12", "3 × 12 each side", "3 × 45 s", "2 × 40 m", "4 sets" or, for one set, "12 reps" and "45 s", then the band ("red band"), the load ("60 kg", and "2 × 6 kg" for two implements, so it can't be read as a rep count), a machine's settings ("150 W · level 6 · incline 5 %", Gym Measures v2, #630) and RIR, joined by " · "; sets that differ read one by one, "10 @ 60 kg · 8 @ 70 kg · 6 @ 80 kg", where "@" is reps at a load, each with its pace and settings in brackets, "500 m in 1:45 (1:45 /500 m, 150 W)". A value the athlete didn't give is left out, never shown as 0. `exercise_blocks` is the card's body: one block per exercise, split by a rule, with its name, that line, and what was typed when a load was in pounds; a circuit's exercises (#632) share one block, "N rounds of" over a numbered list (Gym Measures v2), grouped by `circuit_blocks` (`web/gym_blocks.py`). `gym_readings` is the copy of a reading question's options (ticket #206), keyed by their `copy_key`: `{movement}` is a movement the exercise name may mean, and `{load}` the load as typed without its unit. The exercise question's options (tickets #397 and #402) share it: `{name}` is a candidate's name, and its how-to text is the exercise card's own line. The band-order question's options (ticket #431) share it: `{order}` is the bands lightest first as they would read after the pick, `{lighter}` and `{heavier}` the neighbours it sits between, and `{band}` the band a narrowing step splits at. A settled entry shows by its `labels` entry (F23, #402): the exercise's name, then, on the draft only (`lines`), "you wrote: …" or "you usually log this as …". -#}
+{%- from "components/icon.html" import icon -%}
 {% set gym_readings = {
   "gym_reading_movement": {"label": "{movement}", "hint": ""},
   "gym_reading_kg": {"label": "Kilograms", "hint": "{load} kg"},
@@ -10,7 +11,15 @@
   "band_place_last": {"label": "Heavier than {lighter}", "hint": "{order}"},
   "band_narrow_lighter": {"label": "Lighter than {band}", "hint": "Then I'll ask where exactly"},
   "band_narrow_heavier": {"label": "Heavier than {band}", "hint": "Then I'll ask where exactly"},
+  "gym_machine_candidate": {"label": "{label}", "hint": "Last used {last_used}"},
+  "gym_machine_new": {"label": "New machine", "hint": "Name it yourself"},
+  "gym_photo_type_exercise": {"label": "Type the exercise", "hint": ""},
+  "gym_photo_try_another": {"label": "Try another photo", "hint": ""},
 } %}
+{% macro likely_badge() -%}
+<span class="badge badge-soft badge-primary badge-sm">Likely</span>
+{%- endmacro %}
+
 {% macro exercise_name(name) -%}
 {{ name[:1] | upper }}{{ name[1:] }}
 {%- endmacro %}
@@ -121,8 +130,29 @@
 <span class="text-[20px] font-semibold leading-7">{{ rounds_word(rounds) }} <span class="text-[13px] font-normal lbl-2">of</span></span>
 {%- endmacro %}
 
+{% macro _machine_field(idx, machine, values, errors) -%}
+{%- set val = values[idx] if idx in values else machine.label -%}
+{%- set err = errors.get(idx) -%}
+<div class="flex flex-col gap-1 mb-2" data-machine-chip>
+  <label class="flex flex-col gap-0.5">
+    <span class="text-[12px] lbl-2 px-1">Machine</span>
+    <input class="lg-field" name="machine_label.{{ idx }}" value="{{ val }}" maxlength="100" aria-label="Machine name" data-machine-label{% if err %} aria-invalid="true" aria-describedby="machine-error-{{ idx }}"{% endif %}>
+  </label>
+  {%- if err == "blank" %}
+  <p id="machine-error-{{ idx }}" class="px-1 text-[13px] text-error" role="alert">Enter a machine name.</p>
+  {%- elif err == "too_long" %}
+  <p id="machine-error-{{ idx }}" class="px-1 text-[13px] text-error" role="alert">Keep the machine name under 100 characters.</p>
+  {%- elif err == "duplicate" %}
+  <p id="machine-error-{{ idx }}" class="px-1 text-[13px] text-error" role="alert">You already have a machine with that name.</p>
+  {%- endif %}
+  {%- if machine.last_time %}
+  <span class="px-1"><span class="flex items-center gap-1.5 text-[13px] lbl-2 tabular-nums">{{ icon("history", "size-3.5") }}Last time on this machine: {{ machine.last_time }}</span></span>
+  {%- endif %}
+</div>
+{%- endmacro %}
+
 {#- A circuit (#632): "N rounds of" over a numbered list of its exercises, each with its round from `done` ("15 reps" when every round is alike, else round by round), what the draft says about its name and the loads typed in pounds. -#}
-{% macro _circuit_block(block, labels, lines) -%}
+{% macro _circuit_block(block, labels, lines, machines={}, machine_values={}, machine_errors={}) -%}
   <li class="flex flex-col gap-1 py-3 first:pt-0 last:pb-0" data-circuit>
     {{ rounds_heading(block.rounds) }}
     <ol class="flex flex-col gap-1 text-[14px] tabular-nums">
@@ -130,39 +160,50 @@
       {%- set label = labels.get(item.exercise.name_as_typed) %}
       {%- set line = done(item.round_line, [label.name] if label else []) | trim %}
       {%- set typed = typed_loads(item.exercise) | trim %}
-      <li class="flex gap-2">
-        <span class="w-4 shrink-0 text-center lbl-2">{{ loop.index }}</span>
-        <span class="flex flex-col flex-1 min-w-0">
-          <span class="lbl-1">{{ label.name if label else exercise_name(item.exercise.name_as_typed) }}</span>
-          {%- if label and lines and label.usual %}
-          <span class="text-[12px] lbl-2">you usually log this as {{ label.usual }}</span>
-          {%- elif label and lines and label.wrote %}
-          <span class="text-[12px] lbl-2">you wrote: {{ label.wrote }}</span>
-          {%- endif %}
-          {%- if typed %}
-          <span class="text-[12px] lbl-3">Typed: {{ typed }}</span>
-          {%- endif %}
-        </span>
-        {%- if line %}
-        <span class="lbl-2 text-right">{{ line }}</span>
+      {%- set machine = machines.get(item.index) %}
+      <li class="flex flex-col gap-1">
+        {%- if machine %}
+        {{ _machine_field(item.index, machine, machine_values, machine_errors) }}
         {%- endif %}
+        <div class="flex gap-2">
+          <span class="w-4 shrink-0 text-center lbl-2">{{ loop.index }}</span>
+          <span class="flex flex-col flex-1 min-w-0">
+            <span class="lbl-1">{{ label.name if label else exercise_name(item.exercise.name_as_typed) }}</span>
+            {%- if label and lines and label.usual %}
+            <span class="text-[12px] lbl-2">you usually log this as {{ label.usual }}</span>
+            {%- elif label and lines and label.wrote %}
+            <span class="text-[12px] lbl-2">you wrote: {{ label.wrote }}</span>
+            {%- endif %}
+            {%- if typed %}
+            <span class="text-[12px] lbl-3">Typed: {{ typed }}</span>
+            {%- endif %}
+          </span>
+          {%- if line %}
+          <span class="lbl-2 text-right">{{ line }}</span>
+          {%- endif %}
+        </div>
       </li>
       {%- endfor %}
     </ol>
   </li>
 {%- endmacro %}
 
-{% macro exercise_blocks(activities, labels={}, lines=true) -%}
+{% macro exercise_blocks(activities, labels={}, lines=true, machines={}, machine_values={}, machine_errors={}) -%}
 <ul class="flex flex-col divide-y divide-base-content/10" aria-label="Exercises">
   {%- for block in circuit_blocks(activities) %}
   {%- if block.rounds is not none %}
-  {{ _circuit_block(block, labels, lines) }}
+  {{ _circuit_block(block, labels, lines, machines, machine_values, machine_errors) }}
   {%- else %}
-  {%- set exercise = block.items[0].exercise %}
+  {%- set item = block.items[0] %}
+  {%- set exercise = item.exercise %}
   {%- set typed = typed_loads(exercise) | trim %}
   {%- set label = labels.get(exercise.name_as_typed) %}
   {%- set line = done(exercise, [label.name] if label else []) | trim %}
+  {%- set machine = machines.get(item.index) %}
   <li class="flex flex-col gap-0.5 py-3 first:pt-0 last:pb-0">
+    {%- if machine %}
+    {{ _machine_field(item.index, machine, machine_values, machine_errors) }}
+    {%- endif %}
     <span class="text-[16px] font-medium lbl-1">{{ label.name if label else exercise_name(exercise.name_as_typed) }}</span>
     {%- if label and lines and label.usual %}
     <span class="text-[12px] lbl-2">you usually log this as {{ label.usual }}</span>

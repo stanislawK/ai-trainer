@@ -42,6 +42,7 @@ from ai_trainer.domain.clarification import (
 )
 from ai_trainer.domain.exercises import ExerciseCandidate, ExercisePick
 from ai_trainer.domain.sports.gym.machines import (
+    DuplicateMachineLabelError,
     MachineCandidate,
     MachineDescription,
     MachinePick,
@@ -587,3 +588,55 @@ async def test_resolve_with_machine_and_resolve_as_new_write_payload_v9(
 
     with pytest.raises(UnknownMachineError):
         await resolver.resolve_with_machine(other_id, reading, machine_id=machine_id)
+
+
+async def test_machine_repository_rename_success_unknown_and_duplicate(
+    db_session_factory: SessionFactory,
+) -> None:
+    user_id = await _user(db_session_factory, "mres-rename")
+    other_id = await _user(db_session_factory, "mres-rename-other")
+    first_id = await _add_machine(
+        db_session_factory,
+        user_id,
+        label="Technogym leg press",
+        kind="leg press",
+        brand="Technogym",
+    )
+    second_id = await _add_machine(
+        db_session_factory,
+        user_id,
+        label="Matrix leg press",
+        kind="leg press",
+        brand="Matrix",
+    )
+    repo = SqlAlchemyMachineRepository(db_session_factory)
+    renamed = await repo.rename(
+        user_id,
+        first_id,
+        "  Bay 2 Leg Press  ",
+        updated_at=datetime(2026, 11, 21, 9, 0, tzinfo=UTC),
+    )
+    assert renamed.label == "Bay 2 Leg Press"
+    assert (await repo.get(user_id, first_id)) == renamed
+
+    with pytest.raises(UnknownMachineError):
+        await repo.rename(
+            other_id,
+            first_id,
+            "Hijacked",
+            updated_at=datetime(2026, 11, 21, 9, 0, tzinfo=UTC),
+        )
+    with pytest.raises(UnknownMachineError):
+        await repo.rename(
+            user_id,
+            uuid4(),
+            "Missing",
+            updated_at=datetime(2026, 11, 21, 9, 0, tzinfo=UTC),
+        )
+    with pytest.raises(DuplicateMachineLabelError):
+        await repo.rename(
+            user_id,
+            second_id,
+            "bay 2 leg press",
+            updated_at=datetime(2026, 11, 21, 9, 0, tzinfo=UTC),
+        )

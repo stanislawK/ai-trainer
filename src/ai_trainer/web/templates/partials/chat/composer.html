@@ -1,7 +1,8 @@
+{% from "components/icon.html" import icon %}
 <div id="chat-composer" class="sticky bottom-0 pt-2 pb-[max(1.25rem,env(safe-area-inset-bottom))] lg:pb-4 flex flex-col gap-2">
   {% include "partials/chat/suggestions.html" %}
   <form
-    class="lgs relative rounded-[26px] flex flex-col gap-1 p-1.5 pl-4"
+    class="lgs relative rounded-[26px] flex flex-col gap-1 p-1.5{% if not (has_gym | default(false)) %} pl-4{% endif %}"
     hx-post="/messages"
     hx-target="#chat-composer"
     hx-swap="outerHTML"
@@ -10,7 +11,11 @@
   >
     {#- The conversation this composer adds to; empty until the first message starts one (ADR-0021). #}
     <input type="hidden" name="conversation_id" value="{{ conversation_id or '' }}">
-    <div class="flex items-end gap-2">
+    <div class="flex items-end {{ 'gap-1' if has_gym | default(false) else 'gap-2' }}">
+    {% if has_gym | default(false) %}
+    <button type="button" class="lg lg-ghost lg-icon shrink-0" aria-label="Photo of a machine" data-photo-trigger>{{ icon("camera", "size-5") }}</button>
+    <input type="file" accept="image/*" capture="environment" class="sr-only" tabindex="-1" aria-hidden="true" data-photo-input data-photo-max-bytes="{{ photo_max_bytes | default(1500000) }}" data-photo-network-error="Couldn't send the photo. Check your connection and try again.">
+    {% endif %}
     <textarea
       name="message"
       class="flex-1 min-h-11 h-11 max-h-40 resize-none bg-transparent border-0 py-2.5 text-[16px] leading-6 outline-none placeholder:text-base-content/60"

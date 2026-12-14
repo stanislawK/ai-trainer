@@ -3,7 +3,7 @@
 {%- from "components/sport_copy.html" import sport_copy -%}
 {%- from "components/session_copy.html" import session_copy -%}
 {%- from "components/climbing_copy.html" import climbing_readings -%}
-{%- from "components/gym_copy.html" import gym_readings -%}
+{%- from "components/gym_copy.html" import gym_readings, likely_badge -%}
 {%- from "components/cycling_copy.html" import cycling_readings -%}
 {%- from "components/media_credit.html" import credit -%}
 {% macro option_label(option) -%}
@@ -12,12 +12,19 @@
 {{- label[:1] | upper }}{{ label[1:] -}}
 {%- endmacro %}
 {% macro option_hint(option) -%}
+{%- if option.copy_key == "gym_machine_candidate" and not option.params.get("last_used") -%}
+{{- "" -}}
+{%- else -%}
 {%- set copy = sport_copy.get(option.copy_key) or session_copy.get(option.copy_key) or climbing_readings.get(option.copy_key) or gym_readings.get(option.copy_key) or cycling_readings.get(option.copy_key) or {} -%}
 {{- copy.get("hint", "").format(**option.params) -}}
+{%- endif -%}
 {%- endmacro %}
 {% macro choice_option(question, option, target, disable) -%}
-<button type="button" class="lg lg-clear lg-row" hx-post="/clarifications/{{ question.id }}/answer" hx-vals='{{ {"option_ids": option.id} | tojson }}' hx-target="{{ target }}" hx-swap="outerHTML" hx-disable="{{ disable }}" hx-status:4xx="swap:none" data-choice-option="{{ option.id }}">
-      <span class="flex flex-col flex-1 min-w-0"><span class="text-[16px] font-medium">{{ option_label(option) }}</span><span class="text-[13px] text-base-content/70">{{ option_hint(option) }}</span></span>
+{%- set lead_icon = "keyboard" if option.copy_key == "gym_photo_type_exercise" else ("camera" if option.copy_key == "gym_photo_try_another" else none) -%}
+<button type="button" class="lg lg-clear lg-row" hx-post="/clarifications/{{ question.id }}/answer" hx-vals='{{ {"option_ids": option.id} | tojson }}' hx-target="{{ target }}" hx-swap="outerHTML" hx-disable="{{ disable }}" hx-status:4xx="swap:none" data-choice-option="{{ option.id }}"{% if option.copy_key == "gym_photo_try_another" %} data-photo-retry{% endif %}>
+      {%- if lead_icon %}{{ icon(lead_icon, "size-4 shrink-0") }}{% endif -%}
+      <span class="flex flex-col flex-1 min-w-0 items-start text-left"><span class="text-[16px] font-medium">{{ option_label(option) }}</span><span class="text-[13px] text-base-content/70 tabular-nums">{{ option_hint(option) }}</span></span>
+      {%- if option.params.get("likely") %}{{ likely_badge() }}{% endif -%}
       {{ icon("chevron-right", "size-4 text-base-content/70") }}
     </button>
 {%- endmacro %}

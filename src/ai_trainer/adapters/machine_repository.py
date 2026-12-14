@@ -2,9 +2,11 @@
 only on draft confirm through the gym `ActivityStore` (`adapters/gym_machines.py`)."""
 
 from collections.abc import Callable, Collection, Sequence
+from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import and_, func, select
+from sqlalchemy import and_, func, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ai_trainer.adapters.exercise_repository import visible_to
@@ -18,9 +20,11 @@ from ai_trainer.adapters.orm import (
 )
 from ai_trainer.domain.exercises import ExerciseEntry, ExerciseMeasure, LoggedSet
 from ai_trainer.domain.sports.gym.machines import (
+    DuplicateMachineLabelError,
     ExerciseMachineCount,
     MachineCandidate,
     MachineExercise,
+    UnknownMachineError,
 )
 
 _CARD_LANG = "en"
@@ -255,3 +259,27 @@ class SqlAlchemyMachineRepository:
                 for ex_id, mach_id, count in rows.tuples()
                 if ex_id is not None
             ]
+
+    async def rename(
+        self, user_id: UUID, machine_id: UUID, label: str, *, updated_at: datetime
+    ) -> MachineCandidate:
+        clean = label.strip()
+        async with self._session_factory() as session:
+            try:
+                row = await session.scalar(
+                    update(AthleteMachineOrm)
+                    .where(
+                        AthleteMachineOrm.id == machine_id,
+                        AthleteMachineOrm.user_id == user_id,
+                    )
+                    .values(label=clean, updated_at=updated_at)
+                    .returning(AthleteMachineOrm)
+                )
+            except IntegrityError:
+                await session.rollback()
+                raise DuplicateMachineLabelError from None
+            if row is None:
+                raise UnknownMachineError(machine_id)
+            candidate = _candidate(row)
+            await session.commit()
+            return candidate

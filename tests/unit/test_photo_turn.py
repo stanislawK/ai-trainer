@@ -41,7 +41,9 @@ from ai_trainer.application.reply import (
     retry_draft,
     start_reply,
 )
+from ai_trainer.application.reply.clarification import answer_clarification
 from ai_trainer.application.reply.extract import fill_empty_photo_draft, save
+from ai_trainer.application.reply.machine_question import answer_photo_choice, resume_machine_choice
 from ai_trainer.application.reply.photo_fill import try_fill_photo_draft
 from ai_trainer.application.reply.photo_turn import (
     _merge_exercise_modifiers,
@@ -53,12 +55,16 @@ from ai_trainer.application.reply.shared import Answer
 from ai_trainer.domain.chat import ChatRole
 from ai_trainer.domain.clarification import (
     MACHINE_CANDIDATE_COPY_KEY,
+    MACHINE_NEW_COPY_KEY,
     MACHINE_PURPOSE,
+    NEW_MACHINE_OPTION,
     NOT_A_MACHINE_PURPOSE,
     SAME_SESSION_PURPOSE,
     TYPE_EXERCISE_COPY_KEY,
     ChoiceOption,
     Clarification,
+    ClarificationNotFoundError,
+    UnknownOptionError,
 )
 from ai_trainer.domain.conversation import LOG_KIND, Intent
 from ai_trainer.domain.exercises import (
@@ -78,6 +84,7 @@ from ai_trainer.domain.sports.gym.machines import (
     MachineExercise,
     MachineReadFailed,
     MachineReading,
+    UnknownMachineError,
     equipment_for_machine,
 )
 from ai_trainer.domain.sports.gym.names import GYM_SPORT_ID
@@ -377,6 +384,25 @@ class _FakeMachineResolver:
         del user_id, reading, timezone, sets
         self.calls += 1
         return self.resolution
+
+    async def resolve_with_machine(
+        self,
+        user_id: UUID,
+        reading: MachineReading,
+        *,
+        machine_id: UUID,
+        sets: Sequence[GymSet] | None = None,
+    ) -> MachineDrafted:
+        raise NotImplementedError
+
+    async def resolve_as_new(
+        self,
+        user_id: UUID,
+        reading: MachineReading,
+        *,
+        sets: Sequence[GymSet] | None = None,
+    ) -> MachineDrafted:
+        raise NotImplementedError
 
 
 async def test_route_photo_message_propagates_router_failure() -> None:
@@ -1044,6 +1070,11 @@ async def test_resolve_exercises_next_question_uses_machine_step1_and_kind_fallb
             del user_id, machine_id
             return self._logged
 
+        async def rename(
+            self, user_id: UUID, machine_id: UUID, label: str, *, updated_at: datetime
+        ) -> MachineCandidate:
+            raise NotImplementedError
+
     payload = GymPayload(
         activities=[
             Exercise(
@@ -1492,3 +1523,202 @@ async def test_fixed_not_yet_before_chitchat_emits_part_break_and_retry_db_rollb
             user_id, failed_part.id, timezone="Europe/Warsaw", services=rollback_services
         )
     assert store.pop_reading(user_id, msg.id) is not None
+
+
+async def test_machine_choice_question_error_and_new_machine_branches() -> None:
+    chat = InMemoryChatRepository()
+    clarifications = InMemoryClarificationRepository()
+    user_id = uuid4()
+    conv = await chat.conversations.create(user_id, "Gym", FROZEN_NOW)
+    msg = await send_photo_message(
+        user_id,
+        conv.id,
+        "3x10 60",
+        clock=_SteppingClock(),
+        chat=chat,
+        conversations=chat.conversations,
+    )
+    reading = MachineReading(is_machine=True, kind="leg press", likely_exercises=["Leg Press"])
+    machine_id = uuid4()
+    q_missing_reading = await clarifications.add(
+        user_id,
+        conv.id,
+        msg.id,
+        MACHINE_PURPOSE,
+        Clarification(
+            question="Which machine?",
+            options=(
+                ChoiceOption(
+                    id=str(machine_id),
+                    copy_key=MACHINE_CANDIDATE_COPY_KEY,
+                    params={"label": "Technogym leg press"},
+                ),
+                ChoiceOption(
+                    id=NEW_MACHINE_OPTION,
+                    copy_key=MACHINE_NEW_COPY_KEY,
+                ),
+            ),
+            pending="Waiting on machine",
+        ),
+        created_at=FROZEN_NOW,
+    )
+    with pytest.raises(ClarificationNotFoundError):
+        await answer_photo_choice(
+            user_id,
+            q_missing_reading,
+            str(machine_id),
+            timezone="Europe/Warsaw",
+            services=reply_services(chat, clarifications=clarifications),
+        )
+
+    @dataclass
+    class _ResumeResolver:
+        drafted: MachineDrafted
+        raise_unknown: bool = False
+        resolved_new: int = 0
+
+        async def resolve(
+            self,
+            user_id: UUID,
+            reading: MachineReading,
+            *,
+            timezone: str,
+            sets: Sequence[GymSet] | None = None,
+        ) -> MachineResolution:
+            return self.drafted
+
+        async def resolve_with_machine(
+            self,
+            user_id: UUID,
+            reading: MachineReading,
+            *,
+            machine_id: UUID,
+            sets: Sequence[GymSet] | None = None,
+        ) -> MachineDrafted:
+            if self.raise_unknown:
+                raise UnknownMachineError(machine_id)
+            return self.drafted
+
+        async def resolve_as_new(
+            self,
+            user_id: UUID,
+            reading: MachineReading,
+            *,
+            sets: Sequence[GymSet] | None = None,
+        ) -> MachineDrafted:
+            self.resolved_new += 1
+            return self.drafted
+
+    drafted = MachineDrafted(
+        payload=GymPayload(
+            activities=[
+                Exercise(
+                    exercise_id=uuid4(),
+                    name_as_typed="Leg Press",
+                    measure="load_reps",
+                    sets=[GymSet()],
+                    machine_new=MachineNew(label="Leg press 2", kind="leg press"),
+                )
+            ]
+        )
+    )
+    assert isinstance(
+        await resume_machine_choice(
+            user_id,
+            msg,
+            reading,
+            NEW_MACHINE_OPTION,
+            timezone="Europe/Warsaw",
+            services=reply_services(chat, machine_resolver=None),
+        ),
+        ReplyFailed,
+    )
+
+    extraction = GymExtraction(
+        occurred_on=FROZEN_NOW.date(),
+        date_source="assumed_today",
+        activities=[
+            ExtractedExercise(
+                name="Leg press", sets=3, reps=10, load=ExtractedLoad(original="60", value=60)
+            )
+        ],
+    )
+    resolver = _ResumeResolver(drafted=drafted)
+    new_ans = await resume_machine_choice(
+        user_id,
+        msg,
+        reading,
+        NEW_MACHINE_OPTION,
+        timezone="Europe/Warsaw",
+        services=reply_services(
+            chat,
+            machine_resolver=resolver,
+            conversation=ScriptedConversation(sport_extractions={GYM_SPORT_ID: extraction}),
+        ),
+    )
+    assert isinstance(new_ans, Answer)
+    assert resolver.resolved_new == 1
+
+    with pytest.raises(UnknownOptionError):
+        await resume_machine_choice(
+            user_id,
+            msg,
+            reading,
+            "not-a-uuid",
+            timezone="Europe/Warsaw",
+            services=reply_services(
+                chat,
+                machine_resolver=resolver,
+                conversation=ScriptedConversation(sport_extractions={GYM_SPORT_ID: extraction}),
+            ),
+        )
+
+    bad_ctx_q = await clarifications.add(
+        user_id,
+        conv.id,
+        msg.id,
+        MACHINE_PURPOSE,
+        Clarification(
+            question="Which machine?",
+            options=(
+                ChoiceOption(
+                    id=str(machine_id),
+                    copy_key=MACHINE_CANDIDATE_COPY_KEY,
+                    params={"label": "Technogym leg press"},
+                ),
+            ),
+            pending="Waiting on machine",
+            context={"reading": reading.model_dump(mode="json")},
+        ),
+        created_at=FROZEN_NOW,
+    )
+    # 1) extract failure propagates through answer() -> clarification.py ReplyFailed branch
+    failed_outcome = await answer_clarification(
+        user_id,
+        bad_ctx_q.id,
+        [str(machine_id)],
+        timezone="Europe/Warsaw",
+        services=reply_services(
+            chat,
+            clarifications=clarifications,
+            machine_resolver=resolver,
+            conversation=ScriptedConversation(extract_outcomes=[LlmCallOutcome.ERROR]),
+        ),
+    )
+    assert isinstance(failed_outcome, ReplyFailed)
+
+    # 2) UnknownMachineError from resolve_with_machine -> ClarificationNotFoundError
+    unknown_resolver = _ResumeResolver(drafted=drafted, raise_unknown=True)
+    with pytest.raises(ClarificationNotFoundError):
+        await answer_photo_choice(
+            user_id,
+            bad_ctx_q,
+            str(machine_id),
+            timezone="Europe/Warsaw",
+            services=reply_services(
+                chat,
+                clarifications=clarifications,
+                machine_resolver=unknown_resolver,
+                conversation=ScriptedConversation(sport_extractions={GYM_SPORT_ID: extraction}),
+            ),
+        )

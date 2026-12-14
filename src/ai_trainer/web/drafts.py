@@ -19,7 +19,7 @@ from datetime import date
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
-from pydantic import BaseModel, JsonValue, ValidationError
+from pydantic import BaseModel, ValidationError
 
 from ai_trainer.application.exercise_card_media import CardSlot
 from ai_trainer.application.reply import asking_sports, sports_to_switch_to
@@ -31,13 +31,22 @@ from ai_trainer.domain.sports.base import SportPlugin
 from ai_trainer.domain.sports.registry import SportRegistry, UnknownSportError
 from ai_trainer.domain.training import DRAFT_FAILED_TEMPLATE_ID, StoredDraft, joins_day
 from ai_trainer.web.clarifications import ChoiceCard
+from ai_trainer.web.draft_form import form_changes
+from ai_trainer.web.draft_machines import DraftMachineView
+
+__all__ = [
+    "DraftCard",
+    "DraftMachineView",
+    "answered_names",
+    "band_questions",
+    "build_failed_draft_sport",
+    "draft_card",
+    "draft_cards",
+    "form_changes",
+    "open_questions",
+]
 
 logger = logging.getLogger(__name__)
-
-# An edit form posts at most this many rows of one list, e.g. a climbing draft's activities.
-_MAX_FORM_ROWS = 50
-# An edit form posts at most this many sets of one exercise (a gym exercise's `MAX_SETS`).
-_MAX_FORM_SETS = 100
 
 
 @dataclass(frozen=True, slots=True)
@@ -67,6 +76,8 @@ class DraftCard:
     pictures: Mapping[str, CardSlot] = field(default_factory=dict)
     # What each candidate's how-to line shows, by option ID (ADR-0031, ticket #592).
     howtos: Mapping[str, CardHowto] = field(default_factory=dict)
+    # Machine label and last-time summary per activity index on a pending gym draft (#687).
+    machines: Mapping[int, DraftMachineView] = field(default_factory=dict)
 
     @property
     def asks_name(self) -> bool:
@@ -187,6 +198,7 @@ def draft_cards(
     answers: Mapping[UUID, Sequence[StoredClarification]] | None = None,
     pictures: Mapping[str, CardSlot] | None = None,
     howtos: Mapping[str, CardHowto] | None = None,
+    machines: Mapping[UUID, Mapping[int, DraftMachineView]] | None = None,
 ) -> Mapping[UUID, Sequence[DraftCard]]:
     """The cards to show under each assistant message, keyed by its ID. `log_id` is the
     athlete's message that `messages` answer, when the list starts with its reply. A draft
@@ -214,6 +226,7 @@ def draft_cards(
             labels=(labels or {}).get(draft.id, {}),
             named=(answers or {}).get(draft.id, ()),
             bands=band_questions(shown, draft),
+            machines=(machines or {}).get(draft.id),
         )
 
     for log, part_id, sport_id in _extraction_parts(messages, log_id, sports):
@@ -306,6 +319,7 @@ def draft_card(
     named: Sequence[StoredClarification] = (),
     dropped: tuple[StoredClarification, ...] = (),
     bands: Sequence[StoredClarification] = (),
+    machines: Mapping[int, DraftMachineView] | None = None,
 ) -> DraftCard | None:
     """`None` when its sport is unknown, or when a pending draft's stored payload no longer
     reads: the page still renders, without that card. A pending card's chip offers
@@ -355,44 +369,5 @@ def draft_card(
         bands=tuple(ChoiceCard(band) for band in bands),
         pictures=pictures or {},
         howtos=howtos or {},
-    )
-
-
-def form_changes(pairs: Iterable[tuple[str, str]]) -> dict[str, JsonValue]:
-    """The edit form's fields as the plugin's edit reads them (ticket #158): `rpe` stays a
-    field, and `activities.0.count` becomes the `count` of row 0 of `activities`. A row that
-    has its own rows, `activities.0.sets.1.reps`, nests them the same way under that row's
-    `sets` (ticket #398), in position order with any gap closed. A key that is none of these,
-    or a row past the form's limit, is dropped."""
-    changes: dict[str, JsonValue] = {}
-    rows: dict[str, dict[int, dict[str, JsonValue]]] = {}
-    sets: dict[tuple[str, int], dict[int, dict[str, JsonValue]]] = {}
-    for key, value in pairs:
-        parts = key.split(".")
-        if len(parts) == 1:
-            changes[key] = value
-        elif len(parts) == 3 and _row_index(parts[1], _MAX_FORM_ROWS) is not None:
-            rows.setdefault(parts[0], {}).setdefault(int(parts[1]), {})[parts[2]] = value
-        elif len(parts) == 5 and _is_set_key(parts):
-            row = sets.setdefault((parts[0], int(parts[1])), {})
-            row.setdefault(int(parts[3]), {})[parts[4]] = value
-    for (name, index), by_position in sets.items():
-        rows.setdefault(name, {}).setdefault(index, {})["sets"] = [
-            by_position[position] for position in sorted(by_position)
-        ]
-    for name, by_index in rows.items():
-        changes[name] = [by_index.get(index, {}) for index in range(max(by_index) + 1)]
-    return changes
-
-
-def _row_index(text: str, limit: int) -> int | None:
-    return int(text) if text.isdigit() and int(text) < limit else None
-
-
-def _is_set_key(parts: list[str]) -> bool:
-    """`activities.<row>.sets.<position>.<field>`, within the form's limits."""
-    return (
-        parts[2] == "sets"
-        and _row_index(parts[1], _MAX_FORM_ROWS) is not None
-        and _row_index(parts[3], _MAX_FORM_SETS) is not None
+        machines=machines or {},
     )

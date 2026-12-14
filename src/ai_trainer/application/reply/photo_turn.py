@@ -11,7 +11,7 @@ from zoneinfo import ZoneInfo
 
 from ai_trainer.application.chat import normalize_photo_text
 from ai_trainer.application.machine_photos import AcceptedPhoto, CachedMachineReading
-from ai_trainer.application.machine_resolution import MachineChoice
+from ai_trainer.application.machine_resolution import MachineChoice, MachineDrafted
 from ai_trainer.application.ports.conversation import ReplyContext, TemplateRef
 from ai_trainer.application.reply.extract import draft_failed, recent_context, save
 from ai_trainer.application.reply.route import route_photo_message
@@ -126,7 +126,7 @@ def _merge_exercise_modifiers(payload: GymPayload, extracted: Exercise | None) -
     return payload.model_copy(update={"activities": [head, *payload.activities[1:]]})
 
 
-async def _extract_photo_text(
+async def extract_photo_text(
     context: ReplyContext,
     user_text: str | None,
     reading: MachineReading,
@@ -166,6 +166,34 @@ async def _extract_photo_text(
     )
 
 
+def machine_draft_answer(
+    reading: MachineReading,
+    drafted: MachineDrafted,
+    extracted: _ExtractedLog,
+    *,
+    timezone: str,
+    services: ReplyServices,
+) -> Answer:
+    payload = _merge_exercise_modifiers(drafted.payload, extracted.first_exercise)
+    draft = SessionDraft(
+        occurred_on=extracted.occurred_on,
+        date_source=extracted.date_source,
+        timezone=timezone,
+        duration_min=extracted.duration_min,
+        rpe=extracted.rpe,
+        payload=payload.model_dump(mode="json"),
+    )
+    intro = services.conversation.draft_ready()
+    return Answer(
+        _with_reading(intro.text, reading),
+        extracted.template,
+        (GYM_SPORT_ID,),
+        draft=(GYM_SPORT_ID, draft, extracted.payload_version),
+        pre_settled=True,
+        pre_settled_question=drafted.clarification,
+    )
+
+
 async def resolve_photo_log(
     context: ReplyContext,
     reading: MachineReading,
@@ -177,7 +205,7 @@ async def resolve_photo_log(
     resolver = services.machine_resolver
     if resolver is None:
         return ReplyFailed(outcome=LlmCallOutcome.ERROR)
-    extracted = await _extract_photo_text(context, user_text, reading, services)
+    extracted = await extract_photo_text(context, user_text, reading, services)
     if isinstance(extracted, ReplyFailed):
         return extracted
     sets = None if extracted.first_exercise is None else extracted.first_exercise.sets
@@ -190,30 +218,22 @@ async def resolve_photo_log(
             if resolved.purpose == MACHINE_PURPOSE
             else services.conversation.not_a_machine_question()
         )
+        question = (
+            resolved.clarification.model_copy(
+                update={"context": {"reading": reading.model_dump(mode="json")}}
+            )
+            if resolved.purpose == MACHINE_PURPOSE
+            else resolved.clarification
+        )
         return Answer(
             _with_reading(fixed.text, reading),
             fixed.template,
             (GYM_SPORT_ID,),
-            question=resolved.clarification,
+            question=question,
             question_purpose=resolved.purpose,
         )
-    payload = _merge_exercise_modifiers(resolved.payload, extracted.first_exercise)
-    draft = SessionDraft(
-        occurred_on=extracted.occurred_on,
-        date_source=extracted.date_source,
-        timezone=context.timezone,
-        duration_min=extracted.duration_min,
-        rpe=extracted.rpe,
-        payload=payload.model_dump(mode="json"),
-    )
-    intro = services.conversation.draft_ready()
-    return Answer(
-        _with_reading(intro.text, reading),
-        extracted.template,
-        (GYM_SPORT_ID,),
-        draft=(GYM_SPORT_ID, draft, extracted.payload_version),
-        pre_settled=True,
-        pre_settled_question=resolved.clarification,
+    return machine_draft_answer(
+        reading, resolved, extracted, timezone=context.timezone, services=services
     )
 
 

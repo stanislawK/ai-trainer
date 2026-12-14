@@ -8,6 +8,7 @@ import jinja2
 from starlette.requests import Request
 from starlette.templating import Jinja2Templates
 
+from ai_trainer.application.chat import photo_message_parts
 from ai_trainer.domain.sports.gym.pace import (
     Split,
     TimedDistance,
@@ -82,6 +83,7 @@ def build_templates() -> Jinja2Templates:
     env.globals["set_pace"] = _set_pace
     env.globals["clock_text"] = clock_text
     env.globals["circuit_blocks"] = circuit_blocks
+    env.globals["photo_message_parts"] = photo_message_parts
     env.filters["dateformat"] = _format_date
     env.filters["shortdate"] = _format_short_date
     env.filters["dayformat"] = _format_day

@@ -1,4 +1,5 @@
 from collections.abc import Collection, Sequence
+from datetime import datetime
 from typing import Protocol
 from uuid import UUID
 
@@ -35,6 +36,13 @@ class MachineRepositoryPort(Protocol):
     ) -> Sequence[MachineExercise]:
         """Distinct linked exercises `user_id` has logged on `machine_id`, most-logged and most
         recent first."""
+        ...
+
+    async def rename(
+        self, user_id: UUID, machine_id: UUID, label: str, *, updated_at: datetime
+    ) -> MachineCandidate:
+        """Renames `user_id`'s saved machine `machine_id` to `label` (`updated_at`), raising
+        `UnknownMachineError` if missing or `DuplicateMachineLabelError` on label clash."""
         ...
 
 

@@ -1109,4 +1109,8 @@ async def test_photo_turn_partial_failure_and_retry_draft_route(
     failed2 = (await h2.chat.list_replies(h2.user.id, u2))[1]
     choice_res = h2.client.post(f"/messages/{failed2.id}/retry-draft", headers=_HTMX)
     assert choice_res.status_code == 200
-    assert "Machine photo: leg press" in choice_res.text
+    assert "data-choice-card" in choice_res.text
+    assert "Leg press" in choice_res.text
+    assert "New machine" in choice_res.text
+    retried_part = (await h2.chat.list_replies(h2.user.id, u2))[1]
+    assert "Machine photo: leg press" in retried_part.text
