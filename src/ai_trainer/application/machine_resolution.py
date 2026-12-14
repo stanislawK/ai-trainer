@@ -102,6 +102,23 @@ class MachineResolverPort(Protocol):
         sets: Sequence[GymSet] | None = None,
     ) -> MachineResolution: ...
 
+    async def resolve_with_machine(
+        self,
+        user_id: UUID,
+        reading: MachineReading,
+        *,
+        machine_id: UUID,
+        sets: Sequence[GymSet] | None = None,
+    ) -> MachineDrafted: ...
+
+    async def resolve_as_new(
+        self,
+        user_id: UUID,
+        reading: MachineReading,
+        *,
+        sets: Sequence[GymSet] | None = None,
+    ) -> MachineDrafted: ...
+
 
 def _machine_option(candidate: MachineCandidate, zone: ZoneInfo) -> ChoiceOption:
     last_used = (

@@ -2,7 +2,7 @@
 (PRD-0004 F2, B4, B23, ADR-0022, tickets #154, #158, #163, #165 and #166). Each answers with the
 card or the row it collapsed to, which replaces the one the athlete tapped."""
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import HTMLResponse
@@ -17,6 +17,7 @@ from ai_trainer.application.drafts import (
     undo_log,
 )
 from ai_trainer.application.reply import MessageNotFoundError, ReplyFailed, change_draft_sport
+from ai_trainer.domain.sports.gym.machines import MachineLabelError
 from ai_trainer.domain.training import (
     DraftAwaitingAnswerError,
     DraftConfirmedError,
@@ -124,19 +125,43 @@ class _DraftRoutes:
 
     async def confirm(self, request: Request, draft_id: str) -> HTMLResponse:
         """The draft card's Confirm (F2, ADR-0022): saves the athlete's draft once and answers
-        with its "Logged … to <date>" row, which replaces the card. A second confirm answers
+        with its "Logged … to <date>" row, which replaces the card. Any edited `machine_label.<idx>`
+        fields are validated and persisted on confirm (B49, ADR-0037). A second confirm answers
         with the same row. A discarded draft, or one whose card still asks whether it is the
         same session (#166), is a 409 and writes nothing."""
         ctx = self._ctx
         user: User = request.state.user
+        parsed_id = parse_id(draft_id)
+        form = await request.form()
+        machine_labels = _machine_labels(form.multi_items())
         try:
             draft = await confirm_draft(
-                user.id, parse_id(draft_id), drafts=ctx.replies.drafts, clock=ctx.clock
+                user.id,
+                parsed_id,
+                drafts=ctx.replies.drafts,
+                clock=ctx.clock,
+                machine_labels=machine_labels,
+                machines=ctx.machines,
+                clarifications=ctx.replies.clarifications,
             )
         except DraftNotFoundError:
             raise HTTPException(status_code=NOT_FOUND) from None
         except DraftDiscardedError, DraftAwaitingAnswerError:
             raise HTTPException(status_code=CONFLICT) from None
+        except MachineLabelError as error:
+            stored = await find_draft(user.id, parsed_id, drafts=ctx.replies.drafts)
+            failed_card = await ctx.shown_card(user, stored)
+            return ctx.templates.TemplateResponse(
+                request,
+                failed_card.template,
+                {
+                    "card": failed_card,
+                    "draft": stored,
+                    "machine_values": machine_labels,
+                    "machine_errors": error.errors,
+                },
+                status_code=UNPROCESSABLE,
+            )
         labels = await ctx.draft_labels(user, [draft])
         asked = await ctx.replies.clarifications.list_shown(user.id, draft.conversation_id)
         card = draft_card(
@@ -233,6 +258,16 @@ class _DraftRoutes:
             )
         card = await ctx.shown_card(user, changed)
         return ctx.templates.TemplateResponse(request, card.template, {"card": card})
+
+
+def _machine_labels(items: Iterable[tuple[str, object]]) -> dict[int, str]:
+    labels: dict[int, str] = {}
+    for key, value in items:
+        if isinstance(value, str) and key.startswith("machine_label."):
+            raw_idx = key.removeprefix("machine_label.")
+            if raw_idx.isdigit():
+                labels[int(raw_idx)] = value
+    return labels
 
 
 def build_drafts_router(ctx: ChatContext) -> APIRouter:

@@ -1,0 +1,30 @@
+{%- from "components/icon.html" import icon -%}
+{%- set max_mb = "%.1f" | format(max_bytes / 1000000) -%}
+{%- if code == 413 -%}
+  {%- set ic = "image-off" -%}
+  {%- set title = "Photo too large" -%}
+  {%- set msg = "Photos can be up to " ~ max_mb ~ " MB. Take it again at a lower resolution, or type the exercise." -%}
+{%- elif code == 415 -%}
+  {%- set ic = "file-warning" -%}
+  {%- set title = "Wrong file type" -%}
+  {%- set msg = "Use a JPEG, PNG or WebP photo." -%}
+{%- else -%}
+  {%- set ic = "clock" -%}
+  {%- set title = "Daily photo limit reached" -%}
+  {%- set msg = "You can send more machine photos tomorrow. Until then, type the exercise." -%}
+{%- endif -%}
+<div class="chat-message mat-content rounded-box p-4 flex flex-col gap-3" role="alert" data-photo-error="{{ code }}">
+  <div class="flex items-start gap-3">
+    {{ icon(ic, "size-5 text-warning mt-0.5 shrink-0") }}
+    <div class="flex flex-col gap-0.5">
+      <span class="text-[16px] font-medium">{{ title }}</span>
+      <span class="text-[14px] lbl-2">{{ msg }}</span>
+    </div>
+  </div>
+  <div class="flex flex-col gap-2">
+    {%- if code in (413, 415) %}
+    <button type="button" class="lg lg-clear lg-row" data-photo-retry>{{ icon("camera", "size-4") }}<span class="flex-1 text-left text-[16px] font-medium">Try another photo</span>{{ icon("chevron-right", "size-4 lbl-2") }}</button>
+    {%- endif %}
+    <button type="button" class="lg lg-clear lg-row" data-photo-type>{{ icon("keyboard", "size-4") }}<span class="flex-1 text-left text-[16px] font-medium">Type the exercise</span>{{ icon("chevron-right", "size-4 lbl-2") }}</button>
+  </div>
+</div>

@@ -86,10 +86,11 @@ class MachinePhotos:
     # `machine_photo_max_bytes`: the largest photo the route reads (ADR-0037).
     max_bytes: int
 
-    async def check(self, user_id: UUID, timezone: str, conversation_id: UUID) -> None:
+    async def check(self, user_id: UUID, timezone: str, conversation_id: UUID | None) -> None:
         """Raises `ConversationNotFoundError`, `NotAGymAthleteError` or
         `DailyPhotoLimitError`, in that order, before the body is read."""
-        await open_conversation(user_id, conversation_id, conversations=self.conversations)
+        if conversation_id is not None:
+            await open_conversation(user_id, conversation_id, conversations=self.conversations)
         if GYM_SPORT_ID not in await self.profile.list_sports(user_id):
             raise NotAGymAthleteError
         if self.limit.remaining(user_id, timezone) == 0:

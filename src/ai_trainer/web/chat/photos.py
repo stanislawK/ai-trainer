@@ -44,6 +44,9 @@ _REFUSALS: dict[type[Exception], int] = {
 _REFUSED = tuple(_REFUSALS)
 
 
+_HTML_REFUSAL_CODES = frozenset({413, 415, 429})
+
+
 def _status(refused: Exception) -> int:
     return next(code for kind, code in _REFUSALS.items() if isinstance(refused, kind))
 
@@ -57,7 +60,7 @@ class _PhotoRoutes:
         if photos is None:
             raise HTTPException(status_code=NOT_FOUND)
         user: User = request.state.user
-        conversation = parse_id(conversation_id)
+        conversation = None if conversation_id == "new" else parse_id(conversation_id)
         try:
             await photos.check(user.id, user.timezone, conversation)
             upload = await read_photo_upload(request, max_photo_bytes=photos.max_bytes)
@@ -73,10 +76,21 @@ class _PhotoRoutes:
                 conversations=self._ctx.conversations,
             )
         except _REFUSED as refused:
-            return Response(status_code=_status(refused))
+            code = _status(refused)
+            if code in _HTML_REFUSAL_CODES:
+                return self._ctx.templates.TemplateResponse(
+                    request,
+                    "partials/chat/photo_error.html",
+                    {"code": code, "max_bytes": photos.max_bytes},
+                    status_code=code,
+                )
+            return Response(status_code=code)
         if self._ctx.replies.pending_photos is not None:
             self._ctx.replies.pending_photos.put_photo(user.id, message.id, accepted)
-        return await self._ctx.sent_response(request, user, message)
+        response = await self._ctx.sent_response(request, user, message)
+        if conversation is None:
+            response.headers["HX-Replace-Url"] = f"/c/{message.conversation_id}"
+        return response
 
 
 def build_photos_router(ctx: ChatContext) -> APIRouter:

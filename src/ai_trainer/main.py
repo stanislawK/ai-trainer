@@ -1202,6 +1202,8 @@ def create_app(  # noqa: PLR0915 -- composition root: objects are built only her
                 reencoder=PillowPhotoReencoder(),
                 max_bytes=settings.machine_photo_max_bytes,
             ),
+            machines=SqlAlchemyMachineRepository(session_factory),
+            machine_context=SqlAlchemyMachineRepository(session_factory),
         )
     )
     knowledge = build_knowledge_sources(settings, session_factory, clock, sport_registry)

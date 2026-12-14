@@ -27,6 +27,7 @@ from ai_trainer.application.exercise_simple_howto import CardHowtos
 from ai_trainer.application.machine_photos import MachinePhotos
 from ai_trainer.application.ports.chat import ChatRepositoryPort, ConversationRepositoryPort
 from ai_trainer.application.ports.clock import ClockPort
+from ai_trainer.application.ports.machines import MachineContextPort, MachineRepositoryPort
 from ai_trainer.application.reply import (
     ReplyDone,
     ReplyServices,
@@ -43,10 +44,12 @@ from ai_trainer.domain.clarification import (
 )
 from ai_trainer.domain.exercise_simple_texts import CardHowto
 from ai_trainer.domain.exercises import ExerciseLabel
+from ai_trainer.domain.sports.gym.names import GYM_SPORT_ID
 from ai_trainer.domain.sports.registry import SportRegistry
 from ai_trainer.domain.training import StoredDraft
 from ai_trainer.domain.users import User
 from ai_trainer.web.conversations import conversation_rows
+from ai_trainer.web.draft_machines import DraftMachineView, draft_machines
 from ai_trainer.web.drafts import (
     DraftCard,
     answered_names,
@@ -109,6 +112,13 @@ class ChatContext:
     card_picture_flag: CardPictureFlag | None = None
     # The machine photo route (ADR-0037, #678); without it the route is not found.
     machine_photos: MachinePhotos | None = None
+    # Machine reads for draft card machine chips & last-time lines (B49, B50, #687).
+    machines: MachineRepositoryPort | None = None
+    machine_context: MachineContextPort | None = None
+
+    @property
+    def photo_max_bytes(self) -> int:
+        return self.machine_photos.max_bytes if self.machine_photos is not None else 1_500_000
 
     @property
     def clock(self) -> ClockPort:
@@ -147,6 +157,8 @@ class ChatContext:
                 "text": "",
                 "error": None,
                 "max_length": MAX_MESSAGE_LENGTH,
+                "has_gym": await self.has_gym(user),
+                "photo_max_bytes": self.photo_max_bytes,
                 **await self.conversation_list(user, message.conversation_id),
             },
         )
@@ -154,6 +166,10 @@ class ChatContext:
     async def athlete_sports(self, user: User) -> Sequence[str]:
         """The athlete's own sports, the ones a pending card's chip can offer (#163)."""
         return await self.replies.profile.list_sports(user.id)
+
+    async def has_gym(self, user: User) -> bool:
+        """Whether the athlete has gym among their sports (F25, ADR-0037)."""
+        return GYM_SPORT_ID in await self.athlete_sports(user)
 
     async def exercise_pictures(
         self, questions: Iterable[StoredClarification | None]
@@ -271,6 +287,13 @@ class ChatContext:
         shown = list(questions)
         return {draft.id: self.current_answers(draft, shown) for draft in drafts}
 
+    async def draft_machines(
+        self, user: User, drafts: Iterable[StoredDraft]
+    ) -> Mapping[UUID, Mapping[int, DraftMachineView]]:
+        return await draft_machines(
+            user.id, drafts, machines=self.machines, machine_context=self.machine_context
+        )
+
     async def reply_cards(
         self, user: User, message_id: UUID, done: ReplyDone
     ) -> Mapping[UUID, Sequence[DraftCard]]:
@@ -286,6 +309,7 @@ class ChatContext:
             answers=self.draft_answers(done.drafts, done.clarifications),
             pictures=await self.exercise_pictures(done.clarifications),
             howtos=await self.exercise_howtos(done.clarifications),
+            machines=await self.draft_machines(user, done.drafts),
         )
 
     async def updated_cards(self, user: User, message_id: UUID, done: ReplyDone) -> list[DraftCard]:
@@ -311,6 +335,7 @@ class ChatContext:
         labels = await self.draft_labels(user, [draft], asked)
         current = self.current_answers(draft, asked)
         question = open_questions(asked).get(draft.id)
+        machines = await self.draft_machines(user, [draft])
         card = draft_card(
             draft,
             sports=self.sports,
@@ -324,6 +349,7 @@ class ChatContext:
             dropped=tuple(
                 answer for answer in answered_names(asked, draft.id) if answer not in current
             ),
+            machines=machines.get(draft.id),
         )
         if card is None:
             raise HTTPException(status_code=NOT_FOUND)

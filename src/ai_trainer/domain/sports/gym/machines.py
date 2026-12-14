@@ -1,7 +1,7 @@
 """The athlete's machines (B49, ADR-0037): one per athlete across gyms, written only when the
 athlete confirms a draft, through the gym's `ActivityStore` (invariant 6)."""
 
-from collections.abc import Collection
+from collections.abc import Collection, Mapping
 from datetime import datetime
 from enum import StrEnum
 from typing import Literal, Self
@@ -20,6 +20,18 @@ class UnknownMachineError(Exception):
     def __init__(self, machine_id: UUID) -> None:
         super().__init__(f"no machine {machine_id} for this athlete")
         self.machine_id = machine_id
+
+
+class DuplicateMachineLabelError(Exception):
+    """The athlete already has another machine with that label (case-insensitive, ADR-0037)."""
+
+
+class MachineLabelError(Exception):
+    """One or more edited machine labels on a draft confirm were blank or duplicated (#687)."""
+
+    def __init__(self, errors: Mapping[int, Literal["blank", "duplicate"]]) -> None:
+        super().__init__("invalid machine label")
+        self.errors: dict[int, Literal["blank", "duplicate"]] = dict(errors)
 
 
 def suffixed(label: str, taken: Collection[str]) -> str:

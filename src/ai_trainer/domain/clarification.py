@@ -6,7 +6,7 @@ from datetime import datetime
 from typing import Literal, Self
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, JsonValue, model_validator
 
 # What is being asked, as stored in `clarifications.purpose` (ADR-0022): text, not an enum.
 SPORT_PURPOSE = "sport"
@@ -87,6 +87,8 @@ class Clarification(BaseModel):
     sport: str | None = None
     subject: str | None = None
     typed_name: str | None = None
+    # Structured context kept across a choice card reload (e.g. a machine reading, ADR-0037).
+    context: dict[str, JsonValue] = Field(default_factory=dict)
 
     @model_validator(mode="after")
     def _has_a_second_route(self) -> Self:
