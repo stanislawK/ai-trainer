@@ -3,6 +3,21 @@
 // streams the composer swaps Send for Stop (ticket #116), and Enter then sends nothing. Delegated on the
 // document so it survives htmx swapping the composer.
 (function () {
+  var ANCHOR_THRESHOLD_PX = 24;
+  var anchored = false;
+  var settlingAnchor = false;
+  var settleFrame = 0;
+
+  function currentViewportHeight() {
+    return window.visualViewport ? window.visualViewport.height : window.innerHeight;
+  }
+
+  var lastViewportHeight = currentViewportHeight();
+
+  function isAtBottom() {
+    return window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - ANCHOR_THRESHOLD_PX;
+  }
+
   function sendButtonFor(input) {
     var form = input.closest("[data-chat-form]");
     return form && form.querySelector("[data-chat-send]");
@@ -17,6 +32,25 @@
 
   function scrollToLatest() {
     window.scrollTo({ top: document.documentElement.scrollHeight });
+  }
+
+  function scrollToLatestAfterSettle() {
+    if (!anchored) {
+      return;
+    }
+    settlingAnchor = true;
+    scrollToLatest();
+    if (settleFrame) {
+      cancelAnimationFrame(settleFrame);
+    }
+    settleFrame = requestAnimationFrame(function () {
+      settleFrame = 0;
+      if (anchored) {
+        scrollToLatest();
+      }
+      lastViewportHeight = currentViewportHeight();
+      settlingAnchor = false;
+    });
   }
 
   // Stop's answer swaps the streaming row out. Cancelling the reader just before that swap
@@ -65,6 +99,51 @@
     }
   });
 
+  window.addEventListener(
+    "scroll",
+    function () {
+      if (document.visibilityState === "hidden" || settlingAnchor) {
+        return;
+      }
+      var viewportHeight = currentViewportHeight();
+      if (viewportHeight < lastViewportHeight) {
+        // Ignore transient scroll events emitted while the viewport is shrinking (#747).
+        return;
+      }
+      lastViewportHeight = viewportHeight;
+      anchored = isAtBottom();
+    },
+    { passive: true },
+  );
+
+  document.addEventListener("visibilitychange", function () {
+    if (document.visibilityState === "visible" && anchored) {
+      scrollToLatestAfterSettle();
+    }
+  });
+
+  window.addEventListener("pageshow", function () {
+    if (anchored) {
+      scrollToLatestAfterSettle();
+    }
+  });
+
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener("resize", function () {
+      if (anchored) {
+        scrollToLatestAfterSettle();
+      } else {
+        lastViewportHeight = currentViewportHeight();
+      }
+    });
+  }
+
+  document.addEventListener("focusin", function (event) {
+    if (event.target.matches && event.target.matches("[data-chat-input]") && anchored) {
+      scrollToLatestAfterSettle();
+    }
+  });
+
   document.addEventListener("htmx:after:swap", function (event) {
     // An exercise card's how-to line swaps in on its own while the athlete reads the card (#592):
     // it must neither take their focus nor scroll the thread. Nor must a candidate "Looks wrong"
@@ -77,12 +156,14 @@
       sync(input);
       input.focus();
     }
-    scrollToLatest();
+    anchored = true;
+    scrollToLatestAfterSettle();
   });
 
   var input = document.querySelector("[data-chat-input]");
   if (input) {
     sync(input);
+    anchored = true;
     scrollToLatest();
   }
 })();
