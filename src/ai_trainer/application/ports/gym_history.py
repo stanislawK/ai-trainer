@@ -1,5 +1,5 @@
 from collections.abc import Mapping, Sequence
-from datetime import datetime
+from datetime import date, datetime
 from typing import Protocol
 from uuid import UUID
 
@@ -19,6 +19,16 @@ class GymSessionReaderPort(Protocol):
 
     async def get_session(self, user_id: UUID, session_id: UUID) -> StoredGymSession | None:
         """One gym session of the user, or `None` for an unknown one or another user's."""
+        ...
+
+
+class GymSessionRangeReaderPort(Protocol):
+    """Reads an athlete's saved gym sessions within an inclusive local date range (ADR-0032)."""
+
+    async def list_sessions_in_range(
+        self, user_id: UUID, *, start_date: date, end_date: date
+    ) -> Sequence[StoredGymSession]:
+        """Every gym session of the user with `start_date <= occurred_on <= end_date`."""
         ...
 
 

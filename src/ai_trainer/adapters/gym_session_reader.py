@@ -5,6 +5,7 @@ invariant 6)."""
 
 from collections import defaultdict
 from collections.abc import Callable, Sequence
+from datetime import date
 from typing import Any, cast
 from uuid import UUID
 
@@ -48,6 +49,17 @@ class SqlAlchemyGymSessionReader:
         )
         return found[0] if found else None
 
+    async def list_sessions_in_range(
+        self, user_id: UUID, *, start_date: date, end_date: date
+    ) -> Sequence[StoredGymSession]:
+        return await self._read(
+            user_id,
+            select_spans(user_id).where(
+                TrainingSessionOrm.occurred_on >= start_date,
+                TrainingSessionOrm.occurred_on <= end_date,
+            ),
+        )
+
     async def _read(
         self, user_id: UUID, spans: Select[tuple[Any, ...]]
     ) -> Sequence[StoredGymSession]:
@@ -56,6 +68,8 @@ class SqlAlchemyGymSessionReader:
         async with self._session_factory() as db:
             span_rows = [to_span(row) for row in (await db.execute(gym_spans)).all()]
             ids = [span.id for span in span_rows]
+            if not ids:
+                return []
             envelopes = {
                 row.id: row
                 for row in await db.execute(
