@@ -1,0 +1,9 @@
+{% extends "layouts/app.html" %}
+
+{% block title %}Statistics · AI Trainer{% endblock %}
+
+{% block app_content %}
+  {% include "partials/stats/dashboard.html" %}
+  <script src="/static/vendor/chart-4.5.1.umd.min.js" defer></script>
+  <script src="/static/js/charts.js" defer></script>
+{% endblock %}

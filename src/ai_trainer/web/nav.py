@@ -1,7 +1,8 @@
 """The signed-in shell's sections (ADR-0019, tickets #40 and #41): one list in code, so
 `layouts/app.html` never branches on the current route by hand. A section appears here only
 once its page exists; M0 ships Chat, Settings and, for admins, Admin (ADR-0005 — admin rights
-are derived per request), and History joins between Chat and Settings (#515)."""
+are derived per request), History joins between Chat and Settings (#515), and Stats joins
+between History and Settings (#744)."""
 
 from dataclasses import dataclass
 
@@ -24,6 +25,13 @@ NAV_SECTIONS: tuple[NavSection, ...] = (
     NavSection(id="chat", label="Chat", href="/", icon="message-circle", prefixes=("/c/",)),
     NavSection(
         id="history", label="History", href="/history", icon="history", prefixes=("/history/",)
+    ),
+    NavSection(
+        id="stats",
+        label="Stats",
+        href="/stats",
+        icon="chart-no-axes-column",
+        prefixes=("/stats/",),
     ),
     NavSection(id="settings", label="Settings", href="/settings", icon="settings"),
     NavSection(

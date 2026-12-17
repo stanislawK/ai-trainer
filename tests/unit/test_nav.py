@@ -4,8 +4,14 @@ filtered by admin rights derived per request (ADR-0005)."""
 from ai_trainer.web.nav import NAV_SECTIONS, visible_sections
 
 
-def test_nav_sections_holds_chat_history_settings_and_admin_only() -> None:
-    assert {section.id for section in NAV_SECTIONS} == {"chat", "history", "settings", "admin"}
+def test_nav_sections_holds_chat_history_stats_settings_and_admin_only() -> None:
+    assert {section.id for section in NAV_SECTIONS} == {
+        "chat",
+        "history",
+        "stats",
+        "settings",
+        "admin",
+    }
 
 
 def test_chat_section_is_not_admin_only() -> None:
@@ -33,13 +39,19 @@ def test_admin_section_is_admin_only() -> None:
 def test_non_admin_never_sees_the_admin_section() -> None:
     sections = visible_sections(is_admin=False)
 
-    assert {section.id for section in sections} == {"chat", "history", "settings"}
+    assert {section.id for section in sections} == {"chat", "history", "stats", "settings"}
 
 
 def test_admin_sees_every_section() -> None:
     sections = visible_sections(is_admin=True)
 
-    assert {section.id for section in sections} == {"chat", "history", "settings", "admin"}
+    assert {section.id for section in sections} == {
+        "chat",
+        "history",
+        "stats",
+        "settings",
+        "admin",
+    }
 
 
 def test_history_sits_between_chat_and_settings() -> None:
@@ -49,3 +61,16 @@ def test_history_sits_between_chat_and_settings() -> None:
     history = next(section for section in NAV_SECTIONS if section.id == "history")
     assert history.icon == "history"
     assert history.is_current("/history/abc")
+
+
+def test_stats_sits_between_history_and_settings() -> None:
+    ids = [section.id for section in NAV_SECTIONS]
+
+    assert ids.index("history") < ids.index("stats") < ids.index("settings")
+    stats = next(section for section in NAV_SECTIONS if section.id == "stats")
+    assert stats.label == "Stats"
+    assert stats.href == "/stats"
+    assert stats.icon == "chart-no-axes-column"
+    assert stats.admin_only is False
+    assert stats.is_current("/stats")
+    assert stats.is_current("/stats/custom")

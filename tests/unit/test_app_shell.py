@@ -239,7 +239,7 @@ def test_sidebar_rows_are_lg_nav_with_the_active_one_tinted() -> None:
     sidebar = _nav_block(html, 'aria-label="Primary"', "</ul>")
 
     links = _links(sidebar)
-    assert len(links) == 4
+    assert len(links) == 5
     for link in links:
         assert {"lg", "lg-nav"} <= _classes(link)
         assert 'class="size-5"' in link
@@ -277,7 +277,7 @@ def test_chat_menu_is_a_thick_surface_of_lg_nav_rows() -> None:
 
     assert {"lgs", "lgs-thick"} <= _classes(menu_tag)
     links = _links(menu)
-    assert len(links) == 4
+    assert len(links) == 5
     for link in links:
         assert {"lg", "lg-nav"} <= _classes(link)
         assert 'class="size-5"' in link
@@ -306,7 +306,7 @@ def test_dock_is_an_lgs_capsule_with_the_active_item_a_tinted_tab() -> None:
     assert {"lgs", "h-16", "rounded-full"} <= _classes(dock_tag)
     assert "lg:hidden" in _classes(dock_tag)
     links = _links(dock)
-    assert len(links) == 4
+    assert len(links) == 5
     for link in links:
         assert 'class="size-5"' in link
     (active,) = [link for link in links if 'aria-current="page"' in link]
@@ -322,7 +322,7 @@ def test_admin_is_an_extra_dock_item_for_admins() -> None:
     admin rights, so a member's chat page (no dock) shows no Admin link anywhere."""
     admin = _nav_block(_client(admin_emails=[USER_EMAIL]).get("/admin").text, "data-dock", "</nav>")
 
-    assert len(_links(admin)) == 4
+    assert len(_links(admin)) == 5
     assert 'href="/admin"' in admin
 
 
@@ -369,3 +369,13 @@ def test_history_in_sidebar_and_dock_between_chat_and_settings() -> None:
     sidebar, dock = html.split("data-dock")
     for part in (sidebar, dock):
         assert part.index('href="/history"') < part.index('href="/settings"')
+
+
+def test_stats_in_sidebar_and_dock_between_history_and_settings() -> None:
+    html = _client(admin_emails=[USER_EMAIL]).get("/admin").text
+
+    assert html.count('href="/stats"') == 2
+    sidebar, dock = html.split("data-dock")
+    for part in (sidebar, dock):
+        assert part.index('href="/history"') < part.index('href="/stats"')
+        assert part.index('href="/stats"') < part.index('href="/settings"')

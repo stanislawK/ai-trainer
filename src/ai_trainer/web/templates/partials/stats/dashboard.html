@@ -1,0 +1,270 @@
+{#- Gym statistics dashboard (PRD-0014 F12, #744, mock `docs/design/mocks/stats.html`):
+    `mat-content` KPI & Chart.js cards, `lg-chip` filters with 44 px tap targets, `lg-field`
+    custom range form (`422` + `aria-invalid` on invalid dates), and empty state with no
+    invented numbers. Swapped in place via htmx 4 (`hx-target="#stats-content"`). -#}
+{% from "components/icon.html" import icon %}
+<div id="stats-content" class="flex flex-col gap-5 px-4 pt-14 lg:pt-8 w-full lg:max-w-[1100px] lg:mx-auto">
+  <header class="flex items-center justify-between gap-3">
+    <div class="flex items-center gap-3 min-w-0">
+      <span class="lg lg-clear lg-mark flex items-center justify-center shrink-0">
+        {{ icon("chart-no-axes-column", "size-4 text-primary") }}
+      </span>
+      <div class="min-w-0">
+        <h1 class="lbl-1 text-[28px]/[34px] lg:text-2xl font-semibold tracking-tight">Statistics</h1>
+        <p class="hidden lg:block lbl-2 text-sm">Volume, sessions, and training load</p>
+      </div>
+    </div>
+    <span class="lbl-3 text-xs tabular-nums shrink-0">Gym · {{ vm.start_label }} – {{ vm.end_label }}</span>
+  </header>
+
+  <div class="flex flex-wrap items-center justify-between gap-3">
+    <div class="flex flex-wrap gap-2">
+      <span class="lg lg-tinted lg-chip relative pointer-events-none">
+        {{ icon("dumbbell", "size-3.5") }}
+        <span>Gym</span>
+      </span>
+    </div>
+
+    <nav class="flex flex-wrap gap-2" aria-label="Date range">
+      {% for key, label in [("7d", "7d"), ("30d", "30d"), ("90d", "90d")] %}
+      {%- set active = vm.query.active_range == key %}
+      <a
+        href="/stats?range={{ key }}"
+        hx-get="/stats?range={{ key }}"
+        hx-target="#stats-content"
+        hx-swap="outerHTML"
+        hx-push-url="true"
+        class="lg {{ 'lg-tinted' if active else 'lg-clear' }} lg-chip relative"
+        aria-pressed="{{ 'true' if active else 'false' }}"
+      >
+        <span>{{ label }}</span>
+        <span aria-hidden="true" class="absolute -inset-x-1 -inset-y-1.5"></span>
+      </a>
+      {% endfor %}
+      {%- set custom_active = vm.query.active_range == "custom" %}
+      <a
+        href="/stats?range=custom"
+        hx-get="/stats?range=custom"
+        hx-target="#stats-content"
+        hx-swap="outerHTML"
+        hx-push-url="true"
+        class="lg {{ 'lg-tinted' if custom_active else 'lg-clear' }} lg-chip relative"
+        aria-pressed="{{ 'true' if custom_active else 'false' }}"
+      >
+        {{ icon("calendar", "chip-cal size-3.5") }}
+        <span>Custom</span>
+        <span aria-hidden="true" class="absolute -inset-x-1 -inset-y-1.5"></span>
+      </a>
+    </nav>
+  </div>
+
+  {% if vm.query.show_custom %}
+  <form
+    class="mat-content rounded-3xl p-4 flex flex-col gap-3 lg:flex-row lg:flex-wrap lg:items-end lg:gap-4"
+    action="/stats"
+    method="get"
+    novalidate
+    hx-get="/stats"
+    hx-target="#stats-content"
+    hx-swap="outerHTML"
+    hx-push-url="true"
+    aria-label="Custom date range"
+  >
+    <input type="hidden" name="range" value="custom">
+    <div class="grid grid-cols-2 gap-3 lg:flex lg:gap-4">
+      <label class="block">
+        <span class="lbl-3 text-xs">From</span>
+        <input
+          type="date"
+          name="from"
+          value="{{ vm.query.from_value }}"
+          {% if vm.query.error %}aria-invalid="true" aria-describedby="custom-range-error"{% endif %}
+          class="lg-field mt-1 h-11 w-full rounded-xl px-3 text-sm"
+        >
+      </label>
+      <label class="block">
+        <span class="lbl-3 text-xs">To</span>
+        <input
+          type="date"
+          name="to"
+          value="{{ vm.query.to_value }}"
+          {% if vm.query.error %}aria-invalid="true" aria-describedby="custom-range-error"{% endif %}
+          class="lg-field mt-1 h-11 w-full rounded-xl px-3 text-sm"
+        >
+      </label>
+    </div>
+    {% if vm.query.error %}
+    <p id="custom-range-error" role="alert" class="text-xs text-error lg:order-3 lg:basis-full">
+      {%- if vm.query.error == "inverted" -%}End date must be on or after start date.
+      {%- elif vm.query.error == "incomplete" -%}Enter both a start date and an end date.
+      {%- elif vm.query.error == "unknown_range" -%}Pick a valid date range.
+      {%- else -%}Enter valid start and end dates.{%- endif -%}
+    </p>
+    {% endif %}
+    <button type="submit" class="lg lg-tinted lg-sm w-full lg:w-auto lg:order-2 relative">
+      <span>Apply range</span>
+      <span aria-hidden="true" class="absolute inset-0 -inset-y-1"></span>
+    </button>
+  </form>
+  {% endif %}
+
+  {% if vm.query.error %}
+  {% elif not vm.has_sessions %}
+  <div class="mat-content flex flex-col items-center rounded-3xl p-6 lg:p-8 text-center">
+    <span class="lg lg-clear lg-mark flex items-center justify-center">
+      {{ icon("dumbbell", "size-5 text-primary") }}
+    </span>
+    <h2 class="lbl-1 mt-4 text-base lg:text-lg font-semibold">No sessions in this range</h2>
+    <p class="lbl-2 mt-2 text-sm max-w-[38ch]">Log a gym session in Chat or pick a wider date range to see your volume, load, and session breakdown.</p>
+    <a href="/" class="lg lg-tinted mt-5 lg:mt-6 relative">Log a session in Chat</a>
+  </div>
+  {% else %}
+  <div class="grid grid-cols-2 gap-3.5 lg:grid-cols-4 lg:gap-4">
+    <div class="mat-content rounded-2xl p-4">
+      <p class="lbl-3 text-xs">Total volume</p>
+      <p class="lbl-1 mt-2 font-mono text-xl lg:text-2xl font-semibold tabular-nums">
+        {{ vm.tonnage_display ~ " kg" if vm.tonnage_display is not none else "—" }}
+      </p>
+      <p class="lbl-2 mt-1.5 lg:mt-1 text-xs">
+        {%- if vm.sets > 0 and vm.reps > 0 -%}
+          {{ vm.sets }} {{ "set" if vm.sets == 1 else "sets" }} · {{ vm.reps }} {{ "rep" if vm.reps == 1 else "reps" }}
+        {%- elif vm.sets > 0 -%}
+          {{ vm.sets }} {{ "set" if vm.sets == 1 else "sets" }}
+        {%- else -%}
+          Not logged
+        {%- endif -%}
+      </p>
+    </div>
+
+    <div class="mat-content rounded-2xl p-4">
+      <p class="lbl-3 text-xs">Sessions</p>
+      <p class="lbl-1 mt-2 font-mono text-xl lg:text-2xl font-semibold tabular-nums">{{ vm.sessions }}</p>
+      <p class="lbl-2 mt-1.5 lg:mt-1 text-xs">
+        {%- if vm.sessions_per_week is not none -%}
+          {{ vm.sessions_per_week }} / week
+        {%- else -%}
+          in {{ vm.range_days }} {{ "day" if vm.range_days == 1 else "days" }}
+        {%- endif -%}
+      </p>
+    </div>
+
+    <div class="mat-content rounded-2xl p-4">
+      <p class="lbl-3 text-xs">Duration</p>
+      <p class="lbl-1 mt-2 font-mono text-xl lg:text-2xl font-semibold tabular-nums">
+        {%- if vm.duration_hours is not none and vm.duration_minutes is not none -%}
+          {%- if vm.duration_hours > 0 -%}{{ vm.duration_hours }}h {{ vm.duration_minutes }}m
+          {%- else -%}{{ vm.duration_minutes }} min{%- endif -%}
+        {%- else -%}—{%- endif -%}
+      </p>
+      <p class="lbl-2 mt-1.5 lg:mt-1 text-xs">
+        {%- if vm.avg_duration_min is not none -%}
+          {{ vm.avg_duration_min }} min avg
+        {%- else -%}
+          Not logged
+        {%- endif -%}
+      </p>
+    </div>
+
+    <div class="mat-content rounded-2xl p-4">
+      <p class="lbl-3 text-xs">Cardio</p>
+      <p class="lbl-1 mt-2 font-mono text-xl lg:text-2xl font-semibold tabular-nums">
+        {%- if vm.cardio_distance_display is not none -%}
+          {{ vm.cardio_distance_display }} {{ vm.cardio_distance_unit }}
+        {%- elif vm.cardio_duration_s > 0 -%}
+          {%- if vm.cardio_duration_hours > 0 -%}{{ vm.cardio_duration_hours }}h {{ vm.cardio_duration_minutes }}m
+          {%- elif vm.cardio_duration_minutes > 0 -%}{{ vm.cardio_duration_minutes }} min
+          {%- else -%}{{ vm.cardio_duration_seconds }} s{%- endif -%}
+        {%- else -%}—{%- endif -%}
+      </p>
+      <p class="lbl-2 mt-1.5 lg:mt-1 text-xs">
+        {%- if vm.cardio_distance_display is not none and vm.cardio_duration_s > 0 -%}
+          {%- if vm.cardio_duration_hours > 0 -%}{{ vm.cardio_duration_hours }}h {{ vm.cardio_duration_minutes }}m
+          {%- elif vm.cardio_duration_minutes > 0 -%}{{ vm.cardio_duration_minutes }} min
+          {%- else -%}{{ vm.cardio_duration_seconds }} s{%- endif -%}
+        {%- elif vm.cardio_distance_display is not none -%}
+          Distance logged
+        {%- elif vm.cardio_duration_s > 0 -%}
+          Time logged
+        {%- else -%}
+          Not logged
+        {%- endif -%}
+      </p>
+    </div>
+  </div>
+
+  <div class="grid grid-cols-1 gap-4 lg:grid-cols-2">
+    {% if vm.volume_chart_json %}
+    <div class="mat-content rounded-3xl p-5">
+      <div class="flex items-center justify-between gap-2">
+        <div>
+          <h2 class="lbl-1 text-sm lg:text-base font-semibold">
+            {{ "Daily volume (kg)" if vm.charts.granularity == "daily" else "Weekly volume (kg)" }}
+          </h2>
+          <p class="lbl-3 text-xs">
+            {{ "kg lifted per day" if vm.charts.granularity == "daily" else "kg lifted per week" }}
+          </p>
+        </div>
+        {% if vm.charts.avg_bucket_tonnage_display is not none %}
+        <span class="lbl-2 font-mono text-xs tabular-nums">{{ vm.charts.avg_bucket_tonnage_display }} kg avg</span>
+        {% endif %}
+      </div>
+      <div class="relative mt-4 h-44 w-full">
+        <canvas
+          id="stats-volume-chart"
+          data-chart="{{ vm.volume_chart_json | tojson | forceescape }}"
+          data-label="Volume (kg)"
+          role="img"
+          aria-label="{{ 'Daily volume chart' if vm.charts.granularity == 'daily' else 'Weekly volume chart' }}"
+        ></canvas>
+      </div>
+    </div>
+    {% endif %}
+
+    {% if vm.sessions_sets_chart_json %}
+    <div class="mat-content rounded-3xl p-5">
+      <div class="flex items-center justify-between gap-2">
+        <div>
+          <h2 class="lbl-1 text-sm lg:text-base font-semibold">Sessions &amp; sets trend</h2>
+          <p class="lbl-3 text-xs">
+            {{ "Sets and sessions per day" if vm.charts.granularity == "daily" else "Sets and sessions per week" }}
+          </p>
+        </div>
+      </div>
+      <div class="relative mt-4 h-44 w-full">
+        <canvas
+          id="stats-sessions-chart"
+          data-chart="{{ vm.sessions_sets_chart_json | tojson | forceescape }}"
+          data-series-labels='{"sets": "Sets", "sessions": "Sessions"}'
+          role="img"
+          aria-label="Sessions and sets trend chart"
+        ></canvas>
+      </div>
+    </div>
+    {% endif %}
+
+    {% if vm.cardio_chart_json %}
+    <div class="mat-content rounded-3xl p-5{% if vm.volume_chart_json %} lg:col-span-2{% endif %}">
+      <div class="flex items-center justify-between gap-2">
+        <div>
+          <h2 class="lbl-1 text-sm lg:text-base font-semibold">
+            {{ "Cardio distance (km)" if vm.cardio_chart_json.unit == "km" else "Cardio duration (min)" }}
+          </h2>
+          <p class="lbl-3 text-xs">
+            {{ "Per day" if vm.charts.granularity == "daily" else "Per week" }}
+          </p>
+        </div>
+      </div>
+      <div class="relative mt-4 h-44 w-full">
+        <canvas
+          id="stats-cardio-chart"
+          data-chart="{{ vm.cardio_chart_json | tojson | forceescape }}"
+          data-label="{{ 'Cardio (km)' if vm.cardio_chart_json.unit == 'km' else 'Cardio (min)' }}"
+          role="img"
+          aria-label="Cardio volume chart"
+        ></canvas>
+      </div>
+    </div>
+    {% endif %}
+  </div>
+  {% endif %}
+</div>
