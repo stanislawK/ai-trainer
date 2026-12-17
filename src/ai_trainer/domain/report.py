@@ -70,7 +70,10 @@ class ExerciseHighlight(BaseModel):
 
 
 class ReportGoal(BaseModel):
-    """Active gym or general goal with kind and countdown to `target_date`."""
+    """Active gym or general goal with kind and signed days to `target_date`.
+
+    `days_remaining` is `None` when `target_date` is unset, and negative when past due.
+    """
 
     model_config = ConfigDict(frozen=True)
 

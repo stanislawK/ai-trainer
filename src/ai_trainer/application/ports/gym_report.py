@@ -16,5 +16,9 @@ class GymReportReaderPort(Protocol):
         ...
 
     async def list_gym_and_general_goals(self, user_id: UUID) -> Sequence[Goal]:
-        """Active gym and general (`sport_id is None`) goals in stored order."""
+        """Active gym and general (`sport_id is None`) goals in stored order.
+
+        All rows in `goals` are active until removed or edited, including goals whose
+        `target_date` is already in the past (reported with negative `days_remaining`).
+        """
         ...
