@@ -3387,6 +3387,20 @@
         "parameters": [
           {
             "in": "query",
+            "name": "tab",
+            "required": false,
+            "schema": {
+              "default": "stats",
+              "enum": [
+                "stats",
+                "report"
+              ],
+              "title": "Tab",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
             "name": "range",
             "required": false,
             "schema": {
@@ -3431,6 +3445,22 @@
                 }
               ],
               "title": "To"
+            }
+          },
+          {
+            "in": "query",
+            "name": "week",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Week"
             }
           }
         ],

@@ -1,21 +1,19 @@
-"""`GET /stats` (PRD-0014 F12, #744): gym volume statistics view with preset/custom ranges
-and Chart.js series. All user-facing strings live in templates (G5)."""
+"""Gym statistics range parsing, Chart.js specs, and dashboard view models (F12, #744)."""
 
-import re
 from datetime import date, timedelta
-from typing import Annotated, Literal
-from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+from typing import Literal
 
-from fastapi import APIRouter, Query, Request
-from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
-from starlette.templating import Jinja2Templates
 
-from ai_trainer.application.gym_stats import GymStatsService
-from ai_trainer.application.ports.clock import ClockPort
 from ai_trainer.domain.stats import GymStats, GymVolumeTotals
-from ai_trainer.domain.users import User
-from ai_trainer.web.chat.context import UNPROCESSABLE, is_htmx
+from ai_trainer.web.stats.formatting import (
+    ISO_DATE_RE,
+    format_cardio_duration_parts,
+    format_date_label,
+    format_distance,
+    format_duration_parts,
+    format_number,
+)
 
 RangePreset = Literal["7d", "30d", "90d"]
 RangeKey = Literal["7d", "30d", "90d", "custom"]
@@ -26,19 +24,10 @@ _PRESET_MAP: dict[str, RangePreset] = {"7d": "7d", "30d": "30d", "90d": "90d"}
 _PRESET_DAYS: dict[RangePreset, int] = {"7d": 7, "30d": 30, "90d": 90}
 _DAILY_CUTOFF_DAYS = 14
 _MAX_CALENDAR_FILL_WEEKS = 104
-_ISO_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
-
-
-def _zone(name: str) -> ZoneInfo:
-    """The athlete's zone, UTC when the stored name is unknown (ADR-0014)."""
-    try:
-        return ZoneInfo(name)
-    except ZoneInfoNotFoundError, ValueError:
-        return ZoneInfo("UTC")
 
 
 class StatsQueryParams(BaseModel):
-    """Query parameters accepted at the HTTP boundary for `GET /stats`."""
+    """Query parameters accepted at the HTTP boundary for the Statistics tab."""
 
     model_config = ConfigDict(extra="ignore", populate_by_name=True)
     range_raw: str | None = Field(default=None, alias="range")
@@ -56,7 +45,7 @@ class CustomDateRange(BaseModel):
     @field_validator("from_date", "to_date", mode="before")
     @classmethod
     def _strict_iso(cls, value: object) -> date:
-        if isinstance(value, str) and _ISO_DATE_RE.fullmatch(value):
+        if isinstance(value, str) and ISO_DATE_RE.fullmatch(value):
             return date.fromisoformat(value)
         raise ValueError("malformed")
 
@@ -201,24 +190,6 @@ def parse_range_query(
     return _parse_custom_dates(from_raw=from_raw, to_raw=to_raw, default_window=default_window)
 
 
-def _format_number(value: float) -> str:
-    rounded = round(value, 1)
-    if rounded.is_integer():
-        return f"{int(rounded):,}".replace(",", " ")
-    return f"{rounded:,.1f}".replace(",", " ")
-
-
-def _format_distance(meters: float) -> tuple[str, Literal["km", "m"]]:
-    if meters >= 1000:
-        km = round(meters / 1000, 2)
-        return f"{km:,.2f}".rstrip("0").rstrip(".").replace(",", " "), "km"
-    return f"{round(meters):,}".replace(",", " "), "m"
-
-
-def _format_date_label(day: date, *, spans_years: bool) -> str:
-    return f"{day.day} {day.strftime('%b %Y' if spans_years else '%b')}"
-
-
 def _bucket_series(stats: GymStats) -> tuple[BucketGranularity, list[tuple[date, GymVolumeTotals]]]:
     range_days = (stats.end_date - stats.start_date).days + 1
     if range_days <= _DAILY_CUTOFF_DAYS:
@@ -255,7 +226,7 @@ def build_chart_specs(stats: GymStats) -> StatsCharts:
     if stats.totals.sessions == 0:
         return StatsCharts(granularity=granularity)
     labels = [
-        _format_date_label(day, spans_years=stats.start_date.year != stats.end_date.year)
+        format_date_label(day, spans_years=stats.start_date.year != stats.end_date.year)
         for day, _ in buckets
     ]
     volume: ChartSpec | None = None
@@ -267,7 +238,7 @@ def build_chart_specs(stats: GymStats) -> StatsCharts:
             values=[round(t.tonnage_kg, 1) for _, t in buckets],
             unit="kg",
         )
-        avg_bucket_tonnage_display = _format_number(stats.totals.tonnage_kg / len(buckets))
+        avg_bucket_tonnage_display = format_number(stats.totals.tonnage_kg / len(buckets))
     sessions_sets = ChartSpec(
         type="line",
         labels=labels,
@@ -299,8 +270,8 @@ def build_stats_view(parsed: ParsedRangeQuery, stats: GymStats | None) -> StatsV
     """Builds the template view model for `partials/stats/dashboard.html`."""
     range_days = (parsed.end_date - parsed.start_date).days + 1
     spans_years = parsed.start_date.year != parsed.end_date.year
-    start_label = _format_date_label(parsed.start_date, spans_years=spans_years)
-    end_label = _format_date_label(parsed.end_date, spans_years=spans_years)
+    start_label = format_date_label(parsed.start_date, spans_years=spans_years)
+    end_label = format_date_label(parsed.end_date, spans_years=spans_years)
     if stats is None:
         granularity: BucketGranularity = "daily" if range_days <= _DAILY_CUTOFF_DAYS else "weekly"
         return StatsViewModel(
@@ -312,12 +283,13 @@ def build_stats_view(parsed: ParsedRangeQuery, stats: GymStats | None) -> StatsV
         )
     totals = stats.totals
     charts = build_chart_specs(stats)
-    dur_h, dur_m = divmod(totals.duration_min, 60) if totals.duration_min > 0 else (None, None)
-    dist, dist_unit = (
-        _format_distance(totals.cardio_distance_m) if totals.cardio_distance_m > 0 else (None, None)
+    dur_h, dur_m = (
+        format_duration_parts(totals.duration_min) if totals.duration_min > 0 else (None, None)
     )
-    c_h, c_rem = divmod(totals.cardio_duration_s, 3600)
-    c_m, c_s = divmod(c_rem, 60)
+    dist, dist_unit = (
+        format_distance(totals.cardio_distance_m) if totals.cardio_distance_m > 0 else (None, None)
+    )
+    c_h, c_m, c_s = format_cardio_duration_parts(totals.cardio_duration_s)
     return StatsViewModel(
         query=parsed,
         range_days=range_days,
@@ -329,7 +301,7 @@ def build_stats_view(parsed: ParsedRangeQuery, stats: GymStats | None) -> StatsV
         sessions_per_week=f"{totals.sessions * 7 / range_days:.1f}" if range_days >= 7 else None,
         sets=totals.sets,
         reps=totals.reps,
-        tonnage_display=_format_number(totals.tonnage_kg) if totals.tonnage_kg > 0 else None,
+        tonnage_display=format_number(totals.tonnage_kg) if totals.tonnage_kg > 0 else None,
         duration_hours=dur_h,
         duration_minutes=dur_m,
         avg_duration_min=(
@@ -345,45 +317,3 @@ def build_stats_view(parsed: ParsedRangeQuery, stats: GymStats | None) -> StatsV
         sessions_sets_chart_json=_dump_chart(charts.sessions_sets),
         cardio_chart_json=_dump_chart(charts.cardio),
     )
-
-
-def build_stats_router(
-    templates: Jinja2Templates, *, stats: GymStatsService, clock: ClockPort
-) -> APIRouter:
-    router = APIRouter()
-
-    @router.get("/stats", response_class=HTMLResponse)
-    async def stats_index(
-        request: Request,
-        range_raw: Annotated[str | None, Query(alias="range")] = None,
-        from_raw: Annotated[str | None, Query(alias="from")] = None,
-        to_raw: Annotated[str | None, Query(alias="to")] = None,
-    ) -> HTMLResponse:
-        user: User = request.state.user
-        query = StatsQueryParams.model_validate(
-            {"range": range_raw, "from": from_raw, "to": to_raw}
-        )
-        today = clock.now().astimezone(_zone(user.timezone)).date()
-        parsed = parse_range_query(
-            range_raw=query.range_raw, from_raw=query.from_raw, to_raw=query.to_raw, today=today
-        )
-        gym_stats = (
-            await stats.query(
-                user.id,
-                start_date=parsed.start_date,
-                end_date=parsed.end_date,
-                timezone=user.timezone,
-            )
-            if parsed.error is None
-            else None
-        )
-        template = "partials/stats/dashboard.html" if is_htmx(request) else "pages/stats/index.html"
-        status = UNPROCESSABLE if parsed.error is not None else 200
-        response = templates.TemplateResponse(
-            request, template, {"vm": build_stats_view(parsed, gym_stats)}, status_code=status
-        )
-        if parsed.error is not None:
-            response.headers["HX-Push-Url"] = "false"
-        return response
-
-    return router

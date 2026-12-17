@@ -1,12 +1,23 @@
 """Unit tests for gym statistics range parsing and Chart.js spec building (F12, #744)."""
 
 from datetime import date
+from uuid import uuid4
 
+from ai_trainer.domain.goals import GoalKind
+from ai_trainer.domain.report import (
+    AvailabilityComparison,
+    ExerciseHighlight,
+    GymWeekDelta,
+    ReportGoal,
+    WeeklyGymReport,
+)
 from ai_trainer.domain.stats import GymStats, GymStatsBucket, GymVolumeTotals
 from ai_trainer.web.stats import (
     build_chart_specs,
+    build_report_view,
     build_stats_view,
     parse_range_query,
+    parse_week_query,
 )
 
 _TODAY = date(2026, 12, 17)
@@ -303,3 +314,295 @@ def test_build_stats_view_formats_sub_km_cardio_fractional_kg_and_short_range() 
     assert view.cardio_distance_display == "800"
     assert view.cardio_distance_unit == "m"
     assert view.cardio_duration_minutes == 3
+
+
+def test_parse_week_query_rejects_future_week_and_invalid_format() -> None:
+    default = parse_week_query(None, today=_TODAY)
+    assert default.week_start == date(2026, 12, 14)
+    assert default.week_end == date(2026, 12, 20)
+    assert default.is_current_week is True
+    assert default.prev_week == "2026-12-07"
+    assert default.next_week is None
+    assert default.error is None
+
+    mid_current = parse_week_query("2026-12-19", today=_TODAY)
+    assert mid_current.week_start == date(2026, 12, 14)
+    assert mid_current.is_current_week is True
+    assert mid_current.next_week is None
+    assert mid_current.error is None
+
+    prior = parse_week_query("2026-12-09", today=_TODAY)
+    assert prior.week_start == date(2026, 12, 7)
+    assert prior.week_end == date(2026, 12, 13)
+    assert prior.is_current_week is False
+    assert prior.prev_week == "2026-11-30"
+    assert prior.next_week == "2026-12-14"
+    assert prior.error is None
+
+    future = parse_week_query("2026-12-21", today=_TODAY)
+    assert future.error == "future"
+    assert future.next_week is None
+
+    malformed = parse_week_query("12-14-2026", today=_TODAY)
+    assert malformed.error == "malformed"
+
+    nonexistent = parse_week_query("2026-02-30", today=_TODAY)
+    assert nonexistent.error == "malformed"
+
+    empty = parse_week_query("   ", today=_TODAY)
+    assert empty.error == "malformed"
+
+
+def test_build_report_view_populated_formats_availability_deltas_highlights_and_goals() -> None:
+    parsed = parse_week_query("2026-12-07", today=_TODAY)
+    report = WeeklyGymReport(
+        week_start=date(2026, 12, 7),
+        week_end=date(2026, 12, 13),
+        totals=GymVolumeTotals(
+            sessions=2,
+            duration_min=90,
+            sets=6,
+            reps=50,
+            tonnage_kg=2400.0,
+            cardio_distance_m=2500.0,
+            cardio_duration_s=600,
+        ),
+        availability=AvailabilityComparison(
+            planned_sessions=3,
+            planned_minutes=180,
+            completed_sessions=2,
+            completed_days=2,
+            completed_duration_min=90,
+            sessions_delta=-1,
+            minutes_delta=-90,
+        ),
+        prior_week_delta=GymWeekDelta(
+            sessions=1,
+            duration_min=45,
+            sets=2,
+            reps=10,
+            tonnage_kg=400.0,
+            cardio_distance_m=500.0,
+            cardio_duration_s=120,
+        ),
+        top_exercises=(
+            ExerciseHighlight(
+                name="Back Squat",
+                exercise_id=uuid4(),
+                sessions=2,
+                sets=4,
+                reps=30,
+                tonnage_kg=2000.0,
+                cardio_distance_m=0.0,
+                cardio_duration_s=0,
+                best_load_kg=100.0,
+            ),
+            ExerciseHighlight(
+                name="Rower",
+                exercise_id=None,
+                sessions=1,
+                sets=2,
+                reps=0,
+                tonnage_kg=0.0,
+                cardio_distance_m=2500.0,
+                cardio_duration_s=600,
+                best_load_kg=None,
+            ),
+        ),
+        goals=(
+            ReportGoal(
+                text="Squat 120 kg",
+                sport_id="gym",
+                kind=GoalKind.STRENGTH,
+                target_date=date(2026, 12, 31),
+                days_remaining=14,
+            ),
+            ReportGoal(
+                text="Morning mobility",
+                sport_id=None,
+                kind=GoalKind.MOBILITY,
+                target_date=date(2026, 12, 17),
+                days_remaining=0,
+            ),
+            ReportGoal(
+                text="Build endurance",
+                sport_id="gym",
+                kind=GoalKind.ENDURANCE,
+                target_date=date(2026, 12, 10),
+                days_remaining=-7,
+            ),
+            ReportGoal(
+                text="Unclassified goal",
+                sport_id=None,
+                kind=None,
+                target_date=None,
+                days_remaining=None,
+            ),
+        ),
+    )
+
+    vm = build_report_view(parsed, report, today=_TODAY)
+    assert vm.start_label == "7 Dec"
+    assert vm.end_label == "13 Dec"
+    assert vm.has_sessions is True
+    assert vm.availability is not None
+    assert vm.availability.progress_pct == 67
+    assert vm.availability.status_key == "under"
+    assert vm.availability.completed_duration_hours == 1
+    assert vm.availability.completed_duration_minutes == 30
+    assert vm.availability.planned_duration_hours == 3
+    assert vm.availability.planned_duration_minutes == 0
+    assert vm.totals is not None
+    assert vm.totals.tonnage_display == "2 400"
+    assert vm.totals.cardio_distance_display == "2.5"
+    assert vm.totals.cardio_distance_unit == "km"
+    assert vm.prior_week_delta is not None
+    assert vm.prior_week_delta.sessions_display == "+1"
+    assert vm.prior_week_delta.tonnage_display == "+400"
+    assert vm.prior_week_delta.duration_display == "+45 min"
+    assert vm.prior_week_delta.cardio_distance_display == "+500"
+    assert vm.prior_week_delta.cardio_distance_unit == "m"
+    assert vm.top_exercises[0].tonnage_display == "2 000"
+    assert vm.top_exercises[0].best_load_display == "100"
+    assert vm.top_exercises[1].cardio_distance_display == "2.5"
+    assert vm.top_exercises[1].cardio_distance_unit == "km"
+    assert vm.goals[0].kind is GoalKind.STRENGTH
+    assert vm.goals[0].kind_tone == "primary"
+    assert vm.goals[0].days_remaining == 14
+    assert vm.goals[1].kind_tone == "neutral"
+    assert vm.goals[1].days_remaining == 0
+    assert vm.goals[2].kind_tone == "info"
+    assert vm.goals[2].days_remaining == -7
+    assert vm.goals[2].days_remaining_abs == 7
+    assert vm.goals[3].kind is None
+    assert vm.goals[3].kind_tone is None
+    assert vm.goals[3].target_date_label is None
+
+
+def test_build_report_view_empty_week_and_no_goals_has_no_invented_numbers() -> None:
+    parsed = parse_week_query(None, today=_TODAY)
+    empty_report = WeeklyGymReport(
+        week_start=date(2026, 12, 14),
+        week_end=date(2026, 12, 20),
+        totals=GymVolumeTotals(),
+        availability=AvailabilityComparison(
+            planned_sessions=None,
+            planned_minutes=None,
+            completed_sessions=0,
+            completed_days=0,
+            completed_duration_min=0,
+            sessions_delta=None,
+            minutes_delta=None,
+        ),
+        prior_week_delta=None,
+        top_exercises=(),
+        goals=(),
+    )
+
+    vm = build_report_view(parsed, empty_report, today=_TODAY)
+    assert vm.has_sessions is False
+    assert vm.availability is not None
+    assert vm.availability.planned_sessions is None
+    assert vm.availability.progress_pct is None
+    assert vm.availability.status_key == "unscheduled"
+    assert vm.totals is not None
+    assert vm.totals.tonnage_display is None
+    assert vm.totals.duration_hours is None
+    assert vm.totals.cardio_distance_display is None
+    assert vm.prior_week_delta is None
+    assert vm.top_exercises == ()
+    assert vm.goals == ()
+
+    errored = build_report_view(parse_week_query("2026-12-21", today=_TODAY), None, today=_TODAY)
+    assert errored.has_sessions is False
+    assert errored.totals is None
+    assert errored.availability is None
+
+
+def test_build_report_view_formats_met_target_and_delta_variants() -> None:
+    parsed = parse_week_query(None, today=_TODAY)
+    base_totals = GymVolumeTotals(
+        sessions=3,
+        duration_min=180,
+        sets=9,
+        reps=45,
+        tonnage_kg=3000.0,
+        cardio_distance_m=5000.0,
+        cardio_duration_s=3720,
+    )
+    base_availability = AvailabilityComparison(
+        planned_sessions=3,
+        planned_minutes=180,
+        completed_sessions=3,
+        completed_days=3,
+        completed_duration_min=180,
+        sessions_delta=0,
+        minutes_delta=0,
+    )
+
+    zero_delta_report = WeeklyGymReport(
+        week_start=date(2026, 12, 14),
+        week_end=date(2026, 12, 20),
+        totals=base_totals,
+        availability=base_availability,
+        prior_week_delta=GymWeekDelta(
+            sessions=0,
+            duration_min=0,
+            sets=0,
+            reps=0,
+            tonnage_kg=0.0,
+            cardio_distance_m=0.0,
+            cardio_duration_s=0,
+        ),
+        top_exercises=(),
+        goals=(),
+    )
+    vm_zero = build_report_view(parsed, zero_delta_report, today=_TODAY)
+    assert vm_zero.availability is not None
+    assert vm_zero.availability.status_key == "met"
+    assert vm_zero.availability.progress_pct == 100
+    assert vm_zero.prior_week_delta is not None
+    assert vm_zero.prior_week_delta.sessions_display == "0"
+    assert vm_zero.prior_week_delta.tonnage_display == "0"
+    assert vm_zero.prior_week_delta.duration_display == "0 min"
+    assert vm_zero.prior_week_delta.cardio_distance_display == "0"
+    assert vm_zero.prior_week_delta.cardio_distance_unit == "m"
+    assert vm_zero.prior_week_delta.cardio_duration_display == "0 s"
+
+    hour_delta_report = zero_delta_report.model_copy(
+        update={
+            "prior_week_delta": GymWeekDelta(
+                sessions=1,
+                duration_min=90,
+                sets=2,
+                reps=10,
+                tonnage_kg=250.0,
+                cardio_distance_m=1000.0,
+                cardio_duration_s=3720,
+            )
+        }
+    )
+    vm_hour = build_report_view(parsed, hour_delta_report, today=_TODAY)
+    assert vm_hour.prior_week_delta is not None
+    assert vm_hour.prior_week_delta.duration_display == "+1h 30m"
+    assert vm_hour.prior_week_delta.cardio_duration_display == "+1h 2m"
+
+    neg_delta_report = zero_delta_report.model_copy(
+        update={
+            "prior_week_delta": GymWeekDelta(
+                sessions=-1,
+                duration_min=-120,
+                sets=-2,
+                reps=-10,
+                tonnage_kg=-500.0,
+                cardio_distance_m=-1500.0,
+                cardio_duration_s=-45,
+            )
+        }
+    )
+    vm_neg = build_report_view(parsed, neg_delta_report, today=_TODAY)
+    assert vm_neg.prior_week_delta is not None
+    assert vm_neg.prior_week_delta.duration_display == "-2h"
+    assert vm_neg.prior_week_delta.cardio_duration_display == "-45 s"
+    assert vm_neg.prior_week_delta.cardio_distance_display == "-1.5"
+    assert vm_neg.prior_week_delta.cardio_distance_unit == "km"

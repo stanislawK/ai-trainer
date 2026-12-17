@@ -1,9 +1,13 @@
 {% extends "layouts/app.html" %}
 
-{% block title %}Statistics · AI Trainer{% endblock %}
+{% block title %}{{ "Weekly Report · " if active_tab == "report" else "" }}Statistics · AI Trainer{% endblock %}
 
 {% block app_content %}
-  {% include "partials/stats/dashboard.html" %}
+  {% if active_tab == "report" %}
+    {% include "partials/stats/report.html" %}
+  {% else %}
+    {% include "partials/stats/dashboard.html" %}
+  {% endif %}
   <script src="/static/vendor/chart-4.5.1.umd.min.js" defer></script>
   <script src="/static/js/charts.js" defer></script>
 {% endblock %}
