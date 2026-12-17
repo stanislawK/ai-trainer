@@ -1,0 +1,735 @@
+<!doctype html>
+<html lang="en" data-theme="trainer-dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Statistics &amp; Report · ai-trainer</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/studio.css">
+  <script src="/mocks/studio-shell.js" defer></script>
+</head>
+<body class="wallpaper min-h-screen p-6 text-base-content antialiased">
+  <header class="mx-auto mb-8 max-w-[1440px]">
+    <div class="mat-content rounded-3xl p-6">
+      <p class="lbl-3 text-xs font-medium uppercase tracking-wider">Final Mock · #741 · Option A (Tabbed Focus) · Liquid Glass v4</p>
+      <h1 class="lbl-1 mt-1 text-2xl font-semibold">Statistics &amp; Weekly Report</h1>
+      <p class="lbl-2 mt-1 text-sm">Covers Statistics (populated, custom range &amp; loading skeleton, empty state) and Weekly Report (populated with goal kind badges, no-goals/empty state) at 390×844 and 1440×900 in both themes.</p>
+    </div>
+  </header>
+
+  <main class="mx-auto flex max-w-[1900px] flex-col gap-14">
+
+    <!-- ============================================================ -->
+    <!-- 1. STATISTICS — DEFAULT POPULATED (Gym · 30d)                -->
+    <!-- ============================================================ -->
+    <section class="flex flex-col gap-4">
+      <div class="px-1">
+        <h2 class="lbl-1 text-lg font-semibold">1. Statistics — Populated (Gym · 30d)</h2>
+        <p class="lbl-2 text-sm">Interactive Statistics | Report switcher, separated sport &amp; date-range chip rows, 4 KPIs, Chart.js canvas placeholders, and top exercises.</p>
+      </div>
+
+      <div class="flex flex-wrap items-start gap-8">
+        <!-- Mobile 390x844 -->
+        <div
+          data-screen-label="Stats Populated — Mobile (390×844)"
+          data-stats-scope="pop-mob"
+          class="wallpaper relative flex h-[844px] w-[390px] shrink-0 flex-col overflow-hidden rounded-[40px] border border-base-content/10"
+        >
+          <header class="flex items-center justify-between px-5 pt-5 pb-3">
+            <div class="flex items-center gap-3">
+              <span class="lg lg-clear lg-mark flex items-center justify-center">
+                <studio-icon name="chart-no-axes-column" class="size-4 text-primary"></studio-icon>
+              </span>
+              <h3 class="lbl-1 text-lg font-semibold">Statistics</h3>
+            </div>
+            <span class="lbl-3 text-xs">Gym · 30d</span>
+          </header>
+
+          <div class="px-5 pt-1 pb-4">
+            <div class="mat-content relative grid grid-cols-2 rounded-full p-1" role="tablist" aria-label="Statistics sections">
+              <button type="button" role="tab" aria-selected="true" data-tab-btn="stats" class="lg lg-clear lg-seg-on relative w-full">
+                <span>Statistics</span>
+                <span aria-hidden="true" class="absolute inset-0 -inset-y-1"></span>
+              </button>
+              <button type="button" role="tab" aria-selected="false" data-tab-btn="report" class="lg-seg-item relative w-full">
+                <span>Report</span>
+                <span aria-hidden="true" class="absolute inset-0 -inset-y-1"></span>
+              </button>
+            </div>
+          </div>
+
+          <div class="flex-1 space-y-5 overflow-y-auto px-5 pt-1 pb-28">
+            <div class="space-y-3">
+              <div class="flex flex-wrap gap-2">
+                <button type="button" class="lg lg-tinted lg-chip relative">
+                  <studio-icon name="dumbbell" class="size-3.5"></studio-icon>
+                  <span>Gym</span>
+                  <span aria-hidden="true" class="absolute -inset-x-1 -inset-y-1.5"></span>
+                </button>
+                <button type="button" class="lg lg-clear lg-chip relative">
+                  <studio-icon name="mountain" class="size-3.5"></studio-icon>
+                  <span>Climbing</span>
+                  <span aria-hidden="true" class="absolute -inset-x-1 -inset-y-1.5"></span>
+                </button>
+                <button type="button" class="lg lg-clear lg-chip relative">
+                  <span>All</span>
+                  <span aria-hidden="true" class="absolute -inset-x-1 -inset-y-1.5"></span>
+                </button>
+              </div>
+              <div class="flex flex-wrap gap-2">
+                <button type="button" class="lg lg-clear lg-chip relative"><span>7d</span><span aria-hidden="true" class="absolute -inset-x-1 -inset-y-1.5"></span></button>
+                <button type="button" class="lg lg-tinted lg-chip relative"><span>30d</span><span aria-hidden="true" class="absolute -inset-x-1 -inset-y-1.5"></span></button>
+                <button type="button" class="lg lg-clear lg-chip relative"><span>90d</span><span aria-hidden="true" class="absolute -inset-x-1 -inset-y-1.5"></span></button>
+                <button type="button" class="lg lg-clear lg-chip relative">
+                  <studio-icon name="calendar" class="chip-cal size-3.5"></studio-icon>
+                  <span>Custom</span>
+                  <span aria-hidden="true" class="absolute -inset-x-1 -inset-y-1.5"></span>
+                </button>
+              </div>
+            </div>
+
+            <div data-tab-panel="stats" class="space-y-5">
+              <div class="grid grid-cols-2 gap-3.5">
+                <div class="mat-content rounded-2xl p-4">
+                  <p class="lbl-3 text-xs">Total volume</p>
+                  <p class="lbl-1 mt-2 font-mono text-xl font-semibold tabular-nums">14 820 kg</p>
+                  <p class="lbl-2 mt-1.5 text-xs text-primary">+12% vs prev</p>
+                </div>
+                <div class="mat-content rounded-2xl p-4">
+                  <p class="lbl-3 text-xs">Sessions</p>
+                  <p class="lbl-1 mt-2 font-mono text-xl font-semibold tabular-nums">12</p>
+                  <p class="lbl-2 mt-1.5 text-xs">3.0 / week</p>
+                </div>
+                <div class="mat-content rounded-2xl p-4">
+                  <p class="lbl-3 text-xs">Avg duration</p>
+                  <p class="lbl-1 mt-2 font-mono text-xl font-semibold tabular-nums">58 min</p>
+                  <p class="lbl-2 mt-1.5 text-xs">11h 36m total</p>
+                </div>
+                <div class="mat-content rounded-2xl p-4">
+                  <p class="lbl-3 text-xs">Avg RPE</p>
+                  <p class="lbl-1 mt-2 font-mono text-xl font-semibold tabular-nums">7.4</p>
+                  <p class="lbl-2 mt-1.5 text-xs">Moderate-hard</p>
+                </div>
+              </div>
+
+              <div class="mat-content rounded-3xl p-5">
+                <div class="flex items-center justify-between">
+                  <div>
+                    <h4 class="lbl-1 text-sm font-semibold">Weekly volume</h4>
+                    <p class="lbl-3 text-xs">kg lifted per week · Chart.js</p>
+                  </div>
+                  <span class="lbl-2 font-mono text-xs tabular-nums">3 705 kg avg</span>
+                </div>
+                <div class="relative mt-4 flex h-36 items-end gap-3 px-1">
+                  <canvas aria-label="Weekly volume chart" class="pointer-events-none absolute inset-0 h-full w-full opacity-0"></canvas>
+                  <div class="flex flex-1 flex-col items-center gap-1.5"><div class="w-full rounded-t-lg bg-primary/40" style="height:64px"></div><span class="lbl-3 text-[11px]">W1</span></div>
+                  <div class="flex flex-1 flex-col items-center gap-1.5"><div class="w-full rounded-t-lg bg-primary/55" style="height:82px"></div><span class="lbl-3 text-[11px]">W2</span></div>
+                  <div class="flex flex-1 flex-col items-center gap-1.5"><div class="w-full rounded-t-lg bg-primary/45" style="height:70px"></div><span class="lbl-3 text-[11px]">W3</span></div>
+                  <div class="flex flex-1 flex-col items-center gap-1.5"><div class="w-full rounded-t-lg bg-primary/80" style="height:106px"></div><span class="lbl-1 text-[11px] font-medium">W4</span></div>
+                </div>
+              </div>
+
+              <div class="mat-content rounded-3xl p-5">
+                <h4 class="lbl-1 text-sm font-semibold">Top exercises</h4>
+                <div class="mt-3 divide-y divide-base-content/10">
+                  <div class="flex items-center justify-between py-2.5 first:pt-0 last:pb-0">
+                    <div>
+                      <p class="lbl-1 text-sm font-medium">Back Squat</p>
+                      <p class="lbl-3 text-xs">6 sessions · best 100 kg × 5</p>
+                    </div>
+                    <span class="lbl-2 font-mono text-sm tabular-nums">5 400 kg</span>
+                  </div>
+                  <div class="flex items-center justify-between py-2.5 first:pt-0 last:pb-0">
+                    <div>
+                      <p class="lbl-1 text-sm font-medium">Bench Press</p>
+                      <p class="lbl-3 text-xs">5 sessions · best 75 kg × 6</p>
+                    </div>
+                    <span class="lbl-2 font-mono text-sm tabular-nums">3 850 kg</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div data-tab-panel="report" class="hidden space-y-5">
+              <div class="mat-content rounded-3xl p-5">
+                <div class="flex items-center justify-between">
+                  <h4 class="lbl-1 text-sm font-semibold">This week vs availability</h4>
+                  <span class="badge badge-soft badge-sm">Dec 11 – Dec 17</span>
+                </div>
+                <div class="mt-3 space-y-2.5">
+                  <div class="flex items-baseline justify-between">
+                    <span class="lbl-2 text-sm">Sessions completed</span>
+                    <span class="lbl-1 font-mono text-sm font-semibold tabular-nums">3 / 4 planned</span>
+                  </div>
+                  <progress class="progress progress-primary w-full" value="75" max="100"></progress>
+                  <div class="flex items-baseline justify-between pt-1">
+                    <span class="lbl-2 text-sm">Time trained</span>
+                    <span class="lbl-1 font-mono text-sm font-semibold tabular-nums">2h 45m / 3h 30m</span>
+                  </div>
+                </div>
+              </div>
+              <div class="mat-content rounded-3xl p-5">
+                <h4 class="lbl-1 text-sm font-semibold">Goal progress</h4>
+                <div class="mt-3 space-y-3">
+                  <div class="rounded-2xl bg-base-content/5 p-3">
+                    <div class="flex items-center justify-between gap-2">
+                      <span class="lbl-1 text-sm font-medium">Squat 1.5× bodyweight</span>
+                      <span class="badge badge-soft badge-primary badge-xs">Strength</span>
+                    </div>
+                    <p class="lbl-3 mt-1 text-xs">Target: 112.5 kg by Feb 28 · Current: 100 kg × 5</p>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <nav aria-label="Main navigation" class="lgs absolute inset-x-3 bottom-3 flex h-16 items-center justify-around rounded-full px-1.5">
+            <a href="#top" class="lg-dock-item flex flex-col items-center gap-0.5 px-2 py-1 text-[11px]"><studio-icon name="message-circle" class="size-5"></studio-icon><span>Chat</span></a>
+            <a href="#top" class="lg-dock-item flex flex-col items-center gap-0.5 px-2 py-1 text-[11px]"><studio-icon name="history" class="size-5"></studio-icon><span>History</span></a>
+            <a href="#top" aria-current="page" class="flex flex-col items-center gap-0.5 rounded-full bg-primary/15 px-3 py-1 text-[11px] font-medium text-primary"><studio-icon name="chart-no-axes-column" class="size-5"></studio-icon><span>Stats</span></a>
+            <a href="#top" class="lg-dock-item flex flex-col items-center gap-0.5 px-2 py-1 text-[11px]"><studio-icon name="settings" class="size-5"></studio-icon><span>Settings</span></a>
+          </nav>
+        </div>
+
+        <!-- Desktop 1440x900 -->
+        <div
+          data-screen-label="Stats Populated — Desktop (1440×900)"
+          data-stats-scope="pop-desk"
+          class="wallpaper relative flex h-[900px] w-[1440px] shrink-0 gap-6 overflow-hidden rounded-3xl border border-base-content/10 p-4"
+        >
+          <aside class="mat-content flex w-72 shrink-0 flex-col justify-between rounded-3xl p-4">
+            <div class="space-y-4">
+              <div class="flex items-center gap-2.5 px-2 pt-1">
+                <span class="lg lg-clear lg-mark flex items-center justify-center"><studio-icon name="trending-up" class="size-4 text-primary"></studio-icon></span>
+                <span class="lbl-1 text-base font-semibold">ai-trainer</span>
+              </div>
+              <nav class="space-y-1">
+                <a href="#top" class="lg lg-ghost lg-nav relative"><studio-icon name="message-circle" class="size-4"></studio-icon><span>Chat</span></a>
+                <a href="#top" class="lg lg-ghost lg-nav relative"><studio-icon name="history" class="size-4"></studio-icon><span>History</span></a>
+                <a href="#top" aria-current="page" class="lg lg-tinted lg-nav relative"><studio-icon name="chart-no-axes-column" class="size-4"></studio-icon><span>Statistics</span></a>
+                <a href="#top" class="lg lg-ghost lg-nav relative"><studio-icon name="settings" class="size-4"></studio-icon><span>Settings</span></a>
+              </nav>
+            </div>
+            <div class="flex items-center justify-between border-t border-base-content/10 px-2 pt-3">
+              <div>
+                <p class="lbl-1 text-sm font-medium">Alex Kowalski</p>
+                <p class="lbl-3 text-xs">alex@example.com</p>
+              </div>
+              <button type="button" class="lg lg-clear lg-icon relative" aria-label="Sign out"><studio-icon name="log-out" class="size-4"></studio-icon></button>
+            </div>
+          </aside>
+
+          <div class="flex min-w-0 flex-1 flex-col gap-5 overflow-y-auto pr-2">
+            <div class="flex flex-wrap items-center justify-between gap-4 pt-2">
+              <div>
+                <h3 class="lbl-1 text-2xl font-semibold">Statistics</h3>
+                <p class="lbl-2 text-sm">Volume, training load, and weekly progress</p>
+              </div>
+              <div class="mat-content relative grid w-64 grid-cols-2 rounded-full p-1" role="tablist">
+                <button type="button" role="tab" aria-selected="true" data-tab-btn="stats" class="lg lg-clear lg-seg-on relative w-full"><span>Statistics</span><span aria-hidden="true" class="absolute inset-0 -inset-y-1"></span></button>
+                <button type="button" role="tab" aria-selected="false" data-tab-btn="report" class="lg-seg-item relative w-full"><span>Report</span><span aria-hidden="true" class="absolute inset-0 -inset-y-1"></span></button>
+              </div>
+            </div>
+
+            <div class="flex flex-wrap items-center justify-between gap-3">
+              <div class="flex flex-wrap gap-2">
+                <button type="button" class="lg lg-tinted lg-chip relative"><studio-icon name="dumbbell" class="size-3.5"></studio-icon><span>Gym</span><span aria-hidden="true" class="absolute -inset-x-1 -inset-y-1.5"></span></button>
+                <button type="button" class="lg lg-clear lg-chip relative"><studio-icon name="mountain" class="size-3.5"></studio-icon><span>Climbing</span><span aria-hidden="true" class="absolute -inset-x-1 -inset-y-1.5"></span></button>
+                <button type="button" class="lg lg-clear lg-chip relative"><studio-icon name="bike" class="size-3.5"></studio-icon><span>Cycling</span><span aria-hidden="true" class="absolute -inset-x-1 -inset-y-1.5"></span></button>
+                <button type="button" class="lg lg-clear lg-chip relative"><span>All sports</span><span aria-hidden="true" class="absolute -inset-x-1 -inset-y-1.5"></span></button>
+              </div>
+              <div class="flex flex-wrap gap-2">
+                <button type="button" class="lg lg-clear lg-chip relative"><span>7d</span><span aria-hidden="true" class="absolute -inset-x-1 -inset-y-1.5"></span></button>
+                <button type="button" class="lg lg-tinted lg-chip relative"><span>30d</span><span aria-hidden="true" class="absolute -inset-x-1 -inset-y-1.5"></span></button>
+                <button type="button" class="lg lg-clear lg-chip relative"><span>90d</span><span aria-hidden="true" class="absolute -inset-x-1 -inset-y-1.5"></span></button>
+                <button type="button" class="lg lg-clear lg-chip relative"><studio-icon name="calendar" class="chip-cal size-3.5"></studio-icon><span>Custom</span><span aria-hidden="true" class="absolute -inset-x-1 -inset-y-1.5"></span></button>
+              </div>
+            </div>
+
+            <div data-tab-panel="stats" class="space-y-5">
+              <div class="grid grid-cols-4 gap-4">
+                <div class="mat-content rounded-2xl p-4"><p class="lbl-3 text-xs">Total volume</p><p class="lbl-1 mt-2 font-mono text-2xl font-semibold tabular-nums">14 820 kg</p><p class="lbl-2 mt-1 text-xs text-primary">+12% vs prev 30d</p></div>
+                <div class="mat-content rounded-2xl p-4"><p class="lbl-3 text-xs">Sessions</p><p class="lbl-1 mt-2 font-mono text-2xl font-semibold tabular-nums">12</p><p class="lbl-2 mt-1 text-xs">3.0 sessions / week</p></div>
+                <div class="mat-content rounded-2xl p-4"><p class="lbl-3 text-xs">Avg duration</p><p class="lbl-1 mt-2 font-mono text-2xl font-semibold tabular-nums">58 min</p><p class="lbl-2 mt-1 text-xs">11h 36m total</p></div>
+                <div class="mat-content rounded-2xl p-4"><p class="lbl-3 text-xs">Avg RPE</p><p class="lbl-1 mt-2 font-mono text-2xl font-semibold tabular-nums">7.4</p><p class="lbl-2 mt-1 text-xs">Moderate-hard</p></div>
+              </div>
+
+              <div class="grid grid-cols-2 gap-4">
+                <div class="mat-content rounded-3xl p-5">
+                  <div class="flex items-center justify-between"><h4 class="lbl-1 text-base font-semibold">Weekly volume (kg)</h4><span class="lbl-3 text-xs">Chart.js bar</span></div>
+                  <div class="relative mt-6 flex h-44 items-end gap-4 px-2">
+                    <canvas aria-label="Weekly volume chart" class="pointer-events-none absolute inset-0 h-full w-full opacity-0"></canvas>
+                    <div class="flex flex-1 flex-col items-center gap-2"><div class="w-full rounded-t-xl bg-primary/40" style="height:84px"></div><span class="lbl-3 text-xs">Nov 18</span></div>
+                    <div class="flex flex-1 flex-col items-center gap-2"><div class="w-full rounded-t-xl bg-primary/55" style="height:112px"></div><span class="lbl-3 text-xs">Nov 25</span></div>
+                    <div class="flex flex-1 flex-col items-center gap-2"><div class="w-full rounded-t-xl bg-primary/45" style="height:96px"></div><span class="lbl-3 text-xs">Dec 2</span></div>
+                    <div class="flex flex-1 flex-col items-center gap-2"><div class="w-full rounded-t-xl bg-primary/80" style="height:142px"></div><span class="lbl-1 text-xs font-medium">Dec 9</span></div>
+                  </div>
+                </div>
+                <div class="mat-content rounded-3xl p-5">
+                  <div class="flex items-center justify-between"><h4 class="lbl-1 text-base font-semibold">Session load trend</h4><span class="lbl-3 text-xs">Chart.js line</span></div>
+                  <div class="relative mt-6 flex h-44 items-center justify-center rounded-2xl border border-dashed border-base-content/15">
+                    <canvas aria-label="Session load chart" class="pointer-events-none absolute inset-0 h-full w-full opacity-0"></canvas>
+                    <svg viewBox="0 0 320 110" class="h-28 w-full px-4 text-primary" fill="none" stroke="currentColor" stroke-width="2.5">
+                      <polyline points="10,85 75,68 140,74 205,46 270,38 310,24" stroke-linecap="round" stroke-linejoin="round" />
+                    </svg>
+                  </div>
+                </div>
+              </div>
+
+              <div class="mat-content rounded-3xl p-5">
+                <h4 class="lbl-1 text-base font-semibold">Top exercises</h4>
+                <div class="mt-3 grid grid-cols-3 gap-4">
+                  <div class="rounded-2xl bg-base-content/5 p-3.5"><p class="lbl-1 text-sm font-medium">Back Squat</p><p class="lbl-3 mt-0.5 text-xs">6 sessions · 100 kg × 5</p><p class="lbl-2 mt-2 font-mono text-sm font-semibold tabular-nums">5 400 kg</p></div>
+                  <div class="rounded-2xl bg-base-content/5 p-3.5"><p class="lbl-1 text-sm font-medium">Bench Press</p><p class="lbl-3 mt-0.5 text-xs">5 sessions · 75 kg × 6</p><p class="lbl-2 mt-2 font-mono text-sm font-semibold tabular-nums">3 850 kg</p></div>
+                  <div class="rounded-2xl bg-base-content/5 p-3.5"><p class="lbl-1 text-sm font-medium">Romanian Deadlift</p><p class="lbl-3 mt-0.5 text-xs">4 sessions · 110 kg × 8</p><p class="lbl-2 mt-2 font-mono text-sm font-semibold tabular-nums">3 520 kg</p></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================================================ -->
+    <!-- 2. STATISTICS — CUSTOM RANGE + LOADING SKELETON              -->
+    <!-- ============================================================ -->
+    <section class="flex flex-col gap-4">
+      <div class="px-1">
+        <h2 class="lbl-1 text-lg font-semibold">2. Statistics — Custom Date Range &amp; Loading Skeleton</h2>
+        <p class="lbl-2 text-sm">Custom date inputs in `mat-content` with `lg-field`, plus `skeleton` placeholders matching the real KPI and chart layout.</p>
+      </div>
+
+      <div class="flex flex-wrap items-start gap-8">
+        <div
+          data-screen-label="Stats Custom & Loading — Mobile (390×844)"
+          class="wallpaper relative flex h-[844px] w-[390px] shrink-0 flex-col overflow-hidden rounded-[40px] border border-base-content/10"
+        >
+          <header class="flex items-center justify-between px-5 pt-5 pb-3">
+            <h3 class="lbl-1 text-lg font-semibold">Statistics</h3>
+            <span class="lbl-3 text-xs">Loading…</span>
+          </header>
+
+          <div class="flex-1 space-y-5 overflow-y-auto px-5 pt-1 pb-28">
+            <div class="flex flex-wrap gap-2">
+              <button type="button" class="lg lg-clear lg-chip relative"><span>7d</span><span aria-hidden="true" class="absolute -inset-x-1 -inset-y-1.5"></span></button>
+              <button type="button" class="lg lg-clear lg-chip relative"><span>30d</span><span aria-hidden="true" class="absolute -inset-x-1 -inset-y-1.5"></span></button>
+              <button type="button" class="lg lg-clear lg-chip relative"><span>90d</span><span aria-hidden="true" class="absolute -inset-x-1 -inset-y-1.5"></span></button>
+              <button type="button" class="lg lg-tinted lg-chip relative"><studio-icon name="calendar" class="size-3.5"></studio-icon><span>Custom</span><span aria-hidden="true" class="absolute -inset-x-1 -inset-y-1.5"></span></button>
+            </div>
+
+            <!-- Custom Date Range Card -->
+            <div class="mat-content rounded-3xl p-4">
+              <div class="grid grid-cols-2 gap-3">
+                <label class="block">
+                  <span class="lbl-3 text-xs">From</span>
+                  <input type="date" value="2026-11-01" class="lg-field mt-1 h-11 w-full rounded-xl px-3 text-sm">
+                </label>
+                <label class="block">
+                  <span class="lbl-3 text-xs">To</span>
+                  <input type="date" value="2026-12-17" class="lg-field mt-1 h-11 w-full rounded-xl px-3 text-sm">
+                </label>
+              </div>
+              <button type="button" class="lg lg-tinted lg-sm mt-3 w-full relative"><span>Apply range</span><span aria-hidden="true" class="absolute inset-0 -inset-y-1"></span></button>
+            </div>
+
+            <!-- Skeleton KPIs -->
+            <div class="grid grid-cols-2 gap-3.5" aria-busy="true" aria-label="Loading statistics">
+              <div class="mat-content rounded-2xl p-4"><div class="skeleton h-3 w-16"></div><div class="skeleton mt-3 h-6 w-24"></div><div class="skeleton mt-2 h-3 w-20"></div></div>
+              <div class="mat-content rounded-2xl p-4"><div class="skeleton h-3 w-14"></div><div class="skeleton mt-3 h-6 w-12"></div><div class="skeleton mt-2 h-3 w-16"></div></div>
+              <div class="mat-content rounded-2xl p-4"><div class="skeleton h-3 w-20"></div><div class="skeleton mt-3 h-6 w-16"></div><div class="skeleton mt-2 h-3 w-20"></div></div>
+              <div class="mat-content rounded-2xl p-4"><div class="skeleton h-3 w-14"></div><div class="skeleton mt-3 h-6 w-12"></div><div class="skeleton mt-2 h-3 w-24"></div></div>
+            </div>
+
+            <!-- Skeleton Chart -->
+            <div class="mat-content rounded-3xl p-5">
+              <div class="skeleton h-4 w-32"></div>
+              <div class="skeleton mt-4 h-36 w-full rounded-2xl"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Desktop Loading -->
+        <div
+          data-screen-label="Stats Custom & Loading — Desktop (1440×900)"
+          class="wallpaper relative flex h-[900px] w-[1440px] shrink-0 gap-6 overflow-hidden rounded-3xl border border-base-content/10 p-4"
+        >
+          <aside class="mat-content flex w-72 shrink-0 flex-col justify-between rounded-3xl p-4">
+            <nav class="space-y-1 pt-2">
+              <a href="#top" class="lg lg-ghost lg-nav relative"><studio-icon name="message-circle" class="size-4"></studio-icon><span>Chat</span></a>
+              <a href="#top" aria-current="page" class="lg lg-tinted lg-nav relative"><studio-icon name="chart-no-axes-column" class="size-4"></studio-icon><span>Statistics</span></a>
+            </nav>
+          </aside>
+          <div class="flex min-w-0 flex-1 flex-col gap-5 pt-2">
+            <div class="mat-content flex flex-wrap items-end gap-4 rounded-3xl p-4">
+              <label class="block"><span class="lbl-3 text-xs">From</span><input type="date" value="2026-11-01" class="lg-field mt-1 h-11 rounded-xl px-3 text-sm"></label>
+              <label class="block"><span class="lbl-3 text-xs">To</span><input type="date" value="2026-12-17" class="lg-field mt-1 h-11 rounded-xl px-3 text-sm"></label>
+              <button type="button" class="lg lg-tinted relative">Apply range</button>
+            </div>
+            <div class="grid grid-cols-4 gap-4" aria-busy="true">
+              <div class="mat-content rounded-2xl p-4"><div class="skeleton h-3 w-20"></div><div class="skeleton mt-3 h-7 w-28"></div></div>
+              <div class="mat-content rounded-2xl p-4"><div class="skeleton h-3 w-16"></div><div class="skeleton mt-3 h-7 w-14"></div></div>
+              <div class="mat-content rounded-2xl p-4"><div class="skeleton h-3 w-20"></div><div class="skeleton mt-3 h-7 w-20"></div></div>
+              <div class="mat-content rounded-2xl p-4"><div class="skeleton h-3 w-16"></div><div class="skeleton mt-3 h-7 w-14"></div></div>
+            </div>
+            <div class="grid grid-cols-2 gap-4">
+              <div class="mat-content rounded-3xl p-5"><div class="skeleton h-4 w-36"></div><div class="skeleton mt-6 h-44 w-full rounded-2xl"></div></div>
+              <div class="mat-content rounded-3xl p-5"><div class="skeleton h-4 w-36"></div><div class="skeleton mt-6 h-44 w-full rounded-2xl"></div></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================================================ -->
+    <!-- 3. STATISTICS — EMPTY STATE (No invented numbers)            -->
+    <!-- ============================================================ -->
+    <section class="flex flex-col gap-4">
+      <div class="px-1">
+        <h2 class="lbl-1 text-lg font-semibold">3. Statistics — Empty State (No Invented Numbers)</h2>
+        <p class="lbl-2 text-sm">When no sessions exist in the chosen range, KPIs and charts are omitted—no fabricated zeros or placeholder metrics.</p>
+      </div>
+
+      <div class="flex flex-wrap items-start gap-8">
+        <div
+          data-screen-label="Stats Empty — Mobile (390×844)"
+          class="wallpaper relative flex h-[844px] w-[390px] shrink-0 flex-col overflow-hidden rounded-[40px] border border-base-content/10"
+        >
+          <header class="flex items-center justify-between px-5 pt-5 pb-3">
+            <h3 class="lbl-1 text-lg font-semibold">Statistics</h3>
+          </header>
+          <div class="flex-1 px-5 pt-8">
+            <div class="mat-content flex flex-col items-center rounded-3xl p-6 text-center">
+              <span class="lg lg-clear lg-mark flex items-center justify-center"><studio-icon name="dumbbell" class="size-5 text-primary"></studio-icon></span>
+              <h4 class="lbl-1 mt-4 text-base font-semibold">No sessions in this range</h4>
+              <p class="lbl-2 mt-2 text-sm">Log a gym session in Chat or pick a wider date range to see your volume, load, and exercise breakdown.</p>
+              <a href="#top" class="lg lg-tinted mt-5 relative">Log a session in Chat</a>
+            </div>
+          </div>
+        </div>
+
+        <div
+          data-screen-label="Stats Empty — Desktop (1440×900)"
+          class="wallpaper relative flex h-[900px] w-[1440px] shrink-0 gap-6 overflow-hidden rounded-3xl border border-base-content/10 p-4"
+        >
+          <aside class="mat-content flex w-72 shrink-0 flex-col justify-between rounded-3xl p-4">
+            <nav class="space-y-1 pt-2">
+              <a href="#top" class="lg lg-ghost lg-nav relative"><studio-icon name="message-circle" class="size-4"></studio-icon><span>Chat</span></a>
+              <a href="#top" aria-current="page" class="lg lg-tinted lg-nav relative"><studio-icon name="chart-no-axes-column" class="size-4"></studio-icon><span>Statistics</span></a>
+            </nav>
+          </aside>
+          <div class="flex flex-1 items-center justify-center">
+            <div class="mat-content flex max-w-md flex-col items-center rounded-3xl p-8 text-center">
+              <span class="lg lg-clear lg-mark flex items-center justify-center"><studio-icon name="dumbbell" class="size-5 text-primary"></studio-icon></span>
+              <h4 class="lbl-1 mt-4 text-lg font-semibold">No sessions in this range</h4>
+              <p class="lbl-2 mt-2 text-sm">Log a gym session in Chat or pick a wider date range to see your volume, load, and exercise breakdown.</p>
+              <a href="#top" class="lg lg-tinted mt-6 relative">Log a session in Chat</a>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================================================ -->
+    <!-- 4. REPORT — POPULATED (Weekly Summary, Highlights, Goals)    -->
+    <!-- ============================================================ -->
+    <section class="flex flex-col gap-4">
+      <div class="px-1">
+        <h2 class="lbl-1 text-lg font-semibold">4. Weekly Report — Populated (Summary vs Availability, Highlights, Goal Progress)</h2>
+        <p class="lbl-2 text-sm">Goals carry kind badges (`Strength`, `Mobility`) from PRD B45 / F21.</p>
+      </div>
+
+      <div class="flex flex-wrap items-start gap-8">
+        <div
+          data-screen-label="Report Populated — Mobile (390×844)"
+          class="wallpaper relative flex h-[844px] w-[390px] shrink-0 flex-col overflow-hidden rounded-[40px] border border-base-content/10"
+        >
+          <header class="flex items-center justify-between px-5 pt-5 pb-3">
+            <h3 class="lbl-1 text-lg font-semibold">Statistics</h3>
+            <span class="lbl-3 text-xs">Dec 11 – Dec 17</span>
+          </header>
+          <div class="px-5 pt-1 pb-4">
+            <div class="mat-content relative grid grid-cols-2 rounded-full p-1" role="tablist">
+              <button type="button" role="tab" aria-selected="false" class="lg-seg-item relative w-full"><span>Statistics</span><span aria-hidden="true" class="absolute inset-0 -inset-y-1"></span></button>
+              <button type="button" role="tab" aria-selected="true" class="lg lg-clear lg-seg-on relative w-full"><span>Report</span><span aria-hidden="true" class="absolute inset-0 -inset-y-1"></span></button>
+            </div>
+          </div>
+
+          <div class="flex-1 space-y-5 overflow-y-auto px-5 pt-1 pb-28">
+            <div class="mat-content rounded-3xl p-5">
+              <div class="flex items-center justify-between">
+                <h4 class="lbl-1 text-sm font-semibold">Weekly summary vs availability</h4>
+                <span class="badge badge-soft badge-sm">On track</span>
+              </div>
+              <div class="mt-3 space-y-2.5">
+                <div class="flex items-baseline justify-between"><span class="lbl-2 text-sm">Sessions</span><span class="lbl-1 font-mono text-sm font-semibold tabular-nums">3 / 4 planned</span></div>
+                <progress class="progress progress-primary w-full" value="75" max="100"></progress>
+                <div class="flex items-baseline justify-between pt-1"><span class="lbl-2 text-sm">Time trained</span><span class="lbl-1 font-mono text-sm font-semibold tabular-nums">2h 45m / 3h 30m</span></div>
+              </div>
+            </div>
+
+            <div class="mat-content rounded-3xl p-5">
+              <h4 class="lbl-1 text-sm font-semibold">Highlights</h4>
+              <ul class="mt-3 space-y-2.5 text-sm">
+                <li class="flex items-start gap-2.5"><studio-icon name="trending-up" class="mt-0.5 size-4 shrink-0 text-primary"></studio-icon><span class="lbl-2">Back Squat reached <strong class="lbl-1 font-medium">100 kg × 5</strong> at RPE 8.</span></li>
+                <li class="flex items-start gap-2.5"><studio-icon name="circle-check" class="mt-0.5 size-4 shrink-0 text-primary"></studio-icon><span class="lbl-2">Balanced push/pull volume across 3 gym sessions.</span></li>
+              </ul>
+            </div>
+
+            <div class="mat-content rounded-3xl p-5">
+              <h4 class="lbl-1 text-sm font-semibold">Goal progress</h4>
+              <div class="mt-3 space-y-3">
+                <div class="rounded-2xl bg-base-content/5 p-3.5">
+                  <div class="flex items-center justify-between gap-2">
+                    <span class="lbl-1 text-sm font-medium">Squat 1.5× bodyweight</span>
+                    <span class="badge badge-soft badge-primary badge-xs">Strength</span>
+                  </div>
+                  <p class="lbl-3 mt-1 text-xs">Target: 112.5 kg by Feb 28 · Current: 100 kg × 5</p>
+                </div>
+                <div class="rounded-2xl bg-base-content/5 p-3.5">
+                  <div class="flex items-center justify-between gap-2">
+                    <span class="lbl-1 text-sm font-medium">Overhead mobility</span>
+                    <span class="badge badge-soft badge-xs">Mobility</span>
+                  </div>
+                  <p class="lbl-3 mt-1 text-xs">2 / 3 warm-up routines logged this week</p>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div
+          data-screen-label="Report Populated — Desktop (1440×900)"
+          class="wallpaper relative flex h-[900px] w-[1440px] shrink-0 gap-6 overflow-hidden rounded-3xl border border-base-content/10 p-4"
+        >
+          <aside class="mat-content flex w-72 shrink-0 flex-col justify-between rounded-3xl p-4">
+            <nav class="space-y-1 pt-2">
+              <a href="#top" class="lg lg-ghost lg-nav relative"><studio-icon name="message-circle" class="size-4"></studio-icon><span>Chat</span></a>
+              <a href="#top" aria-current="page" class="lg lg-tinted lg-nav relative"><studio-icon name="chart-no-axes-column" class="size-4"></studio-icon><span>Statistics</span></a>
+            </nav>
+          </aside>
+          <div class="flex min-w-0 flex-1 flex-col gap-5 pt-2">
+            <div class="flex items-center justify-between">
+              <div><h3 class="lbl-1 text-2xl font-semibold">Weekly Report</h3><p class="lbl-2 text-sm">Dec 11 – Dec 17</p></div>
+              <div class="mat-content relative grid w-64 grid-cols-2 rounded-full p-1" role="tablist">
+                <button type="button" role="tab" aria-selected="false" class="lg-seg-item relative w-full"><span>Statistics</span><span aria-hidden="true" class="absolute inset-0 -inset-y-1"></span></button>
+                <button type="button" role="tab" aria-selected="true" class="lg lg-clear lg-seg-on relative w-full"><span>Report</span><span aria-hidden="true" class="absolute inset-0 -inset-y-1"></span></button>
+              </div>
+            </div>
+            <div class="grid grid-cols-3 gap-5">
+              <div class="mat-content rounded-3xl p-5">
+                <h4 class="lbl-1 text-base font-semibold">Summary vs availability</h4>
+                <p class="lbl-2 mt-3 text-sm">3 / 4 planned sessions · 2h 45m / 3h 30m</p>
+                <progress class="progress progress-primary mt-4 w-full" value="75" max="100"></progress>
+              </div>
+              <div class="mat-content rounded-3xl p-5">
+                <h4 class="lbl-1 text-base font-semibold">Highlights</h4>
+                <ul class="lbl-2 mt-3 space-y-2.5 text-sm">
+                  <li>Back Squat 100 kg × 5 at RPE 8</li>
+                  <li>Balanced push/pull volume across 3 gym days</li>
+                </ul>
+              </div>
+              <div class="mat-content rounded-3xl p-5">
+                <h4 class="lbl-1 text-base font-semibold">Goal progress</h4>
+                <div class="mt-3 space-y-3">
+                  <div class="rounded-2xl bg-base-content/5 p-3"><div class="flex items-center justify-between"><span class="lbl-1 text-sm font-medium">Squat 1.5× BW</span><span class="badge badge-soft badge-primary badge-xs">Strength</span></div><p class="lbl-3 mt-1 text-xs">100 / 112.5 kg</p></div>
+                  <div class="rounded-2xl bg-base-content/5 p-3"><div class="flex items-center justify-between"><span class="lbl-1 text-sm font-medium">Overhead mobility</span><span class="badge badge-soft badge-xs">Mobility</span></div><p class="lbl-3 mt-1 text-xs">2 / 3 warm-ups</p></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================================================ -->
+    <!-- 5. REPORT — NO GOALS / EMPTY STATE (No invented numbers)     -->
+    <!-- ============================================================ -->
+    <section class="flex flex-col gap-4">
+      <div class="px-1">
+        <h2 class="lbl-1 text-lg font-semibold">5. Weekly Report — No Goals / Empty State</h2>
+        <p class="lbl-2 text-sm">Shows no invented percentages or target metrics when no goals or weekly sessions are present.</p>
+      </div>
+
+      <div class="flex flex-wrap items-start gap-8">
+        <div
+          data-screen-label="Report Empty — Mobile (390×844)"
+          class="wallpaper relative flex h-[844px] w-[390px] shrink-0 flex-col overflow-hidden rounded-[40px] border border-base-content/10"
+        >
+          <header class="flex items-center justify-between px-5 pt-5 pb-3">
+            <h3 class="lbl-1 text-lg font-semibold">Weekly Report</h3>
+          </header>
+          <div class="flex-1 space-y-5 px-5 pt-2">
+            <div class="mat-content rounded-3xl p-5">
+              <h4 class="lbl-1 text-sm font-semibold">This week</h4>
+              <p class="lbl-2 mt-2 text-sm">No sessions logged this week yet.</p>
+            </div>
+            <div class="mat-content flex flex-col items-center rounded-3xl p-6 text-center">
+              <span class="lg lg-clear lg-mark flex items-center justify-center"><studio-icon name="target" class="size-5 text-primary"></studio-icon></span>
+              <h4 class="lbl-1 mt-4 text-base font-semibold">No active goals yet</h4>
+              <p class="lbl-2 mt-2 text-sm">Set a strength, endurance, or mobility goal during onboarding or in Chat to track weekly progress here.</p>
+              <a href="#top" class="lg lg-clear mt-5 relative">Set a goal in Chat</a>
+            </div>
+          </div>
+        </div>
+
+        <div
+          data-screen-label="Report Empty — Desktop (1440×900)"
+          class="wallpaper relative flex h-[900px] w-[1440px] shrink-0 gap-6 overflow-hidden rounded-3xl border border-base-content/10 p-4"
+        >
+          <aside class="mat-content flex w-72 shrink-0 flex-col justify-between rounded-3xl p-4">
+            <nav class="space-y-1 pt-2">
+              <a href="#top" class="lg lg-ghost lg-nav relative"><studio-icon name="message-circle" class="size-4"></studio-icon><span>Chat</span></a>
+              <a href="#top" aria-current="page" class="lg lg-tinted lg-nav relative"><studio-icon name="chart-no-axes-column" class="size-4"></studio-icon><span>Statistics</span></a>
+            </nav>
+          </aside>
+          <div class="flex flex-1 items-center justify-center">
+            <div class="mat-content flex max-w-md flex-col items-center rounded-3xl p-8 text-center">
+              <span class="lg lg-clear lg-mark flex items-center justify-center"><studio-icon name="target" class="size-5 text-primary"></studio-icon></span>
+              <h4 class="lbl-1 mt-4 text-lg font-semibold">No active goals yet</h4>
+              <p class="lbl-2 mt-2 text-sm">No sessions logged this week yet. Set a goal in Chat to track your weekly progress here.</p>
+              <a href="#top" class="lg lg-clear mt-6 relative">Set a goal in Chat</a>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================================================ -->
+    <!-- 6. ERROR & EDGE CASES                                        -->
+    <!-- ============================================================ -->
+    <section class="flex flex-col gap-4">
+      <div class="px-1">
+        <h2 class="lbl-1 text-lg font-semibold">6. Error &amp; Edge Cases (Fetch Error, Invalid Range, Long Copy, Missing Optional Metrics)</h2>
+        <p class="lbl-2 text-sm">Covers failed data load with Retry, invalid custom date range (`aria-invalid`), long wrapping exercise/goal names, and missing optional RPE (`—` instead of `0`).</p>
+      </div>
+
+      <div class="flex flex-wrap items-start gap-8">
+        <div
+          data-screen-label="Stats Error & Edge — Mobile (390×844)"
+          class="wallpaper relative flex h-[844px] w-[390px] shrink-0 flex-col overflow-hidden rounded-[40px] border border-base-content/10"
+        >
+          <header class="flex items-center justify-between px-5 pt-5 pb-3">
+            <h3 class="lbl-1 text-lg font-semibold">Statistics</h3>
+            <span class="lbl-3 text-xs">All sports</span>
+          </header>
+          <div class="flex-1 space-y-5 overflow-y-auto px-5 pt-1 pb-28">
+            <!-- Fetch Error Card -->
+            <div class="mat-content rounded-3xl p-5" role="alert">
+              <div class="flex items-start gap-3">
+                <studio-icon name="circle-alert" class="mt-0.5 size-5 shrink-0 text-error"></studio-icon>
+                <div class="min-w-0 flex-1">
+                  <h4 class="lbl-1 text-sm font-semibold">Couldn't load chart data</h4>
+                  <p class="lbl-2 mt-1 text-xs">The server didn't respond in time. Your logged sessions are safe.</p>
+                  <button type="button" class="lg lg-clear lg-sm mt-3 relative">
+                    <studio-icon name="refresh-cw" class="size-3.5"></studio-icon>
+                    <span>Retry</span>
+                    <span aria-hidden="true" class="absolute -inset-x-1 -inset-y-1"></span>
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Invalid Custom Range -->
+            <div class="mat-content rounded-3xl p-4">
+              <div class="grid grid-cols-2 gap-3">
+                <label class="block">
+                  <span class="lbl-3 text-xs">From</span>
+                  <input type="date" value="2026-12-20" aria-invalid="true" class="lg-field mt-1 h-11 w-full rounded-xl px-3 text-sm">
+                </label>
+                <label class="block">
+                  <span class="lbl-3 text-xs">To</span>
+                  <input type="date" value="2026-12-01" aria-invalid="true" class="lg-field mt-1 h-11 w-full rounded-xl px-3 text-sm">
+                </label>
+              </div>
+              <p class="mt-2 text-xs text-error">End date must be on or after start date.</p>
+            </div>
+
+            <!-- Edge: Long Exercise & Missing Optional RPE -->
+            <div class="mat-content rounded-3xl p-5">
+              <div class="flex items-center justify-between gap-2">
+                <span class="lbl-3 text-xs">Avg RPE</span>
+                <span class="lbl-2 font-mono text-sm tabular-nums">— (not logged)</span>
+              </div>
+              <div class="mt-3 border-t border-base-content/10 pt-3">
+                <p class="lbl-1 break-words text-sm font-medium">Single-arm Dumbbell Bulgarian Split Squat with 3 s Eccentric Pause</p>
+                <p class="lbl-3 mt-1 text-xs">8 sessions · best 2 × 18 kg × 10 each side</p>
+              </div>
+            </div>
+
+            <!-- Edge: Long Goal Name -->
+            <div class="mat-content rounded-3xl p-5">
+              <div class="flex items-start justify-between gap-2">
+                <span class="lbl-1 min-w-0 break-words text-sm font-medium">Complete 30 consecutive days of morning hip and thoracic mobility before climbing</span>
+                <span class="badge badge-soft badge-xs shrink-0">Mobility</span>
+              </div>
+              <p class="lbl-3 mt-1.5 text-xs">18 / 30 days completed</p>
+            </div>
+          </div>
+        </div>
+
+        <div
+          data-screen-label="Stats Error & Edge — Desktop (1440×900)"
+          class="wallpaper relative flex h-[900px] w-[1440px] shrink-0 gap-6 overflow-hidden rounded-3xl border border-base-content/10 p-4"
+        >
+          <aside class="mat-content flex w-72 shrink-0 flex-col justify-between rounded-3xl p-4">
+            <nav class="space-y-1 pt-2">
+              <a href="#top" class="lg lg-ghost lg-nav relative"><studio-icon name="message-circle" class="size-4"></studio-icon><span>Chat</span></a>
+              <a href="#top" aria-current="page" class="lg lg-tinted lg-nav relative"><studio-icon name="chart-no-axes-column" class="size-4"></studio-icon><span>Statistics</span></a>
+            </nav>
+          </aside>
+          <div class="flex min-w-0 flex-1 flex-col gap-5 pt-2">
+            <div class="mat-content flex items-center justify-between rounded-3xl p-5" role="alert">
+              <div class="flex items-center gap-3">
+                <studio-icon name="circle-alert" class="size-5 shrink-0 text-error"></studio-icon>
+                <div>
+                  <h4 class="lbl-1 text-sm font-semibold">Couldn't load chart data</h4>
+                  <p class="lbl-2 text-xs">The server didn't respond in time. Your logged sessions are safe.</p>
+                </div>
+              </div>
+              <button type="button" class="lg lg-clear lg-sm relative"><studio-icon name="refresh-cw" class="size-3.5"></studio-icon><span>Retry</span><span aria-hidden="true" class="absolute -inset-x-1 -inset-y-1"></span></button>
+            </div>
+            <div class="grid grid-cols-2 gap-5">
+              <div class="mat-content rounded-3xl p-5">
+                <h4 class="lbl-1 text-base font-semibold">Long exercise &amp; partial metrics</h4>
+                <p class="lbl-2 mt-2 text-xs">Avg RPE: — (not logged in range)</p>
+                <p class="lbl-1 mt-3 break-words text-sm font-medium">Single-arm Dumbbell Bulgarian Split Squat with 3 s Eccentric Pause</p>
+                <p class="lbl-3 mt-1 text-xs">8 sessions · best 2 × 18 kg × 10 each side</p>
+              </div>
+              <div class="mat-content rounded-3xl p-5">
+                <h4 class="lbl-1 text-base font-semibold">Long goal title</h4>
+                <div class="mt-3 flex items-start justify-between gap-2">
+                  <span class="lbl-1 min-w-0 break-words text-sm font-medium">Complete 30 consecutive days of morning hip and thoracic mobility before climbing</span>
+                  <span class="badge badge-soft badge-xs shrink-0">Mobility</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <script>
+    document.querySelectorAll('[data-stats-scope]').forEach((scope) => {
+      const buttons = scope.querySelectorAll('[data-tab-btn]');
+      const panels = scope.querySelectorAll('[data-tab-panel]');
+      buttons.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const target = btn.dataset.tabBtn;
+          buttons.forEach((b) => {
+            const active = b.dataset.tabBtn === target;
+            b.setAttribute('aria-selected', String(active));
+            b.className = active
+              ? 'lg lg-clear lg-seg-on relative w-full'
+              : 'lg-seg-item relative w-full';
+          });
+          panels.forEach((p) => {
+            p.classList.toggle('hidden', p.dataset.tabPanel !== target);
+          });
+        });
+      });
+    });
+  </script>
+</body>
+</html>
