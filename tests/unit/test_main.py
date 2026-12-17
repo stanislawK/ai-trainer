@@ -271,6 +271,13 @@ def test_create_app_registers_the_settings_route() -> None:
     assert "/settings" in app.openapi()["paths"]
 
 
+def test_create_app_registers_the_stats_route() -> None:
+    """Ticket #744: `/stats` is wired into the FastAPI app."""
+    app = create_app(_settings())
+
+    assert "/stats" in app.openapi()["paths"]
+
+
 def test_create_app_wires_settings_into_app() -> None:
     settings = Settings(
         _env_file=None,

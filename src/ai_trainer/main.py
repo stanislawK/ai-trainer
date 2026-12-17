@@ -114,6 +114,7 @@ from ai_trainer.application.exercise_simple_howto import (
     WriteSimpleHowto,
 )
 from ai_trainer.application.feedback import FeedbackRecorder
+from ai_trainer.application.gym_stats import GymStatsService
 from ai_trainer.application.knowledge_file_staging import FileStaging
 from ai_trainer.application.knowledge_ingestion import KnowledgeIngestion
 from ai_trainer.application.knowledge_search import KnowledgeSearch
@@ -198,6 +199,7 @@ from ai_trainer.web.rate_limit import RateLimitMiddleware
 from ai_trainer.web.request_log import log_every_request
 from ai_trainer.web.settings import build_settings_router
 from ai_trainer.web.sign_in import build_sign_in_router
+from ai_trainer.web.stats import build_stats_router
 from ai_trainer.web.templating import STATIC_DIR, build_templates
 
 _PROMPTS_ROOT = Path(__file__).resolve().parent / "llm" / "prompts"
@@ -1290,6 +1292,13 @@ def create_app(  # noqa: PLR0915 -- composition root: objects are built only her
                 ),
                 SqlAlchemyBandOrder(session_factory),
             ),
+        )
+    )
+    app.include_router(
+        build_stats_router(
+            templates,
+            stats=GymStatsService(gym_sessions, clock),
+            clock=clock,
         )
     )
     app.include_router(build_settings_router(templates, users=users))
