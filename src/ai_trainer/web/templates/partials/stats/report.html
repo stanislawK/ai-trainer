@@ -1,0 +1,319 @@
+{#- Weekly gym report tab (PRD-0014 B6, F5, #745, mock `docs/design/mocks/stats.html`):
+    week stepper with disabled future stepping (`422` + `HX-Push-Url: false` on invalid/future),
+    availability comparison, volume + prior-week deltas, top exercise highlights, active goals
+    with `badge-soft` kind badges, and empty states with no invented numbers. Swapped in place
+    via htmx 4 (`hx-target="#stats-content"`). -#}
+{% from "components/icon.html" import icon %}
+{% from "components/stats_header.html" import stats_header %}
+{% set kind_labels = {
+  "strength": "Strength",
+  "muscle": "Muscle",
+  "endurance": "Endurance",
+  "weight_loss": "Weight loss",
+  "mobility": "Mobility",
+  "general_fitness": "General fitness",
+} %}
+<div id="stats-content" class="flex flex-col gap-5 px-4 pt-14 lg:pt-8 w-full lg:max-w-[1100px] lg:mx-auto">
+  {% set week_range = vm.start_label ~ " – " ~ vm.end_label %}
+  {{ stats_header("report", week_range, week_range) }}
+
+  <div class="flex flex-wrap items-center justify-between gap-3">
+    <div class="flex flex-wrap items-center gap-2.5 min-w-0">
+      <span class="lg lg-tinted lg-chip relative pointer-events-none">
+        {{ icon("dumbbell", "size-3.5") }}
+        <span>Gym</span>
+      </span>
+      <span class="lbl-2 text-sm font-medium tabular-nums">{{ week_range }}</span>
+      {% if vm.query.is_current_week and not vm.query.error %}
+      <span class="badge badge-soft badge-sm">This week</span>
+      {% endif %}
+    </div>
+
+    <nav class="flex items-center gap-2" aria-label="Report week">
+      <a
+        href="/stats?tab=report&amp;week={{ vm.query.prev_week }}"
+        hx-get="/stats?tab=report&amp;week={{ vm.query.prev_week }}"
+        hx-target="#stats-content"
+        hx-swap="outerHTML"
+        hx-push-url="true"
+        class="lg lg-clear lg-icon lg-sm relative"
+        aria-label="Previous week"
+        title="Previous week"
+      >
+        {{ icon("chevron-left", "size-4") }}
+        <span aria-hidden="true" class="absolute -inset-1"></span>
+      </a>
+      {% if vm.query.next_week %}
+      <a
+        href="/stats?tab=report&amp;week={{ vm.query.next_week }}"
+        hx-get="/stats?tab=report&amp;week={{ vm.query.next_week }}"
+        hx-target="#stats-content"
+        hx-swap="outerHTML"
+        hx-push-url="true"
+        class="lg lg-clear lg-icon lg-sm relative"
+        aria-label="Next week"
+        title="Next week"
+      >
+        {{ icon("chevron-right", "size-4") }}
+        <span aria-hidden="true" class="absolute -inset-1"></span>
+      </a>
+      {% else %}
+      <button
+        type="button"
+        disabled
+        aria-disabled="true"
+        class="lg lg-clear lg-icon lg-sm relative"
+        aria-label="Next week"
+        title="Next week"
+      >
+        {{ icon("chevron-right", "size-4") }}
+      </button>
+      {% endif %}
+    </nav>
+  </div>
+
+  {% if vm.query.error %}
+  <div class="mat-content rounded-3xl p-5" role="alert">
+    <div class="flex items-start gap-3">
+      {{ icon("circle-alert", "mt-0.5 size-5 shrink-0 text-error") }}
+      <div class="min-w-0 flex-1">
+        <h2 class="lbl-1 text-sm font-semibold">Couldn't load that week</h2>
+        <p class="lbl-2 mt-1 text-xs">
+          {%- if vm.query.error == "future" -%}Future weeks aren't available yet. Pick the current week or an earlier one.
+          {%- else -%}Enter a valid week date (YYYY-MM-DD).{%- endif -%}
+        </p>
+        <a
+          href="/stats?tab=report"
+          hx-get="/stats?tab=report"
+          hx-target="#stats-content"
+          hx-swap="outerHTML"
+          hx-push-url="true"
+          class="lg lg-clear lg-sm mt-3 relative"
+        >
+          <span>Current week</span>
+          <span aria-hidden="true" class="absolute inset-0 -inset-y-1"></span>
+        </a>
+      </div>
+    </div>
+  </div>
+  {% else %}
+  <div class="grid grid-cols-1 gap-5 lg:grid-cols-2">
+    <div class="mat-content rounded-3xl p-5">
+      {% if not vm.has_sessions %}
+      <h2 class="lbl-1 text-sm lg:text-base font-semibold">
+        {{ "This week" if vm.query.is_current_week else "Week summary" }}
+      </h2>
+      <p class="lbl-2 mt-2 text-sm">
+        {{ "No sessions logged this week yet." if vm.query.is_current_week else "No sessions logged this week." }}
+      </p>
+      {% if vm.availability and vm.availability.planned_sessions is not none %}
+      <p class="lbl-3 mt-2 text-xs">
+        Planned schedule: {{ vm.availability.planned_sessions }} {{ "session" if vm.availability.planned_sessions == 1 else "sessions" }}
+        {%- if vm.availability.planned_duration_hours is not none %}
+          · {% if vm.availability.planned_duration_hours > 0 %}{{ vm.availability.planned_duration_hours }}h {{ vm.availability.planned_duration_minutes }}m{% else %}{{ vm.availability.planned_duration_minutes }} min{% endif %}
+        {%- endif %}
+      </p>
+      {% endif %}
+      {% else %}
+      <div class="flex items-center justify-between gap-2">
+        <h2 class="lbl-1 text-sm lg:text-base font-semibold">Summary vs availability</h2>
+        {% if vm.availability.status_key == "met" %}
+        <span class="badge badge-soft badge-primary badge-sm">On track</span>
+        {% elif vm.availability.status_key == "in_progress" %}
+        <span class="badge badge-soft badge-sm">In progress</span>
+        {% elif vm.availability.status_key == "under" %}
+        <span class="badge badge-soft badge-sm">Below plan</span>
+        {% endif %}
+      </div>
+      <div class="mt-3 space-y-2.5">
+        <div class="flex items-baseline justify-between gap-2">
+          <span class="lbl-2 text-sm">Sessions completed</span>
+          <span class="lbl-1 font-mono text-sm font-semibold tabular-nums">
+            {%- if vm.availability.planned_sessions is not none -%}
+              {{ vm.availability.completed_sessions }} / {{ vm.availability.planned_sessions }} planned
+            {%- else -%}
+              {{ vm.availability.completed_sessions }} ({{ vm.availability.completed_days }} {{ "day" if vm.availability.completed_days == 1 else "days" }})
+            {%- endif -%}
+          </span>
+        </div>
+        {% if vm.availability.progress_pct is not none %}
+        <progress class="progress progress-primary w-full" value="{{ vm.availability.progress_pct }}" max="100"></progress>
+        {% endif %}
+        <div class="flex items-baseline justify-between gap-2 pt-1">
+          <span class="lbl-2 text-sm">Time trained</span>
+          <span class="lbl-1 font-mono text-sm font-semibold tabular-nums">
+            {%- if vm.availability.completed_duration_hours is not none -%}
+              {%- if vm.availability.completed_duration_hours > 0 -%}{{ vm.availability.completed_duration_hours }}h {{ vm.availability.completed_duration_minutes }}m
+              {%- else -%}{{ vm.availability.completed_duration_minutes }} min{%- endif -%}
+            {%- else -%}—{%- endif -%}
+            {%- if vm.availability.planned_duration_hours is not none %} / {% if vm.availability.planned_duration_hours > 0 %}{{ vm.availability.planned_duration_hours }}h {{ vm.availability.planned_duration_minutes }}m{% else %}{{ vm.availability.planned_duration_minutes }} min{% endif %}{% endif -%}
+          </span>
+        </div>
+        {% if vm.availability.planned_sessions is none %}
+        <p class="lbl-3 text-xs">No weekly gym schedule set.</p>
+        {% endif %}
+      </div>
+      {% endif %}
+    </div>
+
+    {% if vm.has_sessions and vm.totals %}
+    <div class="mat-content rounded-3xl p-5">
+      <div class="flex items-center justify-between gap-2">
+        <h2 class="lbl-1 text-sm lg:text-base font-semibold">Volume &amp; prior week</h2>
+        {% if vm.prior_week_delta is none %}
+        <span class="lbl-3 text-xs">No prior week sessions</span>
+        {% endif %}
+      </div>
+      <div class="mt-3 grid grid-cols-2 gap-3.5">
+        <div class="rounded-2xl bg-base-content/5 p-3">
+          <p class="lbl-3 text-xs">Volume</p>
+          <p class="lbl-1 mt-1 font-mono text-base font-semibold tabular-nums">
+            {{ vm.totals.tonnage_display ~ " kg" if vm.totals.tonnage_display is not none else "—" }}
+          </p>
+          <p class="lbl-2 mt-1 text-xs">
+            {%- if vm.prior_week_delta and vm.prior_week_delta.tonnage_display is not none -%}
+              {{ vm.prior_week_delta.tonnage_display }} kg vs last week
+            {%- else -%}
+              {{ vm.totals.sets }} {{ "set" if vm.totals.sets == 1 else "sets" }}{% if vm.totals.reps > 0 %} · {{ vm.totals.reps }} {{ "rep" if vm.totals.reps == 1 else "reps" }}{% endif %}
+            {%- endif -%}
+          </p>
+        </div>
+
+        <div class="rounded-2xl bg-base-content/5 p-3">
+          <p class="lbl-3 text-xs">Sets &amp; sessions</p>
+          <p class="lbl-1 mt-1 font-mono text-base font-semibold tabular-nums">
+            {{ vm.totals.sets }} {{ "set" if vm.totals.sets == 1 else "sets" }}
+          </p>
+          <p class="lbl-2 mt-1 text-xs">
+            {%- if vm.prior_week_delta -%}
+              {{ vm.prior_week_delta.sessions_display }} sessions · {{ vm.prior_week_delta.sets_display }} sets
+            {%- else -%}
+              {{ vm.totals.sessions }} {{ "session" if vm.totals.sessions == 1 else "sessions" }}
+            {%- endif -%}
+          </p>
+        </div>
+
+        <div class="rounded-2xl bg-base-content/5 p-3">
+          <p class="lbl-3 text-xs">Duration</p>
+          <p class="lbl-1 mt-1 font-mono text-base font-semibold tabular-nums">
+            {%- if vm.totals.duration_hours is not none -%}
+              {%- if vm.totals.duration_hours > 0 -%}{{ vm.totals.duration_hours }}h {{ vm.totals.duration_minutes }}m
+              {%- else -%}{{ vm.totals.duration_minutes }} min{%- endif -%}
+            {%- else -%}—{%- endif -%}
+          </p>
+          <p class="lbl-2 mt-1 text-xs">
+            {%- if vm.prior_week_delta and vm.prior_week_delta.duration_display is not none -%}
+              {{ vm.prior_week_delta.duration_display }} vs last week
+            {%- elif vm.totals.duration_hours is none -%}
+              Not logged
+            {%- else -%}
+              Logged this week
+            {%- endif -%}
+          </p>
+        </div>
+
+        <div class="rounded-2xl bg-base-content/5 p-3">
+          <p class="lbl-3 text-xs">Cardio</p>
+          <p class="lbl-1 mt-1 font-mono text-base font-semibold tabular-nums">
+            {%- if vm.totals.cardio_distance_display is not none -%}
+              {{ vm.totals.cardio_distance_display }} {{ vm.totals.cardio_distance_unit }}
+            {%- elif vm.totals.cardio_duration_s > 0 -%}
+              {%- if vm.totals.cardio_duration_hours > 0 -%}{{ vm.totals.cardio_duration_hours }}h {{ vm.totals.cardio_duration_minutes }}m
+              {%- elif vm.totals.cardio_duration_minutes > 0 -%}{{ vm.totals.cardio_duration_minutes }} min
+              {%- else -%}{{ vm.totals.cardio_duration_seconds }} s{%- endif -%}
+            {%- else -%}—{%- endif -%}
+          </p>
+          <p class="lbl-2 mt-1 text-xs">
+            {%- if vm.prior_week_delta and vm.prior_week_delta.cardio_distance_display is not none -%}
+              {{ vm.prior_week_delta.cardio_distance_display }} {{ vm.prior_week_delta.cardio_distance_unit }} vs last week
+            {%- elif vm.prior_week_delta and vm.prior_week_delta.cardio_duration_display is not none -%}
+              {{ vm.prior_week_delta.cardio_duration_display }} vs last week
+            {%- elif vm.totals.cardio_distance_display is none and vm.totals.cardio_duration_s == 0 -%}
+              Not logged
+            {%- else -%}
+              Logged this week
+            {%- endif -%}
+          </p>
+        </div>
+      </div>
+    </div>
+    {% endif %}
+
+    {% if vm.has_sessions and vm.top_exercises %}
+    <div class="mat-content rounded-3xl p-5">
+      <div class="flex items-center justify-between gap-2">
+        <h2 class="lbl-1 text-sm lg:text-base font-semibold">Top exercises</h2>
+        {{ icon("trending-up", "size-4 text-primary shrink-0") }}
+      </div>
+      <div class="mt-3 divide-y divide-base-content/10">
+        {% for item in vm.top_exercises %}
+        <div class="flex items-center justify-between gap-3 py-2.5 first:pt-0 last:pb-0">
+          <div class="min-w-0 flex-1">
+            <p class="lbl-1 break-words text-sm font-medium">{{ item.name }}</p>
+            <p class="lbl-3 mt-0.5 text-xs">
+              {{ item.sessions }} {{ "session" if item.sessions == 1 else "sessions" }}
+              · {{ item.sets }} {{ "set" if item.sets == 1 else "sets" }}
+              {%- if item.best_load_display is not none %} · best {{ item.best_load_display }} kg{% endif %}
+            </p>
+          </div>
+          <span class="lbl-2 shrink-0 font-mono text-sm tabular-nums">
+            {%- if item.tonnage_display is not none -%}
+              {{ item.tonnage_display }} kg
+            {%- elif item.cardio_distance_display is not none -%}
+              {{ item.cardio_distance_display }} {{ item.cardio_distance_unit }}
+            {%- elif item.cardio_duration_s > 0 -%}
+              {%- if item.cardio_duration_hours > 0 -%}{{ item.cardio_duration_hours }}h {{ item.cardio_duration_minutes }}m
+              {%- elif item.cardio_duration_minutes > 0 -%}{{ item.cardio_duration_minutes }} min
+              {%- else -%}{{ item.cardio_duration_seconds }} s{%- endif -%}
+            {%- elif item.reps > 0 -%}
+              {{ item.reps }} {{ "rep" if item.reps == 1 else "reps" }}
+            {%- else -%}
+              {{ item.sets }} {{ "set" if item.sets == 1 else "sets" }}
+            {%- endif -%}
+          </span>
+        </div>
+        {% endfor %}
+      </div>
+    </div>
+    {% endif %}
+
+    {% if vm.goals %}
+    <div class="mat-content rounded-3xl p-5">
+      <h2 class="lbl-1 text-sm lg:text-base font-semibold">Goal progress</h2>
+      <div class="mt-3 space-y-3">
+        {% for goal in vm.goals %}
+        <div class="rounded-2xl bg-base-content/5 p-3.5">
+          <div class="flex items-start justify-between gap-2">
+            <span class="lbl-1 min-w-0 break-words text-sm font-medium">{{ goal.text }}</span>
+            {% if goal.kind is not none %}
+            <span class="badge badge-soft{% if goal.kind_tone == 'primary' %} badge-primary{% elif goal.kind_tone == 'info' %} badge-info{% endif %} badge-xs shrink-0">
+              {{ kind_labels[goal.kind.value] }}
+            </span>
+            {% endif %}
+          </div>
+          <p class="lbl-3 mt-1.5 text-xs">
+            {{ "Gym" if goal.sport_id == "gym" else "General" }}
+            {%- if goal.target_date_label is not none %} · Target {{ goal.target_date_label }}{% endif %}
+            {%- if goal.days_remaining is not none -%}
+              {%- if goal.days_remaining > 0 %} · {{ goal.days_remaining }} {{ "day" if goal.days_remaining == 1 else "days" }} left
+              {%- elif goal.days_remaining == 0 %} · Due today
+              {%- else %} · {{ goal.days_remaining_abs }} {{ "day" if goal.days_remaining_abs == 1 else "days" }} overdue{% endif -%}
+            {%- endif -%}
+          </p>
+        </div>
+        {% endfor %}
+      </div>
+    </div>
+    {% else %}
+    <div class="mat-content flex flex-col items-center rounded-3xl p-6 lg:p-8 text-center">
+      <span class="lg lg-clear lg-mark flex items-center justify-center">
+        {{ icon("target", "size-5 text-primary") }}
+      </span>
+      <h2 class="lbl-1 mt-4 text-base lg:text-lg font-semibold">No active goals yet</h2>
+      <p class="lbl-2 mt-2 text-sm max-w-[40ch]">Set a strength, endurance, or mobility goal during onboarding or in Chat to track weekly progress here.</p>
+      <a href="/" class="lg lg-clear mt-5 lg:mt-6 relative">Set a goal in Chat</a>
+    </div>
+    {% endif %}
+  </div>
+  {% endif %}
+</div>

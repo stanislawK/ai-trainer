@@ -3,19 +3,9 @@
     custom range form (`422` + `aria-invalid` on invalid dates), and empty state with no
     invented numbers. Swapped in place via htmx 4 (`hx-target="#stats-content"`). -#}
 {% from "components/icon.html" import icon %}
+{% from "components/stats_header.html" import stats_header %}
 <div id="stats-content" class="flex flex-col gap-5 px-4 pt-14 lg:pt-8 w-full lg:max-w-[1100px] lg:mx-auto">
-  <header class="flex items-center justify-between gap-3">
-    <div class="flex items-center gap-3 min-w-0">
-      <span class="lg lg-clear lg-mark flex items-center justify-center shrink-0">
-        {{ icon("chart-no-axes-column", "size-4 text-primary") }}
-      </span>
-      <div class="min-w-0">
-        <h1 class="lbl-1 text-[28px]/[34px] lg:text-2xl font-semibold tracking-tight">Statistics</h1>
-        <p class="hidden lg:block lbl-2 text-sm">Volume, sessions, and training load</p>
-      </div>
-    </div>
-    <span class="lbl-3 text-xs tabular-nums shrink-0">Gym · {{ vm.start_label }} – {{ vm.end_label }}</span>
-  </header>
+  {{ stats_header("stats", "Gym · " ~ vm.start_label ~ " – " ~ vm.end_label, "Volume, sessions, and training load") }}
 
   <div class="flex flex-wrap items-center justify-between gap-3">
     <div class="flex flex-wrap gap-2">

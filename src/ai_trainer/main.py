@@ -52,6 +52,7 @@ from ai_trainer.adapters.feedback_repository import SqlAlchemyFeedbackEventsRepo
 from ai_trainer.adapters.google_oauth import AuthlibGoogleOAuthClient
 from ai_trainer.adapters.gym_activity_store import GymActivityStore
 from ai_trainer.adapters.gym_band_order import SqlAlchemyBandOrder
+from ai_trainer.adapters.gym_report_reader import SqlAlchemyGymReportReader
 from ai_trainer.adapters.gym_session_reader import SqlAlchemyGymSessionReader
 from ai_trainer.adapters.health import PsycopgDatabaseHealth
 from ai_trainer.adapters.knowledge_chunk_repository import SqlAlchemyKnowledgeIngestionRepository
@@ -114,6 +115,7 @@ from ai_trainer.application.exercise_simple_howto import (
     WriteSimpleHowto,
 )
 from ai_trainer.application.feedback import FeedbackRecorder
+from ai_trainer.application.gym_report import GymReportService
 from ai_trainer.application.gym_stats import GymStatsService
 from ai_trainer.application.knowledge_file_staging import FileStaging
 from ai_trainer.application.knowledge_ingestion import KnowledgeIngestion
@@ -1298,6 +1300,9 @@ def create_app(  # noqa: PLR0915 -- composition root: objects are built only her
         build_stats_router(
             templates,
             stats=GymStatsService(gym_sessions, clock),
+            report=GymReportService(
+                gym_sessions, SqlAlchemyGymReportReader(session_factory), clock
+            ),
             clock=clock,
         )
     )
