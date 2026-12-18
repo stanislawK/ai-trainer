@@ -10,10 +10,12 @@ Apply to the requested issue number (and optional `--review`). Only run when exp
 - **If `--review` was passed:** read `references/review-mode.md` and follow it; skip the steps below.
 - **If the owner replies `"merged"`:** read `references/worktree-setup.md` (*Cleanup*) and follow it.
 
-**Phases (ADR-0035):** **A** is steps 1–7 (main session). **B** is steps 8–9 (one `self` subagent — or in-session fast-track for tiny `risk:low` non-UI tickets). **C** is steps 10–13 (main session).
+**Phases (ADR-0035):** **A** is steps 1–7 (main session). **B** is steps 8–9 (one `self` subagent, 2–3 sequential milestone `self` subagents for large tickets, or in-session fast-track for tiny `risk:low` non-UI tickets). **C** is steps 10–13 (main session).
 - **`.acceptance/<n>/state.md`** stores progress across sessions/compaction. Append `phase=<A|B|C> done <UTC ISO>` per finished phase, reviewer provenance (`reviewer=... model=...`), and a `decision:` line for every owner answer or gotcha.
 - **Progress UI:** Track Plan / Build / Verify & PR with `update_steps` and active work with `update_focus`.
-- **Model routing (ADR-0035):** `invoke_subagent` `Model`: `risk:high` or `model:opus` → `"pro"` (or `"inherit"`); `risk:low` + `model:sonnet` → `"flash"` (unless the user asks to inherit).
+- **Model routing (ADR-0035):**
+  - Review/critic gates (`plan-critic`, `ac-skeptic`, `code-reviewer`): `risk:high` or `model:opus` → `"pro"` (or cross-vendor `swarm` per `references/cross-vendor-review.md`); `risk:low` → `"flash"`.
+  - Phase B Builder (`TypeName: "self"`): default `"inherit"` (including `risk:high`, assuming the parent session runs on a `medium` model); `"flash"` for low-complexity / routine CRUD / UI templates / test-only tickets; `"pro"` **only** when the ticket explicitly has a `builder:pro` label (reserved for tricky async/SQLAlchemy state, expand/contract migrations, or complex `mypy --strict` edge cases).
 - **Cross-vendor review (`swarm`, ADR-0035 2026-12-09):** Explicitly authorizes `swarm` (`models`, `add`, `kill`) for read-only review gates only: **Phase A `plan-critic` on `risk:high`** and **Phase C review on every ticket** (combined AC-skeptic + code review on `risk:low`; separate `code-reviewer` alongside `ac-skeptic` on `risk:high`). Read `references/cross-vendor-review.md` when invoking a cross-vendor gate. Never use `swarm` for Phase B coding.
 - **Resume:** After step 2, if `state.md` exists, read `state.md` + `plan.md` and resume at the phase after the last `done` line. Never re-plan a passed plan.
 
@@ -45,16 +47,21 @@ Apply to the requested issue number (and optional `--review`). Only run when exp
 
 ## Phase B — Build
 
-8. **Build (one subagent, or tiny fast-track).**
+8. **Build (subagent(s), or tiny fast-track).**
    - **Fast-track (in-session, no subagent spawn):** Permitted **only** when the ticket is **`risk:low`, non-UI, ≤3 ACs, ≤2 touched modules** *and* either (a) this main session is on a fast/orchestrator model (Flash/Orchestrator) or (b) the implementation is tiny (1–3 small edits where subagent cold-start outweighs the build loop). Follow `/run-tdd` + `/coverage` directly here, commit on the ticket branch, append `build=fast-track` and `phase=B done <UTC>` to `state.md`, and jump to step 10.
-   - **Standard (one `self` subagent):** Invoke **one** `self` subagent (`TypeName: "self"`, `Role: "Phase B Builder"`, `Model: "pro"` for `model:opus`/`risk:high` else `"flash"`). Wait for it; never run a second coding agent concurrently (ADR-0035 invariant 7). Pass only paths and rules:
-     - worktree absolute path + branch (verify with `git branch --show-current` first);
-     - `<worktree>/.acceptance/<n>/plan.md`, `state.md`, and issue `#<n>`;
-     - follow `.agents/skills/run-tdd/SKILL.md` and `.agents/skills/coverage/SKILL.md` (failing test per AC first, implement against docs, 100% coverage on touched modules, ruff, mypy; regenerate OpenAPI if HTTP changed; for designed screens run `/implement-design` steps 1–3; read cited PRD/ADR ranges only; commit on ticket branch, never on `main`, never push);
-     - stop and return any doc conflict, undocumented decision, or `/tune-prompt` need instead of guessing;
-     - run pytest, ruff, mypy and `make` checks without a pipe into `tail`, `head` or `grep` (a pipe hides the exit code, and the exit code is the evidence);
-     - append `build=subagent` and `phase=B done <UTC>` to `state.md` and return ≤350 words (commits; for each AC, its test and the one-line failure that test gave before the implementation existed; coverage/ruff/mypy results; open questions). A test that passed before its implementation doesn't prove the AC: say so.
-9. **Back in main session.** Read Phase B's summary, not the diff. An AC whose test never failed first goes back to Phase B. Turn any open question into `ask_question` or `/update-docs`, record `decision:` in `state.md`, and resume Phase B via `send_message`. Run `/tune-prompt` in the main session if needed.
+   - **Standard (`self` subagent — single or sequential milestones):** Invoke `self` (`TypeName: "self"`, `Role: "Phase B Builder"`):
+     - **Model routing:** Default `"inherit"` (including `risk:high`); `"flash"` for low-complexity / routine CRUD / UI templates / test-only tickets; `"pro"` **only** if the ticket has an explicit `builder:pro` label.
+     - **Milestone splitting (large tickets):** If `plan.md` spans multiple layers or touches more than ~6–8 files, split Phase B into 2–3 **sequential** `self` subagents by logical milestone (e.g., Milestone 1: Models/Migrations, Milestone 2: Services/API, Milestone 3: UI/Tests/Coverage) instead of one long subagent session. Wait for each milestone subagent to finish before launching the next; never run two coding agents concurrently (ADR-0035 invariant 7).
+     - **Brief (pass exact paths, manifest, and rules):**
+       - worktree absolute path + branch (verify with `git branch --show-current` first);
+       - `<worktree>/.acceptance/<n>/plan.md`, `state.md`, issue `#<n>`, and the **exact file manifest** (exact files to read and modify from `plan.md`, scoped to the current milestone when split) so the builder does not spend turns rediscovering files;
+       - follow `.agents/skills/run-tdd/SKILL.md` and `.agents/skills/coverage/SKILL.md` (failing test per AC first, implement against docs, 100% coverage on touched modules, ruff, mypy; regenerate OpenAPI if HTTP changed; for designed screens run `/implement-design` steps 1–3; read cited PRD/ADR ranges only; commit on ticket branch, never on `main`, never push);
+       - **Batch verification commands:** Do **not** run `pytest`, `ruff`, or `mypy` after every single file edit. Complete a full logical slice (implementation + unit tests), then run a single compound command (e.g., `pytest <target> && ruff check && mypy <target>`). Reserve full `make check` and 100% coverage verification for the end of each milestone / final step;
+       - **Circuit breaker:** If you hit 3 consecutive failed attempts on the same test or type error, stop immediately and return a concise blocker report (error, attempted fixes, relevant files) to the parent agent instead of looping;
+       - stop and return any doc conflict, undocumented decision, or `/tune-prompt` need instead of guessing;
+       - run pytest, ruff, mypy and `make` checks without a pipe into `tail`, `head` or `grep` (a pipe hides the exit code, and the exit code is the evidence);
+       - on the final milestone (or single subagent), append `build=subagent` and `phase=B done <UTC>` to `state.md` and return ≤350 words (commits; for each AC, its test and the one-line failure that test gave before the implementation existed; coverage/ruff/mypy results; open questions). A test that passed before its implementation doesn't prove the AC: say so.
+9. **Back in main session.** Read Phase B's summary, not the diff. An AC whose test never failed first goes back to Phase B. If a milestone subagent returned a circuit-breaker blocker report or open question, resolve it (inspect, `ask_question`, or `/update-docs`), record `decision:` in `state.md`, and resume Phase B via `send_message` (or launch the next milestone). Run `/tune-prompt` in the main session if needed.
 
 ## Phase C — Verify, review & draft PR (main session)
 
