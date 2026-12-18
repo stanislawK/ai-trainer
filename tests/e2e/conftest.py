@@ -90,6 +90,26 @@ def fitness_session_page(context: BrowserContext) -> Iterator[Page]:
 
 
 @pytest.fixture
+def stats_seeded_page(context: BrowserContext) -> Iterator[Page]:
+    """A page signed in as the dedicated gym stats user, seeded with 2 sessions (`today` and
+    `today - 20 days`) and 1 active goal (`tests/e2e/stats_seed.py`, #746)."""
+    context.add_cookies([_run_seeder("-m", "tests.e2e.stats_seed")])
+    page = context.new_page()
+    yield page
+    page.close()
+
+
+@pytest.fixture
+def stats_empty_page(context: BrowserContext) -> Iterator[Page]:
+    """A page signed in as a dedicated gym athlete with zero sessions and zero goals
+    (`tests/e2e/stats_seed.py --empty`, #746)."""
+    context.add_cookies([_run_seeder("-m", "tests.e2e.stats_seed", "--empty")])
+    page = context.new_page()
+    yield page
+    page.close()
+
+
+@pytest.fixture
 def not_onboarded_page(
     context: BrowserContext, not_onboarded_cookie: SetCookieParam
 ) -> Iterator[Page]:

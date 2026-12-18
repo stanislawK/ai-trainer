@@ -1,0 +1,90 @@
+"""Gym statistics and weekly report journey (PRD 0014 B6, F5, F12, ticket #746): `/stats`
+renders gym KPIs and Chart.js canvases for a seeded athlete, switching the date range updates the
+URL and totals, the Report tab shows the weekly summary and active goals, and a new gym athlete
+sees the empty states on both tabs without console or page errors.
+"""
+
+import json
+
+from playwright.sync_api import Page, expect
+
+from tests.e2e.conftest import BASE_URL
+
+GOAL_TEXT = "Squat 120 kg"
+
+
+def test_stats_renders_gym_kpis_and_charts_for_seeded_athlete(stats_seeded_page: Page) -> None:
+    page = stats_seeded_page
+    page.goto(f"{BASE_URL}/stats")
+
+    expect(page.get_by_role("heading", level=1, name="Statistics")).to_be_visible()
+    content = page.locator("#stats-content")
+    expect(content).to_contain_text("Total volume")
+    expect(content).to_contain_text("4 400 kg")
+    expect(content).to_contain_text("8 sets · 80 reps")
+    sessions_card = content.locator("div.mat-content", has=page.get_by_text("Sessions", exact=True))
+    expect(sessions_card.locator("p.font-mono")).to_have_text("2")
+
+    canvases = content.locator("canvas[data-chart]")
+    expect(canvases).to_have_count(2)
+    for canvas_id in ("#stats-volume-chart", "#stats-sessions-chart"):
+        canvas = content.locator(canvas_id)
+        expect(canvas).to_be_visible()
+        payload = canvas.get_attribute("data-chart")
+        assert payload is not None, f"{canvas_id} has no data-chart payload"
+        spec = json.loads(payload)
+        assert spec.get("labels"), f"{canvas_id} has empty labels"
+        assert spec.get("values") or spec.get("datasets"), f"{canvas_id} has empty data"
+        box = canvas.bounding_box()
+        assert box is not None
+        assert box["width"] > 0
+        assert box["height"] > 0
+        has_chart = canvas.evaluate("el => Boolean(window.Chart && window.Chart.getChart(el))")
+        assert has_chart is True, f"{canvas_id} has no Chart.js instance"
+
+
+def test_date_range_filter_and_weekly_report_tab(stats_seeded_page: Page) -> None:
+    page = stats_seeded_page
+    page.goto(f"{BASE_URL}/stats")
+
+    content = page.locator("#stats-content")
+    expect(content).to_contain_text("4 400 kg")
+
+    page.get_by_role("navigation", name="Date range").get_by_role("link", name="7d").click()
+    expect(page).to_have_url(f"{BASE_URL}/stats?range=7d")
+    expect(content).to_contain_text("2 400 kg")
+    expect(content).to_contain_text("4 sets · 40 reps")
+    sessions_card = content.locator("div.mat-content", has=page.get_by_text("Sessions", exact=True))
+    expect(sessions_card.locator("p.font-mono")).to_have_text("1")
+
+    page.get_by_role("tab", name="Report").click()
+    expect(page).to_have_url(f"{BASE_URL}/stats?tab=report")
+    expect(page.get_by_role("heading", level=1, name="Weekly Report")).to_be_visible()
+    expect(page.get_by_role("heading", level=2, name="Summary vs availability")).to_be_visible()
+    expect(page.get_by_role("heading", level=2, name="Goal progress")).to_be_visible()
+    expect(content).to_contain_text(GOAL_TEXT)
+
+
+def test_new_gym_athlete_sees_empty_state_without_errors(stats_empty_page: Page) -> None:
+    page = stats_empty_page
+    console_errors: list[str] = []
+    page_errors: list[str] = []
+    page.on(
+        "console",
+        lambda msg: console_errors.append(msg.text) if msg.type == "error" else None,
+    )
+    page.on("pageerror", lambda err: page_errors.append(str(err)))
+
+    page.goto(f"{BASE_URL}/stats")
+    expect(page.get_by_role("heading", level=1, name="Statistics")).to_be_visible()
+    expect(page.get_by_role("heading", level=2, name="No sessions in this range")).to_be_visible()
+    expect(page.locator("canvas[data-chart]")).to_have_count(0)
+
+    page.get_by_role("tab", name="Report").click()
+    expect(page).to_have_url(f"{BASE_URL}/stats?tab=report")
+    expect(page.get_by_role("heading", level=1, name="Weekly Report")).to_be_visible()
+    expect(page.locator("#stats-content")).to_contain_text("No sessions logged this week yet.")
+    expect(page.get_by_role("heading", level=2, name="No active goals yet")).to_be_visible()
+
+    assert console_errors == [], f"Unexpected console errors: {console_errors}"
+    assert page_errors == [], f"Unexpected page errors: {page_errors}"
