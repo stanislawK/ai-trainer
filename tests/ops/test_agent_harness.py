@@ -526,3 +526,40 @@ def test_codex_roles_resolve_in_checkout_layouts(tmp_path: Path) -> None:
             assert definition["name"] == role
             assert definition["description"]
             assert definition["developer_instructions"]
+
+
+def test_planning_ticket_draft_gate() -> None:
+    text = (AGENTS_SKILLS / "create-tickets/SKILL.md").read_text()
+    for marker in (
+        "[provider actions](../README.md#execution-gates)",
+        "complete ticket drafts",
+        "disjoint waves",
+        "local fixture",
+        "**Create** (only after Approve)",
+    ):
+        assert marker in text
+
+
+@pytest.mark.parametrize("skill", ["create-tickets", "update-docs"])
+def test_planning_gate_revision_and_cancel(skill: str) -> None:
+    text = (AGENTS_SKILLS / skill / "SKILL.md").read_text()
+    for marker in (
+        "Approve / Request changes / Cancel",
+        "revise the draft and present it again",
+        "Cancel, stop with no GitHub writes",
+        "explicit approval of the current draft",
+        "local Markdown",
+    ):
+        assert marker in text
+
+
+def test_planning_doc_conflict_gate() -> None:
+    text = (AGENTS_SKILLS / "update-docs/SKILL.md").read_text()
+    for marker in (
+        "[provider actions](../README.md#execution-gates)",
+        "dated proposal",
+        "Accepted ADR or Approved PRD",
+        "Never set Approved or Accepted",
+        "no automatic publication",
+    ):
+        assert marker in text
