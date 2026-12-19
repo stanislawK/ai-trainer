@@ -1,4 +1,4 @@
-"""Antigravity and Claude lightweight delivery must fail closed on mixed scope."""
+"""Three-tier harness classification and exact PR-body marker checks."""
 
 import runpy
 import subprocess
@@ -7,11 +7,12 @@ from pathlib import Path
 
 import pytest
 
-from scripts.harness_maintenance import eligible, main
+from scripts.harness_maintenance import classify_path, classify_paths, main, parse_declaration
 
 AGENT_SKILL = ".agents/skills/design-screen/SKILL.md"
 CLAUDE_SKILL = ".claude/skills/explain/SKILL.md"
-DESIGN_CRITIC = ".agents/plugins/ai-trainer-agents/agents/design-critic.md"
+AGY_DESIGN_CRITIC = ".agents/plugins/ai-trainer-agents/agents/design-critic.md"
+CODEX_DESIGN_CRITIC = ".codex/agents/design-critic.toml"
 
 
 @pytest.mark.parametrize(
@@ -20,27 +21,43 @@ DESIGN_CRITIC = ".agents/plugins/ai-trainer-agents/agents/design-critic.md"
         AGENT_SKILL,
         ".agents/skills/README.md",
         ".agents/skills/explain/references/examples.md",
+        ".agents/skills/apply-ticket/references/area-branches.md",
+        ".agents/rules/README.md",
         ".agents/rules/web.md",
-        CLAUDE_SKILL,
-        ".claude/skills/README.md",
-        ".claude/skills/explain/references/examples.md",
-        ".claude/rules/web.md",
+        "docs/COMMANDS.md",
+        "docs/design/README.md",
         "tests/ops/test_agent_harness.py",
     ],
 )
-@pytest.mark.parametrize("provider", ["antigravity", "claude"])
-def test_shared_allowed(provider: str, path: str) -> None:
-    assert eligible(path, provider=provider)
+@pytest.mark.parametrize("provider", ["codex", "antigravity", "claude"])
+def test_lightweight_shared(provider: str, path: str) -> None:
+    tier, _ = classify_path(path, provider=provider)
+    assert tier == "lightweight"
 
 
-def test_provider_specific_allowed() -> None:
-    assert eligible(DESIGN_CRITIC, provider="antigravity")
-    assert not eligible(DESIGN_CRITIC, provider="claude")
+@pytest.mark.parametrize(
+    "path",
+    [
+        CLAUDE_SKILL,
+        ".claude/skills/README.md",
+        ".claude/skills/explain/references/examples.md",
+        ".claude/skills/apply-ticket/references/area-branches.md",
+        ".claude/rules/web.md",
+    ],
+)
+def test_lightweight_paired_claude_paths(path: str) -> None:
+    assert classify_path(path, provider="antigravity")[0] == "lightweight"
+    assert classify_path(path, provider="claude")[0] == "lightweight"
+    assert classify_path(path, provider="codex")[0] == "full"
 
 
-def test_unknown_provider_rejected() -> None:
-    with pytest.raises(ValueError, match="unsupported provider"):
-        eligible(AGENT_SKILL, provider="codex")
+def test_provider_specific_design_critic() -> None:
+    assert classify_path(AGY_DESIGN_CRITIC, provider="antigravity")[0] == "lightweight"
+    assert classify_path(AGY_DESIGN_CRITIC, provider="claude")[0] == "full"
+    assert classify_path(AGY_DESIGN_CRITIC, provider="codex")[0] == "full"
+    assert classify_path(CODEX_DESIGN_CRITIC, provider="codex")[0] == "lightweight"
+    assert classify_path(CODEX_DESIGN_CRITIC, provider="antigravity")[0] == "full"
+    assert classify_path(CODEX_DESIGN_CRITIC, provider="claude")[0] == "full"
 
 
 @pytest.mark.parametrize(
@@ -49,14 +66,29 @@ def test_unknown_provider_rejected() -> None:
         "AGENTS.md",
         "CLAUDE.md",
         ".claude/RULES.md",
-        ".codex/hooks.json",
-        ".codex/config.toml",
-        ".codex/agents/design-critic.toml",
-        ".codex/agents/plan-critic.toml",
         ".agents/skills/apply-ticket/SKILL.md",
+        ".agents/skills/apply-ticket/references/codex-maintenance.md",
         ".agents/skills/apply-ticket/references/harness-maintenance.md",
         ".claude/skills/apply-ticket/SKILL.md",
         ".claude/skills/apply-ticket/references/harness-maintenance.md",
+        "docs/adr/README.md",
+        "scripts/codex_maintenance.py",
+        "scripts/harness_maintenance.py",
+        "tests/ops/test_codex_maintenance.py",
+        "tests/ops/test_harness_maintenance.py",
+    ],
+)
+@pytest.mark.parametrize("provider", ["codex", "antigravity", "claude"])
+def test_hybrid_paths(provider: str, path: str) -> None:
+    assert classify_path(path, provider=provider)[0] == "hybrid"
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        ".codex/hooks.json",
+        ".codex/config.toml",
+        ".codex/agents/plan-critic.toml",
         ".agents/plugins/ai-trainer-agents/agents/plan-critic.md",
         ".agents/plugins/ai-trainer-agents/agents/ac-skeptic.md",
         ".agents/plugins/ai-trainer-agents/agents/code-reviewer.md",
@@ -64,21 +96,86 @@ def test_unknown_provider_rejected() -> None:
         ".claude/agents/ac-skeptic.md",
         ".agents/skills/../other/SKILL.md",
         ".claude/skills/explain/references/../../secret.md",
-        "scripts/harness_maintenance.py",
-        "scripts/codex_maintenance.py",
         "product.py",
-        "docs/adr/README.md",
-        "tests/ops/test_harness_maintenance.py",
+        "docs/adr/0035-parallel-agent-delivery.md",
         ".github/workflows/ci.yml",
         ".agents/skills/design-screen/SKILL.md\nother",
     ],
 )
-@pytest.mark.parametrize("provider", ["antigravity", "claude"])
-def test_exclusions(provider: str, path: str) -> None:
-    assert not eligible(path, provider=provider)
+@pytest.mark.parametrize("provider", ["codex", "antigravity", "claude"])
+def test_full_paths(provider: str, path: str) -> None:
+    assert classify_path(path, provider=provider)[0] == "full"
 
 
-def test_git_scope(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_unknown_provider_and_empty_scope() -> None:
+    with pytest.raises(ValueError, match="unsupported provider"):
+        classify_path(AGENT_SKILL, provider="other")
+    with pytest.raises(ValueError, match="empty scope"):
+        classify_paths(set(), provider="antigravity")
+
+
+def test_highest_tier_wins() -> None:
+    tier, entries, reason = classify_paths(
+        {AGENT_SKILL, "AGENTS.md", "tests/ops/test_agent_harness.py"},
+        provider="antigravity",
+    )
+    assert tier == "hybrid"
+    assert ("hybrid", "AGENTS.md") in entries
+    assert "Root instruction" in reason
+
+    tier, _, _ = classify_paths({AGENT_SKILL, "AGENTS.md", "product.py"}, provider="antigravity")
+    assert tier == "full"
+
+
+def test_parse_declaration_valid_and_ignored() -> None:
+    body = (
+        "Summary mentioning `Harness-Provider: codex` and Harness-Delivery: lightweight in prose.\n"
+        "```md\n"
+        "Harness-Provider: codex\n"
+        "Harness-Delivery: lightweight\n"
+        "```\n"
+        "~~~\n"
+        "Harness-Provider: claude\n"
+        "Harness-Delivery: hybrid\n"
+        "~~~\n"
+        "Harness-Provider: antigravity\r\n"
+        "Harness-Delivery: hybrid\r\n"
+    )
+    assert parse_declaration(body) == ("antigravity", "hybrid")
+    assert parse_declaration("Ordinary PR body without markers.") is None
+
+
+@pytest.mark.parametrize(
+    ("body", "match"),
+    [
+        ("Harness-Provider: codex\n", "both Harness-Provider and Harness-Delivery"),
+        ("Harness-Delivery: hybrid\n", "both Harness-Provider and Harness-Delivery"),
+        (
+            "Harness-Provider: codex\nHarness-Provider: claude\nHarness-Delivery: hybrid\n",
+            "duplicate declaration",
+        ),
+        (
+            "Harness-Provider: codex extra\nHarness-Delivery: hybrid\n",
+            "malformed declaration line",
+        ),
+        (
+            "Harness-Provider: unknown\nHarness-Delivery: hybrid\n",
+            "unsupported Harness-Provider",
+        ),
+        (
+            "Harness-Provider: codex\nHarness-Delivery: full\n",
+            "unsupported Harness-Delivery",
+        ),
+    ],
+)
+def test_parse_declaration_errors(body: str, match: str) -> None:
+    with pytest.raises(ValueError, match=match):
+        parse_declaration(body)
+
+
+def test_git_scope_and_cli_modes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
     monkeypatch.chdir(tmp_path)
 
     def git(*args: str) -> None:
@@ -96,12 +193,40 @@ def test_git_scope(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     git("commit", "-qm", "base")
     git("update-ref", "refs/remotes/origin/main", "HEAD")
 
+    # Missing provider or empty scope fails closed.
+    assert main(["--classify"]) == 1
     assert main(["--provider", "antigravity"]) == 1
-    assert main(["--provider", "antigravity", "--plan", AGENT_SKILL, CLAUDE_SKILL]) == 0
-    assert main(["--provider", "antigravity", "--plan", DESIGN_CRITIC]) == 0
-    assert main(["--provider", "claude", "--plan", DESIGN_CRITIC]) == 1
-    assert main(["--provider", "claude", "--plan", CLAUDE_SKILL, "product.py"]) == 1
 
+    # Classify returns 0 and prints per-path breakdown.
+    classify_args = ["--provider", "antigravity", "--classify", "--plan", AGENT_SKILL, "AGENTS.md"]
+    assert main(classify_args) == 0
+    out = capsys.readouterr().out
+    assert "Recommended tier: hybrid" in out
+    assert f"lightweight {AGENT_SKILL}" in out
+    assert "hybrid AGENTS.md" in out
+
+    # Enforcement caps at lightweight by default, or hybrid when requested.
+    assert main(["--provider", "antigravity", "--plan", AGENT_SKILL, "AGENTS.md"]) == 1
+    assert (
+        main(
+            [
+                "--provider",
+                "antigravity",
+                "--max-tier",
+                "hybrid",
+                "--plan",
+                AGENT_SKILL,
+                "AGENTS.md",
+            ]
+        )
+        == 0
+    )
+
+    # --check-pr-body skips when no declaration is present.
+    monkeypatch.delenv("PR_BODY", raising=False)
+    assert main(["--check-pr-body"]) == 0
+
+    # Symlink, subdirectory, and unsupported untracked names fail closed.
     skill = Path(CLAUDE_SKILL)
     skill.parent.mkdir(parents=True)
     skill.symlink_to("missing")
@@ -121,10 +246,13 @@ def test_git_scope(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     stray.unlink()
 
     git("add", ".")
-    assert main(["--provider", "claude"]) == 0
     git("commit", "-qm", "skill")
-    assert main(["--provider", "claude"]) == 0
 
+    # PR body declaration passes when tier matches or exceeds classified tier.
+    monkeypatch.setenv("PR_BODY", "Harness-Provider: claude\nHarness-Delivery: lightweight\n")
+    assert main(["--check-pr-body"]) == 0
+
+    # __main__ entry point.
     command = Path(__file__).resolve().parents[2] / "scripts/harness_maintenance.py"
     with monkeypatch.context() as cli:
         cli.setattr(sys, "argv", [str(command), "--provider", "claude"])
@@ -132,12 +260,24 @@ def test_git_scope(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
             runpy.run_path(str(command), run_name="__main__")
         assert result.value.code == 0
 
+    # Adding AGENTS.md escalates to hybrid: lightweight fails, hybrid passes.
+    agents = Path("AGENTS.md")
+    agents.write_text("instructions")
+    git("add", ".")
+    git("commit", "-qm", "agents")
+    assert main(["--check-pr-body"]) == 1
+    monkeypatch.setenv("PR_BODY", "Harness-Provider: claude\nHarness-Delivery: hybrid\n")
+    assert main(["--check-pr-body"]) == 0
+
+    # Mixing product code escalates to full: hybrid fails.
     source.write_text("dirty")
-    assert main(["--provider", "claude"]) == 1
+    assert main(["--check-pr-body"]) == 1
     git("add", ".")
     source.write_text("original")
     assert main(["--provider", "claude"]) == 1
     git("add", ".")
+
+    # Renaming product.py onto a skill path fails closed.
     skill.unlink()
     skill.symlink_to(source.absolute())
     assert main(["--provider", "claude"]) == 1

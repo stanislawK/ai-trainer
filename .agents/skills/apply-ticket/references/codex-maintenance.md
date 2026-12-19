@@ -14,6 +14,12 @@ Examples: adapting a planning skill's Codex prompts or documenting the usage aud
 
 ## Mandatory path check
 
+From the ticket root, before selecting lightweight or hybrid delivery, classify with the base revision's checker (never a modified working-copy checker):
+
+`git show origin/main:scripts/harness_maintenance.py | python3 -I - --provider codex --classify --plan <file> ...`
+
+The highest applicable tier wins (`lightweight` < `hybrid` < `full`). For `hybrid`, skip the posted plan, `plan-critic`, and delegated Phase B builder, keep one bounded fresh independent review (issue ACs, final diff, relevant ADR excerpts only; delta-only re-review after fixes), and declare exact top-level lines `Harness-Provider: codex` and `Harness-Delivery: hybrid` in the PR body. For `lightweight`, declare `Harness-Provider: codex` and `Harness-Delivery: lightweight`. Legacy `scripts/codex_maintenance.py` remains available for in-flight PRs.
+
 From the ticket root, before selecting lightweight delivery, run `python3 -I scripts/codex_maintenance.py --plan <file> ...` with every intended repository-relative file, expanding directory-level Touches to exact files. Repeat on resume and before adding paths. Never substitute a hand-selected subset. The checker includes committed, staged, unstaged and non-ignored untracked changes. It treats renames as deletion plus addition.
 
 After committing and syncing, run `python3 -I scripts/codex_maintenance.py` without planned files. Require a clean worktree and save the output with the verified HEAD. Rerun after any change. Only exit 0 permits continuing. Missing checker, unknown paths, empty scope or errors require full delivery. The allowlist can veto an otherwise eligible ticket. It cannot grant an exception to risk rules.

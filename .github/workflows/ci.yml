@@ -59,6 +59,21 @@ jobs:
           fetch-depth: 0
 
       # Run the base revision's policy against the checked-out PR merge, before setup.
+      # Parses exact top-level `Harness-Provider:` / `Harness-Delivery:` lines (ignoring prose and fences).
+      - name: Check harness delivery declaration and scope
+        if: github.event_name == 'pull_request'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+        shell: bash
+        run: |
+          if git cat-file -e "$BASE:scripts/harness_maintenance.py" 2>/dev/null; then
+            git show "$BASE:scripts/harness_maintenance.py" | python3 -I - --check-pr-body --base "$BASE"
+          else
+            echo "Base revision has no scripts/harness_maintenance.py yet; skipping."
+          fi
+
+      # Legacy Codex marker check retained for compatibility with in-flight #781/#782 PRs.
       - name: Check Codex lightweight scope
         if: >-
           github.event_name == 'pull_request' && contains(github.event.pull_request.body, 'Codex delivery: build=lightweight')
@@ -67,24 +82,6 @@ jobs:
         shell: bash
         run: |
           git show "$BASE:scripts/codex_maintenance.py" | python3 -I - --base "$BASE"
-
-      - name: Check Antigravity lightweight scope
-        if: >-
-          github.event_name == 'pull_request' && contains(github.event.pull_request.body, 'Antigravity delivery: build=lightweight')
-        env:
-          BASE: ${{ github.event.pull_request.base.sha }}
-        shell: bash
-        run: |
-          git show "$BASE:scripts/harness_maintenance.py" | python3 -I - --provider antigravity --base "$BASE"
-
-      - name: Check Claude lightweight scope
-        if: >-
-          github.event_name == 'pull_request' && contains(github.event.pull_request.body, 'Claude delivery: build=lightweight')
-        env:
-          BASE: ${{ github.event.pull_request.base.sha }}
-        shell: bash
-        run: |
-          git show "$BASE:scripts/harness_maintenance.py" | python3 -I - --provider claude --base "$BASE"
 
       - name: Install uv
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
