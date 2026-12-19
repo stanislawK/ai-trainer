@@ -455,7 +455,7 @@ def test_provider_routing_smoke(provider: str) -> None:
     }
     expected = {"worktree-setup.md"}
     if provider == "codex":
-        expected.update({"codex-maintenance.md", "codex-review.md"})
+        expected.update({"codex-maintenance.md", "codex-review.md", "codex-lifecycle.md"})
         maintenance = references["codex-maintenance.md"].read_text()
         assert "--provider codex" in maintenance
         assert _provider_leaks(maintenance) == []
@@ -636,3 +636,85 @@ def test_codex_review_provider_isolation() -> None:
     assert "cross-vendor-review.md" in antigravity
     assert "strictly read-only" in text
     assert 'fork_turns="none"' in text
+
+
+def _lifecycle_gate(name: str, evidence: set[str]) -> bool:
+    path = AGENTS_SKILLS / "apply-ticket/references/codex-lifecycle.md"
+    assert path.is_file(), "Missing Codex lifecycle reference"
+    rows = [line.split("|")[1:-1] for line in path.read_text().splitlines() if line.startswith("|")]
+    required = next(set(parts[1].strip().split(", ")) for parts in rows if parts[0].strip() == name)
+    return required <= evidence
+
+
+def test_codex_lifecycle_plan_gate() -> None:
+    complete = {"current plan PASS", "required owner approval"}
+    assert _lifecycle_gate("plan", complete)
+    for item in complete:
+        assert not _lifecycle_gate("plan", complete - {item})
+
+
+def test_codex_lifecycle_builder_gate() -> None:
+    complete = {
+        "approved plan",
+        "cited requirements",
+        "state",
+        "worktree",
+        "manifest",
+        "red/green",
+        "coverage",
+    }
+    assert _lifecycle_gate("build", complete)
+    for item in complete:
+        assert not _lifecycle_gate("build", complete - {item})
+    tiny = {"low risk", "non-UI", "at most 3 ACs", "at most 2 modules", "fast model or tiny edits"}
+    assert _lifecycle_gate("fast-track", tiny)
+    for item in tiny:
+        assert not _lifecycle_gate("fast-track", tiny - {item})
+
+
+def test_codex_lifecycle_resume_invalidation() -> None:
+    plan = {"plan digest", "requirements digest", "labels", "model tier", "approval"}
+    review = {"revision", "diff digest", "AC digest", "model tier", "approval"}
+    assert _lifecycle_gate("resume plan", plan)
+    assert _lifecycle_gate("resume review", review)
+    for item in plan:
+        assert not _lifecycle_gate("resume plan", plan - {item})
+    for item in review:
+        assert not _lifecycle_gate("resume review", review - {item})
+    assert _lifecycle_gate("resume plan", plan | (review - {"revision"}))
+
+
+def test_codex_lifecycle_publication_gate() -> None:
+    complete = {
+        "current checks PASS",
+        "current review PASS",
+        "both provider smokes PASS",
+        "rollout safeguards PASS",
+        "draft only",
+        "non-UI",
+    }
+    assert _lifecycle_gate("publish non-UI", complete)
+    for item in complete:
+        assert not _lifecycle_gate("publish non-UI", complete - {item})
+    ui = (complete - {"non-UI"}) | {"human acceptance", "UI pilot complete"}
+    assert _lifecycle_gate("publish UI", ui)
+    assert not _lifecycle_gate("publish UI", ui - {"UI pilot complete"})
+    assert not _lifecycle_gate("publish UI", ui - {"human acceptance"})
+
+
+def test_codex_lifecycle_review_mode() -> None:
+    complete = {
+        "merge only",
+        "current checks PASS",
+        "current review PASS",
+        "applicable acceptance",
+        "draft preserved",
+        "next-ticket report",
+    }
+    assert _lifecycle_gate("review mode", complete)
+    for item in complete:
+        assert not _lifecycle_gate("review mode", complete - {item})
+    assert (
+        "codex-lifecycle.md"
+        in (AGENTS_SKILLS / "apply-ticket/references/review-mode.md").read_text()
+    )

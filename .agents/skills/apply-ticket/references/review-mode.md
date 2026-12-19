@@ -2,6 +2,8 @@
 
 Run after the owner leaves review comments on the PR. Operate in the ticket's worktree (`../ai-trainer-<n>`), following `references/worktree-setup.md` if not already inside it.
 
+For Codex, follow the Review mode and Evidence and resume sections of [codex-lifecycle.md](codex-lifecycle.md) in addition to the steps below.
+
 1. Find the PR: `gh pr list --head <area>/<n>-<slug> --json number,url`. Read conversation comments (`gh pr view <pr> --comments`) and inline threads (`gh api repos/{owner}/{repo}/pulls/<pr>/comments`).
 2. List every comment with your planned action:
    - Ambiguous comment → `ask_question` choice card.
