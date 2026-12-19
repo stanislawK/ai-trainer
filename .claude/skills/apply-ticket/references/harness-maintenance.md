@@ -10,13 +10,21 @@ Always classify using `origin/main`'s checker (never a modified working-copy che
 git show origin/main:scripts/harness_maintenance.py | python3 -I - --provider claude --classify --plan <file> ...
 ```
 
-Recheck before implementation, on scope expansion, and after committing/syncing (omitting `--plan`). The highest applicable tier wins:
+Recheck before implementation, on scope expansion, and after committing/syncing (omitting `--plan`). `--classify` only recommends a tier (it exits 0 even for `full`); enforce permission before implementation and publication with `--max-tier <lightweight|hybrid>`, which exits 1 if exceeded. The highest applicable tier wins:
 
-- **`lightweight` (Tier 1):** Skill/rule markdown (including paired `.agents/` paths and `README.md`), `apply-ticket/references/area-branches.md`, `docs/COMMANDS.md`, `docs/design/README.md`, and `tests/ops/test_agent_harness.py`.
-- **`hybrid` (Tier 2):** Root instructions (`AGENTS.md`, `CLAUDE.md`, `.claude/RULES.md`), `apply-ticket/SKILL.md`, `*maintenance*.md` references, `docs/adr/README.md`, and `scripts/*_maintenance.py` with their tests. Mixed Tier 1 + Tier 2 qualifies for `hybrid`.
+- **`lightweight` (Tier 1):** Skill/rule markdown (including paired `.agents/` paths and `README.md`), `apply-ticket/references/area-branches.md`, `docs/COMMANDS.md` / `docs/design/README.md` when paired with a skill or rule update (standalone escalates to `hybrid`), and `tests/ops/test_agent_harness.py`.
+- **`hybrid` (Tier 2):** Root instructions (`AGENTS.md`, `CLAUDE.md`, `.claude/RULES.md`), `apply-ticket/SKILL.md`, `*maintenance*.md` references, `docs/adr/README.md`, standalone `docs/COMMANDS.md` / `docs/design/README.md`, and `scripts/*_maintenance.py` with their tests. Mixed Tier 1 + Tier 2 qualifies for `hybrid`.
 - **`full` (Tier 3):** Unknown paths, `risk:high`, critic/reviewer policies (`.claude/agents/`), `.github/`, `.codex/hooks.json`, `.codex/config.toml`, ADRs/PRDs, product code, UI mocks, migrations, deploy configs, or any mixed diff containing a Tier 3 path.
 
 Agents may escalate voluntarily and may **never** downgrade the checker's tier. Missing labels, uncertain effects, or checker errors force `full`.
+
+## Shared ticket lifecycle (all reduced tiers)
+
+1. At Phase A start: `gh issue edit <n> --add-label status:in-progress --remove-label status:todo`.
+2. Record `build=<lightweight|hybrid>` and `phase=<A|B|C> done <UTC ISO>` in `.acceptance/<n>/state.md` after each phase so resume works consistently.
+3. Enforce `git show origin/main:scripts/harness_maintenance.py | python3 -I - --provider claude --max-tier <lightweight|hybrid>` before publishing.
+4. Draft PR body must include `Closes #<n>` plus the exact top-level `Harness-Provider:` and `Harness-Delivery:` lines.
+5. After opening the draft PR: `gh issue edit <n> --add-label status:in-review --remove-label status:in-progress` and run `make next-tickets` (list ready, parallel-safe tickets; never start one).
 
 ## Execution by tier
 

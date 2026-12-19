@@ -24,8 +24,6 @@ CODEX_DESIGN_CRITIC = ".codex/agents/design-critic.toml"
         ".agents/skills/apply-ticket/references/area-branches.md",
         ".agents/rules/README.md",
         ".agents/rules/web.md",
-        "docs/COMMANDS.md",
-        "docs/design/README.md",
         "tests/ops/test_agent_harness.py",
     ],
 )
@@ -33,6 +31,20 @@ CODEX_DESIGN_CRITIC = ".codex/agents/design-critic.toml"
 def test_lightweight_shared(provider: str, path: str) -> None:
     tier, _ = classify_path(path, provider=provider)
     assert tier == "lightweight"
+
+
+@pytest.mark.parametrize("doc", ["docs/COMMANDS.md", "docs/design/README.md"])
+@pytest.mark.parametrize("provider", ["codex", "antigravity", "claude"])
+def test_reference_docs_require_pairing(provider: str, doc: str) -> None:
+    # Standalone reference docs escalate to hybrid.
+    tier, _, _ = classify_paths({doc}, provider=provider)
+    assert tier == "hybrid"
+    # Paired with a skill or rule file, they qualify for lightweight.
+    tier, _, _ = classify_paths({doc, AGENT_SKILL}, provider=provider)
+    assert tier == "lightweight"
+    # For Codex, pairing with a .claude/ file does NOT qualify as lightweight.
+    tier, _, _ = classify_paths({doc, CLAUDE_SKILL}, provider=provider)
+    assert tier == ("full" if provider == "codex" else "lightweight")
 
 
 @pytest.mark.parametrize(
@@ -204,6 +216,10 @@ def test_git_scope_and_cli_modes(
     assert "Recommended tier: hybrid" in out
     assert f"lightweight {AGENT_SKILL}" in out
     assert "hybrid AGENTS.md" in out
+
+    # --classify with --max-tier enforces the cap instead of always exiting 0.
+    assert main([*classify_args, "--max-tier", "lightweight"]) == 1
+    assert main([*classify_args, "--max-tier", "hybrid"]) == 0
 
     # Enforcement caps at lightweight by default, or hybrid when requested.
     assert main(["--provider", "antigravity", "--plan", AGENT_SKILL, "AGENTS.md"]) == 1

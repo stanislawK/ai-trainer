@@ -73,16 +73,6 @@ jobs:
             echo "Base revision has no scripts/harness_maintenance.py yet; skipping."
           fi
 
-      # Legacy Codex marker check retained for compatibility with in-flight #781/#782 PRs.
-      - name: Check Codex lightweight scope
-        if: >-
-          github.event_name == 'pull_request' && contains(github.event.pull_request.body, 'Codex delivery: build=lightweight')
-        env:
-          BASE: ${{ github.event.pull_request.base.sha }}
-        shell: bash
-        run: |
-          git show "$BASE:scripts/codex_maintenance.py" | python3 -I - --base "$BASE"
-
       - name: Install uv
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:

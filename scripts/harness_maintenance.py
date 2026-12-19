@@ -5,6 +5,8 @@ Returns `lightweight`, `hybrid`, or `full` — highest applicable tier wins. Unk
 symlinks, executable bits, mode changes, and empty scope always escalate to `full`.
 """
 
+from __future__ import annotations
+
 import argparse
 import os
 import re
@@ -21,8 +23,6 @@ _SHARED_LIGHTWEIGHT = (
     r"(?!apply-ticket/)[a-z0-9-]+/(?:SKILL\.md|references/[a-z0-9_-]+\.md)|"
     r"apply-ticket/references/area-branches\.md)"
     r"|\.agents/rules/(?:README\.md|[a-z0-9_-]+\.md)"
-    r"|docs/COMMANDS\.md"
-    r"|docs/design/README\.md"
     r"|tests/ops/test_agent_harness\.py"
 )
 
@@ -32,6 +32,14 @@ _PAIRED_CLAUDE_LIGHTWEIGHT = (
     r"apply-ticket/references/area-branches\.md)"
     r"|\.claude/rules/(?:README\.md|[a-z0-9_-]+\.md)"
 )
+
+_SKILL_OR_RULE_RE = re.compile(
+    r"(?:\.(?:agents|claude)/skills/(?:README\.md|"
+    r"(?!apply-ticket/)[a-z0-9-]+/(?:SKILL\.md|references/[a-z0-9_-]+\.md))"
+    r"|\.(?:agents|claude)/rules/(?:README\.md|[a-z0-9_-]+\.md))"
+)
+
+_PAIRED_DOCS = frozenset({"docs/COMMANDS.md", "docs/design/README.md"})
 
 _LIGHTWEIGHT: dict[str, re.Pattern[str]] = {
     "codex": re.compile(rf"(?:{_SHARED_LIGHTWEIGHT}|\.codex/agents/design-critic\.toml)"),
@@ -72,12 +80,18 @@ _HEADER_RE = re.compile(r"^(Harness-Provider|Harness-Delivery):\s*(\S+)\s*$")
 _ANY_HEADER_RE = re.compile(r"^(Harness-Provider|Harness-Delivery):")
 
 
-def classify_path(path: str, *, provider: str) -> tuple[str, str]:
+def classify_path(
+    path: str, *, provider: str, paired_with_skill_or_rule: bool = False
+) -> tuple[str, str]:
     """Return (tier, reason) for a single repository-relative path."""
     if provider not in _LIGHTWEIGHT:
         raise ValueError(f"unsupported provider: {provider!r}")
     if _LIGHTWEIGHT[provider].fullmatch(path) is not None:
         return "lightweight", "Low-risk harness skill, rule, lookup doc, or harness test."
+    if path in _PAIRED_DOCS:
+        if paired_with_skill_or_rule:
+            return "lightweight", "Reference doc paired with a skill or rule update."
+        return "hybrid", "Standalone reference doc requires independent review."
     for pattern, reason in _HYBRID_RULES:
         if pattern.fullmatch(path) is not None:
             return "hybrid", reason
@@ -88,11 +102,18 @@ def classify_paths(paths: set[str], *, provider: str) -> tuple[str, list[tuple[s
     """Classify a set of paths and return (highest_tier, [(tier, path), ...], reason)."""
     if not paths:
         raise ValueError("empty scope")
+    has_skill_or_rule = any(
+        _SKILL_OR_RULE_RE.fullmatch(path) is not None
+        and _LIGHTWEIGHT[provider].fullmatch(path) is not None
+        for path in paths
+    )
     entries: list[tuple[str, str]] = []
     highest = "lightweight"
     reason = "All paths qualify for lightweight delivery."
     for path in sorted(paths):
-        tier, path_reason = classify_path(path, provider=provider)
+        tier, path_reason = classify_path(
+            path, provider=provider, paired_with_skill_or_rule=has_skill_or_rule
+        )
         entries.append((tier, path))
         if TIER_RANK[tier] > TIER_RANK[highest]:
             highest = tier
@@ -208,6 +229,9 @@ def main(argv: list[str]) -> int:
     print(f"Reason: {reason}")
 
     if options.classify:
+        if options.max_tier is not None and TIER_RANK[tier] > TIER_RANK[options.max_tier]:
+            print(f"FULL: tier {tier} exceeds allowed {options.max_tier}", file=sys.stderr)
+            return 1
         return 0
     cap = required_max or "lightweight"
     if TIER_RANK[tier] > TIER_RANK[cap]:
