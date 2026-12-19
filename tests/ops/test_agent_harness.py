@@ -1,15 +1,16 @@
 """The agent instructions stay true to the repo and to each other (ADR-0035).
 
-Two harnesses read this repo: Claude Code (`CLAUDE.md`, `.claude/`) and Antigravity (`AGENTS.md`,
-`.agents/`). They are kept in step by hand, so these tests fail when a cited path stops existing,
-when the two copies of a shared rule drift apart, or when an Antigravity file passes the size at
-which Antigravity cuts it off. They check that a path exists, never that the prose around it is
-true.
+Three harnesses read this repo: Claude Code (`CLAUDE.md`, `.claude/`), and Codex and Antigravity
+(`AGENTS.md`, `.agents/`). The checks catch broken references, provider leakage, rule drift and
+Antigravity truncation limits. They validate the shared routing contract and role files.
 """
 
 import difflib
 import re
-from pathlib import Path
+import shutil
+import subprocess
+import tomllib
+from pathlib import Path, PurePosixPath
 
 import pytest
 
@@ -351,3 +352,177 @@ def test_explain_skill_covers_required_edge_cases() -> None:
         )
         assert "gh" in text, f"{path} missing gh mention in unavailable-gh fallback"
         assert "git log" in text, f"{path} missing git log fallback"
+
+
+SKILL_INDEX = AGENTS_SKILLS / "README.md"
+APPLY_TICKET_SKILL = AGENTS_SKILLS / "apply-ticket/SKILL.md"
+PROVIDER_SECTIONS = {"codex": "Codex actions", "antigravity": "Antigravity actions"}
+PROVIDER_MARKERS = {
+    "codex": ("collaboration.spawn_agent", "request_user_input_async", "codex-maintenance.md"),
+    "antigravity": (
+        "invoke_subagent",
+        "ask_question",
+        "update_steps",
+        "update_focus",
+        "write_file",
+        "ArtifactMetadata",
+        "RequestFeedback",
+        "send_message",
+        "swarm",
+        "make antigravity-worktree",
+        "cross-vendor-review.md",
+        "harness-maintenance.md",
+    ),
+}
+
+
+def _scoped_rules(paths: set[str], topics: set[str]) -> set[str]:
+    selected = set(topics)
+    for rule in (AGENTS_DIR / "rules").glob("*.md"):
+        fields = _frontmatter(rule)
+        if fields.get("trigger") != "glob":
+            continue
+        patterns = fields["globs"].strip('"').split(", ")
+        if any(PurePosixPath(path).full_match(pattern) for path in paths for pattern in patterns):
+            selected.add(rule.name)
+    return selected
+
+
+def test_explicit_rule_routing_selects_migration_and_test_rules() -> None:
+    entry = AGENTS_MD.read_text()
+    routing = _section(SKILL_INDEX, "Rule selection")
+    assert "skill index" in entry.lower()
+    for phrase in ("globs", "model_decision", "newly discovered", "before editing"):
+        assert phrase in routing.lower()
+    assert _scoped_rules({"migrations/versions/2026_add_table.py"}, set()) == {"migrations.md"}
+    assert _scoped_rules(
+        {"migrations/versions/2026_add_table.py", "tests/migrations/test_upgrade.py"}, set()
+    ) == {"migrations.md", "tests.md"}
+    assert _scoped_rules({"tests/migrations/test_upgrade.py"}, {"context7.md"}) == {
+        "migrations.md",
+        "tests.md",
+        "context7.md",
+    }
+
+
+def _provider_route_errors(provider: str, section: str) -> list[str]:
+    other = "antigravity" if provider == "codex" else "codex"
+    errors = [link for link in _relative_links(section) if not (SKILL_INDEX.parent / link).exists()]
+    errors += [marker for marker in PROVIDER_MARKERS[other] if marker in section]
+    errors += [marker for marker in PROVIDER_MARKERS[provider] if marker not in section]
+    return errors
+
+
+def _provider_leaks(text: str) -> list[str]:
+    return [marker for markers in PROVIDER_MARKERS.values() for marker in markers if marker in text]
+
+
+def test_provider_routes_reject_missing_references_and_leaks() -> None:
+    for provider, heading in PROVIDER_SECTIONS.items():
+        section = _section(SKILL_INDEX, heading)
+        assert _provider_route_errors(provider, section) == []
+        assert "missing.md" in _provider_route_errors(provider, section + " [missing](missing.md)")
+        other = "antigravity" if provider == "codex" else "codex"
+        for marker in PROVIDER_MARKERS[other]:
+            assert marker in _provider_route_errors(provider, section + " " + marker)
+            assert marker in _provider_leaks("shared instructions " + marker)
+
+
+@pytest.mark.parametrize("provider", PROVIDER_SECTIONS)
+def test_provider_routing_smoke(provider: str) -> None:
+    index = SKILL_INDEX.read_text()
+    apply_ticket = APPLY_TICKET_SKILL.read_text()
+    assert "Load only the matching provider section" in index
+    assert "read only the matching provider section" in apply_ticket
+    section = _section(SKILL_INDEX, PROVIDER_SECTIONS[provider])
+    assert _provider_route_errors(provider, section) == []
+    common = index
+    for heading in PROVIDER_SECTIONS.values():
+        common = common.replace(_section(SKILL_INDEX, heading), "")
+    assert _provider_leaks(common + AGENTS_MD.read_text() + apply_ticket) == []
+    assert "human" in common.lower()
+    assert "draft" in common
+    # Follow the provider's conditional action references, rather than the other provider's routes.
+    references = {
+        Path(link).name: SKILL_INDEX.parent / link
+        for link in _relative_links(section)
+        if "apply-ticket/references/" in link
+    }
+    expected = {"worktree-setup.md"}
+    if provider == "codex":
+        expected.add("codex-maintenance.md")
+        maintenance = references["codex-maintenance.md"].read_text()
+        assert "--provider codex" in maintenance
+        assert _provider_leaks(maintenance) == []
+    else:
+        expected.update({"harness-maintenance.md", "cross-vendor-review.md"})
+        maintenance = references["harness-maintenance.md"].read_text()
+        assert "--provider antigravity" in maintenance
+        review = references["cross-vendor-review.md"].read_text()
+        assert 'swarm(action="models")' in review
+    assert references.keys() == expected
+
+
+def test_antigravity_triggers_and_registrations() -> None:
+    for rule in (AGENTS_DIR / "rules").glob("*.md"):
+        fields = _frontmatter(rule)
+        if rule.name == "README.md":
+            assert fields["trigger"] == "manual"
+        elif rule.name in CLAUDE_ALWAYS_ON_RULES:
+            assert fields["trigger"] == "model_decision"
+            assert fields["description"]
+        else:
+            assert fields["trigger"] == "glob"
+            assert all(
+                pattern.startswith("**/") for pattern in fields["globs"].strip('"').split(", ")
+            )
+    assert {path.stem for path in AGENTS_AGENTS.glob("*.md")} == {
+        "plan-critic",
+        "ac-skeptic",
+        "design-critic",
+        "code-reviewer",
+    }
+    for agent in AGENTS_AGENTS.glob("*.md"):
+        fields = _frontmatter(agent)
+        assert fields["name"] == agent.stem
+        assert fields["subagent"] == "true"
+        assert fields["mainAgent"] == "false"
+        assert fields["tools"]
+
+
+def test_codex_roles_resolve_in_checkout_layouts(tmp_path: Path) -> None:
+    clean = tmp_path / "clean"
+    clean.mkdir()
+    subprocess.run(["git", "init", "-q", str(clean)], check=True)
+    roles = clean / ".codex/agents"
+    shutil.copytree(ROOT / ".codex/agents", roles)
+    subprocess.run(["git", "-C", str(clean), "add", "--force", ".codex/agents"], check=True)
+    subprocess.run(
+        [
+            "git",
+            "-C",
+            str(clean),
+            "-c",
+            "user.name=Harness",
+            "-c",
+            "user.email=harness@example.test",
+            "-c",
+            "commit.gpgsign=false",
+            "commit",
+            "-qm",
+            "fixture",
+        ],
+        check=True,
+    )
+    linked = tmp_path / "linked"
+    subprocess.run(
+        ["git", "-C", str(clean), "worktree", "add", "--detach", "-q", str(linked)], check=True
+    )
+    assert (clean / ".git").is_dir()
+    assert (linked / ".git").is_file()
+    for checkout in (clean, linked):
+        for role in ("plan-critic", "ac-skeptic"):
+            definition = tomllib.loads((checkout / ".codex/agents" / f"{role}.toml").read_text())
+            assert definition["name"] == role
+            assert definition["description"]
+            assert definition["developer_instructions"]

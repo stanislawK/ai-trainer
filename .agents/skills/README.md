@@ -20,29 +20,48 @@ Skills are step-by-step checklists for complex, recurring tasks. Invoke with `/s
 | [run-tdd](run-tdd/SKILL.md) | Test-first development loop | When coding features with TDD (red → green → refactor) | `/run-tdd` |
 | [explain](explain/SKILL.md) | Plain-language explanation of a ticket, PR, commit, branch, or code area | Onboarding to a change or area with a worked ai-trainer example and doc citations; read-only | `/explain [#<n> \| <commit> \| <branch> \| <path-or-topic>]` |
 
-## Non-invokable references
+## Rule selection
 
-**OpenRouter facts:** There is no skill for this. For model, upstream, price, benchmark or live-latency questions, the [openrouter-mcp rule](../rules/openrouter-mcp.md) applies: read-only OpenRouter MCP tools, cited with the date.
+Before editing, list the known paths and topics from the request and proposed touches. Consult the [rule index](../rules/README.md) and each rule's frontmatter. For `trigger: glob`, match the workspace-relative paths against the comma-separated `globs` (including root-level matches for `**/`). For `trigger: model_decision`, select by the described task topic even when no path matches. Read all matching rules and the relevant PRD/ADR sections. Repeat this selection for newly discovered paths and topics before working on them. Antigravity's automatic triggers still apply. Codex performs this selection explicitly.
 
-**Library lookups:** There is no skill for this. When you need to look up a library, framework, or SDK API, the [context7 rule](../rules/context7.md) applies automatically — it tells you to use Context7 MCP instead of training data. See the rule for the workflow.
+For example, `migrations/versions/<revision>.py` selects [migrations.md](../rules/migrations.md). Adding `tests/migrations/<test>.py` also selects [tests.md](../rules/tests.md). Neither path selects [web.md](../rules/web.md). A library API question additionally selects [context7.md](../rules/context7.md); OpenRouter facts select [openrouter-mcp.md](../rules/openrouter-mcp.md).
 
 ## Execution gates
 
-How `/apply-ticket` gates a ticket (ADR-0001 as amended by ADR-0035):
+Use one shared workflow per skill. Determine the provider from the running session, not the presence of configuration files. Load only the matching provider section below and its applicable references. Where a shared skill describes native provider actions, apply the current provider's action mapping to its common workflow. Claude Code uses its existing separate entry point and configuration.
 
-- **Plan.** The `plan-critic` checks the plan against a closed checklist (same-vendor subagent for `risk:low`, cross-vendor `swarm` worker on the opposite vendor's top tier for `risk:high`, with subagent fallback). A human plan gate (`ask_question`) is added for `risk:high`, a second failed check, a doc conflict, a migration contract step or an L size. The plan is always posted on the issue. No product code before it passes.
-- **Acceptance.** For UI tickets only: a human tries the change on `make start`, served from the ticket's worktree, following the agent's step-by-step script. They also approve any screenshots under `.acceptance/<issue#>/`. The answer is Pass / Fail / Blocked; the agent never self-certifies (ADR-0001). Other tickets put their commands and output in the PR's Acceptance section.
-- **Review.** On `risk:low`, one combined two-pass cross-vendor `swarm` worker runs both AC skepticism (`acs.md`) and `code-reviewer` (`diff.patch`) in one pass (with `"flash"` subagent fallback). On `risk:high`, `ac-skeptic` (same-vendor `"pro"` subagent) and cross-vendor `code-reviewer` (opposite vendor top tier, with `"pro"` subagent fallback) run separately in parallel. Then the agent opens a **draft** PR. The owner reviews it on GitHub, marks it ready and merges it. `/apply-ticket <n> --review` answers the review comments.
+- **Plan.** For full delivery, post the plan on the issue and pass the read-only plan critic. Human approval is required for high risk, a second failed check, a doc conflict, migration contract or L size. No product code before approval. Eligible maintenance uses the base checker and the conditional procedure below before standard planning or resume (ADR-0035).
+- **Build.** Use a single builder or sequential milestones; the tiny low-risk fast-track and maintenance tiers have their documented exceptions. Record phase markers and decisions in `.acceptance/<n>/state.md`.
+- **Acceptance.** UI tickets require human click-through on `make start` in the ticket worktree and screenshot approval for designed screens. Pass / Fail / Blocked; the agent never self-certifies. Non-UI tickets capture commands and output in the PR.
+- **Review.** Review every full delivery against its ACs and diff; low risk combines the two passes, high risk keeps acceptance and code review independent. Hybrid maintenance has one bounded independent review, lightweight maintenance uses local checks. Open a **draft** PR for the owner to review and merge. `/apply-ticket <n> --review` handles comments. After opening the PR run `make next-tickets` and report ready parallel-safe tickets.
+
+## Codex actions
+
+- Use the [Codex delivery amendment](../../docs/adr/0035-parallel-agent-delivery.md#amendment-for-codex-delivery-2026-12-19) for phase, model and independent-review routing. Select the [Codex maintenance procedure](apply-ticket/references/codex-maintenance.md) first for eligible tickets. Use `make worktree issue=<n>` from the main checkout and operate in the resulting sibling worktree as described in the [worktree reference](apply-ticket/references/worktree-setup.md).
+- For plan and review, follow the approved model tiers and independent-review rules in the Codex delivery amendment. For Phase B, use one isolated builder (or sequential milestones), and use the tiny fast-track only under its existing limits. Use native Codex tools for progress, file operations and human gates (`request_user_input_async` when available). For delegated work use `collaboration.spawn_agent` with the approved role and model tier. Resolve [plan-critic](../../.codex/agents/plan-critic.toml) and [ac-skeptic](../../.codex/agents/ac-skeptic.toml) from the current checkout. Use a fresh read-only reviewer for the combined or separate code review per ADR-0035. Record the actual models and reasoning effort; obtain an explicit exception if a required tier cannot be selected.
+- For a design workflow use the [Codex design amendment](../../docs/adr/0019-visual-design-system.md#amendment-for-codex-design-review-2026-12-19) and native review and browser evidence tools while retaining the human gates. Check the required MCP availability below first.
+
+### MCP availability
+
+For Codex, check the live tool inventory in the current worktree before using a required MCP server. The prompt `Check Codex MCP availability without paid calls` runs the following discovery for all three servers. Repeat it in a fresh Codex session in each checkout being verified, including a sibling ticket worktree.
+
+- Report Context7, Playwright and OpenRouter individually as available or unavailable, based on the live tool catalog in that session. Configuration in `.codex/config.toml` alone cannot establish availability. Use read-only tool discovery, without invoking paid tools or passing athlete data.
+- If a required server is absent or its discovery fails, block only the dependent operation and continue unrelated work. For Context7, restore the Context7 integration and restart Codex before library/API work. For Playwright, restore the Playwright MCP registration and runtime in Codex before browser or parity work. For OpenRouter, restore the project MCP registration if missing, have the owner authorize the registered server in Codex if needed (`codex mcp login openrouter`), and restart the session before retrying required model or provider lookups. Follow the existing topic rules for documented fallbacks.
+- Report only the server name, availability and applicable recovery steps. Never include raw connection errors, credentials, private configuration, environment variables or athlete data in the report. Do not sign in or change global configuration as part of the check.
+
+## Antigravity actions
+
+- Read the [Antigravity rule](../rules/antigravity.md) for scoped triggers, file limits, native tool contracts, workspace subagents and design/browser artifacts. Use the [Antigravity maintenance procedure](apply-ticket/references/harness-maintenance.md) for eligible tickets. Use `make antigravity-worktree issue=<n>` for a fresh Antigravity worktree as described in the [worktree reference](apply-ticket/references/worktree-setup.md).
+- Use `update_steps` and `update_focus` for progress, `ask_question` for the human gates, and `write_file` with `ArtifactMetadata` and `RequestFeedback: true` for plan/design artifacts. Use `invoke_subagent` with the following routing for full delivery (ADR-0035):
+  - Plan critic: low risk uses `TypeName: "plan-critic", Model: "flash"`; high risk uses a cross-vendor top-tier reviewer with `plan-critic` roster and `"pro"` fallback. For review gates, `risk:high` or `model:opus` selects `"pro"` and `risk:low` selects `"flash"` where the gate uses a same-vendor reviewer.
+  - Builder: `TypeName: "self", Role: "Phase B Builder"`, model `"inherit"` by default, `"flash"` for routine CRUD, UI templates or test-only work, `"pro"` only for `builder:pro`. Use `send_message` to resume the same builder after resolving a blocker.
+  - Review: low risk uses one combined AC-skeptic and code-reviewer on the opposite vendor's standard tier, with two parallel `"flash"` reviewers as fallback. High risk uses `ac-skeptic` on `"pro"` in parallel with a cross-vendor top-tier code reviewer, falling back to `code-reviewer` on `"pro"`.
+  - Load the [cross-vendor reference](apply-ticket/references/cross-vendor-review.md) only for high-risk plan criticism and Phase C reviews. `swarm` (`models`, `add`, `kill`) is authorized for those read-only gates; kill immediately after the verdict and never use it for Phase B. Re-review under `code-reviewer-r2` after acceptance fixes.
+- Use the [workspace subagent definitions](../plugins/ai-trainer-agents/agents/) for `plan-critic`, `design-critic`, `ac-skeptic` and `code-reviewer`. Use the native `browser` subagent for ad-hoc checks and Playwright MCP for design parity.
 
 ## Subagents
 
-`.agents/plugins/ai-trainer-agents/agents/` holds the read-only subagent definitions (and canonical rubrics for cross-vendor `swarm` review workers) the delivery loop spawns:
-- `plan-critic`: a closed-checklist gate on the plan (subagent on `risk:low`; cross-vendor `swarm` worker on `risk:high` with subagent fallback);
-- `design-critic`: a closed-checklist Liquid Glass v4 & ADR-0019 gate on Design Studio mocks before human review (`/design-screen`);
-- `ac-skeptic`: tries to disprove each AC from the diff alone (separate parallel subagent on `risk:high`; folded into Pass 1 of the combined cross-vendor reviewer on `risk:low`);
-- `code-reviewer`: structured local diff reviewer for bugs, security, tenancy, typing, and ADR compliance (cross-vendor `swarm` worker with subagent fallback; combined two-pass with AC skepticism on `risk:low`, separate parallel pass on `risk:high`).
-
-Two orchestration shapes recur in the skills: Fan Out & Synthesize (`add-sport`) and Adversarial Verification (`apply-ticket`'s skeptic). Reuse those terms rather than inventing a new shape when editing a skill.
+The plan critic runs a closed checklist, the design critic audits mocks, the acceptance skeptic challenges ACs against the diff, and the code reviewer checks correctness, security, tenancy, typing and ADR compliance. Two orchestration shapes recur in the skills: Fan Out & Synthesize (`add-sport`) and Adversarial Verification (`apply-ticket`'s skeptic).
 
 ## Related
 
