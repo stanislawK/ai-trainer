@@ -180,8 +180,8 @@ def main() -> None:
     args = parser.parse_args()
     try:
         evidence = json.loads(args.evidence.read_text())
-    except (OSError, ValueError) as error:
-        raise SystemExit(RECOVERY) from error
+    except (OSError, ValueError) as read_error:
+        raise SystemExit(RECOVERY) from read_error
     if not isinstance(evidence, dict):
         raise SystemExit(RECOVERY)
     error = verification_error(evidence, args.source, args.checkout, args.revision, args.sentinel)
