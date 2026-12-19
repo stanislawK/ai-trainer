@@ -1210,7 +1210,7 @@ def test_review_queue_cli(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> No
         return str(tmp_path / ".git")
 
     monkeypatch.setattr(wt, "subprocess_run", run)
-    monkeypatch.setattr(wt, "review_resources_free", lambda request, run: True)
+    monkeypatch.setattr(wt, "review_resources_free", lambda request, run, probe_checkout: True)
     args = ["review-queue"]
     assert wt.main([*args, "acquire", "session", "--studio-port", "8010"]) == 0
     assert wt.main([*args, "check", "session", "--studio-port", "8010"]) == 0
@@ -1360,7 +1360,7 @@ def test_review_queue_sigterm_after_grant_preserves_owner(
         assert args == ("review queue acquired",)
         signal.raise_signal(signal.SIGTERM)
 
-    monkeypatch.setattr(wt, "review_resources_free", lambda request, run: True)
+    monkeypatch.setattr(wt, "review_resources_free", lambda request, run, probe_checkout: True)
     previous = signal.getsignal(signal.SIGTERM)
     with monkeypatch.context() as patch:
         patch.setattr(builtins, "print", interrupted)
@@ -1678,3 +1678,58 @@ def test_review_recovery_interrupted_metadata_commit(
     state = queue.read(tmp_path / "queue.json")
     assert state.owner is not None
     assert state.owner.owner_pid == 23456
+
+
+@pytest.mark.parametrize("foreign_stack", [False, True])
+def test_review_recovery_pruned_checkout(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    foreign_stack: bool,
+) -> None:
+    old = wt.ReviewRequest(str(tmp_path / "pruned"), "old", 8010, owner_pid=12345)
+    current = tmp_path / "current"
+    current.mkdir()
+    directory = tmp_path / "common" / "review-queue"
+    queue = wt.ReviewQueue(directory, lambda _: True)
+    assert queue.request(old) == 0
+    assert not Path(old.checkout).exists()
+    ports: list[int] = []
+    was_foreign = foreign_stack
+
+    def dead(pid: int, signal: int) -> None:
+        assert (pid, signal) == (12345, 0)
+        raise ProcessLookupError
+
+    def run(args: Sequence[str], **kwargs: Any) -> str:
+        if "--show-toplevel" in args:
+            return str(current)
+        if "--git-common-dir" in args:
+            return str(directory.parent)
+        if args[0] == "docker":
+            return "false"
+        assert args == ["make", "-s", "stack-owner"]
+        assert kwargs["cwd"] == current
+        if foreign_stack:
+            raise wt.CommandError(args, "foreign stack", stdout="other /foreign")
+        return "none"
+
+    def port_free(port: int) -> bool:
+        ports.append(port)
+        return True
+
+    def sleep(seconds: float) -> None:
+        nonlocal foreign_stack
+        assert foreign_stack
+        state = queue.read(directory / "queue.json")
+        assert state.owner == old
+        assert state.waiters == [wt.ReviewRequest(str(current), "new", 8011)]
+        foreign_stack = False
+
+    monkeypatch.setattr(os, "kill", dead)
+    monkeypatch.setattr(wt, "review_port_free", port_free)
+    monkeypatch.setattr(time, "sleep", sleep)
+    assert wt.review_queue_main(["acquire", "new", "--studio-port", "8011"], run=run) == 0
+    assert queue.read(directory / "queue.json").owner == wt.ReviewRequest(str(current), "new", 8011)
+    assert ports == [8000, 8010, 8000, 8011]
+    assert ("cannot recover" in capsys.readouterr().out) == was_foreign

@@ -708,7 +708,9 @@ def review_port_free(port: int) -> bool:
     )
 
 
-def review_resources_free(request: ReviewRequest, *, run: Run) -> bool:
+def review_resources_free(
+    request: ReviewRequest, *, run: Run, probe_checkout: Path | None = None
+) -> bool:
     try:
         # Docker failures are ambiguous unless inspect explicitly declares the app absent.
         running = run(["docker", "inspect", "ai-trainer-app-1", "--format", "{{.State.Running}}"])
@@ -719,7 +721,9 @@ def review_resources_free(request: ReviewRequest, *, run: Run) -> bool:
     if running.strip() != "false":
         return False
     try:
-        stack = run(["make", "-s", "stack-owner"], cwd=Path(request.checkout))
+        # The shared stack can be inspected from the requesting checkout even
+        # when the reserved owner's checkout was pruned after a crash.
+        stack = run(["make", "-s", "stack-owner"], cwd=probe_checkout or Path(request.checkout))
     except CommandError as error:
         # The external app can start after inspect. Preserve the FIFO position when
         # stack-owner explicitly reports the other checkout despite make's nonzero exit.
@@ -771,7 +775,8 @@ def review_queue_main(argv: Sequence[str], *, run: Run) -> int:
         )
         request = ReviewRequest(str(checkout), args.session, args.studio_port, args.owner_pid)
         queue = ReviewQueue(
-            directory / "review-queue", lambda item: review_resources_free(item, run=run)
+            directory / "review-queue",
+            lambda item: review_resources_free(item, run=run, probe_checkout=checkout),
         )
         if args.action == "acquire":
             _acquire_review(queue, request)
