@@ -4,18 +4,26 @@ Use this reference after shared fetch, worktree setup and maintenance classifica
 
 ## Gate contract and local dry run
 
-Every comma-separated item in a row is required. Evaluate a row using current evidence; missing, stale, failed or unknown items block that action. Approval means an explicit owner answer when the shared gate requires one; otherwise record the reason it is inapplicable. For a dry run, populate the evidence set with fixture values rather than invoking GitHub, then remove each required item in turn and check that the corresponding action is blocked. Run the harness tests for these cases; no remote writes in the dry run.
+Evaluate each action in order. Every comma-separated prerequisite must have a current PASS; missing, stale, failed or unknown evidence blocks the action. Record the outcome only after the actual operation succeeds. Approval means an explicit owner answer when the shared gate requires one; otherwise record the reason it is inapplicable. For the documented human resolution after the second failed critic, record the owner decision explicitly as the plan gate resolution. In a local dry run, use fixture values and simulate observable outcomes rather than invoke GitHub. For the invalidation rows compare saved and current input values, including missing values, and invalidate the named outcomes whenever any value differs. No remote writes in the dry run.
 
-| Action | Required evidence |
-| --- | --- |
-| plan | current plan PASS, required owner approval |
-| build | approved plan, cited requirements, state, worktree, manifest, red/green, coverage |
-| fast-track | low risk, non-UI, at most 3 ACs, at most 2 modules, fast model or tiny edits |
-| resume plan | plan digest, requirements digest, labels, model tier, approval |
-| resume review | revision, diff digest, AC digest, model tier, approval |
-| publish non-UI | current checks PASS, current review PASS, both provider smokes PASS, rollout safeguards PASS, draft only, non-UI |
-| publish UI | current checks PASS, current review PASS, both provider smokes PASS, rollout safeguards PASS, draft only, human acceptance, UI pilot complete |
-| review mode | merge only, current checks PASS, current review PASS, applicable acceptance, draft preserved, next-ticket report |
+| Action | Required evidence or compared inputs | Outcome |
+| --- | --- | --- |
+| plan | current plan PASS, required owner approval | plan approved |
+| start issue | plan approved | status:in-progress |
+| start isolated | plan approved, cited requirements, state, worktree, manifest | builder started |
+| start fast-track | plan approved, cited requirements, state, worktree, manifest, low risk, non-UI, at most 3 ACs, at most 2 modules, fast model or tiny edits | builder started |
+| finish build | builder started, every named AC red and green, coverage, builder provenance | build complete |
+| invalidate plan | plan digest, requirements digest, labels, model tier, approval, manifest | plan and downstream |
+| invalidate review | plan digest, requirements digest, labels, model tier, approval, manifest, revision, diff digest, AC digest, review routing | review checks acceptance |
+| push non-UI | status:in-progress, plan approved, build complete, current checks PASS, current review PASS, both provider smokes PASS, rollout safeguards PASS, draft only, non-UI | pushed |
+| push UI | status:in-progress, plan approved, build complete, current checks PASS, current review PASS, both provider smokes PASS, rollout safeguards PASS, draft only, human acceptance, UI pilot complete | pushed |
+| create draft | pushed, draft only | draft created |
+| review issue | draft created | status:in-review |
+| report next | status:in-review | next-ticket report |
+| review non-UI | merge only, current checks PASS, current review PASS, both provider smokes PASS, rollout safeguards PASS, applicable acceptance, draft preserved, non-UI | review pushed |
+| review UI | merge only, current checks PASS, current review PASS, both provider smokes PASS, rollout safeguards PASS, applicable acceptance, draft preserved, human acceptance, UI pilot complete | review pushed |
+| review summary | review pushed | summary posted |
+| report review next | summary posted | next-ticket report |
 
 ## Evidence and resume
 
@@ -37,10 +45,10 @@ Use shared steps 8–9 and the model routing in the skill index. Fast-track only
 
 Follow shared steps 10–13 and [review routing](codex-review.md), including the independent review gates, fix and re-review of affected inputs. Recheck evidence after syncing with main. Before first push rebase only as shared steps specify; after first push merge only. Record the first push revision in state and reconcile remote branch existence on resume if interrupted. No push with missing or failed applicable checks or review.
 
-Before enabling delivery, verify clean and sibling worktree rollout safeguards from ADR-0001: scoped rules, role discovery, required MCP availability, actual hook allow/deny/failure behavior, model selection and local stack handoff. Run the existing harness suite and smoke both Codex and Antigravity, recording outcomes. Missing required safeguards block the affected action. UI ticket delivery stays disabled pending a successful two-worktree UI pilot with isolated ports, correct worktree and DB, screenshot parity evidence and human acceptance for each. Even after pilot completion, every UI ticket requires the existing human acceptance gate. Never self-certify it. Non-UI delivery captures local test/verification commands and output in the draft PR Acceptance section.
+Before enabling delivery, verify clean and sibling worktree rollout safeguards from ADR-0001: scoped rules, role discovery, required MCP availability, actual hook allow/deny/failure behavior, model selection and local stack handoff. Run the existing harness suite and smoke both Codex and Antigravity, recording outcomes. Missing required safeguards block the affected action. UI ticket delivery stays disabled pending the ADR-0035 two-worktree UI pilot: verify isolated ports, correct worktree and DB, automatic handoff without session or data leakage, cancellation, crash recovery, populated History from a fresh worktree, expired-session recovery and a change request. Demonstrate screenshot parity where applicable and immediate owner interaction without terminal commands, signing in, finding files or creating records. Even after pilot completion, every UI ticket requires the existing human acceptance gate. Never self-certify it. Non-UI delivery captures local test/verification commands and output in the draft PR Acceptance section.
 
 Only open a draft PR after all applicable gates pass. Transition issue to `status:in-review` after draft creation, report next parallel-safe tickets, append phase C done and stop. No deployment, release, merge to main or automatic next ticket.
 
 ## Review mode
 
-Follow [review-mode](review-mode.md). Read owner comments, record planned actions and rerun affected TDD, coverage, review/check and applicable human acceptance gates. Merge origin/main, never rebase after first push. Keep the existing PR draft, verify logs and review inputs before pushing and post one summary after the push. Run `make next-tickets` and report ready parallel-safe tickets. Preserve the review state and record the updated revision.
+Follow [review-mode](review-mode.md). Read owner comments, record planned actions and rerun affected TDD, coverage, review/check and applicable human acceptance gates. Merge origin/main, never rebase after first push. Keep the existing PR draft. Before every review-mode push, enforce the current Phase C rollout safeguards, both provider smokes, checks, review and applicable acceptance gates; UI review mode remains blocked until the same pilot and human acceptance requirements pass. Verify the logs and review inputs before pushing and post one summary after the push. Run `make next-tickets` and report ready parallel-safe tickets. Preserve the review state and record the updated revision.

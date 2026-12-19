@@ -638,82 +638,173 @@ def test_codex_review_provider_isolation() -> None:
     assert 'fork_turns="none"' in text
 
 
-def _lifecycle_gate(name: str, evidence: set[str]) -> bool:
+def _lifecycle_rows() -> dict[str, tuple[set[str], str]]:
     path = AGENTS_SKILLS / "apply-ticket/references/codex-lifecycle.md"
-    assert path.is_file(), "Missing Codex lifecycle reference"
-    rows = [line.split("|")[1:-1] for line in path.read_text().splitlines() if line.startswith("|")]
-    required = next(set(parts[1].strip().split(", ")) for parts in rows if parts[0].strip() == name)
-    return required <= evidence
+    rows = (line.split("|")[1:-1] for line in path.read_text().splitlines() if line.startswith("|"))
+    return {
+        action.strip(): (set(required.strip().split(", ")), outcome.strip())
+        for action, required, outcome in rows
+        if action.strip() not in {"Action", "---"}
+    }
+
+
+def _run_lifecycle(actions: list[str], evidence: dict[str, str]) -> list[str]:
+    rows = _lifecycle_rows()
+    observed = []
+    for action in actions:
+        requirements, outcome = rows[action]
+        if any(evidence.get(item) != "PASS" for item in requirements):
+            break
+        evidence[outcome] = "PASS"
+        observed.append(outcome)
+    return observed
+
+
+def _resume_lifecycle(saved: dict[str, str], current: dict[str, str]) -> set[str]:
+    return {
+        outcome
+        for action, (inputs, outcome) in _lifecycle_rows().items()
+        if action.startswith("invalidate ")
+        and any(key not in saved or saved.get(key) != current.get(key) for key in inputs)
+    }
 
 
 def test_codex_lifecycle_plan_gate() -> None:
-    complete = {"current plan PASS", "required owner approval"}
-    assert _lifecycle_gate("plan", complete)
-    for item in complete:
-        assert not _lifecycle_gate("plan", complete - {item})
+    evidence = {"current plan PASS": "PASS", "required owner approval": "PASS"}
+    assert _run_lifecycle(["plan"], evidence.copy()) == ["plan approved"]
+    for approval in ("FAIL", "STALE", "UNKNOWN"):
+        changed = evidence | {"required owner approval": approval}
+        assert _run_lifecycle(["plan", "start isolated"], changed) == []
+        assert _run_lifecycle(["plan", "start fast-track"], changed) == []
+    assert _run_lifecycle(["plan"], {"required owner approval": "PASS"}) == []
 
 
 def test_codex_lifecycle_builder_gate() -> None:
-    complete = {
-        "approved plan",
-        "cited requirements",
-        "state",
-        "worktree",
-        "manifest",
-        "red/green",
-        "coverage",
+    evidence = dict.fromkeys(
+        ("plan approved", "cited requirements", "state", "worktree", "manifest"), "PASS"
+    )
+    tiny = dict.fromkeys(
+        ("low risk", "non-UI", "at most 3 ACs", "at most 2 modules", "fast model or tiny edits"),
+        "PASS",
+    )
+    assert _run_lifecycle(["start isolated"], evidence.copy()) == ["builder started"]
+    assert _run_lifecycle(["start fast-track"], evidence.copy()) == []
+    assert _run_lifecycle(["start fast-track"], evidence | tiny) == ["builder started"]
+    for key in tiny:
+        assert _run_lifecycle(["start fast-track"], evidence | tiny | {key: "FAIL"}) == []
+    assert _run_lifecycle(["start isolated", "finish build"], evidence.copy()) == [
+        "builder started"
+    ]
+    completed = {
+        "every named AC red and green": "PASS",
+        "coverage": "PASS",
+        "builder provenance": "PASS",
     }
-    assert _lifecycle_gate("build", complete)
-    for item in complete:
-        assert not _lifecycle_gate("build", complete - {item})
-    tiny = {"low risk", "non-UI", "at most 3 ACs", "at most 2 modules", "fast model or tiny edits"}
-    assert _lifecycle_gate("fast-track", tiny)
-    for item in tiny:
-        assert not _lifecycle_gate("fast-track", tiny - {item})
+    assert _run_lifecycle(["start isolated", "finish build"], evidence | completed) == [
+        "builder started",
+        "build complete",
+    ]
+    for key in completed:
+        assert _run_lifecycle(
+            ["start isolated", "finish build"], evidence | completed | {key: "FAIL"}
+        ) == ["builder started"]
 
 
 def test_codex_lifecycle_resume_invalidation() -> None:
-    plan = {"plan digest", "requirements digest", "labels", "model tier", "approval"}
-    review = {"revision", "diff digest", "AC digest", "model tier", "approval"}
-    assert _lifecycle_gate("resume plan", plan)
-    assert _lifecycle_gate("resume review", review)
-    for item in plan:
-        assert not _lifecycle_gate("resume plan", plan - {item})
-    for item in review:
-        assert not _lifecycle_gate("resume review", review - {item})
-    assert _lifecycle_gate("resume plan", plan | (review - {"revision"}))
+    saved = dict.fromkeys(
+        (
+            "plan digest",
+            "requirements digest",
+            "labels",
+            "model tier",
+            "approval",
+            "manifest",
+            "revision",
+            "diff digest",
+            "AC digest",
+            "review routing",
+        ),
+        "old",
+    )
+    assert _resume_lifecycle(saved, saved.copy()) == set()
+    for key in (
+        "plan digest",
+        "requirements digest",
+        "labels",
+        "model tier",
+        "approval",
+        "manifest",
+    ):
+        assert _resume_lifecycle(saved, saved | {key: "new"}) == {
+            "plan and downstream",
+            "review checks acceptance",
+        }
+    for key in ("revision", "diff digest", "AC digest", "review routing"):
+        assert _resume_lifecycle(saved, saved | {key: "new"}) == {"review checks acceptance"}
+    assert _resume_lifecycle(saved, {}) == {"plan and downstream", "review checks acceptance"}
 
 
 def test_codex_lifecycle_publication_gate() -> None:
-    complete = {
+    complete = dict.fromkeys(
+        (
+            "plan approved",
+            "build complete",
+            "current checks PASS",
+            "current review PASS",
+            "both provider smokes PASS",
+            "rollout safeguards PASS",
+            "draft only",
+            "non-UI",
+        ),
+        "PASS",
+    )
+    actions = ["start issue", "push non-UI", "create draft", "review issue", "report next"]
+    assert _run_lifecycle(actions, complete.copy()) == [
+        "status:in-progress",
+        "pushed",
+        "draft created",
+        "status:in-review",
+        "next-ticket report",
+    ]
+    for key in (
         "current checks PASS",
         "current review PASS",
         "both provider smokes PASS",
         "rollout safeguards PASS",
         "draft only",
-        "non-UI",
-    }
-    assert _lifecycle_gate("publish non-UI", complete)
-    for item in complete:
-        assert not _lifecycle_gate("publish non-UI", complete - {item})
-    ui = (complete - {"non-UI"}) | {"human acceptance", "UI pilot complete"}
-    assert _lifecycle_gate("publish UI", ui)
-    assert not _lifecycle_gate("publish UI", ui - {"UI pilot complete"})
-    assert not _lifecycle_gate("publish UI", ui - {"human acceptance"})
+    ):
+        assert _run_lifecycle(actions, complete | {key: "FAIL"}) == ["status:in-progress"]
+    ui = complete | {"non-UI": "FAIL", "human acceptance": "PASS", "UI pilot complete": "PASS"}
+    assert _run_lifecycle(["start issue", "push UI"], ui.copy()) == ["status:in-progress", "pushed"]
+    for key in ("human acceptance", "UI pilot complete"):
+        assert _run_lifecycle(["start issue", "push UI"], ui | {key: "STALE"}) == [
+            "status:in-progress"
+        ]
+    assert _run_lifecycle(["review issue"], complete.copy()) == []
 
 
 def test_codex_lifecycle_review_mode() -> None:
-    complete = {
-        "merge only",
-        "current checks PASS",
-        "current review PASS",
-        "applicable acceptance",
-        "draft preserved",
-        "next-ticket report",
-    }
-    assert _lifecycle_gate("review mode", complete)
-    for item in complete:
-        assert not _lifecycle_gate("review mode", complete - {item})
+    complete = dict.fromkeys(
+        (
+            "merge only",
+            "current checks PASS",
+            "current review PASS",
+            "both provider smokes PASS",
+            "rollout safeguards PASS",
+            "applicable acceptance",
+            "draft preserved",
+            "non-UI",
+        ),
+        "PASS",
+    )
+    assert _run_lifecycle(
+        ["review non-UI", "review summary", "report review next"], complete.copy()
+    ) == ["review pushed", "summary posted", "next-ticket report"]
+    for key in complete:
+        assert _run_lifecycle(["review non-UI"], complete | {key: "UNKNOWN"}) == []
+    ui = complete | {"non-UI": "FAIL", "UI pilot complete": "PASS", "human acceptance": "PASS"}
+    assert _run_lifecycle(["review UI"], ui.copy()) == ["review pushed"]
+    assert _run_lifecycle(["review UI"], ui | {"UI pilot complete": "FAIL"}) == []
     assert (
         "codex-lifecycle.md"
         in (AGENTS_SKILLS / "apply-ticket/references/review-mode.md").read_text()
