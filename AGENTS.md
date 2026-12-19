@@ -25,7 +25,7 @@ For Codex, check the live tool inventory in the current worktree before using a 
 ## How work happens
 
 - Tickets are GitHub Issues in `stanislawK/ai-trainer`. Create with `/create-tickets <scope>`; implement with `/apply-ticket <issue#>`.
-- **Codex only:** Before standard planning or resume, automatically select the [lightweight harness workflow](.agents/skills/apply-ticket/references/codex-maintenance.md) for eligible low-risk maintenance (ADR-0035). Its explicit exceptions override the default gates below. Other providers keep the defaults.
+- **Lightweight harness maintenance:** Before standard planning or resume, Codex automatically selects [codex-maintenance.md](.agents/skills/apply-ticket/references/codex-maintenance.md) and Antigravity selects [harness-maintenance.md](.agents/skills/apply-ticket/references/harness-maintenance.md) for eligible low-risk maintenance gated by the deterministic path checker (ADR-0035). Their explicit exceptions override the default gates below.
 - **One ticket per worktree, one session per ticket** (ADR-0035, #366): `/apply-ticket <n>` runs in phases — **A** Plan (main), **B** Build (one subagent, or in-session fast-track for tiny `risk:low` non-UI tickets), **C** Verify & draft PR (main) — with `.acceptance/<n>/state.md` for resume. Never split one ticket across concurrent coding agents.
 - **Gates (ADR-0001, ADR-0035):**
   - **Plan:** Posted on the issue and checked by `plan-critic` (same-vendor `"flash"` subagent on `risk:low`; cross-vendor `swarm` worker on the opposite vendor's top tier for `risk:high`, with subagent fallback). Human plan gate for `risk:high`, doc conflict, migration contract step, L size, or second critic fail. No product code before PASS.

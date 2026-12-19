@@ -21,6 +21,7 @@ Docs outrank chat. If a request contradicts an Accepted ADR or the Approved PRD,
 ## How work happens
 
 - Tickets are GitHub Issues in `stanislawK/ai-trainer`. Create them with `/create-tickets <scope>`; implement one with `/apply-ticket <issue#>`.
+- **Lightweight harness maintenance:** Before standard planning or resume, automatically select `.claude/skills/apply-ticket/references/harness-maintenance.md` for eligible low-risk maintenance gated by `scripts/harness_maintenance.py` (ADR-0035). Its explicit exceptions override the default gates below.
 - One ticket per worktree, one Claude tab per ticket, all in the main VS Code window (ADR-0035, #366). Open a tab (new tabs start on Sonnet; `/model opus` for a `model:opus` ticket), run `/apply-ticket <n>`. It runs in three phases: plan in the tab, build in one subagent on the ticket's model, verify and PR back in the tab. `.acceptance/<n>/state.md` lets `/clear` happen at any point, and `/apply-ticket <n>` resumes. The agent creates `../ai-trainer-<n>` with its own database (`make worktree`) and enters it (`EnterWorktree`). After the owner replies "merged" it leaves and runs `make worktree-prune`. Tickets run in parallel, one tab each; one ticket is never split across concurrent agents.
 - Gates (ADR-0001 as amended by ADR-0035):
   - **Plan.** The plan is posted on the issue and checked by the `plan-critic` agent. A human plan gate is added for `risk:high`, a doc conflict, a migration contract step, or a second failed check. No product code before it passes.

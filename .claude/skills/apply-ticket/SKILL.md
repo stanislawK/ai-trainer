@@ -11,6 +11,8 @@ Implements the delivery loop of ADR-0001 as amended by ADR-0035. With `--review`
 
 The files under `references/` hold the parts only some runs need. Read one when a step names it, never before.
 
+**Lightweight harness maintenance (ADR-0035).** For a new or resumed ticket, run steps 1–2 first. Before normal resume or planning, check the issue, labels and touches. For potential low-risk harness-only maintenance or a saved lightweight run, follow `.claude/skills/apply-ticket/references/harness-maintenance.md`. When eligible (and the path checker exits 0), that procedure replaces steps 3–13 and the default phase rules below. Otherwise continue the full workflow.
+
 **Phases (ADR-0035, amended 2026-11-07).** **A** is steps 1–7, in this tab. **B** is steps 8–9, run as one subagent. **C** is steps 10–13, back in this tab. Every request re-reads the whole session, so B runs in a fresh context and its file reads never reach this tab.
 - **`.acceptance/<n>/state.md`** is the ticket's memory across `/clear`. Write it with the Write tool. Append a line per finished phase, `phase=<A|B|C> done <UTC time from date -u +%Y-%m-%dT%H:%M:%SZ>`, and a `decision:` line for every owner answer (plan gate, choice card, "don't touch X") and every gotcha the next phase needs.
 - **Resume.** After step 2, if `state.md` exists, read it with `plan.md` and go straight to the phase after the last `done` line. Never re-plan a ticket whose plan passed.

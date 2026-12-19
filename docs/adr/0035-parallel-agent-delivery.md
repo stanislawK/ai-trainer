@@ -241,3 +241,10 @@ Record the reason, checks and `build=lightweight` in ticket state and PR evidenc
 
 
 **Follow-up.** At the first ten merged lightweight tickets and every ten thereafter, include a quality comparison in the Codex usage review. Use a fixed 30-day observation window after each merge. Count each mature PR once if a linked fix or revert confirms a regression it introduced. Report affected PRs / mature PRs separately for lightweight and comparable full low-risk harness work, alongside review corrections and usage. List immature, missing or ambiguous records separately. Small samples and incomplete links cannot establish safety. Investigate any escaped safeguard change immediately and narrow eligibility when recurring defects outweigh the savings.
+
+### Antigravity and Claude Code extension (2026-12-19)
+
+Extend the same deterministic lightweight harness maintenance path to Antigravity and Claude Code under the same risk rules, recovery rules and 30-day regression follow-up. Codex retains its dedicated [checker](../../scripts/codex_maintenance.py) and [procedure](../../.agents/skills/apply-ticket/references/codex-maintenance.md) unchanged.
+
+- **Checker:** [harness_maintenance.py](../../scripts/harness_maintenance.py) enforces per-provider allowlists (`--provider antigravity` or `--provider claude`). Both allow paired `.agents/` and `.claude/` skill/rule markdown (excluding `apply-ticket/`) and `tests/ops/test_agent_harness.py` so parity edits pass harness tests; Antigravity also allows `.agents/plugins/ai-trainer-agents/agents/design-critic.md`. Root instructions (`AGENTS.md`, `CLAUDE.md`, `.claude/RULES.md`), critic/reviewer agents, `apply-ticket/`, scripts and docs always require full delivery.
+- **CI gate:** Required CI reruns the base revision's checker for PRs declaring `Antigravity delivery: build=lightweight` or `Claude delivery: build=lightweight`. Procedures live at [Antigravity maintenance](../../.agents/skills/apply-ticket/references/harness-maintenance.md) and [Claude maintenance](../../.claude/skills/apply-ticket/references/harness-maintenance.md).
