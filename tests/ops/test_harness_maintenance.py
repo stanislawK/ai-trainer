@@ -302,3 +302,67 @@ def test_git_scope_and_cli_modes(
     git("commit", "-qm", "rename")
     assert main(["--provider", "claude"]) == 1
     assert main(["--provider", "claude", "--base", "missing"]) == 1
+
+
+@pytest.mark.parametrize("provider", ["codex", "antigravity", "claude"])
+@pytest.mark.parametrize("planned", [AGENT_SKILL, "scripts/harness_maintenance.py"])
+def test_linked_worktree_design_archive(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, provider: str, planned: str
+) -> None:
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", "/dev/null")
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    root = tmp_path / "main checkout"
+    checkout = tmp_path / "linked checkout"
+    root.mkdir()
+    monkeypatch.chdir(root)
+
+    def git(*args: str) -> None:
+        subprocess.run(["git", *args], check=True)
+
+    git("init", "-q")
+    git(
+        "-c",
+        "user.name=Fixture",
+        "-c",
+        "user.email=fixture@example.invalid",
+        "-c",
+        "commit.gpgsign=false",
+        "commit",
+        "--allow-empty",
+        "-qm",
+        "base",
+    )
+    git("update-ref", "refs/remotes/origin/main", "HEAD")
+    git("worktree", "add", "--detach", str(checkout))
+    archive = root / ".designs"
+    archive.mkdir()
+    (archive / "mock.html").touch()
+    monkeypatch.chdir(checkout)
+    link = Path(".designs")
+    link.symlink_to(archive)
+    tier = "lightweight" if planned == AGENT_SKILL else "hybrid"
+    args = ["--provider", provider, "--max-tier", tier, "--plan", planned]
+    assert main(args) == 0
+    assert main(["--provider", provider, "--max-tier", tier]) == 1  # empty scope
+
+    # The same name cannot hide a different destination, including a dangling link.
+    link.unlink()
+    link.symlink_to(tmp_path)
+    assert main(args) == 1
+    link.unlink()
+    link.symlink_to(tmp_path / "missing")
+    assert main(args) == 1
+    link.unlink()
+    link.symlink_to(archive)
+    (archive / "mock.html").unlink()
+    archive.rmdir()
+    assert main(args) == 1
+    archive.mkdir()
+
+    # Arbitrary symlinks and tracked archive links still fail closed.
+    stray = Path("other-link")
+    stray.symlink_to(archive)
+    assert main(args) == 1
+    stray.unlink()
+    git("add", ".designs")
+    assert main(args) == 1
