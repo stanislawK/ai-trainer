@@ -5,12 +5,14 @@ The script runs against a recording stand-in for git, gh, uv and code, and an in
 databases, so no checkout, network or Postgres is touched."""
 
 import json
+import os
 import subprocess
 import time
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+import psycopg
 import pytest
 import yaml
 
@@ -1208,13 +1210,22 @@ def test_review_queue_cli(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> No
         return str(tmp_path / ".git")
 
     monkeypatch.setattr(wt, "subprocess_run", run)
-    monkeypatch.setattr(wt, "review_resources_free", lambda request, run: True)
+    monkeypatch.setattr(wt, "review_resources_free", lambda request, run, probe_checkout: True)
     args = ["review-queue"]
     assert wt.main([*args, "acquire", "session", "--studio-port", "8010"]) == 0
     assert wt.main([*args, "check", "session", "--studio-port", "8010"]) == 0
     assert wt.main([*args, "check", "wrong"]) == 1
     assert wt.main([*args, "release", "session", "--studio-port", "8010"]) == 0
     assert wt.main([*args, "cancel", "session", "--studio-port", "8010"]) == 0
+    assert wt.main([*args, "acquire", "session", "--owner-pid", "12345"]) == 0
+    state = wt.ReviewQueue.read(tmp_path / ".git/review-queue/queue.json")
+    assert state.owner is not None
+    assert state.owner.owner_pid == 12345
+    assert wt.main([*args, "check", "session"]) == 0
+    assert wt.main([*args, "release", "session"]) == 0
+    for action, pid in [("acquire", "0"), ("acquire", "-1"), ("release", "12")]:
+        with pytest.raises(SystemExit):
+            wt.main([*args, action, "session", "--owner-pid", pid])
     for extra in (["acquire", ""], ["acquire", "session", "--studio-port", "8000"]):
         with pytest.raises(SystemExit):
             wt.main([*args, *extra])
@@ -1349,7 +1360,7 @@ def test_review_queue_sigterm_after_grant_preserves_owner(
         assert args == ("review queue acquired",)
         signal.raise_signal(signal.SIGTERM)
 
-    monkeypatch.setattr(wt, "review_resources_free", lambda request, run: True)
+    monkeypatch.setattr(wt, "review_resources_free", lambda request, run, probe_checkout: True)
     previous = signal.getsignal(signal.SIGTERM)
     with monkeypatch.context() as patch:
         patch.setattr(builtins, "print", interrupted)
@@ -1399,3 +1410,413 @@ def test_failed_command_preserves_stdout(tmp_path: Path) -> None:
         )
     assert error.value.stdout == "other /manual\n"
     assert "Error 3" in str(error.value)
+
+
+def test_review_recovery_dead_owner_hands_off(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    owner = wt.ReviewRequest("/old", "old", 8010, owner_pid=12345)
+    successor = wt.ReviewRequest("/new", "new", 8011)
+    calls: list[wt.ReviewRequest] = []
+
+    def available(request: wt.ReviewRequest) -> bool:
+        calls.append(request)
+        return True
+
+    def dead(pid: int, signal: int) -> None:
+        assert (pid, signal) == (12345, 0)
+        raise ProcessLookupError
+
+    queue = wt.ReviewQueue(tmp_path, available)
+    assert queue.request(owner) == 0
+    monkeypatch.setattr(os, "kill", lambda pid, signal: None)
+    assert queue.request(successor) == 1
+    later = wt.ReviewRequest("/later", "later", None)
+    assert queue.request(later) == 2
+    monkeypatch.setattr(os, "kill", dead)
+    calls.clear()
+    queue = wt.ReviewQueue(tmp_path, available)
+    assert queue.request(later, enqueue=False) == 2
+    assert queue.read(tmp_path / "queue.json").owner == owner
+    assert queue.request(successor, enqueue=False) == 0
+    # The head rechecks the original resources at its own handoff.
+    assert calls == [owner, owner, successor]
+
+
+def test_review_recovery_idle_live_owner_retains_slot(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    owner = wt.ReviewRequest("/old", "old", None, owner_pid=12345)
+    successor = wt.ReviewRequest("/new", "new", None)
+    probes: list[tuple[int, int]] = []
+    monkeypatch.setattr(os, "kill", lambda pid, signal: probes.append((pid, signal)))
+    queue = wt.ReviewQueue(tmp_path, lambda _: True)
+    assert queue.request(owner) == 0
+    assert queue.request(successor) == 1
+    assert probes == [(12345, 0)]
+    assert queue.request(owner) == 0
+
+
+@pytest.mark.parametrize("probe_error", [False, True])
+def test_review_recovery_ambiguous_service_preserves_owner(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, probe_error: bool
+) -> None:
+    owner = wt.ReviewRequest("/old", "old", 8010, owner_pid=12345)
+    successor = wt.ReviewRequest("/new", "new", 8011)
+    assert wt.ReviewQueue(tmp_path, lambda _: True).request(owner) == 0
+
+    def dead(pid: int, signal: int) -> None:
+        raise ProcessLookupError
+
+    commands: list[list[str]] = []
+
+    def run(args: Sequence[str], **kwargs: Any) -> str:
+        commands.append(list(args))
+        if args[0] == "docker":
+            return "false"
+        assert kwargs["cwd"] == Path(owner.checkout)
+        if probe_error:
+            raise wt.CommandError(args, "unknown stack")
+        raise wt.CommandError(args, "foreign stack", stdout="other /foreign")
+
+    monkeypatch.setattr(os, "kill", dead)
+    queue = wt.ReviewQueue(tmp_path, lambda request: wt.review_resources_free(request, run=run))
+    with pytest.raises(wt.WorktreeError, match="cannot recover"):
+        queue.request(successor)
+    assert queue.read(tmp_path / "queue.json").owner == owner
+    assert commands == [
+        ["docker", "inspect", "ai-trainer-app-1", "--format", "{{.State.Running}}"],
+        ["make", "-s", "stack-owner"],
+    ]
+
+
+def test_review_recovery_uncertain_liveness(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    owner = wt.ReviewRequest("/old", "old", None, owner_pid=12345)
+    successor = wt.ReviewRequest("/new", "new", None)
+    queue = wt.ReviewQueue(tmp_path, lambda _: True)
+    assert queue.request(owner) == 0
+
+    def denied(pid: int, signal: int) -> None:
+        raise PermissionError
+
+    monkeypatch.setattr(os, "kill", denied)
+    with pytest.raises(wt.WorktreeError, match="cannot verify review owner liveness"):
+        queue.request(successor)
+    assert queue.read(tmp_path / "queue.json").owner == owner
+    with pytest.raises(wt.WorktreeError, match="invalid review owner PID"):
+        wt.review_process_dead(0)
+
+
+def test_review_recovery_legacy_owner_retains_slot(tmp_path: Path) -> None:
+    (tmp_path / "queue.json").write_text(
+        '{"owner":{"checkout":"/old","session":"old","studio_port":null},"waiters":[]}'
+    )
+    queue = wt.ReviewQueue(tmp_path, lambda _: True)
+    assert queue.request(wt.ReviewRequest("/new", "new", None)) == 1
+    queue.release(wt.ReviewRequest("/old", "old", None))
+    assert queue.request(wt.ReviewRequest("/new", "new", None)) == 0
+
+
+def test_worktree_database_adapter(monkeypatch: pytest.MonkeyPatch) -> None:
+    from unittest.mock import MagicMock
+
+    conn = MagicMock()
+    conn.__enter__.return_value = conn
+    connector = MagicMock(return_value=conn)
+    monkeypatch.setattr(psycopg, "connect", connector)
+    db = wt.PostgresDatabases("postgresql+psycopg://user:pass@localhost/db")
+    cursor = conn.execute.return_value
+    assert db.exists("ticket")
+    cursor.fetchone.return_value = None
+    assert not db.exists("ticket")
+    cursor.description = None
+    db.create("ticket")
+    db.drop("ticket")
+    connector.side_effect = psycopg.OperationalError("unreachable")
+    with pytest.raises(wt.DatabaseUnavailableError):
+        db.exists("ticket")
+    connector.side_effect = psycopg.Error("refused")
+    with pytest.raises(wt.WorktreeError):
+        db.exists("ticket")
+
+
+def test_review_recovery_legacy_client_interoperability(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from dataclasses import asdict, dataclass
+
+    @dataclass(frozen=True)
+    class LegacyRequest:
+        checkout: str
+        session: str
+        studio_port: int | None
+
+    owner = wt.ReviewRequest("/old", "old", 8010, owner_pid=12345)
+    first = wt.ReviewRequest("/new", "first", 8011, owner_pid=23456)
+    second = wt.ReviewRequest("/later", "second", None)
+    queue = wt.ReviewQueue(tmp_path, lambda _: True)
+    monkeypatch.setattr(os, "kill", lambda pid, signal: None)
+    assert queue.request(owner) == 0
+    assert queue.request(first) == 1
+    path = tmp_path / "queue.json"
+    raw = json.loads(path.read_text())
+    old_owner = LegacyRequest(**raw["owner"])
+    old_waiters = [LegacyRequest(**item) for item in raw["waiters"]]
+    old_waiters.append(LegacyRequest("/later", "second", None))
+    # The old implementation rewrites precisely this schema on each transaction.
+    path.write_text(
+        json.dumps({"owner": asdict(old_owner), "waiters": [asdict(item) for item in old_waiters]})
+    )
+    state = queue.read(path)
+    assert state.owner is not None
+    assert state.owner.owner_pid == 12345
+    assert state.waiters[0].owner_pid == 23456
+    assert state.waiters[1] == second
+    assert queue.request(second) == 2
+
+
+@pytest.mark.parametrize("probe_error", [False, True])
+def test_review_recovery_acquire_pauses_and_retries_fifo(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    probe_error: bool,
+) -> None:
+    owner = wt.ReviewRequest("/old", "old", None, owner_pid=12345)
+    first = wt.ReviewRequest("/first", "first", None)
+    second = wt.ReviewRequest("/second", "second", None)
+    free = True
+
+    def available(request: wt.ReviewRequest) -> bool:
+        if not free and request == owner and probe_error:
+            raise wt.WorktreeError("unknown stack")
+        return free
+
+    queue = wt.ReviewQueue(tmp_path, available)
+    assert queue.request(owner) == 0
+    monkeypatch.setattr(os, "kill", lambda pid, signal: None)
+    assert queue.request(first) == 1
+    free = False
+
+    def dead(pid: int, signal: int) -> None:
+        raise ProcessLookupError
+
+    monkeypatch.setattr(os, "kill", dead)
+    sleeps = 0
+
+    def sleep(seconds: float) -> None:
+        nonlocal sleeps, free
+        sleeps += 1
+        state = queue.read(tmp_path / "queue.json")
+        assert state.owner == owner
+        if sleeps == 1:
+            with pytest.raises(wt.ReviewPausedError) as pause:
+                queue.request(second)
+            assert pause.value.position == 2
+        else:
+            assert state.waiters == [first, second]
+            free = True
+
+    monkeypatch.setattr(time, "sleep", sleep)
+    queue.acquire(first)
+    assert queue.read(tmp_path / "queue.json").owner == first
+    assert queue.read(tmp_path / "queue.json").waiters == [second]
+    assert capsys.readouterr().out.count("cannot recover") == 1
+
+
+def test_review_recovery_cancel_while_paused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    owner = wt.ReviewRequest("/old", "old", None, owner_pid=12345)
+    waiter = wt.ReviewRequest("/first", "first", None)
+    assert wt.ReviewQueue(tmp_path, lambda _: True).request(owner) == 0
+    queue = wt.ReviewQueue(tmp_path, lambda _: False)
+
+    def dead(pid: int, signal: int) -> None:
+        raise ProcessLookupError
+
+    def interrupted(seconds: float) -> None:
+        assert queue.read(tmp_path / "queue.json").waiters == [waiter]
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(os, "kill", dead)
+    monkeypatch.setattr(time, "sleep", interrupted)
+    with pytest.raises(KeyboardInterrupt):
+        queue.acquire(waiter)
+    state = queue.read(tmp_path / "queue.json")
+    assert state.owner == owner
+    assert state.waiters == []
+
+
+def test_review_recovery_interrupted_metadata_commit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    owner = wt.ReviewRequest("/old", "old", None, owner_pid=12345)
+    successor = wt.ReviewRequest("/new", "new", None, owner_pid=23456)
+    queue = wt.ReviewQueue(tmp_path, lambda _: True)
+    assert queue.request(owner) == 0
+
+    def dead(pid: int, signal: int) -> None:
+        raise ProcessLookupError
+
+    monkeypatch.setattr(os, "kill", dead)
+    write = wt._write_review_json
+
+    def interrupted(path: Path, value: object) -> None:
+        if path.name == "queue.json":
+            raise OSError("interrupted queue commit")
+        write(path, value)
+
+    monkeypatch.setattr(wt, "_write_review_json", interrupted)
+    with pytest.raises(OSError, match="interrupted queue commit"):
+        queue.request(successor)
+    state = queue.read(tmp_path / "queue.json")
+    assert state.owner is not None
+    assert state.owner.owner_pid == 12345
+    monkeypatch.setattr(wt, "_write_review_json", write)
+    assert queue.request(successor) == 0
+    state = queue.read(tmp_path / "queue.json")
+    assert state.owner is not None
+    assert state.owner.owner_pid == 23456
+
+
+@pytest.mark.parametrize("foreign_stack", [False, True])
+def test_review_recovery_pruned_checkout(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    foreign_stack: bool,
+) -> None:
+    old = wt.ReviewRequest(str(tmp_path / "pruned"), "old", 8010, owner_pid=12345)
+    current = tmp_path / "current"
+    current.mkdir()
+    directory = tmp_path / "common" / "review-queue"
+    queue = wt.ReviewQueue(directory, lambda _: True)
+    assert queue.request(old) == 0
+    assert not Path(old.checkout).exists()
+    ports: list[int] = []
+    was_foreign = foreign_stack
+
+    def dead(pid: int, signal: int) -> None:
+        assert (pid, signal) == (12345, 0)
+        raise ProcessLookupError
+
+    def run(args: Sequence[str], **kwargs: Any) -> str:
+        if "--show-toplevel" in args:
+            return str(current)
+        if "--git-common-dir" in args:
+            return str(directory.parent)
+        if args[0] == "docker":
+            return "false"
+        assert args == ["make", "-s", "stack-owner"]
+        assert kwargs["cwd"] == current
+        if foreign_stack:
+            raise wt.CommandError(args, "foreign stack", stdout="other /foreign")
+        return "none"
+
+    def port_free(port: int) -> bool:
+        ports.append(port)
+        return True
+
+    def sleep(seconds: float) -> None:
+        nonlocal foreign_stack
+        assert foreign_stack
+        state = queue.read(directory / "queue.json")
+        assert state.owner == old
+        assert state.waiters == [wt.ReviewRequest(str(current), "new", 8011)]
+        foreign_stack = False
+
+    monkeypatch.setattr(os, "kill", dead)
+    monkeypatch.setattr(wt, "review_port_free", port_free)
+    monkeypatch.setattr(time, "sleep", sleep)
+    assert wt.review_queue_main(["acquire", "new", "--studio-port", "8011"], run=run) == 0
+    assert queue.read(directory / "queue.json").owner == wt.ReviewRequest(str(current), "new", 8011)
+    assert ports == [8000, 8010, 8000, 8011]
+    assert ("cannot recover" in capsys.readouterr().out) == was_foreign
+
+
+@pytest.mark.parametrize("stored_pid", [None, 12345])
+@pytest.mark.parametrize("queued", [False, True])
+def test_review_recovery_rejects_controller_pid_mismatch(
+    tmp_path: Path, stored_pid: int | None, queued: bool
+) -> None:
+    queue = wt.ReviewQueue(tmp_path, lambda _: True)
+    blocker = wt.ReviewRequest("/blocker", "blocker", None)
+    original = wt.ReviewRequest("/checkout", "session", 8010, owner_pid=stored_pid)
+    mismatched = wt.ReviewRequest("/checkout", "session", 8010, owner_pid=23456)
+    legacy = wt.ReviewRequest("/checkout", "session", 8010)
+    if queued:
+        assert queue.request(blocker) == 0
+    assert queue.request(original) == int(queued)
+    assert queue.request(original) == int(queued)
+    with pytest.raises(wt.WorktreeError, match="different controller PID"):
+        queue.request(mismatched)
+    with pytest.raises(wt.WorktreeError, match="different controller PID"):
+        queue.acquire(mismatched)
+    state = queue.read(tmp_path / "queue.json")
+    if queued:
+        assert state.owner == blocker
+        assert state.waiters == [original]
+        assert state.waiters[0].owner_pid == stored_pid
+        queue.cancel(legacy)
+        assert queue.read(tmp_path / "queue.json").waiters == []
+    else:
+        assert state.owner is not None
+        assert state.owner == original
+        assert state.owner.owner_pid == stored_pid
+        queue.check(legacy)
+        queue.release(legacy)
+        assert queue.read(tmp_path / "queue.json").owner is None
+
+
+@pytest.mark.parametrize("blocked_first", [False, True])
+def test_review_recovery_successor_probe_pauses_handoff(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    blocked_first: bool,
+) -> None:
+    owner = wt.ReviewRequest("/old", "old", 8010, owner_pid=12345)
+    first = wt.ReviewRequest("/first", "first", 8011)
+    second = wt.ReviewRequest("/second", "second", None)
+    attempts = 0
+
+    def available(request: wt.ReviewRequest) -> bool:
+        nonlocal attempts
+        if request == owner:
+            return True
+        assert request == first
+        attempts += 1
+        if blocked_first and attempts == 1:
+            return False
+        if attempts == (2 if blocked_first else 1):
+            raise wt.WorktreeError("unknown successor service status")
+        return True
+
+    queue = wt.ReviewQueue(tmp_path, available)
+    assert queue.request(owner) == 0
+    monkeypatch.setattr(os, "kill", lambda pid, signal: None)
+    assert queue.request(first) == 1
+    assert queue.request(second) == 2
+
+    def dead(pid: int, signal: int) -> None:
+        raise ProcessLookupError
+
+    def sleep(seconds: float) -> None:
+        state = queue.read(tmp_path / "queue.json")
+        assert state.owner == owner
+        assert state.waiters == [first, second]
+        # A non-head waiter cannot clear the abandoned owner or probe its own ports.
+        assert queue.request(second, enqueue=False) == 2
+        assert queue.read(tmp_path / "queue.json").owner == owner
+
+    monkeypatch.setattr(os, "kill", dead)
+    monkeypatch.setattr(time, "sleep", sleep)
+    queue.acquire(first)
+    state = queue.read(tmp_path / "queue.json")
+    assert state.owner == first
+    assert state.waiters == [second]
+    assert attempts == (3 if blocked_first else 2)
+    assert "verify successor" in capsys.readouterr().out
