@@ -10,7 +10,8 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
-GUARD = Path(".claude/hooks/guard_release.py")
+SOURCE_GUARD = ROOT / ".claude/hooks/guard_release.py"
+GUARD = SOURCE_GUARD.relative_to(ROOT)
 HOOK = ROOT / ".codex/hooks.json"
 RECOVERY = (
     "Unverified Codex hook dispatch; stop delivery. Ask the owner to inspect and "
@@ -28,7 +29,7 @@ def checkouts(tmp_path: Path) -> tuple[Path, Path]:
     clean.mkdir()
     _git(clean, "init", "-b", "main")
     (clean / GUARD).parent.mkdir(parents=True)
-    shutil.copyfile(ROOT / GUARD, clean / GUARD)
+    shutil.copyfile(SOURCE_GUARD, clean / GUARD)
     _git(clean, "add", str(GUARD))
     _git(
         clean,
