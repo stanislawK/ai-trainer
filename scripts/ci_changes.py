@@ -42,6 +42,7 @@ _OPS = (
     ".claude/skills/**",
     ".claude/agents/**",
     ".agents/**",
+    ".codex/**",
     # Read or imported by tests in tests/ops; the guard in test_ci_changes.py keeps this current.
     ".env.example",
     "src/ai_trainer/cli.py",
