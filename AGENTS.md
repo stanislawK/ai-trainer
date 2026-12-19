@@ -8,6 +8,14 @@ An AI training companion for amateur athletes (climbing, gym, cycling). Document
 2. Follow `.agents/rules/` (auto-loaded by scope) and `.agents/skills/`. `CLAUDE.md` and `.claude/` stay intact for Claude Code.
 3. Docs outrank chat. If a request contradicts an Accepted ADR or Approved PRD, or needs an undocumented decision, propose a doc change with `/update-docs`. Never leave a product or stack decision only in chat.
 
+### Codex MCP availability
+
+For Codex, check the live tool inventory in the current worktree before using a required MCP server. The prompt `Check Codex MCP availability without paid calls` runs the following discovery for all three servers. Repeat it in a fresh Codex session in each checkout being verified, including a sibling ticket worktree.
+
+- Report Context7, Playwright and OpenRouter individually as available or unavailable, based on the live tool catalog in that session. Configuration in `.codex/config.toml` alone cannot establish availability. Use read-only tool discovery, without invoking paid tools or passing athlete data.
+- If a required server is absent or its discovery fails, block only the dependent operation and continue unrelated work. For Context7, restore the Context7 integration and restart Codex before library/API work. For Playwright, restore the Playwright MCP registration and runtime in Codex before browser or parity work. For OpenRouter, restore the project MCP registration if missing, have the owner authorize the registered server in Codex if needed (`codex mcp login openrouter`), and restart the session before retrying required model or provider lookups. Follow the existing topic rules for documented fallbacks.
+- Report only the server name, availability and applicable recovery steps. Never include raw connection errors, credentials, private configuration, environment variables or athlete data in the report. Do not sign in or change global configuration as part of the check.
+
 ## Guides
 
 - [**.agents/rules/README.md**](.agents/rules/README.md) — Rules by topic (Python, tests, web, LLM, migrations, MCP, operability)
