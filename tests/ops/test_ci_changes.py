@@ -36,10 +36,12 @@ def test_docs_only_skips_every_job() -> None:
         ".agents/rules/tests.md",
         ".agents/skills/apply-ticket/references/review-mode.md",
         ".agents/hooks/guard_release.py",
+        ".claude/hooks/guard_release.py",
+        ".codex/hooks.json",
     ],
 )
 def test_agent_instructions_run_ops_and_skip_e2e(path: str) -> None:
-    """`tests/ops/test_agent_harness.py` reads them, so a change to one runs it."""
+    """Ops harness tests read them, so a change to one runs ops."""
     assert cc.flags([path]) == {"static": True, "test": True, "ops": True, "e2e": False}
 
 
@@ -54,7 +56,7 @@ def test_deploy_runs_ops() -> None:
 
 
 def test_claude_hooks_run_test() -> None:
-    assert cc.flags([".claude/hooks/guard_release.py"]) == STATIC_TEST
+    assert cc.flags([".claude/hooks/other.py"]) == STATIC_TEST
 
 
 @pytest.mark.parametrize("path", ["alembic.ini", ".python-version", ".github/CODEOWNERS", "x.txt"])
