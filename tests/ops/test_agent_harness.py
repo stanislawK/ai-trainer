@@ -648,11 +648,19 @@ def _lifecycle_rows() -> dict[str, tuple[set[str], str]]:
     }
 
 
-def _run_lifecycle(actions: list[str], evidence: dict[str, str]) -> list[str]:
+def _run_lifecycle(
+    actions: list[str], evidence: dict[str, str], named_acs: tuple[str, ...] = ()
+) -> list[str]:
     rows = _lifecycle_rows()
     observed = []
     for action in actions:
         requirements, outcome = rows[action]
+        if "every named AC red and green" in requirements:
+            requirements = (requirements - {"every named AC red and green"}) | {
+                f"{name} {phase}" for name in named_acs for phase in ("red", "green")
+            }
+            if not named_acs:
+                break
         if any(evidence.get(item) != "PASS" for item in requirements):
             break
         evidence[outcome] = "PASS"
@@ -681,33 +689,52 @@ def test_codex_lifecycle_plan_gate() -> None:
 
 def test_codex_lifecycle_builder_gate() -> None:
     evidence = dict.fromkeys(
-        ("plan approved", "cited requirements", "state", "worktree", "manifest"), "PASS"
+        (
+            "current plan PASS",
+            "required owner approval",
+            "cited requirements",
+            "state",
+            "worktree",
+            "manifest",
+        ),
+        "PASS",
     )
     tiny = dict.fromkeys(
         ("low risk", "non-UI", "at most 3 ACs", "at most 2 modules", "fast model or tiny edits"),
         "PASS",
     )
-    assert _run_lifecycle(["start isolated"], evidence.copy()) == ["builder started"]
-    assert _run_lifecycle(["start fast-track"], evidence.copy()) == []
-    assert _run_lifecycle(["start fast-track"], evidence | tiny) == ["builder started"]
-    for key in tiny:
-        assert _run_lifecycle(["start fast-track"], evidence | tiny | {key: "FAIL"}) == []
-    assert _run_lifecycle(["start isolated", "finish build"], evidence.copy()) == [
-        "builder started"
+    assert _run_lifecycle(["plan", "start isolated"], evidence.copy()) == [
+        "plan approved",
+        "builder started",
     ]
-    completed = {
-        "every named AC red and green": "PASS",
-        "coverage": "PASS",
-        "builder provenance": "PASS",
-    }
-    assert _run_lifecycle(["start isolated", "finish build"], evidence | completed) == [
+    assert _run_lifecycle(["plan", "start fast-track"], evidence | tiny) == [
+        "plan approved",
+        "builder started",
+    ]
+    for key in tiny:
+        assert _run_lifecycle(["plan", "start fast-track"], evidence | tiny | {key: "FAIL"}) == [
+            "plan approved"
+        ]
+    for action in ("start isolated", "start fast-track"):
+        assert _run_lifecycle([action], evidence | tiny) == []
+        assert _run_lifecycle([action], evidence | tiny | {"plan approved": "STALE"}) == []
+    assert _run_lifecycle(["plan", "start isolated", "finish build"], evidence.copy()) == [
+        "plan approved",
+        "builder started",
+    ]
+    named_acs = ("test_plan_gate", "test_build_gate")
+    runs = {f"{name} {phase}": "PASS" for name in named_acs for phase in ("red", "green")}
+    completed = {"coverage": "PASS", "builder provenance": "PASS"}
+    actions = ["plan", "start isolated", "finish build"]
+    assert _run_lifecycle(actions, evidence | completed | runs, named_acs) == [
+        "plan approved",
         "builder started",
         "build complete",
     ]
-    for key in completed:
-        assert _run_lifecycle(
-            ["start isolated", "finish build"], evidence | completed | {key: "FAIL"}
-        ) == ["builder started"]
+    for key in runs | completed:
+        remaining = evidence | completed | runs
+        del remaining[key]
+        assert _run_lifecycle(actions, remaining, named_acs) == ["plan approved", "builder started"]
 
 
 def test_codex_lifecycle_resume_invalidation() -> None:
@@ -715,7 +742,8 @@ def test_codex_lifecycle_resume_invalidation() -> None:
         (
             "plan digest",
             "requirements digest",
-            "labels",
+            "routing labels",
+            "issue scope digest",
             "model tier",
             "approval",
             "manifest",
@@ -727,10 +755,12 @@ def test_codex_lifecycle_resume_invalidation() -> None:
         "old",
     )
     assert _resume_lifecycle(saved, saved.copy()) == set()
+    assert _resume_lifecycle(saved | {"status": "todo"}, saved | {"status": "in-progress"}) == set()
     for key in (
         "plan digest",
         "requirements digest",
-        "labels",
+        "routing labels",
+        "issue scope digest",
         "model tier",
         "approval",
         "manifest",
