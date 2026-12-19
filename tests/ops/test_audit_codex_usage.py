@@ -1,0 +1,405 @@
+"""Synthetic Codex telemetry for ticket attribution and approval accounting."""
+
+import json
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from scripts.audit_codex_usage import audit, report_tickets
+
+START = datetime(2026, 12, 19, 12, tzinfo=UTC)
+
+
+def write_session(
+    path: Path,
+    identifier: str,
+    cwd: Path,
+    events: list[tuple[int, str, dict[str, Any]]],
+    *,
+    parent: str | None = None,
+    provider: str = "openai",
+) -> None:
+    records = [
+        (
+            0,
+            "session_meta",
+            {
+                "id": identifier,
+                "cwd": str(cwd),
+                "model_provider": provider,
+                "parent_thread_id": parent,
+            },
+        ),
+        *events,
+    ]
+    path.write_text(
+        "".join(
+            json.dumps(
+                {
+                    "timestamp": (START + timedelta(seconds=seconds)).isoformat(),
+                    "type": kind,
+                    "payload": payload,
+                }
+            )
+            + "\n"
+            for seconds, kind, payload in records
+        )
+    )
+
+
+def usage(
+    seconds: int, total: tuple[int, int, int], last: tuple[int, int, int]
+) -> tuple[int, str, dict[str, Any]]:
+    fields = ("input_tokens", "cached_input_tokens", "output_tokens")
+    return (
+        seconds,
+        "event_msg",
+        {
+            "type": "token_count",
+            "info": {
+                "total_token_usage": dict(zip(fields, total, strict=True)),
+                "last_token_usage": dict(zip(fields, last, strict=True)),
+            },
+        },
+    )
+
+
+def context(seconds: int, model: str) -> tuple[int, str, dict[str, Any]]:
+    return seconds, "turn_context", {"model": model, "effort": "low"}
+
+
+def call(seconds: int, identifier: str, command: str) -> tuple[int, str, dict[str, Any]]:
+    if not command.startswith("tools.write_stdin"):
+        command = "text(await tools.exec_command({cmd:" + json.dumps(command) + "}))"
+    return (
+        seconds,
+        "response_item",
+        {"type": "custom_tool_call", "call_id": identifier, "name": "exec", "input": command},
+    )
+
+
+def result(seconds: int, identifier: str, output: str) -> tuple[int, str, dict[str, Any]]:
+    return (
+        seconds,
+        "response_item",
+        {
+            "type": "custom_tool_call_output",
+            "call_id": identifier,
+            "output": [{"type": "input_text", "text": output}],
+        },
+    )
+
+
+def test_ticket_report_parent_tree_draft_boundary_and_approval_share(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root = tmp_path / "repo"
+    root.mkdir()
+    records = tmp_path / "sessions"
+    records.mkdir()
+    draft = 'gh pr create --draft --title "Fix (#763)"'
+    write_session(
+        records / "main.jsonl",
+        "main",
+        root,
+        [
+            context(0, "gpt-test"),
+            usage(1, (100, 20, 10), (100, 20, 10)),
+            usage(2, (100, 20, 10), (100, 20, 10)),  # duplicate update
+            call(3, "create", "\n" + draft),
+            result(4, "create", '{"session_id": 4321}'),
+            call(5, "poll", "tools.write_stdin({session_id:4321})"),
+            result(
+                6,
+                "poll",
+                '{"exit_code":0,"output":"https://github.com/stanislawK/ai-trainer/pull/784"}',
+            ),
+            usage(7, (200, 30, 20), (100, 10, 10)),
+        ],
+    )
+    # Child cwd differs, but the explicit parent chain is in scope.
+    write_session(
+        records / "child.jsonl",
+        "child",
+        tmp_path,
+        [context(0, "gpt-test"), usage(2, (60, 10, 5), (60, 10, 5))],
+        parent="main",
+    )
+    write_session(
+        records / "review.jsonl",
+        "review",
+        tmp_path,
+        [
+            context(0, "codex-auto-review"),
+            usage(2, (50, 20, 3), (50, 20, 3)),
+            usage(7, (100, 40, 6), (50, 20, 3)),
+        ],
+        parent="child",
+    )
+    write_session(
+        records / "other.jsonl",
+        "other",
+        root,
+        [context(0, "gpt-test"), usage(2, (999, 0, 0), (999, 0, 0))],
+        parent="main",
+        provider="other",
+    )
+    sessions, gaps = audit(records.iterdir(), [root], START)
+    report_tickets(sessions, START, None)
+    output = capsys.readouterr().out
+    assert "| #763 | #784 | 1 | 3 | 210 | 50 | 160 | 18 | 1 | 30 | 18.8% | observed |" in output
+    assert "gpt-test / effort low" in output
+    assert "codex-auto-review / effort low" in output
+    assert "999" not in output
+    assert gaps["excluded other or unknown provider files"] == 1
+
+
+def test_ticket_report_rejects_failed_ambiguous_and_unmatched_drafts(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root = tmp_path / "repo"
+    root.mkdir()
+    records = tmp_path / "sessions"
+    records.mkdir()
+    draft = 'gh pr create --draft --title "Fix (#763)"'
+    ok = '{"exit_code":0,"output":"https://github.com/stanislawK/ai-trainer/pull/784"}'
+    base = [context(0, "gpt-test"), usage(1, (100, 0, 1), (100, 0, 1))]
+    write_session(
+        records / "failed.jsonl",
+        "failed",
+        root,
+        [
+            *base,
+            call(2, "draft", draft),
+            result(3, "draft", '{"exit_code":1}'),
+            result(4, "unmatched", ok),
+        ],
+    )
+    write_session(
+        records / "ambiguous.jsonl",
+        "ambiguous",
+        root,
+        [
+            *base,
+            call(2, "draft", draft),
+            result(3, "draft", ok),
+            call(4, "other", draft.replace("763", "764")),
+            result(5, "other", ok.replace("784", "785")),
+        ],
+    )
+    write_session(
+        records / "partial.jsonl",
+        "partial",
+        root,
+        [
+            *base,
+            call(2, "draft", draft),
+            result(3, "draft", '{"session_id": 42}'),
+            call(4, "poll", "tools.write_stdin({session_id:43})"),
+            result(5, "poll", ok),
+        ],
+    )
+    sessions, _ = audit(records.iterdir(), [root], START)
+    report_tickets(sessions, START, None)
+    output = capsys.readouterr().out
+    assert "No attributable completed tickets" in output
+    assert "3 root sessions" in output
+
+
+def test_scope_and_counter_gaps(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    from scripts.audit_codex_usage import report_window
+
+    root = tmp_path / "repo"
+    root.mkdir()
+    records = tmp_path / "sessions"
+    records.mkdir()
+    main = records / "main.jsonl"
+    write_session(
+        main,
+        "main",
+        root,
+        [
+            (0, "turn_context", {"model": "private/path", "effort": "invalid"}),
+            (1, "event_msg", {"type": "token_count"}),
+            usage(2, (50, 0, 3), (30, 0, 2)),
+            usage(3, (60, 20, 4), (10, 20, 1)),  # impossible cache count
+            usage(4, (70, 20, 5), (10, 0, 1)),
+            call(5, "draft", 'gh pr create --draft --title "Fix (#763)"'),
+            result(
+                6,
+                "draft",
+                '{"exit_code":0,"output":"https://github.com/stanislawK/ai-trainer/pull/784"}',
+            ),
+        ],
+    )
+    (records / "duplicate.jsonl").write_text(main.read_text())
+    (records / "link.jsonl").symlink_to(main)
+    (records / "broken.jsonl").write_text("not-json")
+    (records / "missing-meta.jsonl").write_text(json.dumps({"type": "turn_context"}))
+    (records / "naive-time.jsonl").write_text(
+        json.dumps(
+            {
+                "type": "session_meta",
+                "timestamp": "2026-12-19T12:00:00",
+                "payload": {"id": "naive", "cwd": str(root), "model_provider": "openai"},
+            }
+        )
+    )
+    write_session(records / "orphan.jsonl", "orphan", root, [], parent="missing")
+    write_session(
+        records / "outside.jsonl",
+        "outside",
+        tmp_path,
+        [
+            usage(1, (999, 0, 1), (999, 0, 1)),
+        ],
+    )
+    write_session(records / "unlinked.jsonl", "unlinked", root, [])
+    path = records / "unlinked.jsonl"
+    metadata = json.loads(path.read_text())
+    metadata["payload"]["source"] = {"subagent": {"other": "unknown"}}
+    path.write_text(json.dumps(metadata) + "\n")
+    write_session(
+        records / "child.jsonl",
+        "child",
+        root,
+        [context(0, "gpt-child"), usage(1, (7, 0, 1), (7, 0, 1))],
+    )
+    path = records / "child.jsonl"
+    lines = path.read_text().splitlines()
+    metadata = json.loads(lines[0])
+    metadata["payload"]["source"] = {"subagent": {"thread_spawn": {"parent_thread_id": "main"}}}
+    path.write_text("\n".join([json.dumps(metadata), *lines[1:]]) + "\n")
+    sessions, gaps = audit(sorted(records.iterdir()), [root], START)
+    assert set(sessions) == {"main", "child"}
+    assert gaps["duplicate files"] == 1
+    assert gaps["invalid records"] == 1
+    assert gaps["counter gaps/resets (last only)"] == 1
+    assert gaps["unreadable or invalid session files"] == 3
+    assert gaps["unlinked child sessions (excluded)"] == 2
+    report_window(sessions)
+    report_tickets(sessions, START, 763)
+    output = capsys.readouterr().out
+    assert "| #763 | #784 | 1 | 3 | 47 | 0 | 47 | 4 | 1 | 0 | 0.0% | partial |" in output
+    assert "private/path" not in output
+    assert "unknown / effort unknown" in output
+    assert "999" not in output
+    report_tickets(sessions, START, 764)
+    assert "No attributable completed tickets" in capsys.readouterr().out
+
+
+def test_missing_event_file_and_out_of_window_draft(tmp_path: Path) -> None:
+    from collections import Counter
+
+    from scripts.audit_codex_usage import Draft, Session, read_scoped_events, ticket_runs
+
+    session = Session("main", None, tmp_path, START, drafts=[Draft(763, 784, START)])
+    gaps: Counter[str] = Counter()
+    sessions = read_scoped_events(
+        {"main": session}, {"main": tmp_path / "missing"}, [tmp_path], START, gaps
+    )
+    assert gaps["unreadable or invalid session files"] == 1
+    assert ticket_runs(sessions, START) == ([], 1)
+    assert ticket_runs(sessions, START + timedelta(seconds=1)) == ([], 1)
+
+
+def test_cli_project_scope_and_invalid_options(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    import runpy
+    import sys
+
+    from scripts.audit_codex_usage import main
+
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path))
+    (tmp_path / "sessions").mkdir()
+    (tmp_path / "sessions" / "broken.jsonl").write_text("invalid")
+    monkeypatch.setattr(sys, "argv", ["audit_codex_usage.py", "--days", "3650", "--ticket", "763"])
+    main()
+    output = capsys.readouterr().out
+    assert "0 sessions with usage" in output
+    assert "Scan caveats" in output
+    assert str(tmp_path) not in output
+    monkeypatch.setattr(sys, "argv", ["audit_codex_usage.py", "--days", "0"])
+    with pytest.raises(SystemExit) as invalid:
+        runpy.run_path(
+            str(Path(__file__).resolve().parents[2] / "scripts/audit_codex_usage.py"),
+            run_name="__main__",
+        )
+    assert invalid.value.code == 2
+    monkeypatch.setattr(sys, "argv", ["audit_codex_usage.py"])
+    with monkeypatch.context() as nested:
+        nested.setattr("scripts.audit_codex_usage.workspace_roots", lambda: [])
+        with pytest.raises(SystemExit) as missing:
+            main()
+        assert missing.value.code == 2
+    monkeypatch.chdir(tmp_path)
+    with pytest.raises(SystemExit) as outside:
+        main()
+    assert outside.value.code == 2
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "echo 'gh pr create --draft --title \"Fix (#763)\"'",
+        'gh pr create --title "Fix (#763)" --body "mentions --draft"',
+        'gh pr create --title "Fix" --body "(#763) --draft"',
+        'gh pr create --draft --title "Fix (#763)"; gh pr view',
+        'gh pr create --draft --title "Fix (#763)" --title "Other (#764)"',
+        "gh pr create --draft --title",
+        "gh pr create --draft --title --bad",
+        'gh pr create --draft --title "Fix (#763)" --unknown',
+        "cat > file <<'EOF'\ngh pr create --draft --title \"Fix (#763)\"",
+        'echo "fake"\ngh pr create --draft --title "Fix (#763)"',
+    ],
+)
+def test_ambiguous_or_non_draft_command_is_rejected(command: str) -> None:
+    from scripts.audit_codex_usage import shell_draft_ticket
+
+    assert shell_draft_ticket(command) is None
+
+
+def test_supported_draft_commands_and_results() -> None:
+    from scripts.audit_codex_usage import DraftTracker, command_result, shell_draft_ticket
+
+    command = 'gh pr create --draft --base main --title "Fix (#763)" --body-file /tmp/body'
+    assert shell_draft_ticket("git status") is None
+    assert shell_draft_ticket(command) == 763
+    assert (
+        shell_draft_ticket(
+            "cat > /tmp/body <<'EOF'\nText\nEOF\ngit push -u origin branch && " + command
+        )
+        == 763
+    )
+    tracker = DraftTracker()
+    tracker.call({"name": "unrelated", "call_id": "irrelevant", "input": "read-only"})
+    tracker.call(
+        {"name": "exec_command", "call_id": "native", "arguments": json.dumps({"cmd": command})}
+    )
+    assert (
+        tracker.result(
+            {
+                "call_id": "native",
+                "output": '{"exit_code":0,"output":"https://github.com/stanislawK/ai-trainer/pull/784"}',
+            },
+            START,
+        )
+        is not None
+    )
+    tracker.call(
+        {"name": "exec", "call_id": "multiple", "input": call(0, "multiple", command)[2]["input"]}
+    )
+    assert (
+        tracker.result(
+            {
+                "call_id": "multiple",
+                "output": [{"text": '{"exit_code":0}'}, {"text": '{"exit_code":0}'}],
+            },
+            START,
+        )
+        is None
+    )
+    assert command_result([None, {}, {"text": "not json"}]) is None
