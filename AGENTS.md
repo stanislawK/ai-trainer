@@ -5,16 +5,8 @@ An AI training companion for amateur athletes (climbing, gym, cycling). Document
 ## Before any work
 
 1. Read `docs/prd/README.md` (current PRD) and `docs/adr/README.md` (relevant ADRs) — read only the sections cited by the task, not whole files.
-2. Follow `.agents/rules/` (auto-loaded by scope) and `.agents/skills/`. `CLAUDE.md` and `.claude/` stay intact for Claude Code.
+2. Read the [skill index](.agents/skills/README.md) for rule selection by path and topic, worktree delivery and the current provider’s conditional references. Repeat rule selection as new paths or topics emerge. Antigravity retains its automatic triggers. `CLAUDE.md` and `.claude/` stay intact for Claude Code.
 3. Docs outrank chat. If a request contradicts an Accepted ADR or Approved PRD, or needs an undocumented decision, propose a doc change with `/update-docs`. Never leave a product or stack decision only in chat.
-
-### Codex MCP availability
-
-For Codex, check the live tool inventory in the current worktree before using a required MCP server. The prompt `Check Codex MCP availability without paid calls` runs the following discovery for all three servers. Repeat it in a fresh Codex session in each checkout being verified, including a sibling ticket worktree.
-
-- Report Context7, Playwright and OpenRouter individually as available or unavailable, based on the live tool catalog in that session. Configuration in `.codex/config.toml` alone cannot establish availability. Use read-only tool discovery, without invoking paid tools or passing athlete data.
-- If a required server is absent or its discovery fails, block only the dependent operation and continue unrelated work. For Context7, restore the Context7 integration and restart Codex before library/API work. For Playwright, restore the Playwright MCP registration and runtime in Codex before browser or parity work. For OpenRouter, restore the project MCP registration if missing, have the owner authorize the registered server in Codex if needed (`codex mcp login openrouter`), and restart the session before retrying required model or provider lookups. Follow the existing topic rules for documented fallbacks.
-- Report only the server name, availability and applicable recovery steps. Never include raw connection errors, credentials, private configuration, environment variables or athlete data in the report. Do not sign in or change global configuration as part of the check.
 
 ## Guides
 
@@ -24,25 +16,11 @@ For Codex, check the live tool inventory in the current worktree before using a 
 
 ## How work happens
 
-- Tickets are GitHub Issues in `stanislawK/ai-trainer`. Create with `/create-tickets <scope>`; implement with `/apply-ticket <issue#>`.
-- **Lightweight harness maintenance:** Before standard planning or resume, Codex automatically selects [codex-maintenance.md](.agents/skills/apply-ticket/references/codex-maintenance.md) and Antigravity selects [harness-maintenance.md](.agents/skills/apply-ticket/references/harness-maintenance.md) for eligible low-risk maintenance gated by the deterministic path checker (ADR-0035). Their explicit exceptions override the default gates below.
-- **One ticket per worktree, one session per ticket** (ADR-0035, #366): `/apply-ticket <n>` runs in phases — **A** Plan (main), **B** Build (one subagent, or in-session fast-track for tiny `risk:low` non-UI tickets), **C** Verify & draft PR (main) — with `.acceptance/<n>/state.md` for resume. Never split one ticket across concurrent coding agents.
-- **Gates (ADR-0001, ADR-0035):**
-  - **Plan:** Posted on the issue and checked by `plan-critic` (same-vendor `"flash"` subagent on `risk:low`; cross-vendor `swarm` worker on the opposite vendor's top tier for `risk:high`, with subagent fallback). Human plan gate for `risk:high`, doc conflict, migration contract step, L size, or second critic fail. No product code before PASS.
-  - **Acceptance:** UI tickets only — human click-through on `make start` (plus Design Studio parity when mocks exist) before PR opens. Non-UI tickets capture command output in the PR.
-  - **Review:** On `risk:low`, one combined two-pass cross-vendor `swarm` worker runs both AC-skeptic checks and `code-reviewer` against `.acceptance/<n>/diff.patch` and `acs.md` (with subagent fallback). On `risk:high`, `ac-skeptic` (same-vendor subagent) and cross-vendor `code-reviewer` (`swarm` worker) run separately in parallel. Then open a **draft** PR; the owner reviews and merges. Use `/apply-ticket <n> --review` for PR comments. After first push, update by merge only — never rebase or force-push.
-- **Branches:** Ticket branches are `<area>/<issue#>-<slug>`; doc-only work uses `docs/<slug>`. Never commit to, push to, or merge into `main` (ADR-0001).
-- **Next tickets:** After opening a PR, run `make next-tickets` (`scripts/next_tickets.py`) and present the ready, parallel-safe tickets; never start one.
-- **LLM tuning:** Prompt, model, router, or threshold changes go through `/tune-prompt <template-id>` (ADR-0034).
-- Only a human sets a PRD to Approved or an ADR to Accepted.
-
-## Stack (summary — full index in `docs/adr/README.md`)
-
-- **Backend & data:** Python 3.14, uv, ruff, mypy `--strict`, pydantic-settings (ADR-0002); hexagonal layout in `src/ai_trainer/` (ADR-0003); PostgreSQL 18 + pgvector, SQLAlchemy 2 async, psycopg 3, expand/contract forward-only Alembic migrations gated by squawk (ADR-0004, ADR-0024); Google OAuth (Authlib) with server-side sessions and `ADMIN_EMAILS` admin rights (ADR-0005); `Clock` port (ADR-0014); in-process rate/model budgets, no Redis (ADR-0029).
-- **Web & design:** FastAPI + Jinja2 + htmx 4 + daisyUI 5 (ADR-0012); Liquid Glass v4 themes (`trainer-dark` default, `mat-content`, `lg-*`, no glass on glass), Design Studio & Playwright parity (ADR-0019); structured choice cards for ambiguity (ADR-0015).
-- **AI, MCP & knowledge:** OpenRouter via Pydantic AI v2 (ADR-0007); Router → specialists, prompt templates as `TemplateStr` files (ADR-0008, ADR-0026); Jev (`typesafe/jev-1.13`) behind `DecisionGatewayPort` for closed-set picks (ADR-0020); FastMCP 4 in-process tools (ADR-0010); Pydantic Evals + per-change smoke sets (ADR-0009, ADR-0034); private R2 (`obstore`) + `qwen/qwen3-embedding-8b` `vector(1024)` hybrid RRF knowledge base, staging tokens, separate `ingest` worker (ADR-0011, ADR-0033, ADR-0036).
-- **Domain:** Sport plugins + `SportRegistry` owning per-sport activity tables (ADR-0006, ADR-0022, ADR-0032); conversations with 14-day retention (ADR-0021); venues & opt-in location matching (ADR-0027); AI onboarding & athlete profile (ADR-0028); exercise catalogue, media links & beginner how-tos (ADR-0031); one-shot machine photos & athlete machines (ADR-0037); crags/grades (ADR-0016); geo lookup Proposed (ADR-0017).
-- **Quality & ops:** pytest TDD with 100% line coverage on touched modules (ADR-0013); `llm_calls` accounting + OTel/Grafana Alloy/Grafana Cloud (ADR-0018, ADR-0030); Hetzner + Caddy + Cloudflare, owner-triggered `v*` tag releases, age backups to R2 (ADR-0023); parallel agent delivery (ADR-0035).
+- Deliver GitHub issues in `stanislawK/ai-trainer` with `/apply-ticket <issue#>` and create them with `/create-tickets <scope>`. One ticket per worktree and session, one builder at a time (ADR-0035). Resume from `.acceptance/<n>/state.md`.
+- Follow the [shared delivery gates and provider routing](.agents/skills/README.md) for planning, maintenance classification, building, review and acceptance. Open a draft PR for the owner and list the ready parallel-safe tickets. Never start the next ticket automatically.
+- Branches are `<area>/<issue#>-<slug>` or `docs/<slug>` for doc-only work. Never commit to, push to, or merge into `main`. After first push update by merge only (ADR-0001).
+- Prompt, model, router and threshold changes use `/tune-prompt <template-id>` (ADR-0034). Only a human sets a PRD to Approved or an ADR to Accepted.
+- Stack and design decisions live in the [ADR index](docs/adr/README.md). Read the relevant entries and scoped rules before changes.
 
 ## Core commands (full catalog in `docs/COMMANDS.md`)
 
@@ -55,7 +33,7 @@ make squawk                                   # lint new migration SQL (ADR-0024
 uv run python scripts/generate_openapi.py     # regenerate docs/api/openapi.json
 make start                                    # dev stack + live CSS reload on :8000
 make design-studio                            # local Design Studio on :8010 (ADR-0019)
-make worktree issue=<n>                       # or: make antigravity-worktree issue=<n>
+# Worktree setup: use the current provider in the skill index.
 make worktree-prune                           # prune merged ticket worktrees + DBs
 make next-tickets                             # list ready, parallel-safe tickets (ADR-0035)
 uv run ai-trainer-evals smoke <set-id>|--all  # per-change LLM smoke sets (real models, costs cents)
