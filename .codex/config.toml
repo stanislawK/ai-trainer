@@ -1,0 +1,9 @@
+[shell_environment_policy]
+inherit = "core"
+
+[mcp_servers.openrouter]
+url = "https://mcp.openrouter.ai/mcp"
+
+[mcp_servers.playwright]
+command = "npx"
+args = ["@playwright/mcp@latest"]
