@@ -1733,3 +1733,37 @@ def test_review_recovery_pruned_checkout(
     assert queue.read(directory / "queue.json").owner == wt.ReviewRequest(str(current), "new", 8011)
     assert ports == [8000, 8010, 8000, 8011]
     assert ("cannot recover" in capsys.readouterr().out) == was_foreign
+
+
+@pytest.mark.parametrize("stored_pid", [None, 12345])
+@pytest.mark.parametrize("queued", [False, True])
+def test_review_recovery_rejects_controller_pid_mismatch(
+    tmp_path: Path, stored_pid: int | None, queued: bool
+) -> None:
+    queue = wt.ReviewQueue(tmp_path, lambda _: True)
+    blocker = wt.ReviewRequest("/blocker", "blocker", None)
+    original = wt.ReviewRequest("/checkout", "session", 8010, owner_pid=stored_pid)
+    mismatched = wt.ReviewRequest("/checkout", "session", 8010, owner_pid=23456)
+    legacy = wt.ReviewRequest("/checkout", "session", 8010)
+    if queued:
+        assert queue.request(blocker) == 0
+    assert queue.request(original) == int(queued)
+    assert queue.request(original) == int(queued)
+    with pytest.raises(wt.WorktreeError, match="different controller PID"):
+        queue.request(mismatched)
+    with pytest.raises(wt.WorktreeError, match="different controller PID"):
+        queue.acquire(mismatched)
+    state = queue.read(tmp_path / "queue.json")
+    if queued:
+        assert state.owner == blocker
+        assert state.waiters == [original]
+        assert state.waiters[0].owner_pid == stored_pid
+        queue.cancel(legacy)
+        assert queue.read(tmp_path / "queue.json").waiters == []
+    else:
+        assert state.owner is not None
+        assert state.owner == original
+        assert state.owner.owner_pid == stored_pid
+        queue.check(legacy)
+        queue.release(legacy)
+        assert queue.read(tmp_path / "queue.json").owner is None

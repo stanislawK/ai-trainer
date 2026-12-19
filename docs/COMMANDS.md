@@ -38,6 +38,8 @@ Run from the ticket checkout when ready for a live review. Use a unique session 
 repeat the same optional Studio port on every command for that reservation. For Codex,
 pass `--owner-pid PID` to acquire using the long-lived controlling session process
 that remains alive throughout the review. Do not use the transient acquire process PID.
+A repeated acquire that supplies a PID must match the PID of the existing reservation or
+waiting request; a reservation acquired without a PID requires manual recovery.
 
     uv run python -m scripts.worktree review-queue acquire SESSION --studio-port 8010 --owner-pid PID
     uv run python -m scripts.worktree review-queue check SESSION --studio-port 8010

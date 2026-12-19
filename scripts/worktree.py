@@ -494,12 +494,17 @@ class ReviewState:
 
     def validate(self, request: ReviewRequest) -> None:
         for entry in [self.owner, *self.waiters]:
-            if (
-                entry is not None
-                and (entry.checkout, entry.session) == (request.checkout, request.session)
-                and entry != request
+            if entry is None or (entry.checkout, entry.session) != (
+                request.checkout,
+                request.session,
             ):
+                continue
+            if entry != request:
                 raise WorktreeError("review session already requested different resources")
+            if request.owner_pid is not None and entry.owner_pid != request.owner_pid:
+                raise WorktreeError(
+                    "review session already requested with a different controller PID"
+                )
 
 
 class ReviewPausedError(WorktreeError):
