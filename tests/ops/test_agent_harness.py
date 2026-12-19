@@ -275,3 +275,79 @@ def test_the_combined_reviewer_carries_the_skeptics_verdict_rules() -> None:
 
     assert len(verdict_rules) == 3
     assert [rule for rule in verdict_rules if rule not in reviewer] == []
+
+
+def test_explain_skill_indexed_model_invocable_and_no_codex_copy() -> None:
+    claude_skill = CLAUDE_SKILLS / "explain/SKILL.md"
+    agents_skill = AGENTS_SKILLS / "explain/SKILL.md"
+
+    assert claude_skill.exists(), claude_skill
+    assert agents_skill.exists(), agents_skill
+    assert not (ROOT / ".codex/skills").exists()
+
+    claude_fm = _frontmatter(claude_skill)
+    agents_fm = _frontmatter(agents_skill)
+    assert claude_fm.get("name") == "explain"
+    assert claude_fm.get("description")
+    assert claude_fm.get("argument-hint")
+    assert "disable-model-invocation" not in claude_fm
+    assert set(agents_fm) == {"name", "description"}
+    assert agents_fm["name"] == "explain"
+    assert agents_fm["description"]
+
+    for readme in (CLAUDE_SKILLS / "README.md", AGENTS_SKILLS / "README.md"):
+        text = readme.read_text()
+        assert "(explain/SKILL.md)" in text, readme
+        assert "`/explain" in text, readme
+
+
+def test_explain_skill_has_no_legacy_brand_and_uses_placeholder_links() -> None:
+    claude_skill = CLAUDE_SKILLS / "explain/SKILL.md"
+    agents_skill = AGENTS_SKILLS / "explain/SKILL.md"
+
+    for path in (claude_skill, agents_skill):
+        text = path.read_text()
+        assert "zego" not in text.lower(), path
+        assert re.search(r"\]\([^)]*<[^>]+>[^)]*\)", text), f"{path} missing placeholder link"
+
+    for readme in (CLAUDE_SKILLS / "README.md", AGENTS_SKILLS / "README.md"):
+        rows = [line for line in readme.read_text().splitlines() if "explain/SKILL.md" in line]
+        assert rows, readme
+        assert all("zego" not in row.lower() for row in rows), readme
+
+
+def test_explain_skill_specifies_budgets_order_glosses_and_privacy() -> None:
+    for path in (CLAUDE_SKILLS / "explain/SKILL.md", AGENTS_SKILLS / "explain/SKILL.md"):
+        body = _body(path)
+        for token in ("≤10", ">25", "≤4", "≤10 lines", "≤5", "≤6", "pre-send"):
+            assert token in body, f"{path} missing {token!r}"
+
+        reply_order = _section(path, "Reply order")
+        order_tokens = ("Title", "Why", "Path", "Example", "How it works", "Closing lines")
+        positions = [reply_order.lower().find(tok.lower()) for tok in order_tokens]
+        assert all(pos >= 0 for pos in positions), f"{path} missing reply-order section"
+        assert positions == sorted(positions), f"{path} reply-order sections out of order"
+
+        lowered = body.lower()
+        for guard in ("chat-only", "paid", ".env", "pii"):
+            assert guard in lowered, f"{path} missing guardrail {guard!r}"
+
+
+def test_explain_skill_agents_copy_omits_claude_only_names() -> None:
+    text = (AGENTS_SKILLS / "explain/SKILL.md").read_text()
+    forbidden = (*CLAUDE_ONLY_NAMES, "$1")
+    found = [name for name in forbidden if name in text]
+    assert not found, f"Claude-only names found: {found}"
+
+
+def test_explain_skill_covers_required_edge_cases() -> None:
+    for path in (CLAUDE_SKILLS / "explain/SKILL.md", AGENTS_SKILLS / "explain/SKILL.md"):
+        text = _body(path)
+        lowered = text.lower()
+        assert "empty" in lowered, f"{path} missing empty-args edge case"
+        assert "Left out" in text, f"{path} missing oversized-diff 'Left out' menu"
+        assert "not recorded" in lowered or "unrecorded" in lowered, (
+            f"{path} missing unrecorded-rationale edge case"
+        )
+        assert "gh" in text, f"{path} missing gh mention in unavailable-gh fallback"
+        assert "git log" in text, f"{path} missing git log fallback"

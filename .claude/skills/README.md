@@ -17,6 +17,7 @@ Skills are step-by-step checklists for complex, recurring tasks. Invoke with `/s
 | [stage-knowledge](stage-knowledge/SKILL.md) | Stage the shortlist the owner approved in chat as `proposed` knowledge sources | After `/research-knowledge`; needs `KNOWLEDGE_API_URL` and a `KNOWLEDGE_API_TOKEN` from `/admin/tokens`. Papers go by PMC ID (`stage-pmc`), local files by presigned PUT from disk (`stage-file`), both through `scripts/knowledge_client.py`. Reports staged, covered, refused and what the owner must obtain; never approves, deletes or re-ingests (ADR-0036) | `/stage-knowledge <approved shortlist>` |
 | [coverage](coverage/SKILL.md) | Raise line coverage to 100% in touched modules | After tests pass, before committing | `/coverage` |
 | [run-tdd](run-tdd/SKILL.md) | Test-first development loop | When coding features with TDD (red → green → refactor) | `/run-tdd` |
+| [explain](explain/SKILL.md) | Plain-language explanation of a ticket, PR, commit, branch, or code area | Onboarding to a change or area with a worked ai-trainer example and doc citations; read-only | `/explain [#<n> \| <commit> \| <branch> \| <path-or-topic>]` |
 
 ## Non-invokable references
 
