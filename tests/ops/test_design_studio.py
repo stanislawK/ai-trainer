@@ -7,12 +7,13 @@ import json
 import socket
 import subprocess
 import threading
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from pathlib import Path
 from typing import Any
 
 import pytest
 from PIL import Image
+from playwright.sync_api import sync_playwright
 
 from scripts import design_studio as ds
 
@@ -55,7 +56,6 @@ def _send_http(
     try:
         raw_req = f"{method} {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n"
         client_sock.sendall(raw_req.encode())
-        client_sock.shutdown(socket.SHUT_WR)
         response = http.client.HTTPResponse(client_sock, method=method)
         response.begin()
         body = response.read()
@@ -577,3 +577,366 @@ def test_main_dispatches_all_subcommands(tmp_path: Path, monkeypatch: pytest.Mon
     parity = tmp_path / "p"
     assert ds.main(["stitch", str(parity), "--json"]) == 0
     assert seen["stitch"] == (parity, True)
+
+
+@pytest.fixture
+def codex_parity_workspace(tmp_path: Path) -> Path:
+    root = _make_workspace(tmp_path)
+    (root / "docs/design/README.md").write_text(
+        "| Native | [Native](mocks/native.html) |\n"
+        "| Archive | [Archive](https://claude.ai/design/p/d1ddc556-11d3-4434-8e02-9fee28f2efbb"
+        "?file=Archive.dc.html) |\n"
+    )
+    fixture = """<html data-theme="trainer-dark"><style>
+    body { margin: 0; background: rgb(20,40,60) }
+    html[data-theme=trainer-light] body { background: white }
+    button { width: 44px; height: 44px }</style>
+    <button>Ready</button><svg width="20" height="20"><path d="M0 0 L10 10"/></svg>
+    <script>document.documentElement.dataset.theme = localStorage.getItem('theme');
+    </script></html>"""
+    (root / "docs/design/mocks/native.html").write_text(fixture)
+    (root / ".designs/claude-archive/design-system/Archive.dc.html").write_text(fixture)
+    (root / "docs/design/mocks/app.html").write_text(fixture.replace("20,40,60", "60,40,20"))
+    return root
+
+
+@pytest.fixture
+def codex_parity_server(codex_parity_workspace: Path) -> Iterator[str]:
+    with ds.create_server(codex_parity_workspace, port=0, quiet=True) as server:
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            yield f"http://127.0.0.1:{server.server_port}"
+        finally:
+            server.shutdown()
+            thread.join()
+
+
+@pytest.fixture(scope="session")
+def codex_parity_chromium() -> None:
+    with sync_playwright() as playwright:
+        if not Path(playwright.chromium.executable_path).is_file():
+            pytest.skip(
+                "Install Chromium with uv run playwright install chromium for parity capture"
+            )
+
+
+@pytest.mark.parametrize("screen", ["Native", "Archive"])
+@pytest.mark.usefixtures("codex_parity_chromium")
+def test_codex_parity_capture_four_pairs(
+    codex_parity_workspace: Path, codex_parity_server: str, screen: str
+) -> None:
+    root = codex_parity_workspace
+    assert (
+        ds.capture_parity(
+            root,
+            "768",
+            screen,
+            codex_parity_server + "/mocks/app.html",
+            studio_url=codex_parity_server,
+        )
+        == 0
+    )
+    pairs = ds.find_parity_pairs(root / ".acceptance/768/parity")
+    assert len(pairs) == 4
+    for pair in pairs:
+        width, height = map(int, pair.viewport.split("x"))
+        with Image.open(pair.mock_path) as mock, Image.open(pair.app_path) as app:
+            assert mock.size == app.size == (width, height)
+            with Image.open(pair.mock_path.parent / pair.compare_filename) as composite:
+                assert composite.size == (width * 2 + 2, height + 32)
+                assert composite.getpixel((width - 1, height)) == mock.getpixel(
+                    (width - 1, height - 32)
+                )
+                assert composite.getpixel((width * 2 + 1, height)) == app.getpixel(
+                    (width - 1, height - 32)
+                )
+
+
+@pytest.mark.parametrize(
+    ("screen", "source", "name", "status"),
+    [
+        ("Native", "native", "docs/design/mocks/native.html", 1),
+        ("Native", "app", "docs/design/mocks/app.html", 1),
+        ("Archive", "archive", ".designs/claude-archive/design-system/Archive.dc.html", 0),
+    ],
+)
+@pytest.mark.usefixtures("codex_parity_chromium")
+def test_codex_parity_probe_failures(
+    codex_parity_workspace: Path,
+    codex_parity_server: str,
+    screen: str,
+    source: str,
+    name: str,
+    status: int,
+) -> None:
+    root = codex_parity_workspace
+    path = root / name
+    path.write_text(
+        path.read_text().replace(
+            "</html>",
+            '<img src="https://invalid.example/icon.png">'
+            '<script>console.error("fixture")</script></html>',
+        )
+    )
+    assert (
+        ds.capture_parity(
+            root,
+            "768",
+            screen,
+            codex_parity_server + "/mocks/app.html",
+            studio_url=codex_parity_server,
+        )
+        == status
+    )
+    rows = json.loads((root / ".acceptance/768/parity/probes.json").read_text())["probes"]
+    assert {row["source"] for row in rows if row["external"]} == {source}
+    assert {row["source"] for row in rows if row["console"]} == {source}
+    assert all(
+        "geometry" in row and "icons" in row and "style" in row and "touch" in row for row in rows
+    )
+
+
+def test_codex_parity_missing_export(
+    codex_parity_workspace: Path, codex_parity_server: str
+) -> None:
+    root = codex_parity_workspace
+    (root / ".designs/claude-archive/design-system/Archive.dc.html").unlink()
+    design_map = (root / "docs/design/README.md").read_bytes()
+    assert (
+        ds.capture_parity(
+            root,
+            "768",
+            "Archive",
+            codex_parity_server + "/mocks/app.html",
+            studio_url=codex_parity_server,
+        )
+        == 1
+    )
+    assert not (root / ".acceptance/768/parity").exists()
+    assert (root / "docs/design/README.md").read_bytes() == design_map
+
+
+@pytest.mark.usefixtures("codex_parity_chromium")
+def test_codex_parity_changed_region(
+    codex_parity_workspace: Path, codex_parity_server: str
+) -> None:
+    root = codex_parity_workspace
+    assert (
+        ds.capture_parity(
+            root,
+            "768",
+            "Native",
+            codex_parity_server + "/mocks/app.html",
+            studio_url=codex_parity_server,
+            region=(60, 60, 100, 100),
+        )
+        == 0
+    )
+    pairs = ds.find_parity_pairs(root / ".acceptance/768/parity")
+    assert len(pairs) == 8
+    for pair in pairs:
+        if pair.prefix.endswith("-region"):
+            with Image.open(pair.mock_path) as mock, Image.open(pair.app_path) as app:
+                assert mock.size == app.size == (100, 100)
+    compare = ds.render_compare_page(root, "768")
+    assert compare is not None
+    assert "-region" in compare
+    assert "Curtain Slider" in compare
+    with sync_playwright() as playwright, playwright.chromium.launch() as browser:
+        page = browser.new_page()
+        page.goto(codex_parity_server + "/compare/768")
+        page.get_by_role("button", name="Curtain Slider").click()
+        full = page.get_by_role("tab", name="native · 390x844 · trainer-dark", exact=True)
+        region_tab = page.get_by_role(
+            "tab", name="native-region · 390x844 · trainer-dark", exact=True
+        )
+        full.click()
+        mock_image = page.locator("#img-mock-curtain")
+        app_image = page.locator("#img-app-curtain")
+        assert mock_image.evaluate("(img) => img.decode().then(() => img.naturalWidth)") == 390
+        region_tab.click()
+        assert mock_image.evaluate("(img) => img.decode().then(() => img.naturalWidth)") == 100
+        assert app_image.evaluate("(img) => img.decode().then(() => img.naturalWidth)") == 100
+        slider = page.locator("#curtain-range")
+        slider.fill("100")
+        stage = page.locator("#curtain-stage")
+        assert stage.evaluate("(el) => el.style.getPropertyValue('--split')") == "100%"
+        screenshot = root / "curtain.png"
+        stage.screenshot(path=screenshot)
+        with Image.open(screenshot) as image:
+            assert image.getpixel((50, 50)) == (20, 40, 60)
+        slider.fill("0")
+        stage.screenshot(path=screenshot)
+        with Image.open(screenshot) as image:
+            assert image.getpixel((50, 50)) == (60, 40, 20)
+        full.click()
+        assert mock_image.evaluate("(img) => img.decode().then(() => img.naturalWidth)") == 390
+
+
+@pytest.mark.parametrize(
+    "line", ["| No link | undecided |", "| No link | [x](https://bad.example/x) |"]
+)
+def test_codex_parity_invalid_design(codex_parity_workspace: Path, line: str) -> None:
+    root = codex_parity_workspace
+    with (root / "docs/design/README.md").open("a") as design_map:
+        design_map.write(line)
+    with pytest.raises(ValueError, match="no approved reference"):
+        ds.resolve_design(root, "No link")
+
+
+@pytest.mark.parametrize(("issue", "region"), [("../bad", None), ("768", (380, 0, 100, 100))])
+def test_codex_parity_invalid_capture(
+    codex_parity_workspace: Path, issue: str, region: tuple[int, int, int, int] | None
+) -> None:
+    assert (
+        ds.capture_parity(
+            codex_parity_workspace,
+            issue,
+            "Native",
+            "http://127.0.0.1:1",
+            studio_url="http://127.0.0.1:1",
+            region=region,
+        )
+        == 1
+    )
+
+
+@pytest.mark.usefixtures("codex_parity_chromium")
+def test_codex_parity_frame_and_navigation_failure(
+    codex_parity_workspace: Path, codex_parity_server: str
+) -> None:
+    root = codex_parity_workspace
+    reference = root / ".designs/claude-archive/design-system/Archive.dc.html"
+    reference.write_text("""<style>body{margin:0} section{height:100vh;width:100vw}</style>
+    <section id="phone-dark" data-theme="trainer-dark"></section>
+    <section id="phone-light" data-theme="trainer-light"></section>
+    <section id="desktop-dark" data-theme="trainer-dark"></section>
+    <section id="desktop-light" data-theme="trainer-light"></section>""")
+    # App connection refused while the mock frames are still captures.
+    assert (
+        ds.main(
+            [
+                "capture",
+                "768",
+                "Archive",
+                "http://127.0.0.1:1",
+                "--root",
+                str(root),
+                "--studio-url",
+                codex_parity_server,
+                "--frame",
+                "#{device}-{theme}",
+            ]
+        )
+        == 1
+    )
+    rows = json.loads((root / ".acceptance/768/parity/probes.json").read_text())["probes"]
+    assert all(row["ready"] for row in rows if row["source"] == "archive")
+    assert all(not row["ready"] for row in rows if row["source"] == "app")
+    assert all(row["network"] for row in rows if row["source"] == "app")
+    assert len(list((root / ".acceptance/768/parity").glob("*-mock-*.png"))) == 4
+
+
+@pytest.fixture
+def codex_split_archive(codex_parity_workspace: Path) -> Path:
+    root = codex_parity_workspace
+    with (root / "docs/design/README.md").open("a") as design_map:
+        design_map.write(
+            "| Chat | [Chat](https://claude.ai/design/p/"
+            "a68b0219-f02b-4a26-8f38-99410521ad2d?file=Chat.dc.html), "
+            "[Chat desktop](https://claude.ai/design/p/"
+            "a68b0219-f02b-4a26-8f38-99410521ad2d?file=Chat+desktop.dc.html) |\n"
+        )
+    archive = root / ".designs/claude-archive/screens"
+    fixture = (root / "docs/design/mocks/native.html").read_text()
+    (archive / "Chat.dc.html").write_text(fixture)
+    (archive / "Chat desktop.dc.html").write_text(fixture.replace("20,40,60", "80,90,100"))
+    return root
+
+
+def test_codex_parity_missing_desktop(codex_split_archive: Path, codex_parity_server: str) -> None:
+    root = codex_split_archive
+    (root / ".designs/claude-archive/screens/Chat desktop.dc.html").unlink()
+    assert (
+        ds.capture_parity(
+            root,
+            "768",
+            "Chat",
+            codex_parity_server + "/mocks/app.html",
+            studio_url=codex_parity_server,
+        )
+        == 1
+    )
+    assert not (root / ".acceptance/768/parity").exists()
+
+
+@pytest.mark.usefixtures("codex_parity_chromium")
+def test_codex_parity_split_references_and_probe_history(
+    codex_split_archive: Path, codex_parity_server: str
+) -> None:
+    root = codex_split_archive
+    for screen in ("Native", "Chat", "Native"):
+        assert (
+            ds.capture_parity(
+                root,
+                "768",
+                screen,
+                codex_parity_server + "/mocks/app.html",
+                studio_url=codex_parity_server,
+            )
+            == 0
+        )
+    pairs = ds.find_parity_pairs(root / ".acceptance/768/parity")
+    assert len(pairs) == 8
+    for pair in pairs:
+        if pair.prefix == "chat" and pair.theme == "trainer-dark":
+            with Image.open(pair.mock_path) as mock:
+                expected = (20, 40, 60) if pair.viewport == "390x844" else (80, 90, 100)
+                assert mock.getpixel((100, 100)) == expected
+    rows = json.loads((root / ".acceptance/768/parity/probes.json").read_text())["probes"]
+    assert len(rows) == 16
+    assert {row["screen"] for row in rows} == {"Native", "Chat"}
+
+
+@pytest.mark.usefixtures("codex_parity_chromium")
+def test_codex_parity_gallery_and_capture_exception(
+    codex_parity_workspace: Path, codex_parity_server: str
+) -> None:
+    root = codex_parity_workspace
+    reference = root / "docs/design/mocks/native.html"
+    reference.write_text(
+        reference.read_text().replace(
+            "</html>", '<div data-screen-label="A">A</div><div data-screen-label="B">B</div></html>'
+        )
+    )
+    app_url = codex_parity_server + "/mocks/app.html"
+    assert ds.capture_parity(root, "768", "Native", app_url, studio_url=codex_parity_server) == 1
+    probes = root / ".acceptance/768/parity/probes.json"
+    rows = json.loads(probes.read_text())["probes"]
+    assert all(
+        row.get("error") == "frame selector required" for row in rows if row["source"] == "native"
+    )
+    reference.write_text(
+        reference.read_text().replace(
+            "</html>",
+            '<img src="https://invalid.example/icon.png"><script>console.error("fixture")</script></html>',
+        )
+    )
+    assert (
+        ds.capture_parity(
+            root, "768", "Native", app_url, studio_url=codex_parity_server, frame="[["
+        )
+        == 1
+    )
+    rows = json.loads(probes.read_text())["probes"]
+    assert all(
+        not row["ready"] and row["console"] and row["network"]
+        for row in rows
+        if row["source"] == "native"
+    )
+    assert all(
+        row["ready"] and not row["console"] and not row["network"]
+        for row in rows
+        if row["source"] == "app"
+    )

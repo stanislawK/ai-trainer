@@ -22,9 +22,11 @@ from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Protocol
-from urllib.parse import quote, unquote, urlsplit
+from urllib.parse import parse_qs, quote, unquote, urlsplit
 
 from PIL import Image, ImageDraw
+from playwright.sync_api import Browser, Route, sync_playwright
+from playwright.sync_api import Error as PlaywrightError
 
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8010
@@ -957,6 +959,279 @@ def serve(
 # --- CLI --------------------------------------------------------------------------------------
 
 
+# --- Codex parity capture --------------------------------------------------------------------
+
+_ARCHIVE_PROJECTS = {
+    "d1ddc556-11d3-4434-8e02-9fee28f2efbb": "design-system",
+    "a68b0219-f02b-4a26-8f38-99410521ad2d": "screens",
+}
+_VIEWPORTS = ((390, 844, "phone"), (1440, 900, "desktop"))
+_THEMES = ("trainer-dark", "trainer-light")
+
+
+def _resolve_reference(root: Path, link: str, screen: str) -> tuple[str, str]:
+    if link.startswith("mocks/"):
+        relative = link.removeprefix("mocks/")
+        base = root / "docs/design/mocks"
+        source = "native"
+    else:
+        url = urlsplit(link)
+        project = _ARCHIVE_PROJECTS.get(url.path.rsplit("/", 1)[-1])
+        filename = parse_qs(url.query).get("file", [""])[0]
+        if url.hostname != "claude.ai" or project is None or not filename:
+            raise ValueError(f"design map has no approved reference for {screen!r}")
+        relative = f"{project}/{filename}"
+        base = root / ".designs/claude-archive"
+        source = "archive"
+    if _safe_resolve(base, relative) is None:
+        raise ValueError(f"{source} export missing: {relative}")
+    mount = "mocks" if source == "native" else "archive"
+    return source, f"/{mount}/{_encode_relpath(relative)}"
+
+
+def resolve_design(root: Path, screen: str) -> dict[str, tuple[str, str]]:
+    """Resolve and validate the designated phone and desktop references before capture."""
+    for line in (root / "docs/design/README.md").read_text().splitlines():
+        cells = line.split("|")
+        if len(cells) < 3 or cells[1].strip() != screen:
+            continue
+        links = re.findall(r"\[([^]]+)\]\(([^)]+)\)", cells[2])
+        if not links:
+            break
+        phone = _resolve_reference(root, links[0][1], screen)
+        desktop_link = next((link for label, link in links[1:] if "desktop" in label.lower()), None)
+        desktop = _resolve_reference(root, desktop_link, screen) if desktop_link else phone
+        return {"phone": phone, "desktop": desktop}
+    raise ValueError(f"design map has no approved reference for {screen!r}")
+
+
+_PROBE_JS = """(element) => {
+  const box = element.getBoundingClientRect();
+  const style = getComputedStyle(element);
+  const visible = el => el.getBoundingClientRect().width > 0 &&
+    el.getBoundingClientRect().height > 0 && getComputedStyle(el).visibility === 'visible';
+  const controls = [...element.querySelectorAll('button,a,input,select,[role=button]')]
+    .filter(visible);
+  const icons = [...element.querySelectorAll('svg,img')].filter(visible);
+  return {
+    ready: document.readyState === 'complete',
+    actual_theme: element.closest('[data-theme]')?.dataset.theme,
+    geometry: [Math.round(box.width), Math.round(box.height), element.scrollWidth],
+    style: {color: style.color, background: style.backgroundColor, font: style.fontFamily},
+    icons: {count: icons.length, broken: icons.filter(el => el.tagName === 'IMG' &&
+      (!el.complete || !el.naturalWidth)).length},
+    touch: {total: controls.length, small: controls.filter(el => {
+      const r = el.getBoundingClientRect();
+      return r.width < 44 || r.height < 44;
+    }).length}
+  };
+}"""
+
+
+def _capture_page(
+    browser: Browser,
+    url: str,
+    *,
+    source: str,
+    size: tuple[int, int],
+    theme: str,
+    selector: str | None,
+    path: Path,
+) -> dict[str, object]:
+    width, height = size
+    context = browser.new_context(
+        viewport={"width": width, "height": height}, device_scale_factor=1
+    )
+    external: set[str] = set()
+    errors: list[str] = []
+    network: list[str] = []
+    try:
+        page = context.new_page()
+        page.set_default_timeout(5000)
+        page.add_init_script(f"localStorage.setItem('theme', {json.dumps(theme)});")
+        origin = urlsplit(url)
+
+        def route_request(route: Route) -> None:
+            request_url = urlsplit(route.request.url)
+            if request_url.scheme in {"http", "https"} and (
+                request_url.scheme,
+                request_url.netloc,
+            ) != (origin.scheme, origin.netloc):
+                external.add(request_url.netloc)
+                route.abort()
+            else:
+                route.continue_()
+
+        page.route("**/*", route_request)
+        page.on(
+            "console",
+            lambda message: errors.append(message.type) if message.type == "error" else None,
+        )
+        page.on("pageerror", lambda _: errors.append("pageerror"))
+        page.on("requestfailed", lambda request: network.append(urlsplit(request.url).path))
+        page.on(
+            "response",
+            lambda response: (
+                network.append(str(response.status)) if response.status >= 400 else None
+            ),
+        )
+        page.goto(url, wait_until="load")
+        page.evaluate("document.fonts.ready")
+        target = page.locator(selector or "html")
+        target.wait_for(state="visible")
+        result = target.evaluate(_PROBE_JS)
+        result["ready"] = result["ready"] and result.get("actual_theme") == theme
+        if selector:
+            result["ready"] = result["ready"] and result["geometry"][:2] == [width, height]
+            target.screenshot(path=path, animations="disabled")
+        else:
+            if source != "app" and page.locator("[data-screen-label]").count() > 1:
+                result.update(ready=False, error="frame selector required")
+            page.screenshot(path=path, animations="disabled")
+        with Image.open(path) as image:
+            result["ready"] = result["ready"] and image.size == (width, height)
+    except PlaywrightError as error:
+        result = {"ready": False, "error": type(error).__name__}
+    finally:
+        context.close()
+    return {
+        "source": source,
+        "viewport": f"{width}x{height}",
+        "theme": theme,
+        **result,
+        "external": sorted(external),
+        "console": len(errors),
+        "network": len(network),
+    }
+
+
+def _crop_pair(pair: ParityPair, region: tuple[int, int, int, int]) -> None:
+    x, y, width, height = region
+    for path in (pair.mock_path, pair.app_path):
+        with Image.open(path) as image:
+            region_path = path.with_name(
+                path.name.replace(f"{pair.prefix}-", f"{pair.prefix}-region-", 1)
+            )
+            image.crop((x, y, x + width, y + height)).save(region_path)
+
+
+def _clear_capture(parity: Path, prefix: str) -> None:
+    """Remove stale artifacts for this reference before capturing it again."""
+    for width, height, _ in _VIEWPORTS:
+        for theme in _THEMES:
+            for name in (prefix, f"{prefix}-region"):
+                for kind in ("mock", "app", "compare"):
+                    (parity / f"{name}-{kind}-{width}x{height}-{theme}.png").unlink(missing_ok=True)
+
+
+def _write_capture_probes(
+    parity: Path, screen: str, app_url: str, rows: list[dict[str, object]]
+) -> None:
+    path = parity / "probes.json"
+    previous: list[dict[str, object]] = []
+    if path.is_file():
+        _, previous = _extract_probe_rows(json.loads(path.read_text()))
+    retained = [row for row in previous if row.get("screen") != screen]
+    for row in rows:
+        row.update(screen=screen, app_url=app_url)
+    path.write_text(json.dumps({"app_url": app_url, "probes": retained + rows}, indent=2))
+
+
+def capture_parity(
+    root: Path,
+    issue: str,
+    screen: str,
+    app_url: str,
+    *,
+    studio_url: str,
+    frame: str | None = None,
+    region: tuple[int, int, int, int] | None = None,
+) -> int:
+    """Capture four viewport/theme pairs through Studio against a running fixture app."""
+    try:
+        references = resolve_design(root, screen)
+        if not _is_safe_segment(issue):
+            raise ValueError("invalid ticket identifier")
+        if region and (
+            min(region) < 0
+            or min(region[2:]) == 0
+            or region[0] + region[2] > 390
+            or region[1] + region[3] > 844
+        ):
+            raise ValueError("region must fit both viewports")
+    except (ValueError, OSError) as error:
+        print(f"design-studio: {error}", file=sys.stderr)
+        return 1
+    parity = root / ".acceptance" / issue / "parity"
+    parity.mkdir(parents=True, exist_ok=True)
+    prefix = re.sub(r"[^a-z0-9]+", "-", screen.lower()).strip("-")
+    _clear_capture(parity, prefix)
+    rows: list[dict[str, object]] = []
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        try:
+            for width, height, device in _VIEWPORTS:
+                source, reference = references[device]
+                for theme in _THEMES:
+                    suffix = f"{width}x{height}-{theme}.png"
+                    selector = (
+                        frame.format(
+                            device=device,
+                            device_short={"phone": "mob", "desktop": "desk"}[device],
+                            theme=theme.removeprefix("trainer-"),
+                        )
+                        if frame
+                        else None
+                    )
+                    mock_url = f"{studio_url.rstrip('/')}{reference}?theme={theme}"
+                    rows.append(
+                        _capture_page(
+                            browser,
+                            mock_url,
+                            source=source,
+                            size=(width, height),
+                            theme=theme,
+                            selector=selector,
+                            path=parity / f"{prefix}-mock-{suffix}",
+                        )
+                    )
+                    rows.append(
+                        _capture_page(
+                            browser,
+                            app_url,
+                            source="app",
+                            size=(width, height),
+                            theme=theme,
+                            selector=None,
+                            path=parity / f"{prefix}-app-{suffix}",
+                        )
+                    )
+        finally:
+            browser.close()
+    if region:
+        for pair in find_parity_pairs(parity):
+            if pair.prefix == prefix:
+                _crop_pair(pair, region)
+    _write_capture_probes(parity, screen, app_url, rows)
+    stitch_parity_dir(parity)
+    for row in rows:
+        print(
+            f"{row['source']} {row['viewport']} {row['theme']}: "
+            f"ready={row.get('ready')} external={row.get('external')} "
+            f"console={row.get('console', 0)} network={row.get('network', 0)}"
+        )
+    return int(
+        any(
+            not row.get("ready")
+            or (
+                row["source"] != "archive"
+                and (row.get("external") or row.get("console") or row.get("network"))
+            )
+            for row in rows
+        )
+    )
+
+
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     subparsers = parser.add_subparsers(dest="command", required=True)
@@ -976,6 +1251,16 @@ def _build_parser() -> argparse.ArgumentParser:
     stitch_parser.add_argument("parity_dir", type=Path)
     stitch_parser.add_argument("--json", action="store_true", dest="as_json")
 
+    capture = subparsers.add_parser("capture", help="Capture Codex parity evidence")
+    capture.add_argument("issue")
+    capture.add_argument("screen")
+    capture.add_argument("app_url")
+    capture.add_argument("--root", type=Path, default=None)
+    capture.add_argument("--studio-url", default="http://127.0.0.1:8010")
+    capture.add_argument(
+        "--frame", help="Frame selector with {device}, {device_short} and {theme} placeholders"
+    )
+    capture.add_argument("--region", type=int, nargs=4, metavar=("X", "Y", "WIDTH", "HEIGHT"))
     return parser
 
 
@@ -983,6 +1268,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = _build_parser().parse_args(argv)
     if args.command == "build-css":
         return build_css(args.root or default_root())
+    if args.command == "capture":
+        return capture_parity(
+            args.root or default_root(),
+            args.issue,
+            args.screen,
+            args.app_url,
+            studio_url=args.studio_url,
+            frame=args.frame,
+            region=tuple(args.region) if args.region else None,
+        )
     if args.command == "stitch":
         return stitch_parity_dir(args.parity_dir, as_json=args.as_json)
     return serve(
