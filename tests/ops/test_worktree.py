@@ -1437,8 +1437,10 @@ def test_review_recovery_dead_owner_hands_off(
     calls.clear()
     queue = wt.ReviewQueue(tmp_path, available)
     assert queue.request(later, enqueue=False) == 2
+    assert queue.read(tmp_path / "queue.json").owner == owner
     assert queue.request(successor, enqueue=False) == 0
-    assert calls == [owner, successor]
+    # The head rechecks the original resources at its own handoff.
+    assert calls == [owner, owner, successor]
 
 
 def test_review_recovery_idle_live_owner_retains_slot(
@@ -1767,3 +1769,54 @@ def test_review_recovery_rejects_controller_pid_mismatch(
         queue.check(legacy)
         queue.release(legacy)
         assert queue.read(tmp_path / "queue.json").owner is None
+
+
+@pytest.mark.parametrize("blocked_first", [False, True])
+def test_review_recovery_successor_probe_pauses_handoff(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    blocked_first: bool,
+) -> None:
+    owner = wt.ReviewRequest("/old", "old", 8010, owner_pid=12345)
+    first = wt.ReviewRequest("/first", "first", 8011)
+    second = wt.ReviewRequest("/second", "second", None)
+    attempts = 0
+
+    def available(request: wt.ReviewRequest) -> bool:
+        nonlocal attempts
+        if request == owner:
+            return True
+        assert request == first
+        attempts += 1
+        if blocked_first and attempts == 1:
+            return False
+        if attempts == (2 if blocked_first else 1):
+            raise wt.WorktreeError("unknown successor service status")
+        return True
+
+    queue = wt.ReviewQueue(tmp_path, available)
+    assert queue.request(owner) == 0
+    monkeypatch.setattr(os, "kill", lambda pid, signal: None)
+    assert queue.request(first) == 1
+    assert queue.request(second) == 2
+
+    def dead(pid: int, signal: int) -> None:
+        raise ProcessLookupError
+
+    def sleep(seconds: float) -> None:
+        state = queue.read(tmp_path / "queue.json")
+        assert state.owner == owner
+        assert state.waiters == [first, second]
+        # A non-head waiter cannot clear the abandoned owner or probe its own ports.
+        assert queue.request(second, enqueue=False) == 2
+        assert queue.read(tmp_path / "queue.json").owner == owner
+
+    monkeypatch.setattr(os, "kill", dead)
+    monkeypatch.setattr(time, "sleep", sleep)
+    queue.acquire(first)
+    state = queue.read(tmp_path / "queue.json")
+    assert state.owner == first
+    assert state.waiters == [second]
+    assert attempts == (3 if blocked_first else 2)
+    assert "verify successor" in capsys.readouterr().out

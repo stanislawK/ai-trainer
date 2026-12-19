@@ -592,20 +592,30 @@ class ReviewQueue:
                 "invalid review queue state; check ownership before recovery"
             ) from error
 
-    def recover_owner(self, state: ReviewState) -> None:
-        owner = state.owner
-        if owner is None or owner.owner_pid is None:
-            return
-        if not review_process_dead(owner.owner_pid):
-            return
-        diagnostic = f"cannot recover review reservation {owner.session}; verify service ownership"
+    def _verify_recovery_resources(self, request: ReviewRequest, diagnostic: str) -> None:
         try:
-            free = self.available(owner)
+            free = self.available(request)
         except (WorktreeError, OSError) as error:
             raise WorktreeError(diagnostic) from error
         if not free:
             raise WorktreeError(diagnostic)
-        state.owner = None
+
+    def can_recover_owner(self, state: ReviewState, successor: ReviewRequest | None) -> bool:
+        owner = state.owner
+        if owner is None or owner.owner_pid is None:
+            return False
+        if not review_process_dead(owner.owner_pid):
+            return False
+        diagnostic = f"cannot recover review reservation {owner.session}"
+        self._verify_recovery_resources(owner, f"{diagnostic}; verify service ownership")
+        if successor is None:
+            return False
+        # Only the FIFO head can finish recovery, and the dead owner stays recorded
+        # until both the original and successor resources are confirmed free.
+        self._verify_recovery_resources(
+            successor, f"{diagnostic}; verify successor service ownership"
+        )
+        return True
 
     def request(self, request: ReviewRequest, *, enqueue: bool = True) -> int:
         """Return zero for owner or the waiter's one-based FIFO position."""
@@ -619,11 +629,12 @@ class ReviewQueue:
                 state.waiters.append(request)
             position = state.waiters.index(request) + 1
             pause = None
+            recovered = False
             try:
-                self.recover_owner(state)
+                recovered = self.can_recover_owner(state, request if position == 1 else None)
             except WorktreeError as error:
                 pause = ReviewPausedError(position, str(error))
-            if state.owner is None and position == 1 and self.available(request):
+            if recovered or (state.owner is None and position == 1 and self.available(request)):
                 state.owner = state.waiters.pop(0)
                 return 0
         # Commit the waiter's position before surfacing a recoverable pause.
