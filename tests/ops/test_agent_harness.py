@@ -358,7 +358,12 @@ SKILL_INDEX = AGENTS_SKILLS / "README.md"
 APPLY_TICKET_SKILL = AGENTS_SKILLS / "apply-ticket/SKILL.md"
 PROVIDER_SECTIONS = {"codex": "Codex actions", "antigravity": "Antigravity actions"}
 PROVIDER_MARKERS = {
-    "codex": ("collaboration.spawn_agent", "request_user_input_async", "codex-maintenance.md"),
+    "codex": (
+        "collaboration.spawn_agent",
+        "request_user_input_async",
+        "codex-maintenance.md",
+        "codex-review.md",
+    ),
     "antigravity": (
         "invoke_subagent",
         "ask_question",
@@ -630,4 +635,4 @@ def test_codex_review_provider_isolation() -> None:
     assert "codex-review.md" not in antigravity
     assert "cross-vendor-review.md" in antigravity
     assert "strictly read-only" in text
-    assert "fork_turns" in text
+    assert 'fork_turns="none"' in text
