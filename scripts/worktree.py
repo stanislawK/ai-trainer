@@ -18,12 +18,18 @@ is merged, and also deletes its branch. `stack-owner` says which checkout `make 
 """
 
 import argparse
+import errno
+import fcntl
 import json
 import os
 import re
+import socket
 import subprocess
 import sys
-from collections.abc import Callable, Mapping, Sequence
+import time
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Protocol
 
@@ -471,7 +477,178 @@ def shared_database_url(root: Path) -> str:
     return str(Settings(_env_file=root / ".env").database_url)
 
 
+@dataclass(frozen=True)
+class ReviewRequest:
+    checkout: str
+    session: str
+    studio_port: int | None
+
+
+@dataclass
+class ReviewState:
+    owner: ReviewRequest | None = None
+    waiters: list[ReviewRequest] = field(default_factory=list)
+
+    def validate(self, request: ReviewRequest) -> None:
+        for entry in [self.owner, *self.waiters]:
+            if (
+                entry is not None
+                and (entry.checkout, entry.session) == (request.checkout, request.session)
+                and entry != request
+            ):
+                raise WorktreeError("review session already requested different resources")
+
+
+class ReviewQueue:
+    """One persistent, process-safe FIFO for shared live review resources."""
+
+    def __init__(self, directory: Path, available: Callable[[ReviewRequest], bool]) -> None:
+        self.directory = directory
+        self.available = available
+
+    @contextmanager
+    def transaction(self) -> Iterator[ReviewState]:
+        self.directory.mkdir(parents=True, exist_ok=True)
+        path = self.directory / "queue.json"
+        with (self.directory / "queue.lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            state = self.read(path)
+            yield state
+            temporary = path.with_suffix(".tmp")
+            temporary.write_text(json.dumps(asdict(state)))
+            temporary.replace(path)
+
+    @staticmethod
+    def read(path: Path) -> ReviewState:
+        if not path.exists():
+            return ReviewState()
+        try:
+            raw = json.loads(path.read_text())
+            owner = ReviewRequest(**raw["owner"]) if raw["owner"] is not None else None
+            return ReviewState(owner, [ReviewRequest(**item) for item in raw["waiters"]])
+        except (ValueError, KeyError, TypeError) as error:
+            raise WorktreeError(
+                "invalid review queue state; check ownership before recovery"
+            ) from error
+
+    def request(self, request: ReviewRequest, *, enqueue: bool = True) -> int:
+        """Return zero for owner or the waiter's one-based FIFO position."""
+        with self.transaction() as state:
+            state.validate(request)
+            if state.owner == request:
+                return 0
+            if request not in state.waiters:
+                if not enqueue:
+                    return -1
+                state.waiters.append(request)
+            if state.owner is None and state.waiters[0] == request and self.available(request):
+                state.owner = state.waiters.pop(0)
+                return 0
+            return state.waiters.index(request) + 1
+
+    def check(self, request: ReviewRequest) -> None:
+        with self.transaction() as state:
+            if state.owner != request:
+                raise WorktreeError("review reservation belongs to another owner")
+            if not self.available(request):
+                raise WorktreeError("review resources occupied; do not start")
+
+    def cancel(self, request: ReviewRequest) -> None:
+        with self.transaction() as state:
+            state.validate(request)
+            if request in state.waiters:
+                state.waiters.remove(request)
+
+    def release(self, request: ReviewRequest) -> None:
+        with self.transaction() as state:
+            if state.owner != request:
+                raise WorktreeError("review reservation belongs to another owner")
+            if not self.available(request):
+                raise WorktreeError("review resources occupied; cannot verify release")
+            state.owner = None
+
+    def acquire(self, request: ReviewRequest) -> None:
+        previous = -1
+        try:
+            position = self.request(request)
+            while position > 0:
+                if position != previous:
+                    print(f"review queue position: {position}", flush=True)
+                    previous = position
+                time.sleep(1)
+                position = self.request(request, enqueue=False)
+            if position < 0:
+                raise WorktreeError("review queue request cancelled")
+            print("review queue acquired", flush=True)
+        except KeyboardInterrupt, WorktreeError, OSError:
+            self.cancel(request)
+            raise
+
+
+def review_port_free(port: int) -> bool:
+    # Binding catches listeners even when they aren't accepting connections.
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+        try:
+            probe.bind(("0.0.0.0", port))
+        except OSError as error:
+            if error.errno == errno.EADDRINUSE:
+                return False
+            raise
+    return True
+
+
+def review_resources_free(request: ReviewRequest, *, run: Run) -> bool:
+    try:
+        # Docker failures are ambiguous unless inspect explicitly declares the app absent.
+        running = run(["docker", "inspect", "ai-trainer-app-1", "--format", "{{.State.Running}}"])
+    except CommandError as error:
+        if "No such object: ai-trainer-app-1" not in str(error):
+            raise
+        running = "false"
+    if running.strip() != "false":
+        return False
+    if run(["make", "-s", "stack-owner"], cwd=Path(request.checkout)).strip() != "none":
+        return False
+    return review_port_free(8000) and (
+        request.studio_port is None or review_port_free(request.studio_port)
+    )
+
+
+def review_queue_main(argv: Sequence[str], *, run: Run) -> int:
+    parser = argparse.ArgumentParser(description="Reserve shared live review resources")
+    parser.add_argument("action", choices=["acquire", "check", "cancel", "release"])
+    parser.add_argument("session")
+    parser.add_argument("--studio-port", type=int)
+    args = parser.parse_args(argv)
+    if not args.session.strip():
+        parser.error("session must be nonempty")
+    if args.studio_port is not None and (
+        not 1 <= args.studio_port <= 65535 or args.studio_port == 8000
+    ):
+        parser.error("Studio port must be a distinct TCP port")
+    try:
+        checkout = current_checkout(run).resolve()
+        directory = Path(
+            run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"]).strip()
+        )
+        request = ReviewRequest(str(checkout), args.session, args.studio_port)
+        queue = ReviewQueue(
+            directory / "review-queue", lambda item: review_resources_free(item, run=run)
+        )
+        action: Callable[[ReviewRequest], None] = getattr(queue, args.action)
+        action(request)
+    except KeyboardInterrupt:
+        return 130
+    except (WorktreeError, OSError) as error:
+        print(f"review queue: {error}", file=sys.stderr)
+        return 1
+    return 0
+
+
 def main(argv: Sequence[str] | None = None) -> int:
+    arguments = list(sys.argv[1:] if argv is None else argv)
+    if arguments[:1] == ["review-queue"]:
+        return review_queue_main(arguments[1:], run=subprocess_run)
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("command", choices=["create", "init", "remove", "prune", "stack-owner"])
     parser.add_argument("issue", type=int, nargs="?")

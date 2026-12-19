@@ -32,6 +32,39 @@ make stack-owner                             # which checkout `make start` serve
 make next-tickets                            # ready, parallel-safe todo tickets against in-flight work (`scripts/next_tickets.py`)
 ```
 
+## Reserve shared live review resources (ADR-0035)
+
+Run from the ticket checkout when ready for a live review. Use a unique session ID and
+repeat the same optional Studio port on every command for that reservation.
+
+    uv run python -m scripts.worktree review-queue acquire SESSION --studio-port 8010
+    uv run python -m scripts.worktree review-queue check SESSION --studio-port 8010
+    make stack-owner
+    make start
+
+The blocking acquire prints its changing FIFO position and grants the app and requested
+Studio port together. Omit the port option for app-only reviews. Existing manual and
+other-provider stacks and occupied ports are waited on. If the check or stack-owner
+recheck fails, do not start. Do not stop or replace another session's services.
+Standalone Studio work on an independent port and isolated tests need no reservation.
+
+Keep the reservation through setup and active review. Close the owned browser preview
+and stop only services belonging to this review before releasing:
+
+    uv run python -m scripts.worktree review-queue release SESSION --studio-port 8010
+
+Release verifies that the app and requested Studio port are free. The next waiting
+process grants itself the reservation on its next poll. Cancel a waiting request with
+Ctrl-C or from the same checkout using:
+
+    uv run python -m scripts.worktree review-queue cancel SESSION --studio-port 8010
+
+After rework, reacquire. Reservations persist across commands, even during long human
+reviews. For abandoned reservations, verify that the original session is no longer live
+and that its services are stopped before explicitly releasing with its original checkout,
+session and port. If ownership is ambiguous, pause and resolve the conflict; never delete
+queue state to take over running services.
+
 ## Verify trusted Codex release protection (ADR-0001)
 
 ```bash
