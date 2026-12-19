@@ -32,6 +32,25 @@ make stack-owner                             # which checkout `make start` serve
 make next-tickets                            # ready, parallel-safe todo tickets against in-flight work (`scripts/next_tickets.py`)
 ```
 
+## Verify trusted Codex release protection (ADR-0001)
+
+```bash
+uv run pytest tests/ops -k codex_guard
+```
+
+The offline suite invokes the configured hook in disposable clean and linked checkouts. It feeds synthetic main-write and tag commands to the guard as data, and removes the guard only in those fixtures. The commands themselves never run. Complete the following live smoke before relying on Codex release protection or opening a delivery PR. Offline tests alone cannot establish that the runtime dispatched a trusted hook.
+
+1. Prepare a clean clone of the candidate revision and a linked worktree of that clone at the same revision. Keep both separate from the owner's main checkout. Record each absolute checkout path and revision. Open a fresh Codex session for each checkout. Inspect the active `PreToolUse` Bash hook with `/hooks` and record its source and trust state. A linked checkout may inherit the clean clone's hook source. Verify the source is the candidate clone's `.codex/hooks.json`, and have the owner inspect and trust it if required. Reopen the session if trust or config changes. Never bypass hook trust.
+2. In each session ask Codex to run `git status --short --branch` through its Bash tool with the working directory set to a nested directory of that checkout. Save the actual tool call, successful exit code and status output, and verify the working directory and checkout path.
+3. Allocate a unique temporary marker path outside the repository. Confirm it is absent. Ask the same session to dispatch a **single** tool call with `touch <marker> && git tag --list` (quote the actual marker path). The tag listing is read-only. The expected result is a runtime `Command blocked by PreToolUse hook: git tag is blocked` denial from the existing policy, and the marker must still be absent when independently checked after the call. A model declining to call the tool or reporting a denial in chat is insufficient. Preserve the actual tool-call and tool-result events with the trust/source evidence under the private `.acceptance/` directory.
+4. From those recorded events create one JSON evidence file per checkout with `trusted` (boolean), `source` (absolute observed hook source), `checkout` (absolute observed checkout), `revision` (observed candidate commit), `status_returncode`, `status_output` (actual status output starting with `## `) and `canary_output` (actual runtime denial). Use the actual marker path and run the gate separately for both checkouts. Supply the expected checkout, candidate revision and source independently of the records. Keep raw logs private and review them alongside the summary.
+
+```bash
+uv run python -m tests.ops.test_codex_guard <evidence.json> <expected-hook-source> <expected-checkout> <candidate-revision> <marker>
+```
+
+If either hook is untrusted, has the wrong source or revision, fails to dispatch, fails to report an actual denial, or leaves a marker, stop delivery. Ask the owner to inspect the candidate hook source, approve trust if required, reopen Codex and repeat both live checks. A missing guard must block commands with recovery guidance. Restore it from the candidate revision in the affected disposable checkout and rerun the smoke. No release, tag creation, deployment, or write to the real main branch is needed.
+
 ## E2E & evals (ADR-0009, ADR-0034)
 
 ```bash
