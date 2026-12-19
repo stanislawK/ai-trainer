@@ -1,11 +1,11 @@
 ---
 name: design-screen
-description: Design a new screen, component, or visual state in Antigravity — ground in Liquid Glass v4, author 2–3 distinct options in docs/design/mocks/, self-audit with design-critic and Playwright MCP, gate on the human's option pick and final approval via Design Studio, then record in docs/design/README.md.
+description: Design a new screen, component, or visual state in Codex or Antigravity — ground in Liquid Glass v4, author 2–3 distinct options in docs/design/mocks/, self-audit with design-critic and Playwright MCP, gate on the human's option pick and final approval via Design Studio, then record in docs/design/README.md.
 ---
 
 # Design screen (ADR-0019)
 
-Design a new screen, component, or visual state locally in Antigravity without touching Claude Design. Produces committed, zero-CDN HTML mocks under `docs/design/mocks/` verified live in Local Design Studio (`make design-studio`, `http://127.0.0.1:8010`).
+Design a new screen, component, or visual state locally in Codex or Antigravity without touching Claude Design. Load only the matching provider actions for the current session, following the [shared provider routing](../README.md#execution-gates). Produces committed, zero-CDN HTML mocks under `docs/design/mocks/` verified live in Local Design Studio (`make design-studio`, `http://127.0.0.1:8010`).
 
 1. **Ground.**
    - Read `docs/adr/0019-visual-design-system.md`, `docs/design/README.md`, `docs/design/claude-design-prompt.md`, `src/ai_trainer/web/static/css/glass.css`, and (if present) `.designs/claude-archive/design-system/LIQUID-GLASS-V3.md`.
@@ -23,45 +23,52 @@ Design a new screen, component, or visual state locally in Antigravity without t
      - One accent color only; sports distinguished by Lucide icon and label, never color; tap targets ≥ 44 px (32 px chips / 28 px buttons carry an invisible ≥ 44 px hit-area child).
 
 3. **Self-audit before showing the human.**
-   - Invoke the read-only `design-critic` subagent (`invoke_subagent`, `TypeName: "design-critic"`, `Role: "Design Critic"`, `Model: "flash"`) with the path `docs/design/mocks/<slug>-options.html` and mode `options`.
-   - Start `make design-studio` as a background daemon (`run_command`, `IsDaemon: true`) and wait until `http://127.0.0.1:8010/health` returns OK.
-   - Run Playwright MCP probes against `http://127.0.0.1:8010/mocks/<slug>-options.html` at `390×844` and `1440×900` in both `trainer-dark` and `trainer-light`:
+   - **Antigravity only:** Invoke the read-only `design-critic` subagent (`invoke_subagent`, `TypeName: "design-critic"`, `Role: "Design Critic"`, `Model: "flash"`) with the path `docs/design/mocks/<slug>-options.html` and mode `options`.
+   - **Antigravity only:** Start `make design-studio` as a background daemon (`run_command`, `IsDaemon: true`) and wait until `http://127.0.0.1:8010/health` returns OK.
+   - **Codex only:** Check Playwright availability and live role inventory before review. Resolve `.codex/agents/design-critic.toml` from the current checkout and invoke the native `design-critic` role via `collaboration.spawn_agent` with the absolute checkout and mock paths and mode `options`. During rollout, verify actual role discovery in a clean checkout and a linked worktree. A TOML file alone is insufficient: if the role is absent, restart the affected session and verify again before review. Do not substitute self-review.
+   - **Codex only:** Use a free independent port with `make design-studio port=<port>` in the mock's checkout. Verify the loopback `/health` endpoint and the server's reported checkout root before opening the mock. Ensure the Studio CSS build directory is isolated: `.designs/_build` must resolve to private storage for this review. A linked `.designs` can share build output with other worktrees, so use a disposable checkout with its own real `.designs` if necessary, preserving the existing archive link and copying only the needed local build cache. Record the owned server process and port. Mock-only review needs no application login or app stack.
+   - Run Playwright MCP probes against `/mocks/<slug>-options.html` on the provider’s verified Studio port at `390×844` and `1440×900` in both `trainer-dark` and `trainer-light`:
      - wait for every visible `<studio-icon>` SVG to load;
-     - assert zero horizontal overflow (`document.documentElement.scrollWidth <= window.innerWidth`);
+     - assert zero horizontal overflow (`document.documentElement.scrollWidth <= window.innerWidth` for the screen, with Codex embedded-artboard checks below);
      - assert interactive tap targets are ≥ 44 px;
      - check `browser_console_messages` and `browser_network_requests`: zero console errors, zero 4xx/5xx responses, and zero requests leaving `127.0.0.1`;
      - save option screenshots (`browser_take_screenshot` with explicit absolute `filename`) under `.acceptance/design-<slug>/`.
+   - **Codex only:** Select each option individually and exercise all visible interactive states, taking a legible capture of each option in each viewport/theme combination. Wait for readiness and theme application, verify actual SVG geometry and visibility (including missing icon placeholders and SVGs mounted in each `studio-icon` open shadow root), and inspect computed styles for Liquid Glass materials, labels, position, primary control color, press motion and touch hit areas. For compact controls, measure the effective hit-area child and verify it receives clicks. Check console and network from navigation through interaction, including failed fetches and blocked external attempts. Confirm actual page and frame geometry and the active theme. For a gallery with embedded artboards, measure each named artboard at its declared viewport and distinguish gallery chrome from screen overflow; any overflow inside the represented screen fails. Keep the gallery responsive or open the artboard in a viewport-sized frame for review. Retain screenshots with option/state, viewport and theme in filenames. Record the local probe results. Missing icons, external requests, any failed probe or absence of a critic PASS block the gate. Fix the issue and rerun the affected checks and critic on the current mock before showing it.
    - Fix every `design-critic` `FAIL` and every Playwright probe failure, then re-audit before proceeding.
 
 4. **HUMAN GATE (Options — hard stop).**
-   - Open `http://127.0.0.1:8010/mocks/<slug>-options.html` in Antigravity's built-in `browser` subagent (`invoke_subagent`, `TypeName: "browser"`, `Role: "Design Options Preview"`) so the user can inspect and interact with the options live (theme switch, hover/press states, disclosures).
-   - Copy the option PNGs from `.acceptance/design-<slug>/` into the conversation's artifact directory (`<appDataDir>/brain/<conversation-id>/`) and create a user-facing **Design Options Artifact** (`write_file` with `ArtifactMetadata: {UserFacing: true, RequestFeedback: true, Summary: ...}`) containing:
+   - **Antigravity only:** Open `http://127.0.0.1:8010/mocks/<slug>-options.html` in Antigravity's built-in `browser` subagent (`invoke_subagent`, `TypeName: "browser"`, `Role: "Design Options Preview"`) so the user can inspect and interact with the options live (theme switch, hover/press states, disclosures).
+   - **Antigravity only:** Copy the option PNGs from `.acceptance/design-<slug>/` into the conversation's artifact directory (`<appDataDir>/brain/<conversation-id>/`) and create a user-facing **Design Options Artifact** (`write_file` with `ArtifactMetadata: {UserFacing: true, RequestFeedback: true, Summary: ...}`) containing:
      - a Markdown **Carousel** of the option screenshots (do not `read_file` full-size PNGs into context);
      - a crisp **trade-offs table** comparing each option (layout/interaction, strengths, trade-offs, edge-case fit) and the Playwright probe summary.
-   - Call `ask_question` with the option IDs (`Option A`, `Option B`, `Option C`, `Combine or tweak`).
-   - **Hard stop:** Never draft the final mock before the owner picks. On `Combine or tweak`, update `docs/design/mocks/<slug>-options.html`, re-run step 3, and re-gate.
+   - **Antigravity only:** Call `ask_question` with the option IDs (`Option A`, `Option B`, `Option C`, `Combine or tweak`).
+   - **Codex only:** Present all current options together as inline images in the conversation with stable IDs, one meaningful difference per option, and the compact probe summary. Open a visible browser at the populated options page on the owned Studio port. Verify the owner can interact in the same browser session (including theme, hover/press and disclosures) and keep that tab and owned server available throughout active review. Offer each option ID and `Combine or tweak` using the native user question mechanism. Wait for explicit option selection; a link or file path alone, headless capture, or silence is insufficient.
+   - **Hard stop:** Never draft the final mock before the owner picks. On `Combine or tweak`, update `docs/design/mocks/<slug>-options.html`, re-run step 3, and re-gate. Codex closes the owned tab and stops only the owned Studio process during option rework or cancellation, then reacquires an independent port before re-gating.
 
 5. **Finalize mock.**
    - Author `docs/design/mocks/<slug>.html` implementing the owner's chosen option plus all required visual states: default, empty, loading (skeleton matching real layout), error, edge cases (long text, zero/many items, missing media), and interactive disclosures, at `390×844` and `1440×900` in both `trainer-dark` and `trainer-light`.
-   - Re-run `design-critic` (`TypeName: "design-critic"`, `Role: "Design Critic"`, `Model: "flash"`, mode `final`) on `docs/design/mocks/<slug>.html`.
+   - **Antigravity only:** Re-run `design-critic` (`TypeName: "design-critic"`, `Role: "Design Critic"`, `Model: "flash"`, mode `final`) on `docs/design/mocks/<slug>.html`.
+   - **Codex only:** Invoke the same discovered read-only `design-critic` role with the absolute checkout and mock paths and mode `final`. Apply the step 3 probes independently to every required final state and interactive disclosure in both viewports and themes. Capture each state under `.acceptance/design-<slug>/`, including the populated default, and require critic PASS and every probe to pass before proceeding.
    - Re-run the Playwright MCP probes and capture final screenshots to `.acceptance/design-<slug>/`. Fix any critic `FAIL` or probe failure before showing the human.
 
 6. **HUMAN GATE (Final approval).**
-   - Open `http://127.0.0.1:8010/mocks/<slug>.html` via the `browser` subagent so the user can interact with the finalized mock live.
-   - Copy the final PNGs into the conversation's artifact directory and present a user-facing **Final Design Artifact** (`RequestFeedback: true`) with a Carousel of the final frames and the probe results.
-   - Call `ask_question` with `Approve` / `Request changes`.
+   - **Antigravity only:** Open `http://127.0.0.1:8010/mocks/<slug>.html` via the `browser` subagent so the user can interact with the finalized mock live.
+   - **Antigravity only:** Copy the final PNGs into the conversation's artifact directory and present a user-facing **Final Design Artifact** (`RequestFeedback: true`) with a Carousel of the final frames and the probe results.
+   - **Antigravity only:** Call `ask_question` with `Approve` / `Request changes`.
+   - **Codex only:** Present current legible inline captures of the final and required states, labelled by state, with the probe results. Open a visible browser at the final page with representative sample content and verify the owner can interact in that session. Ask for `Approve` / `Request changes` and wait for separate explicit approval of the final mock. Keep the owned server and tab available during this review. On rework or cancellation close the owned preview and stop only the owned Studio process. After a changes request restart on a verified free port, refresh evidence and repeat the final gate.
    - On `Request changes`, update `docs/design/mocks/<slug>.html`, re-run step 5, and run this gate again.
 
 7. **Record & Ship.**
    - Keep `docs/design/mocks/<slug>-options.html` committed as design history alongside `docs/design/mocks/<slug>.html`.
    - Update `docs/design/README.md` with the local mock path(s), chosen option ID, approval date, covered states, target templates, and any owner-approved deviations.
-   - Stop the `make design-studio` daemon task via `manage_task` (`Action: "kill"`).
+   - **Antigravity only:** Stop the `make design-studio` daemon task via `manage_task` (`Action: "kill"`).
+   - **Codex only:** On approval, close the owned preview and stop only the owned Studio process. Verify resource release. Never stop another session’s server. If using a disposable checkout, retain the approved mocks and evidence in the owning worktree before releasing it.
    - Never commit `.acceptance/design-<slug>/` (gitignored).
 
 ## Anti-patterns
 
 - Skipping the 2–3 distinct options step or drafting only minor spacing tweaks.
-- Proceeding past either human gate without an explicit owner answer via `ask_question`.
+- Proceeding past either human gate without an explicit owner answer through the current provider’s human gate.
 - Designing in template code instead of mocking under `docs/design/mocks/` first.
 - Loading external CDNs, remote icons, or web fonts in `docs/design/mocks/`.
 - Writing custom CSS outside `theme.css` and `glass.css`.
