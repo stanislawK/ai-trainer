@@ -450,7 +450,7 @@ def test_provider_routing_smoke(provider: str) -> None:
     }
     expected = {"worktree-setup.md"}
     if provider == "codex":
-        expected.add("codex-maintenance.md")
+        expected.update({"codex-maintenance.md", "codex-review.md"})
         maintenance = references["codex-maintenance.md"].read_text()
         assert "--provider codex" in maintenance
         assert _provider_leaks(maintenance) == []
@@ -521,7 +521,7 @@ def test_codex_roles_resolve_in_checkout_layouts(tmp_path: Path) -> None:
     assert (clean / ".git").is_dir()
     assert (linked / ".git").is_file()
     for checkout in (clean, linked):
-        for role in ("plan-critic", "ac-skeptic"):
+        for role in ("plan-critic", "ac-skeptic", "code-reviewer"):
             definition = tomllib.loads((checkout / ".codex/agents" / f"{role}.toml").read_text())
             assert definition["name"] == role
             assert definition["description"]
@@ -563,3 +563,71 @@ def test_planning_doc_conflict_gate() -> None:
         "no automatic publication",
     ):
         assert marker in text
+
+
+def _codex_review_reference() -> str:
+    path = AGENTS_SKILLS / "apply-ticket/references/codex-review.md"
+    assert path.is_file(), "Codex review procedure is missing"
+    return path.read_text()
+
+
+def test_codex_review_routes_next_tier_or_fresh_peer() -> None:
+    text = _codex_review_reference()
+    assert "next stronger approved tier" in text
+    assert "fresh peer at the top tier" in text
+    assert "| low | standard | all | standard | stronger | combined |" in text
+    assert "| low | top | all | standard | top | combined |" in text
+
+
+def test_codex_low_risk_review_preserves_two_pass_gate() -> None:
+    text = _codex_review_reference()
+    assert "plan-critic" in text
+    assert "one code-reviewer with both" in text
+    assert "Pass 1" in text
+    assert "Pass 2" in text
+    definition = tomllib.loads((ROOT / ".codex/agents/code-reviewer.toml").read_text())
+    rubric = definition["developer_instructions"]
+    canonical = (AGENTS_AGENTS / "code-reviewer.md").read_text().split("---", 2)[2].strip()
+    assert canonical in rubric
+    assert "model" not in definition
+    assert "model_reasoning_effort" not in definition
+
+
+def test_codex_high_risk_review_preserves_parallel_gates() -> None:
+    text = _codex_review_reference()
+    assert "| high | standard | all | top | top | split |" in text
+    assert "separate ac-skeptic in parallel" in text
+    assert "human plan gate" in text
+    assert "model:opus" in text
+    assert "model:sonnet" in text
+
+
+def test_codex_review_requires_verified_model_and_exception() -> None:
+    text = _codex_review_reference()
+    assert "| low | standard | stronger absent | stop | stop | exception |" in text
+    assert "| high | standard | top absent | stop | stop | exception |" in text
+    assert "| low | unknown | all | stop | stop | exception |" in text
+    assert "| low | standard | unsupported effort | stop | stop | exception |" in text
+    for requirement in (
+        "explicit scoped owner exception",
+        "Higher reasoning effort alone",
+        "actual_model=unverified",
+        "actual_effort=unverified",
+        "requested_model",
+        "requested_effort",
+        "verdict",
+        "recheck",
+    ):
+        assert requirement in text
+
+
+def test_codex_review_provider_isolation() -> None:
+    text = _codex_review_reference()
+    assert _provider_leaks(text.replace("collaboration.spawn_agent", "")) == []
+    codex = _section(SKILL_INDEX, "Codex actions")
+    antigravity = _section(SKILL_INDEX, "Antigravity actions")
+    assert "codex-review.md" in codex
+    assert "codex-review.md" not in antigravity
+    assert "cross-vendor-review.md" in antigravity
+    assert "strictly read-only" in text
+    assert "fork_turns" in text
