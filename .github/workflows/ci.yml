@@ -59,14 +59,19 @@ jobs:
           fetch-depth: 0
 
       # Run the base revision's policy against the checked-out PR merge, before setup.
-      - name: Check Codex lightweight scope
-        if: >-
-          github.event_name == 'pull_request' && contains(github.event.pull_request.body, 'Codex delivery: build=lightweight')
+      # Parses exact top-level `Harness-Provider:` / `Harness-Delivery:` lines (ignoring prose and fences).
+      - name: Check harness delivery declaration and scope
+        if: github.event_name == 'pull_request'
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
+          PR_BODY: ${{ github.event.pull_request.body }}
         shell: bash
         run: |
-          git show "$BASE:scripts/codex_maintenance.py" | python3 -I - --base "$BASE"
+          if git cat-file -e "$BASE:scripts/harness_maintenance.py" 2>/dev/null; then
+            git show "$BASE:scripts/harness_maintenance.py" | python3 -I - --check-pr-body --base "$BASE"
+          else
+            echo "Base revision has no scripts/harness_maintenance.py yet; skipping."
+          fi
 
       - name: Install uv
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2

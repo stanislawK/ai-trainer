@@ -241,3 +241,21 @@ Record the reason, checks and `build=lightweight` in ticket state and PR evidenc
 
 
 **Follow-up.** At the first ten merged lightweight tickets and every ten thereafter, include a quality comparison in the Codex usage review. Use a fixed 30-day observation window after each merge. Count each mature PR once if a linked fix or revert confirms a regression it introduced. Report affected PRs / mature PRs separately for lightweight and comparable full low-risk harness work, alongside review corrections and usage. List immature, missing or ambiguous records separately. Small samples and incomplete links cannot establish safety. Investigate any escaped safeguard change immediately and narrow eligibility when recurring defects outweigh the savings.
+
+### Three-tier harness maintenance across all providers (2026-12-19)
+
+Extend deterministic harness maintenance to **Codex, Antigravity, and Claude Code** using a three-tier classifier that replaces binary pass/fail gating. Codex's legacy `scripts/codex_maintenance.py` stays intact for compatibility with in-flight PRs.
+
+- **Automatic escalation (`--classify` vs `--max-tier`):** [harness_maintenance.py](../../scripts/harness_maintenance.py) classifies each planned and changed path and returns the **highest applicable tier** (`lightweight` < `hybrid` < `full`). `--classify` is query-only (exits 0 with recommendation); **enforcement requires `--max-tier <lightweight|hybrid>`** (exits 1 when the classified tier exceeds the allowed cap).
+  - **Tier 1 (`lightweight`):** Low-risk skill/rule markdown (including `.agents/rules/README.md` and paired `.claude/` paths for Antigravity/Claude), `apply-ticket/references/area-branches.md`, `docs/COMMANDS.md` and `docs/design/README.md` **only when paired with a skill or rule update** (standalone escalates to `hybrid`), `design-critic` (provider-specific), and `tests/ops/test_agent_harness.py`. No plan comment, critic, builder, or independent review.
+  - **Tier 2 (`hybrid`):** Root instructions (`AGENTS.md`, `CLAUDE.md`, `.claude/RULES.md`), `apply-ticket/SKILL.md` and `*maintenance*.md` references, `docs/adr/README.md`, and the maintenance checkers/tests themselves. Skip posted plan, `plan-critic`, and delegated Phase B builder; keep **one** bounded independent review plus CI and human merge.
+  - **Tier 3 (`full`):** Unknown paths, `risk:high`, critic/reviewer definitions, `.github/`, `.codex/hooks.json`, `.codex/config.toml`, ADRs/PRDs, product code, UI mocks, migrations, deploy configs, or any mixed scope containing a Tier 3 path. Mixed Tier 1 + Tier 2 qualifies for Tier 2. Agents may escalate voluntarily and may never downgrade the classifier.
+- **Self-modification protection:** Both local enforcement and CI run the **base revision's** checker (`git show "$BASE:scripts/harness_maintenance.py" | python3 -I - ...`). Recheck before implementation, on scope expansion, and before publication.
+- **Exact PR-body declaration:** All three providers declare maintenance PRs with two exact top-level lines (complete lines outside fenced code blocks; prose and code examples are ignored; duplicate, partial, or conflicting declarations fail CI):
+  ```text
+  Harness-Provider: codex|antigravity|claude
+  Harness-Delivery: lightweight|hybrid
+  ```
+- **Bounded `hybrid` review contract:** Tier 2 uses a fresh reviewer context given only the issue ACs, final diff, and relevant ADR excerpts; one combined correctness + AC review; no repeated repository exploration unless necessary; and delta-only re-review after fixes while keeping full-diff awareness.
+- **Three-tier measurement:** Extend the ten-ticket quality review (30-day post-merge window) to compare `lightweight`, `hybrid`, and comparable `full` low-risk harness work on median fresh input tokens, median output tokens, agent invocations, time to draft PR, review findings, 30-day regression rate, and human intervention count. Set no savings target until comparable observations exist.
+- **Procedures:** [Antigravity](../../.agents/skills/apply-ticket/references/harness-maintenance.md), [Claude Code](../../.claude/skills/apply-ticket/references/harness-maintenance.md), and [Codex](../../.agents/skills/apply-ticket/references/codex-maintenance.md).
