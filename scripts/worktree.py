@@ -23,6 +23,7 @@ import fcntl
 import json
 import os
 import re
+import signal
 import socket
 import subprocess
 import sys
@@ -51,8 +52,9 @@ class WorktreeError(Exception):
 
 
 class CommandError(WorktreeError):
-    def __init__(self, args: Sequence[str], output: str) -> None:
+    def __init__(self, args: Sequence[str], output: str, *, stdout: str = "") -> None:
         super().__init__(f"`{' '.join(args)}` failed: {output.strip()}")
+        self.stdout = stdout
 
 
 class DatabaseUnavailableError(WorktreeError):
@@ -84,7 +86,7 @@ def subprocess_run(
     except FileNotFoundError:
         raise CommandError(args, f"{args[0]}: command not found") from None
     if done.returncode != 0:
-        raise CommandError(args, done.stderr or done.stdout)
+        raise CommandError(args, done.stderr or done.stdout, stdout=done.stdout)
     return done.stdout
 
 
@@ -585,16 +587,24 @@ class ReviewQueue:
             raise
 
 
-def review_port_free(port: int) -> bool:
+def _review_bind_free(family: socket.AddressFamily, host: str, port: int) -> bool:
     # Binding catches listeners even when they aren't accepting connections.
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
-        try:
-            probe.bind(("0.0.0.0", port))
-        except OSError as error:
-            if error.errno == errno.EADDRINUSE:
-                return False
-            raise
+    try:
+        with socket.socket(family, socket.SOCK_STREAM) as probe:
+            probe.bind((host, port))
+    except OSError as error:
+        if error.errno == errno.EADDRINUSE:
+            return False
+        if family == socket.AF_INET6 and error.errno in (errno.EAFNOSUPPORT, errno.EPROTONOSUPPORT):
+            return True
+        raise
     return True
+
+
+def review_port_free(port: int) -> bool:
+    return _review_bind_free(socket.AF_INET, "0.0.0.0", port) and (
+        not socket.has_ipv6 or _review_bind_free(socket.AF_INET6, "::", port)
+    )
 
 
 def review_resources_free(request: ReviewRequest, *, run: Run) -> bool:
@@ -607,11 +617,35 @@ def review_resources_free(request: ReviewRequest, *, run: Run) -> bool:
         running = "false"
     if running.strip() != "false":
         return False
-    if run(["make", "-s", "stack-owner"], cwd=Path(request.checkout)).strip() != "none":
+    try:
+        stack = run(["make", "-s", "stack-owner"], cwd=Path(request.checkout))
+    except CommandError as error:
+        # The external app can start after inspect. Preserve the FIFO position when
+        # stack-owner explicitly reports the other checkout despite make's nonzero exit.
+        if error.stdout.strip().startswith("other "):
+            return False
+        raise
+    if stack.strip() != "none":
         return False
     return review_port_free(8000) and (
         request.studio_port is None or review_port_free(request.studio_port)
     )
+
+
+class ReviewTerminated(KeyboardInterrupt):
+    """Ordinary SIGTERM during acquisition."""
+
+
+def _review_terminate(signum: int, frame: object) -> None:
+    raise ReviewTerminated
+
+
+def _acquire_review(queue: ReviewQueue, request: ReviewRequest) -> None:
+    previous = signal.signal(signal.SIGTERM, _review_terminate)
+    try:
+        queue.acquire(request)
+    finally:
+        signal.signal(signal.SIGTERM, previous)
 
 
 def review_queue_main(argv: Sequence[str], *, run: Run) -> int:
@@ -635,8 +669,13 @@ def review_queue_main(argv: Sequence[str], *, run: Run) -> int:
         queue = ReviewQueue(
             directory / "review-queue", lambda item: review_resources_free(item, run=run)
         )
-        action: Callable[[ReviewRequest], None] = getattr(queue, args.action)
-        action(request)
+        if args.action == "acquire":
+            _acquire_review(queue, request)
+        else:
+            action: Callable[[ReviewRequest], None] = getattr(queue, args.action)
+            action(request)
+    except ReviewTerminated:
+        return 143
     except KeyboardInterrupt:
         return 130
     except (WorktreeError, OSError) as error:

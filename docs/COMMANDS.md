@@ -55,7 +55,7 @@ and stop only services belonging to this review before releasing:
 
 Release verifies that the app and requested Studio port are free. The next waiting
 process grants itself the reservation on its next poll. Cancel a waiting request with
-Ctrl-C or from the same checkout using:
+Ctrl-C, ordinary termination (SIGTERM), or from the same checkout using:
 
     uv run python -m scripts.worktree review-queue cancel SESSION --studio-port 8010
 
