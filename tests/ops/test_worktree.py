@@ -5,12 +5,14 @@ The script runs against a recording stand-in for git, gh, uv and code, and an in
 databases, so no checkout, network or Postgres is touched."""
 
 import json
+import os
 import subprocess
 import time
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+import psycopg
 import pytest
 import yaml
 
@@ -1215,6 +1217,15 @@ def test_review_queue_cli(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> No
     assert wt.main([*args, "check", "wrong"]) == 1
     assert wt.main([*args, "release", "session", "--studio-port", "8010"]) == 0
     assert wt.main([*args, "cancel", "session", "--studio-port", "8010"]) == 0
+    assert wt.main([*args, "acquire", "session", "--owner-pid", "12345"]) == 0
+    state = wt.ReviewQueue.read(tmp_path / ".git/review-queue/queue.json")
+    assert state.owner is not None
+    assert state.owner.owner_pid == 12345
+    assert wt.main([*args, "check", "session"]) == 0
+    assert wt.main([*args, "release", "session"]) == 0
+    for action, pid in [("acquire", "0"), ("acquire", "-1"), ("release", "12")]:
+        with pytest.raises(SystemExit):
+            wt.main([*args, action, "session", "--owner-pid", pid])
     for extra in (["acquire", ""], ["acquire", "session", "--studio-port", "8000"]):
         with pytest.raises(SystemExit):
             wt.main([*args, *extra])
@@ -1399,3 +1410,131 @@ def test_failed_command_preserves_stdout(tmp_path: Path) -> None:
         )
     assert error.value.stdout == "other /manual\n"
     assert "Error 3" in str(error.value)
+
+
+def test_review_recovery_dead_owner_hands_off(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    owner = wt.ReviewRequest("/old", "old", 8010, owner_pid=12345)
+    successor = wt.ReviewRequest("/new", "new", 8011)
+    calls: list[wt.ReviewRequest] = []
+
+    def available(request: wt.ReviewRequest) -> bool:
+        calls.append(request)
+        return True
+
+    def dead(pid: int, signal: int) -> None:
+        assert (pid, signal) == (12345, 0)
+        raise ProcessLookupError
+
+    queue = wt.ReviewQueue(tmp_path, available)
+    assert queue.request(owner) == 0
+    monkeypatch.setattr(os, "kill", lambda pid, signal: None)
+    assert queue.request(successor) == 1
+    later = wt.ReviewRequest("/later", "later", None)
+    assert queue.request(later) == 2
+    monkeypatch.setattr(os, "kill", dead)
+    calls.clear()
+    queue = wt.ReviewQueue(tmp_path, available)
+    assert queue.request(later, enqueue=False) == 2
+    assert queue.request(successor, enqueue=False) == 0
+    assert calls == [owner, successor]
+
+
+def test_review_recovery_idle_live_owner_retains_slot(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    owner = wt.ReviewRequest("/old", "old", None, owner_pid=12345)
+    successor = wt.ReviewRequest("/new", "new", None)
+    probes: list[tuple[int, int]] = []
+    monkeypatch.setattr(os, "kill", lambda pid, signal: probes.append((pid, signal)))
+    queue = wt.ReviewQueue(tmp_path, lambda _: True)
+    assert queue.request(owner) == 0
+    assert queue.request(successor) == 1
+    assert probes == [(12345, 0)]
+    assert queue.request(owner) == 0
+
+
+@pytest.mark.parametrize("probe_error", [False, True])
+def test_review_recovery_ambiguous_service_preserves_owner(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, probe_error: bool
+) -> None:
+    owner = wt.ReviewRequest("/old", "old", 8010, owner_pid=12345)
+    successor = wt.ReviewRequest("/new", "new", 8011)
+    assert wt.ReviewQueue(tmp_path, lambda _: True).request(owner) == 0
+
+    def dead(pid: int, signal: int) -> None:
+        raise ProcessLookupError
+
+    commands: list[list[str]] = []
+
+    def run(args: Sequence[str], **kwargs: Any) -> str:
+        commands.append(list(args))
+        if args[0] == "docker":
+            return "false"
+        assert kwargs["cwd"] == Path(owner.checkout)
+        if probe_error:
+            raise wt.CommandError(args, "unknown stack")
+        raise wt.CommandError(args, "foreign stack", stdout="other /foreign")
+
+    monkeypatch.setattr(os, "kill", dead)
+    queue = wt.ReviewQueue(tmp_path, lambda request: wt.review_resources_free(request, run=run))
+    with pytest.raises(wt.WorktreeError, match="cannot recover"):
+        queue.request(successor)
+    assert queue.read(tmp_path / "queue.json").owner == owner
+    assert commands == [
+        ["docker", "inspect", "ai-trainer-app-1", "--format", "{{.State.Running}}"],
+        ["make", "-s", "stack-owner"],
+    ]
+
+
+def test_review_recovery_uncertain_liveness(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    owner = wt.ReviewRequest("/old", "old", None, owner_pid=12345)
+    successor = wt.ReviewRequest("/new", "new", None)
+    queue = wt.ReviewQueue(tmp_path, lambda _: True)
+    assert queue.request(owner) == 0
+
+    def denied(pid: int, signal: int) -> None:
+        raise PermissionError
+
+    monkeypatch.setattr(os, "kill", denied)
+    with pytest.raises(wt.WorktreeError, match="cannot verify review owner liveness"):
+        queue.request(successor)
+    assert queue.read(tmp_path / "queue.json").owner == owner
+    with pytest.raises(wt.WorktreeError, match="invalid review owner PID"):
+        wt.review_process_dead(0)
+
+
+def test_review_recovery_legacy_owner_retains_slot(tmp_path: Path) -> None:
+    (tmp_path / "queue.json").write_text(
+        '{"owner":{"checkout":"/old","session":"old","studio_port":null},"waiters":[]}'
+    )
+    queue = wt.ReviewQueue(tmp_path, lambda _: True)
+    assert queue.request(wt.ReviewRequest("/new", "new", None)) == 1
+    queue.release(wt.ReviewRequest("/old", "old", None))
+    assert queue.request(wt.ReviewRequest("/new", "new", None)) == 0
+
+
+def test_worktree_database_adapter(monkeypatch: pytest.MonkeyPatch) -> None:
+    from unittest.mock import MagicMock
+
+    conn = MagicMock()
+    conn.__enter__.return_value = conn
+    connector = MagicMock(return_value=conn)
+    monkeypatch.setattr(psycopg, "connect", connector)
+    db = wt.PostgresDatabases("postgresql+psycopg://user:pass@localhost/db")
+    cursor = conn.execute.return_value
+    assert db.exists("ticket")
+    cursor.fetchone.return_value = None
+    assert not db.exists("ticket")
+    cursor.description = None
+    db.create("ticket")
+    db.drop("ticket")
+    connector.side_effect = psycopg.OperationalError("unreachable")
+    with pytest.raises(wt.DatabaseUnavailableError):
+        db.exists("ticket")
+    connector.side_effect = psycopg.Error("refused")
+    with pytest.raises(wt.WorktreeError):
+        db.exists("ticket")

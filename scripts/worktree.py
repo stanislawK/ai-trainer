@@ -484,6 +484,7 @@ class ReviewRequest:
     checkout: str
     session: str
     studio_port: int | None
+    owner_pid: int | None = field(default=None, compare=False)
 
 
 @dataclass
@@ -533,12 +534,28 @@ class ReviewQueue:
                 "invalid review queue state; check ownership before recovery"
             ) from error
 
+    def recover_owner(self, state: ReviewState) -> None:
+        owner = state.owner
+        if owner is None or owner.owner_pid is None:
+            return
+        if not review_process_dead(owner.owner_pid):
+            return
+        diagnostic = f"cannot recover review reservation {owner.session}; verify service ownership"
+        try:
+            free = self.available(owner)
+        except (WorktreeError, OSError) as error:
+            raise WorktreeError(diagnostic) from error
+        if not free:
+            raise WorktreeError(diagnostic)
+        state.owner = None
+
     def request(self, request: ReviewRequest, *, enqueue: bool = True) -> int:
         """Return zero for owner or the waiter's one-based FIFO position."""
         with self.transaction() as state:
             state.validate(request)
             if state.owner == request:
                 return 0
+            self.recover_owner(state)
             if request not in state.waiters:
                 if not enqueue:
                     return -1
@@ -585,6 +602,18 @@ class ReviewQueue:
         except KeyboardInterrupt, WorktreeError, OSError:
             self.cancel(request)
             raise
+
+
+def review_process_dead(pid: int) -> bool:
+    if type(pid) is not int or pid <= 0:
+        raise WorktreeError("invalid review owner PID; verify ownership")
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return True
+    except (OSError, OverflowError) as error:
+        raise WorktreeError("cannot verify review owner liveness") from error
+    return False
 
 
 def _review_bind_free(family: socket.AddressFamily, host: str, port: int) -> bool:
@@ -653,7 +682,10 @@ def review_queue_main(argv: Sequence[str], *, run: Run) -> int:
     parser.add_argument("action", choices=["acquire", "check", "cancel", "release"])
     parser.add_argument("session")
     parser.add_argument("--studio-port", type=int)
+    parser.add_argument("--owner-pid", type=int)
     args = parser.parse_args(argv)
+    if args.owner_pid is not None and (args.action != "acquire" or args.owner_pid <= 0):
+        parser.error("--owner-pid requires acquire and a positive controller PID")
     if not args.session.strip():
         parser.error("session must be nonempty")
     if args.studio_port is not None and (
@@ -665,7 +697,7 @@ def review_queue_main(argv: Sequence[str], *, run: Run) -> int:
         directory = Path(
             run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"]).strip()
         )
-        request = ReviewRequest(str(checkout), args.session, args.studio_port)
+        request = ReviewRequest(str(checkout), args.session, args.studio_port, args.owner_pid)
         queue = ReviewQueue(
             directory / "review-queue", lambda item: review_resources_free(item, run=run)
         )

@@ -35,15 +35,18 @@ make next-tickets                            # ready, parallel-safe todo tickets
 ## Reserve shared live review resources (ADR-0035)
 
 Run from the ticket checkout when ready for a live review. Use a unique session ID and
-repeat the same optional Studio port on every command for that reservation.
+repeat the same optional Studio port on every command for that reservation. For Codex,
+pass `--owner-pid PID` to acquire using the long-lived controlling session process
+that remains alive throughout the review. Do not use the transient acquire process PID.
 
-    uv run python -m scripts.worktree review-queue acquire SESSION --studio-port 8010
+    uv run python -m scripts.worktree review-queue acquire SESSION --studio-port 8010 --owner-pid PID
     uv run python -m scripts.worktree review-queue check SESSION --studio-port 8010
     make stack-owner
     make start
 
 The blocking acquire prints its changing FIFO position and grants the app and requested
-Studio port together. Omit the port option for app-only reviews. Existing manual and
+Studio port together. Omit the port option for app-only reviews, or omit the PID option
+when using manual recovery. Existing manual and
 other-provider stacks and occupied ports are waited on. If the check or stack-owner
 recheck fails, do not start. Do not stop or replace another session's services.
 Standalone Studio work on an independent port and isolated tests need no reservation.
@@ -60,10 +63,12 @@ Ctrl-C, ordinary termination (SIGTERM), or from the same checkout using:
     uv run python -m scripts.worktree review-queue cancel SESSION --studio-port 8010
 
 After rework, reacquire. Reservations persist across commands, even during long human
-reviews. For abandoned reservations, verify that the original session is no longer live
-and that its services are stopped before explicitly releasing with its original checkout,
-session and port. If ownership is ambiguous, pause and resolve the conflict; never delete
-queue state to take over running services.
+reviews. For a reservation with an owner PID, automatic recovery requires a confirmed dead
+process and verified free original app and Studio resources. If either probe is ambiguous,
+the queue reports a diagnostic and preserves the reservation. Resolve the ownership conflict
+before retrying. Reservations without an owner PID use manual recovery: verify that the
+original session is no longer live and that its services are stopped before explicitly releasing
+with its original checkout, session and port. Never delete queue state to take over running services.
 
 ## Verify trusted Codex release protection (ADR-0001)
 
