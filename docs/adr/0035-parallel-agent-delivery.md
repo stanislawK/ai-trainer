@@ -224,3 +224,15 @@ Approved by the owner. Preserve all existing gates and both existing providers' 
 4. If the browser, data, session or images are missing, repair the handoff before requesting approval. Keep it running while waiting. After fixes or a resume, recheck the session and data, regenerate evidence and repeat applicable reviews. Record explicit approval against the reviewed revision before push and draft PR. Release the slot as soon as the live step ends, before PR work.
 
 **Pilot check.** Queue two worktrees, verify automatic handoff without session or data leakage, and test cancellation and crash recovery. Demonstrate a populated History review from a fresh worktree, an expired-session recovery and a change request. Verify the owner can interact immediately without terminal commands, signing in, finding files or creating records.
+
+### Codex lightweight harness maintenance (2026-12-19)
+
+At the owner's direction, Codex automatically selects a lighter path for routine harness changes. This narrow exception to the delivery loop, invariant 2 and the earlier Codex review requirements reduces setup and repeated context for work such as adding a skill. Claude Code and Antigravity retain every existing gate. The tiny Phase B fast-track remains a separate rule.
+
+**Eligibility.** Require an open, unblocked, explicitly low-risk S or M ticket whose outcome, declared touches and actual changes are exclusively agent instructions, skills, rules, role definitions, non-sensitive tool discovery or local harness helpers and their focused tests or operator documentation. Shared instructions qualify only if other providers retain their behavior. A skill about design can qualify. Implementing a screen, changing a rendered mock or handling a live session cannot.
+
+**Default to full delivery** for unknown or mixed scope, any high-risk trigger regardless of labels, any human plan or UI gate, a new decision, a change to safeguards or permissions, shared runtime or infrastructure ownership, product or deployment changes. Recheck on resume, before expanding scope and before publishing. If eligibility is lost, preserve work and restart full planning before continuing. Never carry lightweight completion markers into skipped full gates.
+
+**Exception.** Keep one isolated worktree, blocker checks, scoped grounding, a local AC checklist, status changes and a draft PR for human review. Build in session without posting a plan, invoking a critic, delegating the build or requesting independent automated review. Use TDD and touched-module coverage for executable logic. Verify instructions with representative scenarios. Targeted checks and a local diff review replace the full local suite and automated reviewers only on this path. Preserve required CI, release protection, evidence, approval boundaries and merge-only updates after first push.
+
+Record the reason, checks and `build=lightweight` in ticket state and PR evidence so usage and defects can be compared by build mode. The [Codex procedure](../../.agents/skills/apply-ticket/references/codex-maintenance.md) defines selection and recovery.
