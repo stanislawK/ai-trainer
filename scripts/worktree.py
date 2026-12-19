@@ -30,7 +30,7 @@ import sys
 import time
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 from typing import Protocol
 
@@ -502,6 +502,29 @@ class ReviewState:
                 raise WorktreeError("review session already requested different resources")
 
 
+class ReviewPausedError(WorktreeError):
+    """An occupied or unverified abandoned reservation keeps the queue paused."""
+
+    def __init__(self, position: int, diagnostic: str) -> None:
+        super().__init__(diagnostic)
+        self.position = position
+
+
+def _write_review_json(path: Path, value: object) -> None:
+    temporary = path.with_suffix(".tmp")
+    temporary.write_text(json.dumps(value))
+    temporary.replace(path)
+
+
+def _review_record(request: ReviewRequest) -> dict[str, object]:
+    # Old clients unpack the exact queue record into their three-field dataclass.
+    return {
+        "checkout": request.checkout,
+        "session": request.session,
+        "studio_port": request.studio_port,
+    }
+
+
 class ReviewQueue:
     """One persistent, process-safe FIFO for shared live review resources."""
 
@@ -516,10 +539,31 @@ class ReviewQueue:
         with (self.directory / "queue.lock").open("a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
             state = self.read(path)
+            before = self.controllers(state)
             yield state
-            temporary = path.with_suffix(".tmp")
-            temporary.write_text(json.dumps(asdict(state)))
-            temporary.replace(path)
+            # The old queue schema stays intact. Preserve both sets of controller
+            # identities until the queue commit, so interruption between writes
+            # cannot discard the PID of a still-reserved entry.
+            after = self.controllers(state)
+            metadata = path.with_name("queue.pids.json")
+            combined = {entry: entry for entry in [*before, *after]}
+            _write_review_json(metadata, [asdict(entry) for entry in combined.values()])
+            _write_review_json(
+                path,
+                {
+                    "owner": _review_record(state.owner) if state.owner else None,
+                    "waiters": [_review_record(entry) for entry in state.waiters],
+                },
+            )
+            _write_review_json(metadata, [asdict(entry) for entry in after])
+
+    @staticmethod
+    def controllers(state: ReviewState) -> list[ReviewRequest]:
+        return [
+            entry
+            for entry in [state.owner, *state.waiters]
+            if entry is not None and entry.owner_pid is not None
+        ]
 
     @staticmethod
     def read(path: Path) -> ReviewState:
@@ -527,8 +571,17 @@ class ReviewQueue:
             return ReviewState()
         try:
             raw = json.loads(path.read_text())
-            owner = ReviewRequest(**raw["owner"]) if raw["owner"] is not None else None
-            return ReviewState(owner, [ReviewRequest(**item) for item in raw["waiters"]])
+            metadata_path = path.with_name("queue.pids.json")
+            metadata = json.loads(metadata_path.read_text()) if metadata_path.exists() else []
+            controllers = {
+                entry: entry.owner_pid for entry in (ReviewRequest(**item) for item in metadata)
+            }
+
+            def decode(request: ReviewRequest) -> ReviewRequest:
+                return replace(request, owner_pid=controllers.get(request, request.owner_pid))
+
+            owner = decode(ReviewRequest(**raw["owner"])) if raw["owner"] is not None else None
+            return ReviewState(owner, [decode(ReviewRequest(**item)) for item in raw["waiters"]])
         except (ValueError, KeyError, TypeError) as error:
             raise WorktreeError(
                 "invalid review queue state; check ownership before recovery"
@@ -555,15 +608,23 @@ class ReviewQueue:
             state.validate(request)
             if state.owner == request:
                 return 0
-            self.recover_owner(state)
             if request not in state.waiters:
                 if not enqueue:
                     return -1
                 state.waiters.append(request)
-            if state.owner is None and state.waiters[0] == request and self.available(request):
+            position = state.waiters.index(request) + 1
+            pause = None
+            try:
+                self.recover_owner(state)
+            except WorktreeError as error:
+                pause = ReviewPausedError(position, str(error))
+            if state.owner is None and position == 1 and self.available(request):
                 state.owner = state.waiters.pop(0)
                 return 0
-            return state.waiters.index(request) + 1
+        # Commit the waiter's position before surfacing a recoverable pause.
+        if pause is not None:
+            raise pause
+        return position
 
     def check(self, request: ReviewRequest) -> None:
         with self.transaction() as state:
@@ -588,14 +649,25 @@ class ReviewQueue:
 
     def acquire(self, request: ReviewRequest) -> None:
         previous = -1
+        previous_diagnostic = None
+        enqueue = True
         try:
-            position = self.request(request)
-            while position > 0:
+            while True:
+                diagnostic = None
+                try:
+                    position = self.request(request, enqueue=enqueue)
+                except ReviewPausedError as error:
+                    position, diagnostic = error.position, str(error)
+                if position <= 0:
+                    break
                 if position != previous:
                     print(f"review queue position: {position}", flush=True)
                     previous = position
+                if diagnostic is not None and diagnostic != previous_diagnostic:
+                    print(f"review queue paused: {diagnostic}", flush=True)
+                previous_diagnostic = diagnostic
+                enqueue = False
                 time.sleep(1)
-                position = self.request(request, enqueue=False)
             if position < 0:
                 raise WorktreeError("review queue request cancelled")
             print("review queue acquired", flush=True)

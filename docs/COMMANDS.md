@@ -65,10 +65,11 @@ Ctrl-C, ordinary termination (SIGTERM), or from the same checkout using:
 After rework, reacquire. Reservations persist across commands, even during long human
 reviews. For a reservation with an owner PID, automatic recovery requires a confirmed dead
 process and verified free original app and Studio resources. If either probe is ambiguous,
-the queue reports a diagnostic and preserves the reservation. Resolve the ownership conflict
-before retrying. Reservations without an owner PID use manual recovery: verify that the
-original session is no longer live and that its services are stopped before explicitly releasing
-with its original checkout, session and port. Never delete queue state to take over running services.
+the queue reports a diagnostic and waits in FIFO order until the original resources are
+confirmed free. Resolve the ownership conflict before the queue can advance. Reservations
+without an owner PID use manual recovery: verify that the original session is no longer live
+and that its services are stopped before explicitly releasing with its original checkout,
+session and port. Never delete queue state to take over running services.
 
 ## Verify trusted Codex release protection (ADR-0001)
 
