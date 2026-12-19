@@ -125,3 +125,26 @@ git tag v0.1.0 && git push origin v0.1.0     # release, owner only: starts relea
 gh run watch                                 # release, owner only: approve in Actions → Review deployments → production
 gh api repos/stanislawK/ai-trainer/deployments  # release, owner only: approved deployment status
 ```
+
+### Codex design parity
+
+Start Design Studio using `make design-studio` and supply the URL of a running local
+fixture app with representative synthetic content. Install Chromium with
+`uv run playwright install chromium` if needed. The browser-dependent parity
+ops tests skip when Chromium is absent; the design-map validation tests still run.
+Run the full local fixture capture with `uv run pytest tests/ops -k codex_parity`.
+
+```bash
+uv run python -m scripts.design_studio capture 768 Statistics http://127.0.0.1:8000/stats --region 20 100 350 200
+```
+
+The screen is the exact first-column name in the design map. Native mocks and
+archived exports resolve through Studio. Missing reference files stop capture.
+For a reference with named viewport frames, provide a selector template such as
+`--frame '#mp-draft-{device}-{theme}'` (phone/desktop, dark/light); choose the
+matching approved state. The optional region is x, y, width, height in CSS pixels
+and must fit both viewports. Open `http://127.0.0.1:8010/compare/768` to review
+the full design-left/app-right pairs and region pairs in the curtain slider.
+Images and compact probe summaries stay in ignored acceptance storage.
+Native and application external assets, console and network failures make capture
+fail. Archive external dependency failures are reported separately.
