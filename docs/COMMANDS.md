@@ -135,14 +135,15 @@ ops tests skip when Chromium is absent; the design-map validation tests still ru
 Run the full local fixture capture with `uv run pytest tests/ops -k codex_parity`.
 
 ```bash
-uv run python -m scripts.design_studio capture 768 Statistics http://127.0.0.1:8000/stats --region 20 100 350 200
+uv run python -m scripts.design_studio capture 768 Statistics http://127.0.0.1:8000/stats --frame '[data-stats-scope="pop-{device_short}"]' --region 20 100 350 200
 ```
 
 The screen is the exact first-column name in the design map. Native mocks and
 archived exports resolve through Studio. Missing reference files stop capture.
-For a reference with named viewport frames, provide a selector template such as
-`--frame '#mp-draft-{device}-{theme}'` (phone/desktop, dark/light); choose the
-matching approved state. The optional region is x, y, width, height in CSS pixels
+Separate phone and desktop exports, when designated by the map, are both
+validated before capture. For a reference with named viewport frames, provide a
+selector template such as `--frame '#mp-draft-{device}-{theme}'` (phone/desktop,
+dark/light; `{device_short}` is mob/desk). Choose the matching approved state. The optional region is x, y, width, height in CSS pixels
 and must fit both viewports. Open `http://127.0.0.1:8010/compare/768` to review
 the full design-left/app-right pairs and region pairs in the curtain slider.
 Images and compact probe summaries stay in ignored acceptance storage.
