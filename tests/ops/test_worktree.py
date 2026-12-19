@@ -6,6 +6,7 @@ databases, so no checkout, network or Postgres is touched."""
 
 import json
 import subprocess
+import time
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
@@ -1036,3 +1037,365 @@ def test_create_and_init_unlink_designs_symlink_on_rollback(root: Path, tmp_path
     assert _init(root, here, run_init, db_init) == 1
     assert not (here / ".designs").is_symlink()
     assert not (here / ".designs").exists()
+
+
+def _race_review_queue(directory: Path, session: str, results: Any) -> None:
+    queue = wt.ReviewQueue(directory, lambda _: True)
+    results.put(queue.request(wt.ReviewRequest("/checkout", session, None)))
+
+
+def test_review_queue_racing_requests_fifo(tmp_path: Path) -> None:
+    import multiprocessing
+
+    context = multiprocessing.get_context("spawn")
+    results = context.Queue()
+    processes = [
+        context.Process(target=_race_review_queue, args=(tmp_path, session, results))
+        for session in ("one", "two")
+    ]
+    for process in processes:
+        process.start()
+    for process in processes:
+        process.join(15)
+        assert process.exitcode == 0
+    assert sorted(results.get(timeout=1) for _ in processes) == [0, 1]
+    queue = wt.ReviewQueue(tmp_path, lambda _: True)
+    assert queue.request(wt.ReviewRequest("/checkout", "three", None)) == 2
+
+
+def test_review_queue_external_owner_and_position_changes(tmp_path: Path) -> None:
+    free = False
+    queue = wt.ReviewQueue(tmp_path, lambda _: free)
+    first = wt.ReviewRequest("/manual", "one", None)
+    second = wt.ReviewRequest("/codex", "two", None)
+    assert queue.request(first) == 1
+    assert queue.request(second) == 2
+    assert queue.request(second) == 2
+    free = True
+    assert queue.request(first) == 0
+    assert queue.request(first) == 0
+    assert queue.request(second) == 1
+    free = False
+    with pytest.raises(wt.WorktreeError, match="occupied"):
+        queue.check(first)
+
+
+def test_review_queue_independent_ports_and_tests(tmp_path: Path) -> None:
+    occupied = {8010}
+    queue = wt.ReviewQueue(tmp_path, lambda request: request.studio_port not in occupied)
+    first = wt.ReviewRequest("/checkout", "one", 8010)
+    assert queue.request(first) == 1
+    queue.cancel(first)
+    assert queue.request(wt.ReviewRequest("/checkout", "two", 8011)) == 0
+
+
+def test_review_queue_cancel_and_verified_release(tmp_path: Path) -> None:
+    free = True
+    queue = wt.ReviewQueue(tmp_path, lambda _: free)
+    first, second, third = (
+        wt.ReviewRequest("/checkout", name, None) for name in ("one", "two", "three")
+    )
+    assert queue.request(first) == 0
+    assert queue.request(first) == 0
+    assert queue.request(second) == 1
+    assert queue.request(third) == 2
+    queue.cancel(second)
+    assert queue.request(third) == 1
+    with pytest.raises(wt.WorktreeError, match="owner"):
+        queue.release(third)
+    free = False
+    with pytest.raises(wt.WorktreeError, match="occupied"):
+        queue.release(first)
+    free = True
+    queue.release(first)
+    assert queue.request(third) == 0
+
+
+def test_review_queue_acquire_reports_changes_and_cancellation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    free = False
+    queue = wt.ReviewQueue(tmp_path, lambda _: free)
+    first, second = (wt.ReviewRequest("/checkout", name, None) for name in ("one", "two"))
+    queue.request(first)
+    calls = 0
+
+    def sleep(_: int) -> None:
+        nonlocal calls, free
+        calls += 1
+        if calls == 2:
+            queue.cancel(first)
+        if calls == 3:
+            free = True
+
+    monkeypatch.setattr(time, "sleep", sleep)
+    queue.acquire(second)
+    assert capsys.readouterr().out.splitlines() == [
+        "review queue position: 2",
+        "review queue position: 1",
+        "review queue acquired",
+    ]
+    queue.release(second)
+    free = False
+    monkeypatch.setattr(time, "sleep", lambda _: queue.cancel(first))
+    with pytest.raises(wt.WorktreeError, match="cancelled"):
+        queue.acquire(first)
+    assert queue.request(first, enqueue=False) == -1
+
+
+def test_review_queue_keyboard_interrupt(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    queue = wt.ReviewQueue(tmp_path, lambda _: False)
+    first = wt.ReviewRequest("/checkout", "one", None)
+
+    def interrupted(_: int) -> None:
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(time, "sleep", interrupted)
+    with pytest.raises(KeyboardInterrupt):
+        queue.acquire(first)
+    assert queue.request(first, enqueue=False) == -1
+
+
+def test_review_queue_rejects_bad_state_and_changed_resources(tmp_path: Path) -> None:
+    queue = wt.ReviewQueue(tmp_path, lambda _: True)
+    first = wt.ReviewRequest("/checkout", "one", None)
+    assert queue.request(first) == 0
+    with pytest.raises(wt.WorktreeError, match="different resources"):
+        queue.request(wt.ReviewRequest("/checkout", "one", 8010))
+    with pytest.raises(wt.WorktreeError, match="owner"):
+        queue.check(wt.ReviewRequest("/checkout", "two", None))
+    (tmp_path / "queue.json").write_text("broken")
+    with pytest.raises(wt.WorktreeError, match="invalid review queue"):
+        queue.request(first)
+
+
+def test_review_queue_port_probe() -> None:
+    import socket
+
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        port = listener.getsockname()[1]
+        assert not wt.review_port_free(port)
+    assert wt.review_port_free(port)
+
+
+def test_review_queue_probe_errors(monkeypatch: pytest.MonkeyPatch) -> None:
+    request = wt.ReviewRequest("/checkout", "one", 8010)
+    run = FakeRun()
+    monkeypatch.setattr(wt, "review_port_free", lambda port: port != 8010)
+    run.app_container = "true"
+    assert not wt.review_resources_free(request, run=run)
+    run.app_container = "false"
+    assert not wt.review_resources_free(request, run=run)
+    run.fail[("docker", "inspect")] = "daemon inaccessible"
+    with pytest.raises(wt.CommandError):
+        wt.review_resources_free(request, run=run)
+
+    def probe(args: Sequence[str], **kwargs: Any) -> str:
+        if args[0] == "docker":
+            raise wt.CommandError(args, "No such object: ai-trainer-app-1")
+        assert args == ["make", "-s", "stack-owner"]
+        return "none"
+
+    assert not wt.review_resources_free(request, run=probe)
+    assert wt.review_resources_free(wt.ReviewRequest("/checkout", "one", None), run=probe)
+
+
+def test_review_queue_cli(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    def run(args: Sequence[str], **kwargs: Any) -> str:
+        if "--show-toplevel" in args:
+            return str(tmp_path)
+        return str(tmp_path / ".git")
+
+    monkeypatch.setattr(wt, "subprocess_run", run)
+    monkeypatch.setattr(wt, "review_resources_free", lambda request, run: True)
+    args = ["review-queue"]
+    assert wt.main([*args, "acquire", "session", "--studio-port", "8010"]) == 0
+    assert wt.main([*args, "check", "session", "--studio-port", "8010"]) == 0
+    assert wt.main([*args, "check", "wrong"]) == 1
+    assert wt.main([*args, "release", "session", "--studio-port", "8010"]) == 0
+    assert wt.main([*args, "cancel", "session", "--studio-port", "8010"]) == 0
+    for extra in (["acquire", ""], ["acquire", "session", "--studio-port", "8000"]):
+        with pytest.raises(SystemExit):
+            wt.main([*args, *extra])
+
+
+def test_review_queue_port_probe_ambiguous(monkeypatch: pytest.MonkeyPatch) -> None:
+    import socket
+
+    def denied(self: socket.socket, address: Any) -> None:
+        raise PermissionError("cannot probe")
+
+    monkeypatch.setattr(socket.socket, "bind", denied)
+    with pytest.raises(PermissionError):
+        wt.review_port_free(8010)
+
+
+def test_review_queue_cli_interrupt(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    def interrupted(args: Sequence[str], **kwargs: Any) -> str:
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(wt, "subprocess_run", interrupted)
+    assert wt.main(["review-queue", "acquire", "session"]) == 130
+
+
+def test_review_queue_probe_failure_removes_waiter(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    broken = False
+
+    def available(request: wt.ReviewRequest) -> bool:
+        if broken:
+            raise wt.WorktreeError("ambiguous service status")
+        return False
+
+    def sleep(_: int) -> None:
+        nonlocal broken
+        broken = True
+
+    queue = wt.ReviewQueue(tmp_path, available)
+    first = wt.ReviewRequest("/checkout", "one", None)
+    monkeypatch.setattr(time, "sleep", sleep)
+    with pytest.raises(wt.WorktreeError, match="ambiguous"):
+        queue.acquire(first)
+    assert queue.request(first, enqueue=False) == -1
+
+
+def _waiting_review_process(directory: Path) -> None:
+    def run(args: Sequence[str], **kwargs: Any) -> str:
+        return "/checkout" if "--show-toplevel" in args else str(directory)
+
+    raise SystemExit(wt.review_queue_main(["acquire", "waiting"], run=run))
+
+
+def test_review_queue_sigterm_removes_waiter_and_hands_off(tmp_path: Path) -> None:
+    import multiprocessing
+
+    directory = tmp_path / "review-queue"
+    queue = wt.ReviewQueue(directory, lambda _: True)
+    owner = wt.ReviewRequest("/checkout", "owner", None)
+    successor = wt.ReviewRequest("/checkout", "successor", None)
+    assert queue.request(owner) == 0
+    process = multiprocessing.get_context("spawn").Process(
+        target=_waiting_review_process, args=(tmp_path,)
+    )
+    process.start()
+    try:
+        deadline = time.monotonic() + 10
+        while queue.request(wt.ReviewRequest("/checkout", "waiting", None), enqueue=False) == -1:
+            assert time.monotonic() < deadline
+            time.sleep(0.01)
+        assert queue.request(successor) == 2
+        process.terminate()
+        process.join(10)
+        assert not process.is_alive()
+        assert queue.request(successor) == 1
+        assert queue.request(owner) == 0
+        queue.release(owner)
+        assert queue.request(successor) == 0
+    finally:
+        if process.is_alive():
+            process.kill()
+            process.join(10)
+
+
+def test_review_queue_stack_owner_race_keeps_position(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    occupied = True
+
+    def run(args: Sequence[str], **kwargs: Any) -> str:
+        if args[0] == "docker":
+            return "false"
+        if occupied:
+            raise wt.CommandError(args, "make: Error 3", stdout="other /manual\n")
+        return "none"
+
+    monkeypatch.setattr(wt, "review_port_free", lambda _: True)
+    queue = wt.ReviewQueue(tmp_path, lambda request: wt.review_resources_free(request, run=run))
+    first = wt.ReviewRequest("/checkout", "first", None)
+    second = wt.ReviewRequest("/checkout", "second", None)
+    assert queue.request(first) == 1
+    assert queue.request(second) == 2
+    occupied = False
+    assert queue.request(first, enqueue=False) == 0
+    assert queue.request(second) == 1
+
+
+def test_review_queue_ipv6_only_listener() -> None:
+    import socket
+
+    if not socket.has_ipv6:
+        pytest.skip("IPv6 unavailable")
+    with socket.socket(socket.AF_INET6, socket.SOCK_STREAM) as listener:
+        listener.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 1)
+        listener.bind(("::1", 0))
+        listener.listen()
+        port = listener.getsockname()[1]
+        assert not wt.review_port_free(port)
+    assert wt.review_port_free(port)
+
+
+def test_review_queue_sigterm_after_grant_preserves_owner(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import builtins
+    import signal
+
+    def run(args: Sequence[str], **kwargs: Any) -> str:
+        return "/checkout" if "--show-toplevel" in args else str(tmp_path)
+
+    def interrupted(*args: Any, **kwargs: Any) -> None:
+        assert args == ("review queue acquired",)
+        signal.raise_signal(signal.SIGTERM)
+
+    monkeypatch.setattr(wt, "review_resources_free", lambda request, run: True)
+    previous = signal.getsignal(signal.SIGTERM)
+    with monkeypatch.context() as patch:
+        patch.setattr(builtins, "print", interrupted)
+        assert wt.review_queue_main(["acquire", "owner"], run=run) == 143
+    assert signal.getsignal(signal.SIGTERM) == previous
+    queue = wt.ReviewQueue(tmp_path / "review-queue", lambda _: True)
+    owner = wt.ReviewRequest("/checkout", "owner", None)
+    next_request = wt.ReviewRequest("/checkout", "next", None)
+    assert queue.request(next_request) == 1
+    queue.release(owner)
+    assert queue.request(next_request) == 0
+
+
+def test_review_queue_unsupported_ipv6_allows_ipv4(monkeypatch: pytest.MonkeyPatch) -> None:
+    import errno
+    import socket
+
+    real_socket = socket.socket
+
+    def create(family: socket.AddressFamily, kind: socket.SocketKind) -> socket.socket:
+        if family == socket.AF_INET6:
+            raise OSError(errno.EAFNOSUPPORT, "IPv6 unavailable")
+        return real_socket(family, kind)
+
+    monkeypatch.setattr(socket, "has_ipv6", True)
+    monkeypatch.setattr(socket, "socket", create)
+    assert wt.review_port_free(0)
+
+
+def test_review_queue_stack_owner_probe_unknown_failure(monkeypatch: pytest.MonkeyPatch) -> None:
+    def run(args: Sequence[str], **kwargs: Any) -> str:
+        if args[0] == "docker":
+            return "false"
+        raise wt.CommandError(args, "ambiguous")
+
+    with pytest.raises(wt.CommandError, match="ambiguous"):
+        wt.review_resources_free(wt.ReviewRequest("/checkout", "owner", None), run=run)
+
+
+def test_failed_command_preserves_stdout(tmp_path: Path) -> None:
+    import sys
+
+    with pytest.raises(wt.CommandError) as error:
+        wt.subprocess_run(
+            [sys.executable, "-c", "import sys; print('other /manual'); sys.exit('Error 3')"],
+            cwd=tmp_path,
+        )
+    assert error.value.stdout == "other /manual\n"
+    assert "Error 3" in str(error.value)
