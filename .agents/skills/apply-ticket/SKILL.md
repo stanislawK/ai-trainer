@@ -10,12 +10,12 @@ Apply to the requested issue number (and optional `--review`). Only run when exp
 - **If `--review` was passed:** read `references/review-mode.md` and follow it; skip the steps below.
 - **If the owner replies `"merged"`:** read `references/worktree-setup.md` (*Cleanup*) and follow it.
 
-**Codex and Antigravity, automatic dispatch (ADR-0035).** For a new or resumed ticket, run steps 1–2 first. Before normal resume, planning or model routing, check the issue, labels and touches. For potential low-risk harness-only maintenance or a saved lightweight/hybrid run, use the maintenance reference selected by the current provider section. `--classify` only recommends a tier; permission to use a reduced workflow requires `--max-tier <lightweight|hybrid>` to exit 0. Otherwise continue the full workflow. No flag or selection prompt.
+**Codex and Antigravity, automatic dispatch (ADR-0035).** For a new or resumed ticket, run steps 1–2 first. Before normal resume, planning or model routing, check the issue, labels and touches. For potential low-risk harness-only maintenance or a saved lightweight/hybrid run, use the maintenance reference selected by the current provider section. `--classify` only recommends a tier; permission to use a reduced workflow requires `--max-tier <lightweight|hybrid>` to exit 0. Otherwise continue the full workflow. No flag or selection prompt. For full delivery follow the current provider’s lifecycle routing in the skill index before normal resume, and revalidate recorded inputs as required by that provider.
 
 **Phases (ADR-0035):** **A** is steps 1–7 (main session). **B** is steps 8–9 (one builder subagent, 2–3 sequential milestone builder subagents for large tickets, or in-session fast-track for tiny `risk:low` non-UI tickets). **C** is steps 10–13 (main session).
 - **`.acceptance/<n>/state.md`** stores progress across sessions/compaction. Append `phase=<A|B|C> done <UTC ISO>` per finished phase, reviewer provenance (`reviewer=... model=...`), and a `decision:` line for every owner answer or gotcha.
 - **Progress:** Track Plan / Build / Verify & PR and active work using the selected provider actions. Use the provider’s model routing and review lifecycle for every gate (ADR-0035).
-- **Resume:** After step 2, if `state.md` exists, read `state.md` + `plan.md` and resume at the phase after the last `done` line. Never re-plan a passed plan.
+- **Resume:** After step 2, if `state.md` exists, read `state.md` + `plan.md` and resume at the phase after the last `done` line. Never re-plan an unchanged passed plan.
 
 ## Phase A — Plan (main session)
 
