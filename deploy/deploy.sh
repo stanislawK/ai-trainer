@@ -135,12 +135,44 @@ fail() {
 switched=
 previous=
 previous_short=
+recording_release=
+
+# The two release markers hold the last successful release, even if a new release is
+# interrupted between their writes. Preserve the absence of an old or first-deploy marker.
+restore_marker() {
+  local path=$1 present=$2 value=$3
+  if [[ -n $present ]]; then
+    printf '%s\n' "$value" >"$path"
+  else
+    rm -f -- "$path"
+  fi
+}
+
 # shellcheck disable=SC2317  # called from the EXIT trap only
 stopped() {
+  trap '' TERM
   local why="deploy.sh stopped before it finished"
+  local marker_restore_failed=
+  if [[ -n $recording_release ]]; then
+    restore_marker "$root/app-image" "$previous_image_present" "$previous" || marker_restore_failed=1
+    restore_marker "$root/app-version" "$previous_version_present" "$previous_recorded_version" || marker_restore_failed=1
+    if [[ -n $marker_restore_failed ]]; then
+      why="$why; marker restore failed"
+    fi
+  fi
   if [[ -n $switched && -n $previous ]]; then
-    APP_IMAGE=$previous RELEASE_TAG=$previous_version compose up -d --wait --wait-timeout "$WAIT_TIMEOUT" --no-deps app || true
-    why="$why; rolled back to ${previous_short}"
+    if ! APP_IMAGE=$previous RELEASE_TAG=$previous_version compose up -d --wait \
+      --wait-timeout "$WAIT_TIMEOUT" --no-deps app; then
+      why="$why; rollback to $previous_short unconfirmed (Compose failed)"
+    elif healthy_once "$previous"; then
+      if [[ -n $marker_restore_failed ]]; then
+        why="$why; rollback to $previous_short unconfirmed"
+      else
+        why="$why; rolled back to $previous_short"
+      fi
+    else
+      why="$why; rollback to $previous_short unconfirmed (health check failed)"
+    fi
   fi
   report failure "$why" || echo "deploy: could not report the failure to GitHub" >&2
   outcome failed >&2
@@ -155,11 +187,20 @@ echo "deploy: deployment $id is queued"
 [[ $digest =~ ^sha256:[0-9a-f]{64}$ ]] || fail "the payload's digest is not a sha256 digest"
 image="$IMAGE@$digest"
 short=${digest:0:19}
-previous=$(cat "$root/app-image" 2>/dev/null || true)
+previous_image_present=
+if [[ -e $root/app-image ]]; then
+  previous_image_present=1
+  previous=$(cat "$root/app-image")
+fi
 previous_short=${previous#"$IMAGE@"}
 previous_short=${previous_short:0:19}
-previous_version=$(cat "$root/app-version" 2>/dev/null || true)
-previous_version=${previous_version:-unknown}
+previous_version_present=
+previous_recorded_version=
+if [[ -e $root/app-version ]]; then
+  previous_version_present=1
+  previous_recorded_version=$(cat "$root/app-version")
+fi
+previous_version=${previous_recorded_version:-unknown}
 # Every compose call from here on runs the new release, unless it sets its own.
 export RELEASE_TAG=$ref
 
@@ -194,15 +235,22 @@ APP_IMAGE=$image "$(dirname "$0")/monitor-password.sh" "$root/alloy.env" \
   docker compose --project-directory "$root" -f "$root/compose.prod.yaml" >/dev/null ||
   echo "deploy: the monitor password was not set; Postgres metrics are off until it is" >&2
 
-# Polls the app serving image $1. compose.prod.yaml requires APP_IMAGE even for `exec`.
+# From inside the stack: through Cloudflare, Bot Fight Mode challenges the host's own
+# requests (ADR-0023, amended 2026-10-28). The Host header gets past TrustedHostMiddleware.
+# /health answers 200 even when Postgres is unreachable, with "database":"unavailable".
+# compose.prod.yaml requires APP_IMAGE even for `exec`.
+healthy_once() {
+  local body
+  body=$(APP_IMAGE=$1 compose exec -T caddy wget -qO- -T 10 --header "Host: $SITE_HOST" \
+    http://app:8000/health) || return 1
+  [[ $body == *'"database":"ok"'* ]]
+}
+
+# Polls the app serving image $1. The timeout trap uses only one bounded probe.
 healthy() {
   local poll
   for ((poll = 1; poll <= HEALTH_POLLS; poll++)); do
-    # From inside the stack: through Cloudflare, Bot Fight Mode challenges the host's own
-    # requests (ADR-0023, amended 2026-10-28). The Host header gets past TrustedHostMiddleware.
-    # /health answers 200 even when Postgres is unreachable, with "database":"unavailable".
-    [[ $(APP_IMAGE=$1 compose exec -T caddy wget -qO- -T 10 --header "Host: $SITE_HOST" \
-      http://app:8000/health) == *'"database":"ok"'* ]] && return 0
+    healthy_once "$1" && return 0
     sleep "$HEALTH_INTERVAL"
   done
   return 1
@@ -214,6 +262,7 @@ healthy() {
 switched=1
 if APP_IMAGE=$image compose up -d --wait --wait-timeout "$WAIT_TIMEOUT" --no-deps app caddy &&
   healthy "$image"; then
+  recording_release=1
   echo "$image" >"$root/app-image"
   echo "$ref" >"$root/app-version"
   finished=1
@@ -233,9 +282,11 @@ fi
 # The previous image's alembic doesn't know the new head, so --no-deps keeps `migrate` out of
 # the rollback. The schema stays as migrated.
 [[ -n $previous ]] || fail "health check failed for $short; no previous release to roll back to"
-if APP_IMAGE=$previous RELEASE_TAG=$previous_version compose up -d --wait \
-  --wait-timeout "$WAIT_TIMEOUT" --no-deps app &&
-  healthy "$previous"; then
+if ! APP_IMAGE=$previous RELEASE_TAG=$previous_version compose up -d --wait \
+  --wait-timeout "$WAIT_TIMEOUT" --no-deps app; then
+  fail "health check failed for $short; rollback to $previous_short unconfirmed (Compose failed)"
+fi
+if healthy "$previous"; then
   fail "health check failed for $short; rolled back to $previous_short"
 fi
-fail "health check failed for $short; rolled back to $previous_short, unhealthy too"
+fail "health check failed for $short; rollback to $previous_short unconfirmed, unhealthy too"

@@ -62,4 +62,4 @@ EXPOSE 8000
 HEALTHCHECK --interval=5s --timeout=6s --start-period=5s --retries=5 \
     CMD python scripts/healthcheck.py
 
-CMD ["uvicorn", "ai_trainer.main:app_factory", "--factory", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers"]
+CMD ["uvicorn", "ai_trainer.main:app_factory", "--factory", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers", "--timeout-graceful-shutdown", "90"]

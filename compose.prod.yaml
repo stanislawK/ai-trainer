@@ -92,6 +92,8 @@ services:
 
   app:
     <<: *hardening
+    # Let Uvicorn drain requests (90s), with 15s for lifespan shutdown.
+    stop_grace_period: 105s
     image: ${APP_IMAGE:?set APP_IMAGE to ghcr.io/stanislawk/ai-trainer@sha256:<digest>}
     restart: unless-stopped
     env_file:

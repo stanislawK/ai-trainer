@@ -2,6 +2,7 @@
 images come by digest, `migrate` finishes before `app`, and every service is hardened."""
 
 import ipaddress
+import json
 import re
 from pathlib import Path
 from typing import Any
@@ -84,6 +85,40 @@ def test_migrate_upgrades_to_head_once(services: dict[str, Any]) -> None:
     assert migrate["command"] == ["alembic", "upgrade", "head"]
     assert migrate["restart"] == "no"
     assert migrate["depends_on"]["db"]["condition"] == "service_healthy"
+
+
+def _longest_chat_call() -> float:
+    from ai_trainer.settings import Settings
+
+    # Inspect class defaults and the shipped example, independently of the host's .env.
+    example = dict(
+        line.split("=", 1)
+        for line in (ROOT / ".env.example").read_text().splitlines()
+        if line and not line.startswith("#")
+    )
+    timeouts = []
+    for name, field in Settings.model_fields.items():
+        if name.endswith("_call_timeout_seconds"):
+            for value in (field.default, example[name.upper()]):
+                if value:
+                    timeouts.append(float(value))
+    return max(timeouts)
+
+
+def test_app_stop_grace_exceeds_chat_call_timeout(services: dict[str, Any]) -> None:
+    grace = services["app"]["stop_grace_period"]
+    assert re.fullmatch(r"[0-9]+s", grace)
+    assert int(grace[:-1]) >= _longest_chat_call() + 30 + 15
+
+
+def test_uvicorn_shutdown_timeout_fits_app_stop_grace(services: dict[str, Any]) -> None:
+    [cmd] = re.findall(r"^CMD (.+)$", (ROOT / "Dockerfile").read_text(), re.MULTILINE)
+    argv = json.loads(cmd)
+    assert argv[0] == "uvicorn"
+    assert "command" not in services["app"]
+    timeout = int(argv[argv.index("--timeout-graceful-shutdown") + 1])
+    assert _longest_chat_call() + 30 <= timeout
+    assert timeout + 15 <= int(services["app"]["stop_grace_period"].removesuffix("s"))
 
 
 def test_app_starts_only_after_migrate_succeeded(services: dict[str, Any]) -> None:
