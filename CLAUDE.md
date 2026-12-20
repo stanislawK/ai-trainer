@@ -62,7 +62,7 @@ Release commands (`git tag`, the `production` approval, deployment APIs) are the
 
 ## Non-negotiables
 
-- `user_id` comes only from the authenticated session; every query is user-scoped. The one exception is the knowledge staging routes, where it comes from an admin token re-checked against `ADMIN_EMAILS` on every request (ADR-0036).
+- `user_id` comes only from the authenticated session; every query is user-scoped. The one exception is the knowledge staging routes, where it comes from an admin token re-checked against `ADMIN_EMAILS` on every request (ADR-0036). Scoped read-only bearer tokens for diagnostics and self-chat export are proposed in ADR-0038 (distinct from staging tokens, `active` and `ADMIN_EMAILS` re-checked per request; no user identifiers in ops responses, owner-only for chat export).
 - Access is approval-gated: new accounts are `pending` until an admin activates them, and admin rights come from `ADMIN_EMAILS` — never from the database. A sign-in with a listed, verified email always ends `active` (ADR-0005).
 - No real LLM calls in pytest.
 - No prompt text in Python string literals outside tests (ADR-0008). An MCP tool's description is its docstring, which isn't a prompt template (ADR-0010).
@@ -80,8 +80,8 @@ Release commands (`git tag`, the `production` approval, deployment APIs) are the
 - UI is built from its Claude Design mock with `/implement-design`; custom CSS lives only in the daisyUI theme and the glass utilities (ADR-0019).
 - Production data is never deleted by a change: migrations are expand/contract and forward-only, and a contract step is its own owner-approved ticket (ADR-0024).
 - A machine photo is read once and never stored, logged or traced, and its metadata is stripped first (ADR-0037).
-- Only the owner releases: agents never create or push tags, approve a deployment, call deployment APIs, or connect to the production host (ADR-0023).
+- Only the owner releases: agents never create or push tags, approve a deployment, call deployment APIs, or connect to the production host (ADR-0023). ADR-0038 (Proposed) scopes agent production reads to three `GET`-only channels with no host, database, or write credential.
 
 ## Status
 
-Production is live, so production data is never deleted (ADR-0024). Current Approved PRDs: **PRD 0014 (v1.5)** and **PRD 0013 (v1.4)** — full history in `docs/prd/README.md`. Accepted ADRs: `0001–0016`, `0018–0037` (`0017` stays Proposed). Run `make next-tickets` for the live queue; real chats live in `evals/field/`.
+Production is live, so production data is never deleted (ADR-0024). Current Approved PRDs: **PRD 0014 (v1.5)** and **PRD 0013 (v1.4)** — full history in `docs/prd/README.md`. Accepted ADRs: `0001–0016`, `0018–0037` (`0017` and `0038` stay Proposed). Run `make next-tickets` for the live queue; real chats live in `evals/field/`.
