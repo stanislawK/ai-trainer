@@ -90,6 +90,7 @@ class ReplyFailed:
     """The router or a specialist timed out or failed; nothing was saved."""
 
     outcome: LlmCallOutcome
+    photo_lost: bool = False
 
 
 type ReplyEvent = ReplyPhase | ReplyChunk | ReplyDone | ReplyFailed
@@ -100,7 +101,7 @@ class InFlightTurn:
     """In-process coordination state for one message's active reply turn (ADR-0029, #825)."""
 
     done: asyncio.Event = field(default_factory=asyncio.Event)
-    failure: LlmCallOutcome | None = None
+    failure: ReplyFailed | None = None
     pending_save: asyncio.Future[ReplyDone] | None = None
     released: bool = False
 
@@ -127,7 +128,7 @@ class ReplyTurnLocks:
         message_id: UUID,
         turn: InFlightTurn,
         *,
-        failure: LlmCallOutcome | None = None,
+        failure: ReplyFailed | None = None,
     ) -> None:
         if failure is not None:
             turn.failure = failure
@@ -137,7 +138,7 @@ class ReplyTurnLocks:
 
             def _on_saved(done_task: asyncio.Future[ReplyDone]) -> None:
                 if not done_task.cancelled() and done_task.exception() is not None:
-                    turn.failure = LlmCallOutcome.ERROR
+                    turn.failure = ReplyFailed(outcome=LlmCallOutcome.ERROR)
                 self._release(key, turn)
 
             pending.add_done_callback(_on_saved)

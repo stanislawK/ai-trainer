@@ -82,10 +82,10 @@ async def _reply(
         if not is_leader:
             await turn.done.wait()
             if turn.failure is not None:
-                yield ReplyFailed(outcome=turn.failure)
+                yield turn.failure
                 return
             continue
-        failure: LlmCallOutcome | None = None
+        failure: ReplyFailed | None = None
         try:
             async with aclosing(
                 _fresh_reply(user_id, message, timezone, services, turn=turn)
@@ -96,7 +96,7 @@ async def _reply(
                         elapsed = services.clock.now() - message.created_at
                         services.metrics.log_turn(elapsed.total_seconds())
                     if isinstance(event, ReplyFailed):
-                        failure = event.outcome
+                        failure = event
                     yield event
         finally:
             services.turn_locks.finish(user_id, message.id, turn, failure=failure)
@@ -131,7 +131,7 @@ async def _fresh_reply(
                 yield photo_event
         return
     if is_photo_message(message.text):
-        yield ReplyFailed(outcome=LlmCallOutcome.ERROR)
+        yield ReplyFailed(outcome=LlmCallOutcome.ERROR, photo_lost=True)
         return
     context = await reply_context(user_id, message, timezone, services)
     # Started before the router is awaited, so the screen adds no wait when the router is

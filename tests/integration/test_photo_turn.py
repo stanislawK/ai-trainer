@@ -877,7 +877,8 @@ async def test_photo_turn_missing_pending_photo_fails_without_routing_text(
     sse = h.client.get(f"/messages/{user_msg.id}/reply")
 
     assert sse.status_code == 200
-    assert f'hx-get="/messages/{user_msg.id}/retry"' in sse.text
+    assert "The photo was lost. Please send it again." in sse.text
+    assert f'hx-get="/messages/{user_msg.id}/retry"' not in sse.text
     assert script.router_prompts == []
     assert script.machine_read_calls == 0
     assert h.jev.calls == []

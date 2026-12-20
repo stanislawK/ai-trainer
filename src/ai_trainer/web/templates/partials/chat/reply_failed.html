@@ -6,8 +6,8 @@
   {{ avatar() }}
   <div class="flex flex-wrap items-center gap-2 min-h-7 text-[13px]">
     {{ icon("circle-alert", "size-4 text-error") }}
-    <span class="text-base-content/70">{% if limited %}You've sent a lot in the last hour. Give it a little while, then try again.{% elif timed_out %}The reply took too long.{% else %}The reply didn't come through.{% endif %}</span>
-    <button type="button" class="lg lg-clear lg-xs" hx-get="/messages/{{ message_id }}/retry" hx-target="#reply-{{ message_id }}" hx-swap="outerHTML"><span class="absolute -inset-x-px -inset-y-2" aria-hidden="true"></span>Retry</button>
+    <span class="text-base-content/70">{% if photo_lost %}The photo was lost. Please send it again.{% elif limited %}You've sent a lot in the last hour. Give it a little while, then try again.{% elif timed_out %}The reply took too long.{% else %}The reply didn't come through.{% endif %}</span>
+    {% if not photo_lost %}<button type="button" class="lg lg-clear lg-xs" hx-get="/messages/{{ message_id }}/retry" hx-target="#reply-{{ message_id }}" hx-swap="outerHTML"><span class="absolute -inset-x-px -inset-y-2" aria-hidden="true"></span>Retry</button>{% endif %}
   </div>
 </div>
 </template>
