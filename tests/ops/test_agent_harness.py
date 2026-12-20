@@ -31,6 +31,9 @@ AGENTS_AGENTS = ROOT / ".agents/plugins/ai-trainer-agents/agents"
 ANTIGRAVITY_ONLY_SKILLS = {
     "design-screen",  # Claude Code designs in Claude Design, which Antigravity cannot reach
 }
+CODEX_ONLY_SKILLS = {
+    "audit-token-usage",  # Reads only OpenAI Codex session telemetry
+}
 # Claude Code loads a rule without a `paths:` list into every session, so each one here is a
 # deliberate choice: it applies by topic, not by path.
 CLAUDE_ALWAYS_ON_RULES = {"context7.md", "openrouter-mcp.md"}
@@ -179,7 +182,7 @@ def test_non_negotiables_are_the_same_in_both_harnesses() -> None:
 def test_both_harnesses_have_the_same_skills() -> None:
     claude, agents = _skill_names(CLAUDE_SKILLS), _skill_names(AGENTS_SKILLS)
 
-    assert agents - claude == ANTIGRAVITY_ONLY_SKILLS
+    assert agents - claude == ANTIGRAVITY_ONLY_SKILLS | CODEX_ONLY_SKILLS
     assert claude - agents == set()
 
 

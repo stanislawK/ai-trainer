@@ -2,7 +2,8 @@
 
 Run from the checkout root (or pipe from `git show "$BASE:scripts/harness_maintenance.py"`).
 Returns `lightweight`, `hybrid`, or `full` — highest applicable tier wins. Unknown paths,
-symlinks, executable bits, mode changes, and empty scope always escalate to `full`.
+symlinks (except the generated worktree design archive link), executable bits, mode
+changes, and empty scope always escalate to `full`.
 """
 
 from __future__ import annotations
@@ -184,6 +185,16 @@ def changes(*args: str) -> set[str]:
     return paths
 
 
+def _is_worktree_design_archive(path: Path) -> bool:
+    if path != Path(".designs") or not path.is_symlink():
+        return False
+    common = Path(
+        os.fsdecode(git("rev-parse", "--path-format=absolute", "--git-common-dir").rstrip(b"\n"))
+    )
+    expected = common.parent / ".designs"
+    return path.readlink() == expected and expected.is_dir()
+
+
 def collect_paths(base: str, plan: list[str]) -> set[str]:
     if git("rev-parse", "--show-prefix") != b"\n":
         raise ValueError("run from the worktree root")
@@ -191,6 +202,8 @@ def collect_paths(base: str, plan: list[str]) -> set[str]:
     paths |= changes("--cached") | changes()
     for raw in git("ls-files", "-z", "--others", "--exclude-standard").split(b"\0")[:-1]:
         path = Path(os.fsdecode(raw))
+        if _is_worktree_design_archive(path):
+            continue
         if path.is_symlink() or not path.is_file() or path.stat().st_mode & 0o111:
             raise ValueError(f"unsupported untracked file {raw!r}")
         paths.add(os.fsdecode(raw))
