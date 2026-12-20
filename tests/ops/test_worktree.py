@@ -676,7 +676,7 @@ def test_remove_drops_database_after_removing_worktree(root: Path) -> None:
 
     assert wt.remove(351, root=root, run=run, databases=databases, base_url=BASE_URL) == 0
 
-    assert run.commands() == [["git", "worktree", "remove", str(path)]]
+    assert run.commands()[-1] == ["git", "worktree", "remove", str(path)]
     assert databases.names == {"ai_trainer"}
 
 
@@ -729,7 +729,7 @@ def test_main_checkout_is_found_from_a_worktree(tmp_path: Path) -> None:
     assert wt.main_checkout(run) == tmp_path / "ai-trainer"
 
 
-@pytest.mark.parametrize("command", ["create", "remove"])
+@pytest.mark.parametrize("command", ["create", "codex", "remove"])
 def test_main_dispatches(monkeypatch: pytest.MonkeyPatch, command: str) -> None:
     seen: dict[str, Any] = {}
 
@@ -1820,3 +1820,72 @@ def test_review_recovery_successor_probe_pauses_handoff(
     assert state.waiters == [second]
     assert attempts == (3 if blocked_first else 2)
     assert "verify successor" in capsys.readouterr().out
+
+
+def _codex(root: Path, run: FakeRun, databases: FakeDatabases) -> int:
+    return wt.codex(351, root=root, run=run, databases=databases, base_url=BASE_URL)
+
+
+def test_codex_setup_and_resume(root: Path) -> None:
+    run, db = FakeRun(), FakeDatabases(["ai_trainer"])
+    path = root / ".worktrees/ai-trainer-351"
+    assert _codex(root, run, db) == 0
+    assert (path / ".env").read_text() == ENV_TEXT.replace(BASE_URL, WT_URL)
+    run.worktrees = _worktree_block(path, BRANCH)
+    assert _codex(root, run, db) == 0
+    assert db.log == ["create ai_trainer_wt351"]
+    assert _create(root, run, db) == 1
+    assert wt.remove(351, root=root, run=run, databases=db, base_url=BASE_URL) == 0
+    assert ["git", "worktree", "remove", str(path)] in run.commands()
+
+
+def test_codex_resume_legacy_and_reject_wrong_branch(root: Path) -> None:
+    run, db = FakeRun(), FakeDatabases(["ai_trainer_wt351"])
+    path = root.parent / "ai-trainer-351"
+    path.mkdir()
+    (path / ".env").write_text(f"DATABASE_URL={WT_URL}\n")
+    run.worktrees = _worktree_block(path, BRANCH)
+    assert _codex(root, run, db) == 0
+    run.worktrees = _worktree_block(path, "main")
+    assert _codex(root, run, db) == 1
+    assert not db.log
+
+
+def test_codex_rejects_redirect_and_ambiguous_cleanup(root: Path) -> None:
+    run, db = FakeRun(), FakeDatabases(["ai_trainer_wt351"])
+    sibling = _merged_worktree(root, run)
+    parent = root / ".worktrees"
+    parent.symlink_to(root.parent)
+    assert _codex(root, run, db) == 1
+    parent.unlink()
+    run.worktrees += _worktree_block(parent / sibling.name, BRANCH)
+    assert _prune(root, run, db) == 1
+    assert wt.remove(351, root=root, run=run, databases=db, base_url=BASE_URL) == 1
+    assert not db.log
+
+
+def test_codex_nested_prune_and_rollback(root: Path) -> None:
+    run, db = FakeRun(), FakeDatabases(["ai_trainer"])
+    run.fail[("uv", "sync")] = "sync failed"
+    assert _codex(root, run, db) == 1
+    assert db.names == {"ai_trainer"}
+    path = root / ".worktrees/ai-trainer-351"
+    assert ["git", "worktree", "remove", "--force", str(path)] in run.commands()
+    _merged_worktree(root, run)
+    run.worktrees = _worktree_block(path, BRANCH)
+    assert _prune(root, run, db) == 0
+    assert ["git", "worktree", "remove", str(path)] in run.commands()
+
+
+def test_codex_resume_requires_isolated_database(root: Path) -> None:
+    run, db = FakeRun(), FakeDatabases(["ai_trainer"])
+    path = root / ".worktrees/ai-trainer-351"
+    path.mkdir(parents=True)
+    run.worktrees = _worktree_block(path, BRANCH)
+    assert _codex(root, run, db) == 1
+    (path / ".env").write_text(f"DATABASE_URL={WT_URL}\n")
+    assert _codex(root, run, db) == 1
+    db.names.add("ai_trainer_wt351")
+    (path / ".env").write_text(f"DATABASE_URL={WT_URL}\nDATABASE_URL={BASE_URL}\n")
+    assert _codex(root, run, db) == 1
+    assert not db.log

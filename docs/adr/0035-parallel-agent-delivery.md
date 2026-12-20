@@ -200,6 +200,13 @@ After the first push:
 - **Not ported, on the same transcripts.** The combined two-pass review: the Claude `ac-skeptic` starts at 5k tokens and runs 3 requests, and it found real defects (#692, #705), so merging it into a reviewer saves little and costs its independence. The in-session Phase B fast-track: a tab starts about 21k tokens heavier than a builder, so building in the tab costs more per request. Cross-vendor review needs a second vendor, which Claude Code doesn't have.
 - **Every gate stays.**
 
+### Codex review limits and writable worktrees (2026-12-20)
+
+Owner-directed amendment to Codex delivery. Repeated reviews and approvals consumed substantial context in the ticket usage audits. Keep model routing, independent reviewers, human gates, maintenance limits and other providers unchanged.
+
+- Allow two automatic rounds per full-delivery step. Count combined or parallel reviews together. Persist reservations and verdicts across fixes, syncs and resumes. Plan failures retain the two-round human gate. Only a valid new HIGH finding from round two that required a fix permits one fresh third verification of the changed revision. At exhaustion escalate unresolved findings, severity, evidence and recommended action to the owner. Never launch an automatic fourth round or publish without current passing evidence. See [review limits](../../.agents/skills/apply-ticket/references/codex-review.md#automatic-round-limits).
+- Automatically create new Codex ticket worktrees inside the main workspace under ignored `.worktrees/` before planning. Preserve legacy siblings, branch and database isolation, rollback and safe cleanup. Reject redirected or conflicting locations. Exclude nested checkouts from Git and Docker build inputs. Verify ordinary sandbox writes without widening permissions. Protected operations can still require approval. See [worktree setup](../../.agents/skills/apply-ticket/references/worktree-setup.md).
+
 ### Amendment for Codex delivery (2026-12-19)
 
 Approved by the owner. Preserve all existing gates and both existing providers' behavior.

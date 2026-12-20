@@ -21,12 +21,24 @@ make start                                   # dev loop: app + postgres with uvi
 make design-studio                           # local Design Studio on :8010 (ADR-0019)
 ```
 
+## Automatic Codex verification
+
+The agent runs these commands in the ticket checkout. The owner only starts the normal ticket workflow.
+
+- `uv run python -m scripts.codex_verify <n> red <AC> <pytest-node>` and the matching `green` invocation always execute. Use a named node under `tests/`. Inspect the red failure reason before implementing. Each record includes the size in characters of the named test function including decorators, when available. Compare the latest green size per AC as a proxy for test verbosity. Parameter cases share a function. Do not sum those sizes as generated tokens.
+- `uv run python -m scripts.codex_verify <n> check <targets...>` runs affected tests between gates. Only identical unit or ops targets can reuse a previous successful green or intermediate run with a matching checkout and environment fingerprint. Use fresh execution for changing services, ignored inputs, dependency changes or uncertainty.
+- `uv run python -m scripts.codex_verify <n> fresh <command...>` always runs the given command. Use it for mandatory checks, including 100% coverage. Pass one command at a time without a shell pipeline.
+- `uv run python -m scripts.codex_verify <n> final` always runs the unmodified `make check` with no overrides.
+
+Keep complete logs and matching JSON records under `.acceptance/<n>/verification/`. Each run preserves the child exit status. Use the short summary on success and read only relevant failure lines from the log on failure. Never include credentials in arguments or publish raw logs.
+
 ## Worktrees & ticket queue (ADR-0035)
 
 ```bash
 make worktree issue=<n>                      # ticket <n> in ../ai-trainer-<n> on <area>/<n>-<slug> with migrated ai_trainer_wt<n>
+make codex-worktree issue=<n>                # automatic Codex setup or resume, new tickets under .worktrees/
 make antigravity-worktree issue=<n>          # init an Antigravity New Worktree checkout in place: branch, .env, migrated DB, uv sync
-make worktree-rm issue=<n>                   # remove ../ai-trainer-<n> and drop its DB; refuses on uncommitted changes, keeps branch
+make worktree-rm issue=<n>                   # remove either managed ticket checkout and drop its DB; refuses on uncommitted changes, keeps branch
 make worktree-prune                          # remove every ticket worktree whose PR is merged, with its DB and branch (#366)
 make stack-owner                             # which checkout `make start` serves: none, self, or other <path> (exit 3)
 make next-tickets                            # ready, parallel-safe todo tickets against in-flight work (`scripts/next_tickets.py`)
