@@ -145,6 +145,7 @@ from ai_trainer.application.ports.media_generation import PictureBriefWriterPort
 from ai_trainer.application.ports.metrics import NO_METRICS, MetricsPort
 from ai_trainer.application.ports.object_storage import ObjectStoragePort
 from ai_trainer.application.reply import ReplyServices
+from ai_trainer.application.reply.shared import ReplyTurnLocks
 from ai_trainer.application.session_history import (
     GymSessionDelete,
     GymSessionEdit,
@@ -1176,6 +1177,7 @@ def create_app(  # noqa: PLR0915 -- composition root: objects are built only her
         machine_resolver=build_machine_resolver(
             settings, session_factory, conversation, decisions, gym_exercises
         ),
+        turn_locks=ReplyTurnLocks(),
     )
     card_media = ExerciseCardMedia(
         media=SqlAlchemyExerciseMediaRepository(session_factory),
