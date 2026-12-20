@@ -370,9 +370,7 @@ def check_plan(draft: PlanDraft, profile: AthleteProfile) -> CheckReport:
     issues: list[str] = []
     session_count = len(draft.week.sessions)
     if session_count > profile.availability.sessions_per_week:
-        issues.append(
-            f"sessions_exceeded:{session_count}>{profile.availability.sessions_per_week}"
-        )
+        issues.append(f"sessions_exceeded:{session_count}>{profile.availability.sessions_per_week}")
     finger_load = sum(s.finger_load_units for s in draft.week.sessions)
     if finger_load > profile.availability.max_finger_load_units:
         issues.append(
@@ -406,7 +404,7 @@ async def _finish_stream(
         producer.cancel()
         try:
             await producer
-        except (asyncio.CancelledError, Exception):
+        except asyncio.CancelledError, Exception:
             pass
     await log.record(
         LlmCallRecord(
