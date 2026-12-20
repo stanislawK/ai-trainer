@@ -140,6 +140,495 @@ This document informs and decides nothing; any architecture decision belongs in 
 - **`langgraph-checkpoint-postgres` 3.3.0 exact migration SQL:** Confirm whether the SQL migrations inside `langgraph-checkpoint-postgres==3.3.0` can be copied into an app-owned Alembic revision and pass `squawk` and `tests/migrations/`, and verify the exact behavior of `checkpointer.prune()` / `delete_thread()` on account deletion. Settle by inspecting the installed wheel in a spike if LangGraph is shortlisted.
 - **`pydantic_ai.durable_exec` `event_stream_handler` vs `OpenRouterGateway.stream`:** Confirm whether a durability capability's `event_stream_handler` can preserve `OpenRouterGateway.stream`'s per-wait timeout, `debounce_by=None`, cancel-scope isolation, and single-row `llm_calls` accounting without double-recording on replay/retry. Settle with a prototype against the deterministic fake model in test #4 and #5.
 
+## House style
+
+Measured baseline for Option 1 (plain async functions over `typing.Protocol` ports, ADR-0003) implementing the M4 slice from section 6. The spike lives in the session scratchpad outside this repository (no spike code committed, `uv.lock` unchanged).
+
+### Measured figures
+
+| Metric | Value | Command | Result |
+|---|---:|---|---|
+| Flow module lines | 445 | `wc -l <scratch>/planning_slice_flow.py` | `445` lines |
+| Test module lines | 592 | `wc -l <scratch>/test_planning_slice_flow.py` | `592` lines (`1037` total) |
+| Files touched for a load-conflict check | 2 (baseline) | manual inspection of `planning_slice_flow.py` + `test_planning_slice_flow.py` | Add rule in `check_plan` + test; in production (ADR-0003) a new limit field also adds the profile model/port and an Alembic migration |
+| Ruff `C901` McCabe complexity | max 5 | `uv run ruff check --select C901 --config "lint.mccabe.max-complexity=0" <scratch>/planning_slice_flow.py` | Max `5`: `stream_proposal_explanation` (5), `run_planning_slice` (5), `answer_proposal` (5); `check_plan` (3), `_pump_stream` (3), `_finish_stream` (3), `_format_explanation` (2), `_check_revise_propose` (2); 11 `Protocol` stubs (1 each) |
+| Mypy strict check | 0 errors | `uv run mypy --strict <scratch>/planning_slice_flow.py` | `Success: no issues found in 1 source file` (exit `0`) |
+| Scratchpad pytest run | 9 passed | `uv run pytest -v -n0 <scratch>/test_planning_slice_flow.py` | `9 passed in 0.09s` (exit `0`, zero real LLM calls) |
+
+### Eight numbered tests + retry edge case
+
+Fake gateway counts distinguish `phases`, `week`, `revise`, `tweak`, and `stream` calls (`total` is their sum). Zero real LLM calls were made.
+
+| # | Test | Status | Model calls (`phases` / `week` / `revise` / `tweak` / `stream` = **total**) | Notes / gap without new infrastructure |
+|---|---|---|---|---|
+| 1 | `test_01_happy_path` | Passed | `1 / 1 / 0 / 0 / 0` = **2** | Valid v1 skips `revise`; `propose` writes zero `plans` rows; `confirm` saves `PlanVersion` with no `conversation_id` field. |
+| 2 | `test_02_revise_loop_on_failed_check` | Passed | `1 / 1 / 1 / 0 / 0` = **3** | Over-booked v1 fails `check_plan`; single `revise` produces valid v2 and stops before cap. |
+| 3 | `test_03_max_revision_cap_and_fallback` | Passed | `1 / 1 / 2 / 0 / 0` = **4** | Always-invalid drafts stop at `MAX_REVISIONS = 2`; proposal explanation surfaces `unresolved:` issues. |
+| 4 | `test_04_live_token_streaming_and_cancel_safety` | Passed | `0 / 0 / 0 / 0 / 1` = **1** | Producer task + `asyncio.Queue` with `asyncio.shield` in `finally`; mid-stream cancel records 1 `llm_calls` row (`outcome="cancelled"`, `debounce_by=None`) cleanly. |
+| 5 | `test_05_resume_after_mid_run_failure_simulated` | Passed on fake only | `1 / 1 / 2 / 0 / 0` = **4** | Resumes from saved `phases` + `draft` after injected `RuntimeError` during `revise` (first `revise` fails, second succeeds). **Real test gap:** hard OS process kill and durable PostgreSQL persistence require real planning-run tables + worker harness. |
+| 6 | `test_06_human_answer_after_restart_simulated` | Passed on fake only | `1 / 1 / 0 / 1 / 0` = **3** | Recreates fresh repos over shared store between `propose`, `tweak`, and `confirm`; previous plan version is preserved (B11). **Real test gap:** true cross-process restart requires PostgreSQL persistence. |
+| 7 | `test_07_tenancy_isolation_and_delete_cascade_simulated` | Passed on fake only | `2 / 2 / 0 / 0 / 0` = **4** | `user_b` cannot read or confirm `user_a`'s run; simulated delete removes `user_a` and keeps `user_b`. **Real test gap:** verifying PostgreSQL FK `ON DELETE CASCADE` (ADR-0004 inv. 1, ADR-0021 inv. 5) requires migrated tables and a real DB test. |
+| 8 | `test_08_conversation_purge_independence_simulated` | Passed on fake only | `1 / 1 / 0 / 0 / 0` = **2** | Domain model has no FK to conversations; simulated purge leaves saved `PlanVersion` intact. **Real test gap:** running the real `ai-trainer purge-conversations` CLI against PostgreSQL requires migrated plan tables. |
+| Edge | `test_edge_week_draft_retry_skips_phases_call` | Passed | `1 / 2 / 0 / 0 / 0` = **3** | Injected `RuntimeError` in `draft_week` after `draft_phases` is saved; retry reuses saved `phases` (`phases == 1`, `week == 2`). |
+
+### Load-conflict check footprint
+
+Adding a deterministic load-conflict rule in the house style touches **2 files** in this baseline:
+- `planning_slice_flow.py`: add the rule check inside `check_plan`.
+- `test_planning_slice_flow.py`: add a test covering the new conflict.
+
+In the production repository layout (ADR-0003), introducing a *new* athlete limit field rather than reusing an existing one also touches the profile domain model/port and an Alembic migration.
+
+### Verbatim flow source (`planning_slice_flow.py`)
+
+```python
+"""M4 planning slice baseline measured in the house style (plain async functions).
+
+Scratchpad measurement script for issue #824. Never committed to the repo.
+Follows ADR-0003 (Protocol ports, no Any in public signatures, explicit user_id),
+ADR-0008 (no prompt text in Python literals), and ADR-0014 (ClockPort).
+"""
+
+from __future__ import annotations
+
+import asyncio
+from collections.abc import AsyncGenerator, AsyncIterator
+from datetime import date, datetime
+from typing import Final, Literal, Protocol
+from uuid import UUID
+
+from pydantic import BaseModel, ConfigDict
+
+MAX_REVISIONS: Final[int] = 2
+
+UnitSystem = Literal["metric"]
+ChoiceOption = Literal["confirm", "tweak", "discard"]
+RunStatus = Literal["drafting", "awaiting_choice", "confirmed", "discarded"]
+CallOutcome = Literal["success", "cancelled", "timeout", "error"]
+
+
+class _Done:
+    pass
+
+
+_DONE: Final[_Done] = _Done()
+
+
+class Goal(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    sport: str
+    description: str
+    target_date: date
+
+
+class Availability(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    sessions_per_week: int
+    max_finger_load_units: int
+
+
+class AthleteProfile(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    user_id: UUID
+    unit_system: UnitSystem
+    goal: Goal
+    availability: Availability
+    recent_load_units: int
+
+
+class PlannedSession(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    day: str
+    focus: str
+    finger_load_units: int
+
+
+class PhasesDraft(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    phases: tuple[str, ...]
+
+
+class WeekDraft(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    sessions: tuple[PlannedSession, ...]
+
+
+class PlanDraft(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    version: int
+    phases: PhasesDraft
+    week: WeekDraft
+
+
+class CheckReport(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    ok: bool
+    issues: tuple[str, ...]
+
+
+class PlanProposal(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    run_id: UUID
+    draft: PlanDraft
+    check: CheckReport
+    explanation: str
+    options: tuple[ChoiceOption, ...] = ("confirm", "tweak", "discard")
+
+
+class PlanningRun(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    run_id: UUID
+    user_id: UUID
+    status: RunStatus
+    phases: PhasesDraft | None = None
+    draft: PlanDraft | None = None
+    check: CheckReport | None = None
+    revisions_used: int = 0
+    proposal: PlanProposal | None = None
+    updated_at: datetime
+
+
+class PlanVersion(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    plan_id: UUID
+    user_id: UUID
+    version: int
+    draft: PlanDraft
+    created_at: datetime
+
+
+class LlmCallRecord(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    user_id: UUID
+    step: str
+    outcome: CallOutcome
+    debounce_by: None = None
+    recorded_at: datetime
+
+
+class ClockPort(Protocol):
+    def now(self) -> datetime: ...
+
+
+class PlanningGatewayPort(Protocol):
+    async def draft_phases(self, *, user_id: UUID, profile: AthleteProfile) -> PhasesDraft: ...
+
+    async def draft_week(
+        self, *, user_id: UUID, profile: AthleteProfile, phases: PhasesDraft
+    ) -> WeekDraft: ...
+
+    async def revise_plan(
+        self,
+        *,
+        user_id: UUID,
+        profile: AthleteProfile,
+        draft: PlanDraft,
+        issues: tuple[str, ...],
+    ) -> PlanDraft: ...
+
+    async def tweak_plan(
+        self, *, user_id: UUID, profile: AthleteProfile, draft: PlanDraft, note: str
+    ) -> PlanDraft: ...
+
+    def stream_explanation_deltas(
+        self, *, user_id: UUID, draft: PlanDraft, check: CheckReport
+    ) -> AsyncIterator[str]: ...
+
+
+class PlanningRunRepositoryPort(Protocol):
+    async def get(self, *, user_id: UUID, run_id: UUID) -> PlanningRun | None: ...
+
+    async def save(self, run: PlanningRun) -> None: ...
+
+
+class PlanRepositoryPort(Protocol):
+    async def list_versions(self, *, user_id: UUID) -> list[PlanVersion]: ...
+
+    async def append_version(
+        self, *, user_id: UUID, draft: PlanDraft, created_at: datetime
+    ) -> PlanVersion: ...
+
+
+class LlmCallLogPort(Protocol):
+    async def record(self, entry: LlmCallRecord) -> None: ...
+
+
+def check_plan(draft: PlanDraft, profile: AthleteProfile) -> CheckReport:
+    """Deterministic checks against availability and finger-load limits."""
+    issues: list[str] = []
+    session_count = len(draft.week.sessions)
+    if session_count > profile.availability.sessions_per_week:
+        issues.append(
+            f"sessions_exceeded:{session_count}>{profile.availability.sessions_per_week}"
+        )
+    finger_load = sum(s.finger_load_units for s in draft.week.sessions)
+    if finger_load > profile.availability.max_finger_load_units:
+        issues.append(
+            f"finger_load_exceeded:{finger_load}>{profile.availability.max_finger_load_units}"
+        )
+    return CheckReport(ok=not issues, issues=tuple(issues))
+
+
+async def _pump_stream(
+    queue: asyncio.Queue[str | Exception | _Done],
+    source: AsyncIterator[str],
+) -> None:
+    try:
+        async for delta in source:
+            await queue.put(delta)
+    except Exception as exc:
+        await queue.put(exc)
+        return
+    await queue.put(_DONE)
+
+
+async def _finish_stream(
+    producer: asyncio.Task[None],
+    log: LlmCallLogPort,
+    *,
+    user_id: UUID,
+    outcome: CallOutcome,
+    recorded_at: datetime,
+) -> None:
+    if not producer.done():
+        producer.cancel()
+        try:
+            await producer
+        except (asyncio.CancelledError, Exception):
+            pass
+    await log.record(
+        LlmCallRecord(
+            user_id=user_id,
+            step="propose_explanation",
+            outcome=outcome,
+            debounce_by=None,
+            recorded_at=recorded_at,
+        )
+    )
+
+
+async def stream_proposal_explanation(
+    *,
+    user_id: UUID,
+    draft: PlanDraft,
+    check: CheckReport,
+    gateway: PlanningGatewayPort,
+    llm_calls: LlmCallLogPort,
+    clock: ClockPort,
+    wait_seconds: float = 5.0,
+) -> AsyncGenerator[str]:
+    """Stream explanation deltas using OpenRouterGateway.stream's producer-task pattern."""
+    queue: asyncio.Queue[str | Exception | _Done] = asyncio.Queue()
+    source = gateway.stream_explanation_deltas(user_id=user_id, draft=draft, check=check)
+    producer = asyncio.create_task(_pump_stream(queue, source))
+    outcome: CallOutcome = "cancelled"
+
+    try:
+        while True:
+            try:
+                item = await asyncio.wait_for(queue.get(), timeout=wait_seconds)
+            except TimeoutError:
+                outcome = "timeout"
+                break
+            if isinstance(item, Exception):
+                outcome = "error"
+                break
+            if isinstance(item, _Done):
+                outcome = "success"
+                break
+            yield item
+    finally:
+        await asyncio.shield(
+            _finish_stream(
+                producer,
+                llm_calls,
+                user_id=user_id,
+                outcome=outcome,
+                recorded_at=clock.now(),
+            )
+        )
+
+
+def _format_explanation(draft: PlanDraft, check: CheckReport) -> str:
+    base = f"Draft v{draft.version}: {len(draft.week.sessions)} sessions"
+    if check.ok:
+        return base
+    return f"{base}; unresolved: {', '.join(check.issues)}"
+
+
+async def _check_revise_propose(
+    run: PlanningRun,
+    *,
+    profile: AthleteProfile,
+    gateway: PlanningGatewayPort,
+    runs: PlanningRunRepositoryPort,
+    clock: ClockPort,
+    max_revisions: int,
+) -> PlanningRun:
+    assert run.draft is not None
+    draft = run.draft
+    revisions_used = run.revisions_used
+    report = check_plan(draft, profile)
+
+    while not report.ok and revisions_used < max_revisions:
+        draft = await gateway.revise_plan(
+            user_id=run.user_id,
+            profile=profile,
+            draft=draft,
+            issues=report.issues,
+        )
+        revisions_used += 1
+        report = check_plan(draft, profile)
+        run = run.model_copy(
+            update={
+                "draft": draft,
+                "check": report,
+                "revisions_used": revisions_used,
+                "updated_at": clock.now(),
+            }
+        )
+        await runs.save(run)
+
+    proposal = PlanProposal(
+        run_id=run.run_id,
+        draft=draft,
+        check=report,
+        explanation=_format_explanation(draft, report),
+    )
+    run = run.model_copy(
+        update={
+            "status": "awaiting_choice",
+            "draft": draft,
+            "check": report,
+            "revisions_used": revisions_used,
+            "proposal": proposal,
+            "updated_at": clock.now(),
+        }
+    )
+    await runs.save(run)
+    return run
+
+
+async def run_planning_slice(
+    *,
+    user_id: UUID,
+    run_id: UUID,
+    profile: AthleteProfile,
+    gateway: PlanningGatewayPort,
+    runs: PlanningRunRepositoryPort,
+    clock: ClockPort,
+    max_revisions: int = MAX_REVISIONS,
+) -> PlanningRun:
+    """Run or resume draft (phases -> week), check, revise (<=2), and propose."""
+    run = await runs.get(user_id=user_id, run_id=run_id)
+    if run is None:
+        run = PlanningRun(
+            run_id=run_id,
+            user_id=user_id,
+            status="drafting",
+            updated_at=clock.now(),
+        )
+        await runs.save(run)
+
+    if run.status != "drafting":
+        return run
+
+    if run.phases is None:
+        phases = await gateway.draft_phases(user_id=user_id, profile=profile)
+        run = run.model_copy(update={"phases": phases, "updated_at": clock.now()})
+        await runs.save(run)
+
+    if run.draft is None:
+        assert run.phases is not None
+        week = await gateway.draft_week(user_id=user_id, profile=profile, phases=run.phases)
+        draft = PlanDraft(version=1, phases=run.phases, week=week)
+        run = run.model_copy(update={"draft": draft, "updated_at": clock.now()})
+        await runs.save(run)
+
+    return await _check_revise_propose(
+        run,
+        profile=profile,
+        gateway=gateway,
+        runs=runs,
+        clock=clock,
+        max_revisions=max_revisions,
+    )
+
+
+async def answer_proposal(
+    *,
+    user_id: UUID,
+    run_id: UUID,
+    profile: AthleteProfile,
+    choice: ChoiceOption,
+    note: str = "",
+    gateway: PlanningGatewayPort,
+    runs: PlanningRunRepositoryPort,
+    plans: PlanRepositoryPort,
+    clock: ClockPort,
+    max_revisions: int = MAX_REVISIONS,
+) -> PlanningRun | PlanVersion:
+    """Handle human choice after propose (works across restarts from persisted state)."""
+    run = await runs.get(user_id=user_id, run_id=run_id)
+    if run is None:
+        raise KeyError(f"planning_run_not_found:{run_id}")
+    if run.status != "awaiting_choice" or run.draft is None:
+        raise ValueError(f"planning_run_not_awaiting_choice:{run.status}")
+
+    if choice == "discard":
+        discarded = run.model_copy(update={"status": "discarded", "updated_at": clock.now()})
+        await runs.save(discarded)
+        return discarded
+
+    if choice == "confirm":
+        saved_version = await plans.append_version(
+            user_id=user_id,
+            draft=run.draft,
+            created_at=clock.now(),
+        )
+        confirmed = run.model_copy(update={"status": "confirmed", "updated_at": clock.now()})
+        await runs.save(confirmed)
+        return saved_version
+
+    tweaked = await gateway.tweak_plan(
+        user_id=user_id,
+        profile=profile,
+        draft=run.draft,
+        note=note,
+    )
+    reset_run = run.model_copy(
+        update={
+            "status": "drafting",
+            "draft": tweaked,
+            "check": None,
+            "revisions_used": 0,
+            "proposal": None,
+            "updated_at": clock.now(),
+        }
+    )
+    await runs.save(reset_run)
+    return await _check_revise_propose(
+        reset_run,
+        profile=profile,
+        gateway=gateway,
+        runs=runs,
+        clock=clock,
+        max_revisions=max_revisions,
+    )
+```
+
 ## Sources
 
 | Source | Kind | Version or date read |
