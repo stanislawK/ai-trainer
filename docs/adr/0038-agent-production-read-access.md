@@ -4,7 +4,7 @@
 |---|---|
 | Status | Proposed |
 | Date | 2026-12-20 |
-| Related | PRD-0014 (G1, G6, G12), ADR-0005, ADR-0009, ADR-0021, ADR-0023, ADR-0024, ADR-0030, ADR-0034, ADR-0036, [docs/research/agent-production-access.md](../research/agent-production-access.md) |
+| Related | PRD-0014 (G1, G6, G12), ADR-0005, ADR-0009, ADR-0021, ADR-0023, ADR-0024, ADR-0029, ADR-0030, ADR-0034, ADR-0036, [docs/research/agent-production-access.md](../research/agent-production-access.md) |
 
 ## Context
 
@@ -16,22 +16,22 @@ Production diagnostics and evaluation workflows (PRD-0014 G6) need narrow, read-
 
 Permit agents read-only access to production solely through the three named channels below once the owner accepts this ADR. No host, SSH, database, write, release-tag, dispatch, approval, or backup-restore credential is granted.
 
-1. **GitHub deployment records** — `GET /repos/{owner}/{repo}/deployments` (production environment only) and `GET /repos/{owner}/{repo}/deployments/{deployment_id}/statuses`, using a fine-grained repository Deployments read token if required. Owner-only release authority (ADR-0023) is unchanged.
-2. **Grafana Cloud read-only telemetry** — a separate stack-restricted Cloud Access Policy token (never Alloy's ingestion credential) with read scopes `logs:read` (Loki `GET /loki/api/v1/query_range`), `metrics:read` (Mimir `GET <prefix>/api/v1/query` and `GET <prefix>/api/v1/query_range`), and `traces:read` (Tempo `GET /api/search` and `GET /api/traces/<traceID>`). Alert-state scopes (`alerts:read`, `alert-state-history:read`) remain deferred until the stack's endpoint and minimum credential are verified. Queries use bounded, allowlisted templates with small result limits and redacted output omitting opaque `user_id`.
-3. **Scoped app HTTPS read routes** — served through existing Cloudflare + Caddy Authenticated Origin Pulls ingress with separate read-only bearer tokens stored hashed at rest, expiring within 30 days, revocable, and re-checking `active` and `ADMIN_EMAILS` on every request (same verification pattern as ADR-0036, distinct scope from knowledge staging). Routes enforce rate and response limits and record every read:
+1. **GitHub deployment records** — `GET /repos/{owner}/{repo}/deployments` (filtered to `environment=production`) and `GET /repos/{owner}/{repo}/deployments/{deployment_id}/statuses`, using a fine-grained repository Deployments read token if required. Owner-only release authority (ADR-0023) is unchanged. Because a repository `Deployments: read` token covers all environments, the caller must verify `deployment.environment == "production"` before reading statuses; while a raw token sits in the agent environment, that filter is an honest-mistake guard rather than a hard boundary (hard enforcement requires an out-of-agent broker or proxy).
+2. **Grafana Cloud read-only telemetry** — a separate stack-restricted Cloud Access Policy token (never Alloy's ingestion credential) with read scopes `logs:read` (Loki `GET /loki/api/v1/query_range`), `metrics:read` (Mimir `GET <prefix>/api/v1/query` and `GET <prefix>/api/v1/query_range`), and `traces:read` (Tempo `GET /api/search` and `GET /api/traces/<traceID>`). Alert-state scopes (`alerts:read`, `alert-state-history:read`) remain deferred until the stack's endpoint and minimum credential are verified. Queries use bounded, allowlisted templates with small result limits and redacted output omitting opaque `user_id`. Because Loki log lines currently carry opaque `user_id` (ADR-0030), enforcing invariant 4 as a hard boundary requires either an out-of-agent proxy/broker that enforces allowlisted templates, result caps, and `user_id` stripping or Alloy-side `user_id` removal; while a raw `logs:read` token sits in the agent environment, client-side filtering is an honest-mistake guard only.
+3. **Scoped app HTTPS read routes** — served through existing Cloudflare + Caddy Authenticated Origin Pulls ingress with separate read-only bearer tokens stored hashed at rest, expiring within 30 days, revocable, and re-checking `active` and `ADMIN_EMAILS` on every request (same verification pattern as ADR-0036, distinct scope from knowledge staging). Routes extend ADR-0029's per-token and failing-auth (`CF-Connecting-IP`) rate limits plus explicit response-size caps, and record every read in a structured app audit log/table:
    - *Ops / aggregate routes*: aggregate diagnostics only, with zero user identifiers (not even opaque `user_id`).
    - *Self-chat export route*: returns only the token owner's own chats, bounded by the ADR-0021 retention window.
 
-**Future chat-text stores.** Any later store of chat text (export tables, caches, staging tables, or debug stores) falls under the same allow-list and purge schedule as `conversations` and `chat_messages` (ADR-0021).
+**Future chat-text stores.** Any later store of chat text (export tables, caches, staging tables, or debug stores) falls under the same allow-list (owner-only, permitted routes and fields defined by this ADR or the export contract — never arbitrary cross-user dumps) and ADR-0021's retention and purge controls: on-read `conversation_retention_days` filtering, daily `ai-trainer purge-conversations` hard delete, and `ON DELETE CASCADE` on account deletion (G7).
 
 ### Invariants
 
 1. No host, SSH, database, write, release-tag, dispatch, approval, or backup-restore credential is granted to agents.
 2. All agent-callable production read routes across all three channels are `GET` only.
-3. Every app read made with an agent bearer token is recorded (timestamp, token ID/actor, route, outcome — no chat content, secrets, or query PII).
-4. Ops and telemetry responses returned to agents carry no user identifier (no opaque `user_id`, email, name, client IP, or message content).
+3. Every production read is recorded: app bearer-token reads (channel 3) write a structured audit log/table row per request (timestamp, token ID, internal actor ID, route, outcome — no chat content, secrets, or query PII); GitHub deployment-record reads (channel 1) and Grafana Cloud telemetry reads (channel 2) rely on their platform audit/query logs (plus any broker/proxy log if introduced).
+4. Ops and telemetry responses returned to agents carry no user identifier (no opaque `user_id`, email, name, client IP, or message content). Hard enforcement for channel 2 requires stripping `user_id` in Alloy or an out-of-agent proxy/broker.
 5. A chat-export route returns only the token owner's own chats within the ADR-0021 retention window; no cross-user chat read exists.
-6. Any later store of chat text falls under the same allow-list and purge schedule as `conversations` and `chat_messages` (ADR-0021).
+6. Any later store of chat text falls under the same allow-list (owner-only, explicitly permitted routes/fields) and ADR-0021 retention/purge controls (on-read `conversation_retention_days` filter, daily `ai-trainer purge-conversations` hard delete, and `ON DELETE CASCADE` on account deletion).
 7. Credentials are separated per channel (Grafana read ≠ Alloy ingestion; diagnostics/export ≠ knowledge staging). App read tokens are stored hashed, expire within 30 days, are revocable, and re-check `active` and `ADMIN_EMAILS` on every request.
 8. Alert-state read scopes (`alerts:read`, `alert-state-history:read`) stay unprovisioned until the stack's endpoint and minimum credential are confirmed.
 
@@ -43,10 +43,11 @@ Permit agents read-only access to production solely through the three named chan
 
 ## Consequences
 
-- **Amended ADRs (dated notes added, all remain `Accepted`):** [ADR-0005](0005-auth-and-tenancy.md) (invariants 1–3), [ADR-0009](0009-prompt-evaluation-pipeline.md) (invariant 5), [ADR-0023](0023-production-deployment-and-release.md) (invariant 1 and line 237), [ADR-0024](0024-production-data-and-migration-safety.md) (invariant 5), [ADR-0030](0030-production-observability-on-grafana-cloud.md) (invariants 1 and 6), [ADR-0034](0034-lean-evaluation.md) (invariant 5), and [ADR-0036](0036-knowledge-ingestion-at-scale.md) (invariants 2 and 8).
+- **Amended ADRs (dated proposed-amendment notes added, all remain `Accepted`):** [ADR-0005](0005-auth-and-tenancy.md) (invariants 1–2; invariant 3 already exempts `GET`), [ADR-0009](0009-prompt-evaluation-pipeline.md) (invariant 5), [ADR-0021](0021-conversations-and-retention.md) (retention/purge extension to future chat-text stores), [ADR-0023](0023-production-deployment-and-release.md) (invariant 1 and inline update at line 237), [ADR-0024](0024-production-data-and-migration-safety.md) (invariant 5), [ADR-0029](0029-request-and-model-call-limits.md) (per-token and failing-auth limits + response-size caps), [ADR-0030](0030-production-observability-on-grafana-cloud.md) (invariants 1 and 6), [ADR-0034](0034-lean-evaluation.md) (invariant 5), and [ADR-0036](0036-knowledge-ingestion-at-scale.md) (invariant 2 and inline update to invariant 8 at line 97).
 - **Harness and rules:** `CLAUDE.md`, `AGENTS.md`, `.claude/rules/operability.md`, `.agents/rules/operability.md`, `.claude/rules/python.md`, and `.agents/rules/python.md` cross-reference this proposed ADR.
 - **Open items carried from #793:**
   - Confirm live `scripts/knowledge_client.py` reachability through Cloudflare using an owner-supplied production URL and token.
   - Confirm the Grafana Cloud alert-state endpoint and minimum read-only credential before provisioning `alerts:read` or `alert-state-history:read`.
-  - Define exact query templates, application projections, lookback windows, and result limits in the follow-up implementation tickets.
+  - Define exact query templates, application projections, lookback windows, result/response-size limits, and whether channels 1–2 sit behind a broker/proxy (or strip `user_id` in Alloy) in the follow-up implementation tickets.
+  - Update `.claude/hooks/guard_release.py`, `tests/unit/test_guard_release_hook.py`, and `docs/adr/0023-production-deployment-and-release.md:88-95` under an owner-approved follow-up on acceptance so `GET` on `production` deployments/statuses is permitted without opening mutating calls or non-`production` reads (`.agents/rules/operability.md`, `.claude/rules/operability.md`).
 - **Activation gate:** this ADR remains `Proposed` until the owner accepts it. No implementation ticket provisions credentials, tokens, or read routes until acceptance.
