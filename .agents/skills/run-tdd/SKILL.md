@@ -7,6 +7,10 @@ description: Red-green-refactor loop for each acceptance criterion, followed by 
 
 When operating on a ticket worktree `<worktree>` from the main checkout, pass `--directory <worktree>` to `uv` and `-C <worktree>` to `make` so commands never run against `main` or the main database.
 
+Before adding tests, inspect the nearest tests and fixtures once. Reuse existing setup. Use `pytest.mark.parametrize` with descriptive case IDs when inputs share setup and assertions. Keep distinct behaviours separate. Assert observable outcomes and avoid duplicating tests or matching whole documents when a behavioural check suffices.
+
+Codex automatically uses the [verification runner](../../../docs/COMMANDS.md#automatic-codex-verification) from the ticket root. For each AC give the runner its own test node or parameter case. Record one expected red failure and one fresh green pass per AC. Between required gates rerun only tests affected by edits, including callers and shared fixture consumers. Broaden the selection when uncertain. Use saved failure logs before running another command.
+
 For each AC:
 
 1. **Red.** Write the smallest test that expresses the AC, named after the behaviour. Run `uv run pytest <path>::<test> -x -q --no-header --tb=short -n 0` and confirm it fails for the right reason (not an import or syntax error).
