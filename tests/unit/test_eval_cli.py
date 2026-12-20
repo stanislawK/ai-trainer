@@ -1238,3 +1238,13 @@ def test_call_timeout_uses_template_override_else_default() -> None:
     chitchat = registry.get("chitchat", chitchat_template().version)
     assert chitchat.timeout_settings_key is None
     assert cli_module.call_timeout_seconds(chitchat, base) == 30.0
+
+    # Every active template declaring a timeout key names a real `Settings` field.
+    for template_id, version in cli_module._active_versions(default_sport_registry()).items():
+        if template_id not in registry._templates and (template_id, version) not in {
+            (k[0], k[1]) for k in registry._templates
+        }:
+            continue
+        template = registry.get(template_id, version)
+        if template.timeout_settings_key is not None:
+            assert template.timeout_settings_key in Settings.model_fields

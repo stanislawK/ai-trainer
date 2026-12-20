@@ -194,6 +194,16 @@ def record_baseline(
     return previous, regressions
 
 
+async def await_within_timeout[T](coro: Awaitable[T], timeout_seconds: float | None) -> T:
+    """Awaits `coro`, bounding it to `timeout_seconds` when set and naming timeout on failure."""
+    if timeout_seconds is None:
+        return await coro
+    try:
+        return await asyncio.wait_for(coro, timeout=timeout_seconds)
+    except TimeoutError as exc:
+        raise TimeoutError(f"timed out after {timeout_seconds:g}s") from exc
+
+
 def eval_task(
     registry: PromptRegistry,
     template_id: str,
@@ -216,13 +226,7 @@ def eval_task(
             coro = agent.run(
                 inputs.prompt, deps=deps, model=model, output_type=output_types(output_type)
             )
-        if timeout_seconds is None:
-            result = await coro
-        else:
-            try:
-                result = await asyncio.wait_for(coro, timeout=timeout_seconds)
-            except TimeoutError as exc:
-                raise TimeoutError(f"timed out after {timeout_seconds:g}s") from exc
+        result = await await_within_timeout(coro, timeout_seconds)
         return result.output
 
     return task

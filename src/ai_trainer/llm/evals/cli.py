@@ -404,15 +404,18 @@ async def execute_smoke(
             set_default_judge_model(judge_model)
         failures = 0
         for smoke_set, model, model_id in planned:
+            runner = runners.get(smoke_set.template_id)
             failures += await _run_one_smoke_set(
                 smoke_set,
                 registry=registry,
                 version=versions[smoke_set.template_id],
                 model=model,
                 model_id=model_id,
-                decision_runner=runners.get(smoke_set.template_id),
+                decision_runner=runner,
                 timeout_seconds=(
-                    timeout_for(smoke_set.template_id) if timeout_for is not None else None
+                    timeout_for(smoke_set.template_id)
+                    if timeout_for is not None and runner is None
+                    else None
                 ),
             )
     except SmokeError as exc:
@@ -623,25 +626,31 @@ def _template_runners(
     """Prompt templates with custom smoke runners (answers and machine_read)."""
 
     async def answer(smoke_set: SmokeSet, model: Model) -> list[SmokeCaseResult]:
+        version = versions[smoke_set.template_id]
+        template = registry.get(smoke_set.template_id, version)
         return await run_answer_smoke(
             smoke_set,
             model,
             registry=registry,
-            version=versions[smoke_set.template_id],
+            version=version,
             max_requests=settings.answer_max_requests,
             decision_model=_decision_model(
                 settings, model_override=None, api_key=_require_api_key(settings)
             ),
             relevance_threshold=settings.passage_relevance_threshold,
+            timeout_seconds=call_timeout_seconds(template, settings),
         )
 
     async def machine_read(smoke_set: SmokeSet, model: Model) -> list[SmokeCaseResult]:
+        version = versions[smoke_set.template_id]
+        template = registry.get(smoke_set.template_id, version)
         return await run_machine_read_smoke(
             smoke_set,
             model,
             registry=registry,
-            version=versions[smoke_set.template_id],
+            version=version,
             smoke_root=_EVALS_ROOT / "smoke",
+            timeout_seconds=call_timeout_seconds(template, settings),
         )
 
     runners: dict[str, DecisionSmokeRunner] = {
@@ -761,8 +770,6 @@ def _main_smoke(
         return judge_model, judge_model.model_name
 
     def timeout_for(template_id: str) -> float:
-        if template_id in decision_runners:
-            return settings.llm_call_timeout_seconds
         return call_timeout_seconds(registry.get(template_id, versions[template_id]), settings)
 
     return asyncio.run(
