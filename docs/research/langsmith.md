@@ -62,8 +62,8 @@ Additional notes from official docs:
 | Need | Current `ai-trainer` setup | LangSmith |
 |---|---|---|
 | **Operational tracing (latency, errors, DB/HTTP/LLM spans)** | **Grafana Cloud via Grafana Alloy** over OTLP (`compose.prod.yaml`, `deploy/alloy/config.alloy`). `include_content=False`, no user ID on spans (ADR-0018, ADR-0030). | Accepts OTLP at `eu.api.smith.langchain.com/otel`, focused on LLM run trees and prompt/output inspection. Adds a second trace vendor and credentials (or a second Alloy exporter). |
-| **Per-call cost & accounting** | **PostgreSQL `llm_calls` table** with `user_id` (`ON DELETE CASCADE`), template ID/version, model, tokens, billed OpenRouter cost, latency, outcome (ADR-0018, ADR-0007). | Tracks token counts and estimated/provider cost per trace, but is a third-party store not cascaded by account deletion (G7). |
-| **Evaluation on real chats (G6)** | **Pydantic Evals / lean smoke sets** (`evals/smoke/*.yaml`, 5–10 cases mostly cut from anonymised `evals/field/` transcripts, code-graded, judge only for safety/G3) + `feedback_events` table (ADR-0009, ADR-0034). | Built-in trace-to-dataset and online evaluation UI — valuable only if real prompts/outputs are sent to LangSmith, which ADR-0018/ADR-0030 forbid for production athletes. |
+| **Per-call cost & accounting** | **PostgreSQL `llm_calls` table** with `user_id` (`ON DELETE CASCADE`), template ID/version, model, tokens, billed OpenRouter cost, latency, outcome (ADR-0018, ADR-0007). | Tracks token usage and costs per trace ([cost-tracking](https://docs.langchain.com/langsmith/cost-tracking), read 2026-12-20), but is a third-party store not cascaded by account deletion (G7). |
+| **Evaluation on real chats (G6)** | **Pydantic Evals / lean smoke sets** (`evals/smoke/*.yaml`, 5–10 cases mostly cut from anonymised `evals/field/` transcripts, code-graded, judge only for safety/G3 and `exercise.simple_howto`) + `feedback_events` table (ADR-0009, ADR-0034). | Built-in datasets and evaluation workflows ([manage-datasets](https://docs.langchain.com/langsmith/manage-datasets), [evaluation](https://docs.langchain.com/langsmith/evaluation), read 2026-12-20) — valuable only if real prompts/outputs are sent to LangSmith, which ADR-0018/ADR-0030 forbid for production athletes. |
 | **Inspecting router intent, safety result, and tool calls** | Not visible in Grafana traces (content stripped) or `llm_calls` (no prompt/output). Available only locally or from anonymised field transcripts (`evals/field/`). | Shows full router intent, safety result, and tool calls when content is sent — **but** doing so for production athletes breaks ADR-0018 invariant 4 and ADR-0030 invariant 3 unless those decisions change. |
 
 ## Recommendations for this project
@@ -99,3 +99,6 @@ Additional notes from official docs:
 | [Usage and billing](https://docs.langchain.com/langsmith/usage-and-billing) | official docs | 2026-12-20 |
 | [Billing](https://docs.langchain.com/langsmith/billing) | official docs | 2026-12-20 |
 | [LangSmith pricing](https://www.langchain.com/pricing) | official docs | 2026-12-20 |
+| [Cost tracking](https://docs.langchain.com/langsmith/cost-tracking) | official docs | 2026-12-20 |
+| [Manage datasets](https://docs.langchain.com/langsmith/manage-datasets) | official docs | 2026-12-20 |
+| [Evaluation](https://docs.langchain.com/langsmith/evaluation) | official docs | 2026-12-20 |
