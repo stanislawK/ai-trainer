@@ -3,7 +3,7 @@ profile and a scripted router and chitchat specialist. Tests that mount the chat
 because `/` is the signed-in home page use them too."""
 
 import asyncio
-from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping, Sequence
+from collections.abc import AsyncGenerator, Awaitable, Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from itertools import takewhile
@@ -29,7 +29,8 @@ from ai_trainer.application.ports.conversation import (
     Routing,
     TemplateRef,
 )
-from ai_trainer.application.ports.draft_settling import DraftSettlerPort
+from ai_trainer.application.ports.draft_settling import DecisionRef, DraftSettlerPort
+from ai_trainer.application.ports.drafts import ReplyLine
 from ai_trainer.application.ports.fast_router import FastRoute
 from ai_trainer.application.ports.llm_gateway import (
     LlmGatewayResult,
@@ -49,6 +50,7 @@ from ai_trainer.domain.clarification import (
     StoredClarification,
 )
 from ai_trainer.domain.conversation import Intent, IntentKind
+from ai_trainer.domain.exercises import ExerciseLabel
 from ai_trainer.domain.goals import Goal
 from ai_trainer.domain.knowledge_search import CitedSource
 from ai_trainer.domain.llm_calls import LlmCallOutcome
@@ -333,6 +335,8 @@ class InMemoryDraftRepository:
         self.spans: dict[UUID, SessionSpan] = {}
         # The questions a draft's card asks (ticket #166): an open one blocks its confirm.
         self.questions: InMemoryClarificationRepository | None = None
+        # The chat store paired with this fake for atomic `add_with_reply` (issue #819).
+        self.chat: InMemoryChatRepository | None = None
 
     def _awaiting(self, user_id: UUID, draft_id: UUID) -> bool:
         return self.questions is not None and any(
@@ -372,6 +376,49 @@ class InMemoryDraftRepository:
         self.extends_ids[stored.id] = extends_session_id
         self._ask(user_id, stored, asks, created_at)
         return stored
+
+    async def add_with_reply(
+        self,
+        user_id: UUID,
+        conversation_id: UUID,
+        message_id: UUID,
+        sport_id: str,
+        draft: SessionDraft,
+        *,
+        payload_version: int,
+        created_at: datetime,
+        reply: ReplyLine,
+        extends_session_id: UUID | None = None,
+        asks: Clarification | None = None,
+        template_id: str | None = None,
+        template_version: int | None = None,
+    ) -> tuple[StoredDraft, ChatMessage]:
+        assert self.chat is not None
+        stored = await self.add(
+            user_id,
+            conversation_id,
+            message_id,
+            sport_id,
+            draft,
+            payload_version=payload_version,
+            created_at=created_at,
+            extends_session_id=extends_session_id,
+            asks=asks,
+            template_id=template_id,
+            template_version=template_version,
+        )
+        line = await self.chat.add(
+            user_id,
+            conversation_id,
+            ChatRole.ASSISTANT,
+            reply.text,
+            reply.created_at,
+            sports=reply.sports,
+            template_id=reply.template_id,
+            template_version=reply.template_version,
+            sources=reply.sources,
+        )
+        return stored, line
 
     def _ask(
         self, user_id: UUID, draft: StoredDraft, asks: Clarification | None, at: datetime
@@ -980,6 +1027,7 @@ def reply_services(
     drafts = drafts or InMemoryDraftRepository()
     clarifications = clarifications or InMemoryClarificationRepository()
     drafts.questions = clarifications
+    drafts.chat = chat
     active_clock = clock or FixedClock()
     return ReplyServices(
         chat=chat,
@@ -1115,3 +1163,43 @@ async def pending_draft(
     if status != "pending":
         drafts.set_status(stored.id, status)
     return next(draft for draft in drafts.all_of(user_id) if draft.id == stored.id)
+
+
+class FailingDraftSettler:
+    """A `DraftSettlerPort` whose `settle` raises `RuntimeError` (issue #819)."""
+
+    async def settle(
+        self, user_id: UUID, payload: Mapping[str, JsonValue], *, pick: bool = True
+    ) -> dict[str, JsonValue]:
+        raise RuntimeError("settler boom")
+
+    def overridden_picks(
+        self, before: Mapping[str, JsonValue], after: Mapping[str, JsonValue]
+    ) -> Sequence[DecisionRef]:
+        raise NotImplementedError
+
+    async def next_question(
+        self, user_id: UUID, payload: Mapping[str, JsonValue], *, settled: Collection[str] = ()
+    ) -> Clarification | None:
+        raise NotImplementedError
+
+    def answered(
+        self, payload: Mapping[str, JsonValue], subject: str, option_id: str
+    ) -> dict[str, JsonValue]:
+        raise NotImplementedError
+
+    def typed(
+        self, payload: Mapping[str, JsonValue], subject: str, name: str
+    ) -> dict[str, JsonValue]:
+        raise NotImplementedError
+
+    async def labels(
+        self, user_id: UUID, payload: Mapping[str, JsonValue], *, answered: Collection[str] = ()
+    ) -> Mapping[str, ExerciseLabel]:
+        raise NotImplementedError
+
+    def mentions(self, payload: Mapping[str, JsonValue], subject: str) -> bool:
+        raise NotImplementedError
+
+    def names(self, payload: Mapping[str, JsonValue]) -> frozenset[str]:
+        raise NotImplementedError
