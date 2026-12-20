@@ -17,13 +17,15 @@ Liquid Glass v4 component files, the source for the v1 roll-out in #265–#268 (
 
 Choices made in Foundations: accent **1b** (Glacier azure, hue 232) and dock pattern **2c** (no dock on chat; the sections open from a header menu button, and every other screen keeps the dock). The app mark is **3b** (chosen 2026-09-23); the screens still show 3a until they are updated.
 
-## Local Design Studio & Archive (Antigravity)
+## Local Design Studio & Archive (Codex and Antigravity)
 
-Because Claude Design's remote MCP authenticates only in Claude Code, Antigravity uses a local hybrid workflow (`make design-studio`, served on `http://127.0.0.1:8010`) alongside the Claude Design links above:
+Because Claude Design's remote MCP authenticates only in Claude Code, Codex and Antigravity use a local hybrid workflow (`make design-studio`, served on `http://127.0.0.1:8010`) alongside the Claude Design links above:
 
 - **Archived Claude Design export (`.designs/claude-archive/`, gitignored):** Local export of `ai-trainer · Liquid Glass` under `.designs/claude-archive/design-system/` (39 `.dc.html` files, `theme.css`, `glass-v2.css`, `LIQUID-GLASS-V3.md`, `support.js`, `icons.js`), indexed in `.designs/INDEX.md` and symlinked into ticket worktrees by `scripts/worktree.py`. Served at `/archive/<project>/<file>`. Exported Screens project files go under `.designs/claude-archive/screens/`.
-- **New Antigravity mocks (`docs/design/mocks/`, committed):** Zero-CDN HTML mocks authored with `/design-screen` (`<slug>-options.html` history + `<slug>.html` final), rendering against the repo's live `/studio.css`, `/mocks/studio-shell.js`, and `/static/icons/lucide/`. Served at `/mocks/<file>`.
+- **New local mocks (`docs/design/mocks/`, committed):** Zero-CDN HTML mocks authored with `/design-screen` (`<slug>-options.html` history + `<slug>.html` final), rendering against the repo's live `/studio.css`, `/mocks/studio-shell.js`, and `/static/icons/lucide/`. Served at `/mocks/<file>`.
 - **Parity comparison (`/compare/<issue>`):** Interactive side-by-side (`Design | Implementation`) and curtain-slider view over `.acceptance/<issue>/parity/`, paired with stitched `*-compare-<viewport>-<theme>.png` composites from `uv run python -m scripts.design_studio stitch <parity_dir>`.
+
+Codex mock-only review needs no application login. Use a free independent port (`make design-studio port=<port>`) with an isolated Studio CSS build directory, verify the server health and checkout root, and keep the owned tab and server available during active review. The option selection and final approval are separate owner decisions. Each gate requires all relevant states captured at phone and desktop sizes and in both themes, a passing read-only design critic, passing local-only browser probes, current labelled inline screenshots and a visible interactive browser at the populated mock. Revise and repeat the respective gate on a change request. Keep the options file and final mock in Git, record the chosen option ID and approval date in this map, and retain full-size screenshots and probe logs under the ignored acceptance directory. See the [design-screen workflow](../../.agents/skills/design-screen/SKILL.md) for provider-specific actions.
 
 ## Handoff contract
 

@@ -526,7 +526,7 @@ def test_codex_roles_resolve_in_checkout_layouts(tmp_path: Path) -> None:
     assert (clean / ".git").is_dir()
     assert (linked / ".git").is_file()
     for checkout in (clean, linked):
-        for role in ("plan-critic", "ac-skeptic", "code-reviewer"):
+        for role in ("plan-critic", "ac-skeptic", "code-reviewer", "design-critic"):
             definition = tomllib.loads((checkout / ".codex/agents" / f"{role}.toml").read_text())
             assert definition["name"] == role
             assert definition["description"]
@@ -839,3 +839,94 @@ def test_codex_lifecycle_review_mode() -> None:
         "codex-lifecycle.md"
         in (AGENTS_SKILLS / "apply-ticket/references/review-mode.md").read_text()
     )
+
+
+DESIGN_SCREEN_SKILL = AGENTS_SKILLS / "design-screen/SKILL.md"
+
+
+def test_codex_design_options_gate() -> None:
+    text = DESIGN_SCREEN_SKILL.read_text()
+    options = text.split("4. **HUMAN GATE", 1)[1].split("5. **Finalize mock", 1)[0]
+    for requirement in (
+        "Codex only",
+        "inline",
+        "stable IDs",
+        "visible browser",
+        "Combine or tweak",
+        "re-run step 3",
+        "explicit option selection",
+    ):
+        assert requirement in options
+    assert "Antigravity only" in options
+
+
+def test_codex_design_final_gate() -> None:
+    text = DESIGN_SCREEN_SKILL.read_text()
+    final = text.split("5. **Finalize mock", 1)[1].split("7. **Record & Ship", 1)[0]
+    for requirement in (
+        "owner's chosen option",
+        "default, empty, loading",
+        "error, edge cases",
+        "long text",
+        "Codex only",
+        "representative sample content",
+        "recompile Studio CSS",
+        "inline",
+        "visible browser",
+        "Approve",
+        "Request changes",
+        "re-run step 5",
+        "separate explicit approval",
+    ):
+        assert requirement in final
+
+
+def test_codex_design_evidence_blocks_gate() -> None:
+    text = DESIGN_SCREEN_SKILL.read_text()
+    audit = text.split("3. **Self-audit", 1)[1].split("4. **HUMAN GATE", 1)[0]
+    for requirement in (
+        "Codex only",
+        "every visible",
+        "SVG",
+        "computed styles",
+        "make design-studio-css",
+        "after every mock edit",
+        "fallback stylesheet",
+        "compilation fails",
+        "390\u00d7844",
+        "1440\u00d7900",
+        "trainer-dark",
+        "trainer-light",
+        "44 px",
+        "zero requests leaving",
+        "zero console errors",
+        "4xx/5xx",
+        "critic PASS",
+        "block the gate",
+    ):
+        assert requirement in audit
+    definition = tomllib.loads((ROOT / ".codex/agents/design-critic.toml").read_text())
+    canonical = _body(AGENTS_AGENTS / "design-critic.md").strip()
+    checklist = canonical.split("Check exactly these eleven items", 1)[1]
+    assert checklist in definition["developer_instructions"]
+    assert "read-only file inspection" in definition["developer_instructions"]
+    assert "Never edit files or run mutating commands" in definition["developer_instructions"]
+    assert definition["sandbox_mode"] == "read-only"
+
+
+def test_codex_design_mock_review_lifecycle() -> None:
+    text = DESIGN_SCREEN_SKILL.read_text()
+    for requirement in (
+        "independent port",
+        "make design-studio port=",
+        "/health",
+        "checkout root",
+        "no application login",
+        "live role inventory",
+        "clean checkout",
+        "linked worktree",
+        "stop only",
+        "chosen option ID",
+    ):
+        assert requirement in text
+    assert "<slug>-options.html` committed as design history" in text
