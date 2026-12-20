@@ -911,3 +911,36 @@ async def test_cli_answer_runner_passes_decision_model_and_threshold(
 
     assert captured[0]["relevance_threshold"] == 0.75
     assert captured[0]["decision_model"] is not None
+    assert captured[0]["timeout_seconds"] == 30.0
+
+
+async def test_answer_smoke_timeout_fails_hung_case_and_continues(tmp_path: Path) -> None:
+    import asyncio
+
+    root = _set_with(
+        tmp_path,
+        {**_case({"expect": {}}), "name": "hung"},
+        {**_case({"expect": {}}), "name": "fast"},
+    )
+    calls = 0
+
+    async def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            await asyncio.sleep(5.0)
+        return ModelResponse(parts=[TextPart("ok")])
+
+    results = await run_answer_smoke(
+        read_smoke_set("gym.answer", smoke_root=root),
+        FunctionModel(respond),
+        registry=_REGISTRY,
+        version=_VERSION,
+        max_requests=4,
+        timeout_seconds=0.3,
+    )
+
+    assert [r.name for r in results] == ["hung", "fast"]
+    assert not results[0].passed
+    assert "timed out after 0.3s" in results[0].detail
+    assert results[1].passed, results[1].detail

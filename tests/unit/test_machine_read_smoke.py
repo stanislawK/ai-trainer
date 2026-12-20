@@ -522,3 +522,41 @@ def test_cli_runs_machine_read_smoke_with_settings_model_and_preferences(
 
     assert exit_code == 0
     assert captured_models == [MACHINE_READ_TEMPLATE_ID]
+
+
+@pytest.mark.usefixtures("_allow_fake_models")
+async def test_machine_read_smoke_timeout_fails_hung_case_and_continues(tmp_path: Path) -> None:
+    import asyncio
+
+    _write_case(
+        tmp_path,
+        [
+            {**_bench_case(), "name": "hung"},
+            {**_bench_case(), "name": "fast"},
+        ],
+    )
+    smoke_set = read_smoke_set(MACHINE_READ_TEMPLATE_ID, smoke_root=tmp_path)
+    calls = 0
+
+    async def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            await asyncio.sleep(5.0)
+        return ModelResponse(
+            parts=[ToolCallPart(tool_name="final_result", args={"is_machine": False})]
+        )
+
+    results = await run_machine_read_smoke(
+        smoke_set,
+        FunctionModel(respond),
+        registry=_registry(),
+        version=MACHINE_READ_VERSION,
+        smoke_root=tmp_path,
+        timeout_seconds=0.3,
+    )
+
+    assert [r.name for r in results] == ["hung", "fast"]
+    assert not results[0].passed
+    assert "timed out after 0.3s" in results[0].detail
+    assert results[1].passed, results[1].detail

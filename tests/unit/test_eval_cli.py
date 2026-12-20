@@ -1202,3 +1202,47 @@ def test_only_an_extraction_that_may_ask_reads_its_dataset_with_its_question() -
 
     assert cli_module._expected_output_types("gym.extract") == (GymExtraction, GymQuestion)
     assert cli_module._expected_output_types("router") is None
+
+
+def test_call_timeout_uses_template_override_else_default() -> None:
+    registry = cli_module._default_registry()
+    base = _settings().model_copy(update={"llm_call_timeout_seconds": 30.0})
+
+    # Router declares `router_call_timeout_seconds`: unset falls back, set overrides.
+    router = registry.get("router", ACTIVE_ROUTER_VERSION)
+    assert router.timeout_settings_key == "router_call_timeout_seconds"
+    assert cli_module.call_timeout_seconds(router, base) == 30.0
+    assert (
+        cli_module.call_timeout_seconds(
+            router, base.model_copy(update={"router_call_timeout_seconds": 7.5})
+        )
+        == 7.5
+    )
+
+    # All other templates declaring a timeout key resolve it from `Settings`.
+    expected_keys = {
+        ("climbing.extract", 1): "extract_call_timeout_seconds",
+        ("onboarding.about_you", 1): "onboarding_call_timeout_seconds",
+        ("gym.answer", 5): "answer_call_timeout_seconds",
+        ("exercise.simple_howto", 2): "exercise_simple_howto_timeout_seconds",
+        ("gym.machine_read", 1): "machine_read_call_timeout_seconds",
+    }
+    for (template_id, version), key in expected_keys.items():
+        template = registry.get(template_id, version)
+        assert template.timeout_settings_key == key
+        assert (
+            cli_module.call_timeout_seconds(template, base.model_copy(update={key: 12.0})) == 12.0
+        )
+
+    # Templates without a timeout key fall back to `llm_call_timeout_seconds`.
+    chitchat = registry.get("chitchat", chitchat_template().version)
+    assert chitchat.timeout_settings_key is None
+    assert cli_module.call_timeout_seconds(chitchat, base) == 30.0
+
+    # Every active template declaring a timeout key names a real `Settings` field.
+    for template_id, version in cli_module._active_versions(default_sport_registry()).items():
+        if (template_id, version) not in registry._templates:
+            continue
+        template = registry.get(template_id, version)
+        if template.timeout_settings_key is not None:
+            assert template.timeout_settings_key in Settings.model_fields

@@ -34,6 +34,7 @@ from ai_trainer.llm.evals.answer_fixtures import (
     PassageFixture,
 )
 from ai_trainer.llm.evals.inputs import EvalCaseInputs
+from ai_trainer.llm.evals.runner import await_within_timeout
 from ai_trainer.llm.evals.smoke import SmokeCaseResult, SmokeError, SmokeSet
 from ai_trainer.llm.passage_relevance import JevPassageRelevance
 from ai_trainer.llm.prompts.registry import PromptRegistry
@@ -216,6 +217,7 @@ async def run_answer_smoke(
     max_requests: int,
     decision_model: Model | None = None,
     relevance_threshold: float = 0.6,
+    timeout_seconds: float | None = None,
 ) -> list[SmokeCaseResult]:
     """Runs each case once, in order. A case whose call fails fails alone."""
     sport_id = _sport_of(smoke_set.template_id)
@@ -245,11 +247,14 @@ async def run_answer_smoke(
         agent: Agent[_Deps, str] = Agent(model, deps_type=_Deps, toolsets=[build_toolset(server)])
         deps = template.deps_type.model_validate(case.inputs.deps)
         try:
-            result = await agent.run(
-                case.inputs.prompt,
-                deps=_Deps(uuid4()),
-                instructions=registry.render_instructions(template.id, version, deps),
-                usage_limits=UsageLimits(request_limit=max_requests),
+            result = await await_within_timeout(
+                agent.run(
+                    case.inputs.prompt,
+                    deps=_Deps(uuid4()),
+                    instructions=registry.render_instructions(template.id, version, deps),
+                    usage_limits=UsageLimits(request_limit=max_requests),
+                ),
+                timeout_seconds,
             )
         except Exception as error:
             results.append(_result(smoke_set, case.name, f"the call failed: {error}"))

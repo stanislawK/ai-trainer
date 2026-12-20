@@ -777,3 +777,77 @@ def test_main_builds_the_real_models_and_never_reaches_a_real_one(
     assert main(["smoke", "safety", "--model", "under-test/model"]) == 1
 
     assert "FAIL pain" in capsys.readouterr().out
+
+
+# Per-call timeout (#823): a stuck smoke case fails fast and the run continues.
+
+
+async def test_smoke_timeout_fails_the_hung_case_and_runs_the_next_case(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    import asyncio
+
+    _write_set(
+        tmp_path,
+        "sample",
+        [
+            {
+                "name": "stuck_case",
+                "inputs": {"prompt": "hang", "deps": {"name": "Alex", "sport": "climbing"}},
+                "expected_output": {"reply": "hi Alex"},
+            },
+            _case("fast_case", "hi Alex"),
+        ],
+    )
+
+    def slow(template_id: str) -> tuple[Model, str]:
+        async def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+            if "hang" in str(messages[-1]):
+                await asyncio.sleep(5.0)
+            return ModelResponse(parts=[TextPart('{"reply": "hi Alex"}')])
+
+        return FunctionModel(respond), _MODEL_ID
+
+    exit_code = await execute_smoke(
+        _build_parser().parse_args(["smoke", "sample"]),
+        smoke_root=tmp_path,
+        registry=_registry("sample"),
+        versions={"sample": 1},
+        model_for=slow,
+        judge=_Calls().judge,
+        timeout_for=lambda template_id: 0.3,
+    )
+
+    out = capsys.readouterr().out
+    assert exit_code == 1
+    assert "FAIL stuck_case: TimeoutError: timed out after 0.3s" in out
+    assert "PASS fast_case" in out
+
+
+async def test_smoke_case_answering_inside_the_timeout_passes(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    import asyncio
+
+    _write_set(tmp_path, "sample", [_case("quick_case", "hi Alex")])
+
+    def quick(template_id: str) -> tuple[Model, str]:
+        async def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+            await asyncio.sleep(0.01)
+            return ModelResponse(parts=[TextPart('{"reply": "hi Alex"}')])
+
+        return FunctionModel(respond), _MODEL_ID
+
+    exit_code = await execute_smoke(
+        _build_parser().parse_args(["smoke", "sample"]),
+        smoke_root=tmp_path,
+        registry=_registry("sample"),
+        versions={"sample": 1},
+        model_for=quick,
+        judge=_Calls().judge,
+        timeout_for=lambda template_id: 0.5,
+    )
+
+    out = capsys.readouterr().out
+    assert exit_code == 0
+    assert "PASS quick_case" in out

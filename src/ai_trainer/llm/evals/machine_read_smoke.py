@@ -14,6 +14,7 @@ from pydantic_ai.models import Model
 
 from ai_trainer.domain.sports.gym.machines import MachineReadDeps, MachineReading
 from ai_trainer.llm.evals.inputs import EvalCaseInputs
+from ai_trainer.llm.evals.runner import await_within_timeout
 from ai_trainer.llm.evals.smoke import SmokeCaseResult, SmokeError, SmokeSet
 from ai_trainer.llm.prompts.registry import PromptRegistry
 
@@ -168,6 +169,7 @@ async def run_machine_read_smoke(
     registry: PromptRegistry,
     version: int,
     smoke_root: Path,
+    timeout_seconds: float | None = None,
 ) -> list[SmokeCaseResult]:
     """Runs each machine photo case once through the template agent and grades in code."""
     cases = _read_cases(smoke_set, smoke_root)
@@ -178,7 +180,10 @@ async def run_machine_read_smoke(
     for case, photo_bytes in cases:
         prompt: list[UserContent] = [BinaryContent(data=photo_bytes, media_type="image/jpeg")]
         try:
-            run_result = await agent.run(prompt, deps=MachineReadDeps(), model=model)
+            run_result = await await_within_timeout(
+                agent.run(prompt, deps=MachineReadDeps(), model=model),
+                timeout_seconds,
+            )
         except Exception as error:
             results.append(_result(smoke_set, case.name, f"the call failed: {error}"))
             continue

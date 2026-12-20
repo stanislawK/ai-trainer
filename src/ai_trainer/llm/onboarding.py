@@ -193,6 +193,7 @@ def _onboarding_template[OutputT: BaseModel](
         model_settings_key="onboarding_model",
         provider_settings_key="onboarding_provider_preferences",
         reasoning_effort_settings_key="onboarding_reasoning_effort",
+        timeout_settings_key="onboarding_call_timeout_seconds",
         # The app reads the output: the same answer should read the same way twice.
         temperature=0,
         output_retries=2,

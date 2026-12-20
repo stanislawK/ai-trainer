@@ -1,3 +1,4 @@
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -670,3 +671,118 @@ async def test_an_older_version_reads_the_cases_it_cannot_return_as_failed_cases
 
     grades = {case.name: case.assertions["EqualsExpected"].value for case in result.report.cases}
     assert grades == {"asks": False, "drafts": True}
+
+
+# Per-call timeout (#823): a stuck eval call fails fast and the run continues.
+
+
+def _hang_on_hang_prompt(
+    delay_seconds: float,
+) -> Callable[[list[ModelMessage], AgentInfo], Awaitable[ModelResponse]]:
+    async def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        import asyncio
+
+        if _prompt_of(messages) == "hang":
+            await asyncio.sleep(delay_seconds)
+        return _reply_response(messages, info)
+
+    return respond
+
+
+def _write_hang_and_ok_dataset(path: Path) -> None:
+    from pydantic_evals import Case, Dataset
+
+    cases = [
+        Case(
+            name="stuck_case",
+            inputs=EvalCaseInputs(prompt="hang", deps={"name": "Alex", "sport": "climbing"}),
+            expected_output=_Output(reply="hi Alex"),
+        ),
+        Case(
+            name="fast_case",
+            inputs=EvalCaseInputs(prompt="hi", deps={"name": "Alex", "sport": "climbing"}),
+            expected_output=_Output(reply="hi Alex"),
+        ),
+    ]
+    dataset = Dataset[EvalCaseInputs, _Output, object](
+        name="sample", cases=cases, evaluators=[EqualsExpected()]
+    )
+    path.parent.mkdir(parents=True, exist_ok=True)
+    dataset.to_file(path)
+
+
+async def test_a_timed_out_case_fails_after_the_timeout_and_runs_the_next_case(
+    tmp_path: Path,
+) -> None:
+    import json
+
+    _write_hang_and_ok_dataset(tmp_path / "datasets" / "sample.yaml")
+
+    with pytest.raises(CaseFailedError) as exc_info:
+        await run_eval(
+            registry=_registry(),
+            template_id="sample",
+            version=1,
+            model=FunctionModel(_hang_on_hang_prompt(5.0)),
+            model_id=_MODEL_UNDER_TEST_ID,
+            judge_model=FunctionModel(_reply_response),
+            judge_model_id=_JUDGE_MODEL_ID,
+            datasets_root=tmp_path / "datasets",
+            baselines_root=tmp_path / "baselines",
+            reports_root=tmp_path / "reports",
+            timeout_seconds=0.3,
+        )
+
+    assert "1 of 2 cases failed" in str(exc_info.value)
+    assert "stuck_case" in str(exc_info.value)
+    assert "timed out" in str(exc_info.value)
+    assert exc_info.value.failures == ["stuck_case"]
+
+    report = json.loads((tmp_path / "reports" / "sample.json").read_text())
+    assert [case["name"] for case in report["cases"]] == ["fast_case"]
+    assert len(report["failures"]) == 1
+    assert "stuck_case" in report["failures"][0]
+    assert "timed out" in report["failures"][0]
+
+
+async def test_promote_writes_no_baseline_when_a_case_times_out(tmp_path: Path) -> None:
+    _write_hang_and_ok_dataset(tmp_path / "datasets" / "sample.yaml")
+
+    with pytest.raises(CaseFailedError):
+        await run_eval(
+            registry=_registry(),
+            template_id="sample",
+            version=1,
+            model=FunctionModel(_hang_on_hang_prompt(5.0)),
+            model_id=_MODEL_UNDER_TEST_ID,
+            judge_model=FunctionModel(_reply_response),
+            judge_model_id=_JUDGE_MODEL_ID,
+            datasets_root=tmp_path / "datasets",
+            baselines_root=tmp_path / "baselines",
+            reports_root=tmp_path / "reports",
+            timeout_seconds=0.3,
+            promote=True,
+        )
+
+    assert not (tmp_path / "baselines" / "sample.json").exists()
+
+
+async def test_a_case_answering_inside_the_timeout_passes(tmp_path: Path) -> None:
+    _write_hang_and_ok_dataset(tmp_path / "datasets" / "sample.yaml")
+
+    result = await run_eval(
+        registry=_registry(),
+        template_id="sample",
+        version=1,
+        model=FunctionModel(_hang_on_hang_prompt(0.01)),
+        model_id=_MODEL_UNDER_TEST_ID,
+        judge_model=FunctionModel(_reply_response),
+        judge_model_id=_JUDGE_MODEL_ID,
+        datasets_root=tmp_path / "datasets",
+        baselines_root=tmp_path / "baselines",
+        reports_root=tmp_path / "reports",
+        timeout_seconds=0.5,
+    )
+
+    assert not result.report.failures
+    assert result.baseline.assertions == 1.0

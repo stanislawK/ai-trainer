@@ -360,6 +360,7 @@ async def execute(
             repeat=args.repeat,
             promote=args.promote,
             expected_output_types=expected_output_types,
+            timeout_seconds=call_timeout_seconds(registry.get(args.template_id, version), settings),
         )
     except (JudgeModelMatchesModelUnderTestError, CaseFailedError, EvaluatorFailedError) as exc:
         print(str(exc), file=sys.stderr)
@@ -379,6 +380,7 @@ async def execute_smoke(
     model_for: Callable[[str], tuple[Model, str]],
     judge: Callable[[], tuple[Model, str]],
     decision_runners: Mapping[str, DecisionSmokeRunner] | None = None,
+    timeout_for: Callable[[str], float] | None = None,
 ) -> int:
     """Runs one smoke set, or all of them, once per case (ADR-0034). Every set is read and
     checked first; `model_for` and `judge` are called only after that, so a typo or a bad set
@@ -402,13 +404,19 @@ async def execute_smoke(
             set_default_judge_model(judge_model)
         failures = 0
         for smoke_set, model, model_id in planned:
+            runner = runners.get(smoke_set.template_id)
             failures += await _run_one_smoke_set(
                 smoke_set,
                 registry=registry,
                 version=versions[smoke_set.template_id],
                 model=model,
                 model_id=model_id,
-                decision_runner=runners.get(smoke_set.template_id),
+                decision_runner=runner,
+                timeout_seconds=(
+                    timeout_for(smoke_set.template_id)
+                    if timeout_for is not None and runner is None
+                    else None
+                ),
             )
     except SmokeError as exc:
         print(str(exc), file=sys.stderr)
@@ -425,6 +433,7 @@ async def _run_one_smoke_set(
     model: Model,
     model_id: str,
     decision_runner: DecisionSmokeRunner | None = None,
+    timeout_seconds: float | None = None,
 ) -> int:
     """Prints a set's cases and returns how many failed outside `known_gaps`."""
     _print_header(smoke_set.id, version, model_id)
@@ -439,6 +448,7 @@ async def _run_one_smoke_set(
             model_id=model_id,
             evaluator_types=_evaluators_for(smoke_set.template_id),
             expected_output_types=_expected_output_types(smoke_set.template_id),
+            timeout_seconds=timeout_seconds,
         )
     for result in results:
         print(_smoke_line(result), flush=True)
@@ -564,6 +574,19 @@ def _decision_model(settings: Settings, *, model_override: str | None, api_key: 
     return TypeSafeModel(model_override or settings.decision_model, provider=provider)
 
 
+def call_timeout_seconds(
+    template: PromptTemplate[BaseModel, TemplateOutput], settings: Settings
+) -> float:
+    """The template's own call timeout from `Settings`, or `llm_call_timeout_seconds` when unset
+    (ADR-0026)."""
+    override: float | None = (
+        getattr(settings, template.timeout_settings_key)
+        if template.timeout_settings_key is not None
+        else None
+    )
+    return override if override is not None else settings.llm_call_timeout_seconds
+
+
 def _model_under_test(
     template: PromptTemplate[BaseModel, TemplateOutput],
     settings: Settings,
@@ -603,25 +626,31 @@ def _template_runners(
     """Prompt templates with custom smoke runners (answers and machine_read)."""
 
     async def answer(smoke_set: SmokeSet, model: Model) -> list[SmokeCaseResult]:
+        version = versions[smoke_set.template_id]
+        template = registry.get(smoke_set.template_id, version)
         return await run_answer_smoke(
             smoke_set,
             model,
             registry=registry,
-            version=versions[smoke_set.template_id],
+            version=version,
             max_requests=settings.answer_max_requests,
             decision_model=_decision_model(
                 settings, model_override=None, api_key=_require_api_key(settings)
             ),
             relevance_threshold=settings.passage_relevance_threshold,
+            timeout_seconds=call_timeout_seconds(template, settings),
         )
 
     async def machine_read(smoke_set: SmokeSet, model: Model) -> list[SmokeCaseResult]:
+        version = versions[smoke_set.template_id]
+        template = registry.get(smoke_set.template_id, version)
         return await run_machine_read_smoke(
             smoke_set,
             model,
             registry=registry,
-            version=versions[smoke_set.template_id],
+            version=version,
             smoke_root=_EVALS_ROOT / "smoke",
+            timeout_seconds=call_timeout_seconds(template, settings),
         )
 
     runners: dict[str, DecisionSmokeRunner] = {
@@ -740,6 +769,9 @@ def _main_smoke(
         judge_model = _judge_model(settings.eval_judge_model, provider=openrouter())
         return judge_model, judge_model.model_name
 
+    def timeout_for(template_id: str) -> float:
+        return call_timeout_seconds(registry.get(template_id, versions[template_id]), settings)
+
     return asyncio.run(
         execute_smoke(
             args,
@@ -749,6 +781,7 @@ def _main_smoke(
             model_for=model_for,
             judge=judge,
             decision_runners={**decision_runners, **answer_runners},
+            timeout_for=timeout_for,
         )
     )
 
