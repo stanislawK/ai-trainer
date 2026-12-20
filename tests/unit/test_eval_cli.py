@@ -1241,9 +1241,7 @@ def test_call_timeout_uses_template_override_else_default() -> None:
 
     # Every active template declaring a timeout key names a real `Settings` field.
     for template_id, version in cli_module._active_versions(default_sport_registry()).items():
-        if template_id not in registry._templates and (template_id, version) not in {
-            (k[0], k[1]) for k in registry._templates
-        }:
+        if (template_id, version) not in registry._templates:
             continue
         template = registry.get(template_id, version)
         if template.timeout_settings_key is not None:

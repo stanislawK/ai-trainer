@@ -1,3 +1,4 @@
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -675,7 +676,9 @@ async def test_an_older_version_reads_the_cases_it_cannot_return_as_failed_cases
 # Per-call timeout (#823): a stuck eval call fails fast and the run continues.
 
 
-def _hang_on_hang_prompt(delay_seconds: float):
+def _hang_on_hang_prompt(
+    delay_seconds: float,
+) -> Callable[[list[ModelMessage], AgentInfo], Awaitable[ModelResponse]]:
     async def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
         import asyncio
 
