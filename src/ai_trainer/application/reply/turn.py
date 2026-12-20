@@ -4,6 +4,7 @@ only once all of it came through, so a retry after a failure always streams a fr
 message already answered replays what was saved."""
 
 import asyncio
+import logging
 from collections.abc import AsyncGenerator, Mapping, Sequence
 from contextlib import aclosing
 from uuid import UUID
@@ -41,6 +42,8 @@ from ai_trainer.domain.training import StoredDraft
 
 # What a part streams: its text, then its answer once it came through, or the failure.
 type _PartEvent = ReplyChunk | ReplyFailed | Answer
+
+logger = logging.getLogger(__name__)
 
 
 async def find_saved_reply(
@@ -166,8 +169,21 @@ async def _fresh_reply(
             extraction.cancel()
 
     # Saved in its own task: a reader who leaves now can't cut a reply off halfway through.
+    yield await _shielded_save(user_id, message, answers, services)
+
+
+async def _shielded_save(
+    user_id: UUID,
+    message: ChatMessage,
+    answers: Sequence[Answer],
+    services: ReplyServices,
+) -> ReplyDone | ReplyFailed:
     saving = asyncio.ensure_future(save(user_id, message, answers, services))
-    yield await asyncio.shield(saving)
+    try:
+        return await asyncio.shield(saving)
+    except Exception:
+        logger.exception("failed to save reply")
+        return ReplyFailed(outcome=LlmCallOutcome.ERROR)
 
 
 async def _answer(

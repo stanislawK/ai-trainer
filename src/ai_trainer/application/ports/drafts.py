@@ -1,12 +1,27 @@
 from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
 from datetime import datetime
 from typing import Protocol
 from uuid import UUID
 
 from pydantic import JsonValue
 
+from ai_trainer.domain.chat import ChatMessage
 from ai_trainer.domain.clarification import Clarification
+from ai_trainer.domain.knowledge_search import CitedSource
 from ai_trainer.domain.training import SessionDraft, StoredDraft
+
+
+@dataclass(frozen=True, slots=True)
+class ReplyLine:
+    """The assistant line stored atomically alongside its draft (issue #819)."""
+
+    text: str
+    created_at: datetime
+    sports: tuple[str, ...]
+    template_id: str
+    template_version: int
+    sources: tuple[CitedSource, ...] = ()
 
 
 class SessionDraftRepositoryPort(Protocol):
@@ -36,6 +51,26 @@ class SessionDraftRepositoryPort(Protocol):
         stored `open` in the same transaction, so the draft never exists without it (ticket
         #166). `template_id` and `template_version` name the extraction template it came from
         (ADR-0034)."""
+        ...
+
+    async def add_with_reply(
+        self,
+        user_id: UUID,
+        conversation_id: UUID,
+        message_id: UUID,
+        sport_id: str,
+        draft: SessionDraft,
+        *,
+        payload_version: int,
+        created_at: datetime,
+        reply: ReplyLine,
+        extends_session_id: UUID | None = None,
+        asks: Clarification | None = None,
+        template_id: str | None = None,
+        template_version: int | None = None,
+    ) -> tuple[StoredDraft, ChatMessage]:
+        """Stores the assistant `reply` line, pending `draft`, and optional open `asks` question
+        in one transaction, so a failure never leaves the line without its draft (issue #819)."""
         ...
 
     async def list_shown(self, user_id: UUID, conversation_id: UUID) -> Sequence[StoredDraft]:

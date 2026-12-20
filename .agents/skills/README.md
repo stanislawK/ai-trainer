@@ -46,6 +46,14 @@ Use one shared workflow per skill. Determine the provider from the running sessi
 - For noninteractive checks, set `yield_time_ms=30000` on both launch and subsequent waits. Continue waiting on the same process until it exits. Avoid one-second polling and duplicate launches. When independent work runs out, use `wait_agent` with `timeout_ms=600000`. Messages wake it early. Avoid status polling, short sleeps and repeated roster reads. Send clarifications to the running builder. Resume an idle builder via `followup_task` with only the changed inputs. Never resume reviewers for a new verdict.
 - For a design workflow use the [Codex design amendment](../../docs/adr/0019-visual-design-system.md#amendment-for-codex-design-review-2026-12-19) and native review and browser evidence tools while retaining the human gates. Check the required MCP availability below first.
 
+### Specialist tool mapping
+
+| Skill | Action | Codex path |
+|---|---|---|
+| `add-sport` | parallel drafting | `collaboration.spawn_agent` (or sequential in-session drafting if parallel subagents are unavailable), reconciling all four files against the shared spec before step 2. |
+| `research-knowledge` | web search | Codex web search tool (when enabled in the session; otherwise report web search unavailable and continue with Europe PMC). |
+| `stage-knowledge` | scratch manifest write | local temp directory outside the repository (e.g., `/tmp` or OS temp dir), metadata only, never committed to git or reading source file bytes. |
+
 ### MCP availability
 
 For Codex, check the live tool inventory in the current worktree before using a required MCP server. The prompt `Check Codex MCP availability without paid calls` runs the following discovery for all three servers. Repeat it in a fresh Codex session in each checkout being verified, including a sibling ticket worktree.
@@ -98,6 +106,14 @@ One additional unmatched full UI PR is excluded. If a mature record has a missin
   - Review: low risk uses one combined AC-skeptic and code-reviewer on the opposite vendor's standard tier, with two parallel `"flash"` reviewers as fallback. High risk uses `ac-skeptic` on `"pro"` in parallel with a cross-vendor top-tier code reviewer, falling back to `code-reviewer` on `"pro"`.
   - Load the [cross-vendor reference](apply-ticket/references/cross-vendor-review.md) only for high-risk plan criticism and Phase C reviews. `swarm` (`models`, `add`, `kill`) is authorized for those read-only gates; kill immediately after the verdict and never use it for Phase B. Re-review under `code-reviewer-r2` after acceptance fixes.
 - Use the [workspace subagent definitions](../plugins/ai-trainer-agents/agents/) for `plan-critic`, `design-critic`, `ac-skeptic` and `code-reviewer`. Use the native `browser` subagent for ad-hoc checks and Playwright MCP for design parity.
+
+### Specialist tool mapping
+
+| Skill | Action | Antigravity path |
+|---|---|---|
+| `add-sport` | parallel drafting | concurrent `invoke_subagent` calls or a `run_workflow` script. |
+| `research-knowledge` | web search | `search_web`. |
+| `stage-knowledge` | scratch manifest write | `write_file` into the conversation scratch directory (`<appDataDir>/brain/<conversation-id>/scratch/`), never into the repo. |
 
 ## Subagents
 

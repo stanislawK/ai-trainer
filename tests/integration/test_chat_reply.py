@@ -15,6 +15,7 @@ import httpx2
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from markupsafe import escape
 from opentelemetry.sdk.metrics import MeterProvider
 from opentelemetry.sdk.metrics.export import HistogramDataPoint, InMemoryMetricReader
 from pydantic import PostgresDsn, SecretStr
@@ -41,6 +42,7 @@ from pydantic_ai.models.decision import (
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 from pydantic_ai.usage import RequestUsage
 from sqlalchemy import text
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.types import ASGIApp, Receive, Scope, Send
 
@@ -55,8 +57,10 @@ from ai_trainer.adapters.training_session_repository import SqlAlchemyTrainingSe
 from ai_trainer.adapters.users_repository import SqlAlchemyUsersRepository
 from ai_trainer.application.metered_calls import MeteredLlmCallsRepository
 from ai_trainer.application.ports.clock import ClockPort
+from ai_trainer.application.ports.draft_settling import DraftSettlerPort
 from ai_trainer.application.ports.metrics import NO_METRICS, MetricsPort
 from ai_trainer.application.reply import ReplyServices
+from ai_trainer.application.reply.shared import TICK
 from ai_trainer.domain.chat import ChatMessage, ChatRole
 from ai_trainer.domain.conversation import INTENT_KINDS
 from ai_trainer.domain.llm_calls import LlmCall, LlmCallOutcome, NewLlmCall
@@ -71,7 +75,13 @@ from ai_trainer.settings import Settings
 from ai_trainer.web.chat import build_chat_router
 from ai_trainer.web.request_log import log_every_request
 from ai_trainer.web.templating import build_templates
-from tests.chat_support import FROZEN_NOW, FixedClock, sign_in_as, sports_with_rowing
+from tests.chat_support import (
+    FROZEN_NOW,
+    FailingDraftSettler,
+    FixedClock,
+    sign_in_as,
+    sports_with_rowing,
+)
 
 
 class _SteppingClock:
@@ -320,6 +330,8 @@ def _app(
     router_timeout: float | None = None,
     clock: ClockPort | None = None,
     metrics: MetricsPort = NO_METRICS,
+    draft_factory: Callable[[], AsyncSession] | None = None,
+    settlers: dict[str, DraftSettlerPort] | None = None,
 ) -> tuple[FastAPI, tuple[OpenRouterGateway, OpenRouterDecisionGateway]]:
     clock = clock or FixedClock()
     settings = Settings(
@@ -355,7 +367,9 @@ def _app(
         chat=chat,
         conversations=SqlAlchemyConversationRepository(factory, clock=clock, retention_days=14),
         drafts=SqlAlchemySessionDraftRepository(
-            factory, sports_with_rowing(), stores=build_activity_stores(sports_with_rowing())
+            draft_factory or factory,
+            sports_with_rowing(),
+            stores=build_activity_stores(sports_with_rowing()),
         ),
         clarifications=SqlAlchemyClarificationRepository(factory),
         sessions=SqlAlchemyTrainingSessionRepository(
@@ -380,6 +394,7 @@ def _app(
         max_clarification_options=settings.max_clarification_options,
         recent_sessions=settings.extract_recent_sessions,
         metrics=metrics,
+        settlers=settlers or {},
     )
     app = FastAPI()
     app.include_router(
@@ -1226,3 +1241,122 @@ async def test_no_metric_carries_a_user_id_a_request_id_or_a_raw_path(
         assert not _UUID.search(value), (key, value)
     routes = {value for key, value in labels if key == "http.route"}
     assert routes == {"/messages", "/messages/{message_id}/reply", "/c/{conversation_id}"}
+
+
+class _CommitFailsSession:
+    """Wraps a real AsyncSession whose commit raises a PostgreSQL OperationalError."""
+
+    def __init__(self, inner: AsyncSession) -> None:
+        self._inner = inner
+
+    async def __aenter__(self) -> _CommitFailsSession:
+        await self._inner.__aenter__()
+        return self
+
+    async def __aexit__(self, *args: object) -> None:
+        await self._inner.__aexit__(*args)
+
+    def __getattr__(self, name: str) -> object:
+        return getattr(self._inner, name)
+
+    async def commit(self) -> None:
+        raise OperationalError("INSERT", {}, RuntimeError("db down"))
+
+
+def _failing_draft_factory(
+    factory: Callable[[], AsyncSession],
+) -> Callable[[], AsyncSession]:
+    def make() -> AsyncSession:
+        return _CommitFailsSession(factory())  # type: ignore[return-value]
+
+    return make
+
+
+async def _send_and_stream_with(
+    factory: Callable[[], AsyncSession],
+    user: User,
+    *,
+    draft_factory: Callable[[], AsyncSession] | None = None,
+    settlers: dict[str, DraftSettlerPort] | None = None,
+) -> tuple[UUID, str, str]:
+    app, gateways = _app(factory, user, draft_factory=draft_factory, settlers=settlers)
+    app.add_middleware(
+        _ModelOverride,
+        gateways=gateways,
+        model=FunctionModel(_router, stream_function=ScriptedChitchat()),
+    )
+    client = TestClient(app)
+    thread = await _thread(factory, user.id)
+    client.post(
+        "/messages", data={"message": _CLIMB, "conversation_id": str(thread)}, headers=_HTMX
+    )
+    [asked] = await _history(factory, user.id, 1)
+    body = client.get(f"/messages/{asked.id}/reply").text
+    return asked.id, body, client.get("/").text
+
+
+async def test_store_failure_db_error_leaves_no_assistant_row_in_postgres(
+    db_session_factory: Callable[[], AsyncSession],
+) -> None:
+    user = await _user(db_session_factory, "store-fail-db")
+
+    await _send_and_stream_with(
+        db_session_factory, user, draft_factory=_failing_draft_factory(db_session_factory)
+    )
+
+    history = await _history(db_session_factory, user.id)
+    assert [m.role for m in history] == [ChatRole.USER]
+    async with db_session_factory() as db:
+        drafts = await db.scalar(
+            text("SELECT count(*) FROM session_drafts WHERE user_id = :id"), {"id": user.id}
+        )
+    assert drafts == 0
+
+
+@pytest.mark.parametrize("failure", ["settler", "db"])
+async def test_store_failure_one_part_reload_shows_unanswered_with_retry(
+    db_session_factory: Callable[[], AsyncSession], failure: str
+) -> None:
+    user = await _user(db_session_factory, f"store-fail-reload-{failure}")
+    draft_factory = _failing_draft_factory(db_session_factory) if failure == "db" else None
+    settlers: dict[str, DraftSettlerPort] | None = (
+        {"climbing": FailingDraftSettler()} if failure == "settler" else None
+    )
+
+    asked_id, body, page = await _send_and_stream_with(
+        db_session_factory, user, draft_factory=draft_factory, settlers=settlers
+    )
+
+    assert 'aria-label="Draft session"' not in body
+    assert 'aria-label="Draft session"' not in page
+    assert _CLIMB in page
+    assert f'hx-sse:connect="/messages/{asked_id}/reply"' in page
+    assert f"/messages/{asked_id}/retry" in body
+    assert "Retry" in body
+    assert [m.role for m in await _history(db_session_factory, user.id)] == [ChatRole.USER]
+
+
+async def test_store_failure_successful_log_keeps_line_and_card_in_order(
+    db_session_factory: Callable[[], AsyncSession],
+) -> None:
+    user = await _user(db_session_factory, "store-fail-ok")
+
+    asked_id, body, page = await _send_and_stream_with(db_session_factory, user)
+
+    [asked, reply] = await _history(db_session_factory, user.id)
+    assert asked.id == asked_id
+    assert (reply.role, reply.template_id) == (ChatRole.ASSISTANT, "climbing.extract")
+    assert reply.created_at == asked.created_at + TICK
+    for rendered in (body, page):
+        assert rendered.index(str(escape(reply.text))) < rendered.index(
+            'aria-label="Draft session"'
+        )
+    async with db_session_factory() as db:
+        drafts = await db.scalar(
+            text(
+                "SELECT count(*) FROM session_drafts"
+                " WHERE user_id = :id AND message_id = :msg AND status = 'pending'"
+            ),
+            {"id": user.id, "msg": asked_id},
+        )
+    assert drafts == 1

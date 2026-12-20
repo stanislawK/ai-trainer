@@ -1,6 +1,7 @@
 """Machine photo turn orchestration (PRD-0014 B47-B48, ADR-0008, ADR-0037, #686)."""
 
 import asyncio
+import logging
 from collections.abc import AsyncGenerator, Mapping, Sequence
 from contextlib import aclosing
 from dataclasses import dataclass, field, replace
@@ -37,7 +38,9 @@ from ai_trainer.domain.sports.base import DateSource, ExtractionQuestion
 from ai_trainer.domain.sports.gym.machines import MachineReadFailed, MachineReading
 from ai_trainer.domain.sports.gym.names import GYM_SPORT_ID
 from ai_trainer.domain.sports.gym.payload import Exercise, GymPayload
-from ai_trainer.domain.training import SessionDraft
+from ai_trainer.domain.training import DRAFT_FAILED_TEMPLATE_ID, SessionDraft
+
+logger = logging.getLogger(__name__)
 
 _READ_OUTCOMES: Mapping[Literal["timeout", "rate_limited", "error"], LlmCallOutcome] = {
     "timeout": LlmCallOutcome.TIMEOUT,
@@ -329,7 +332,16 @@ async def _execute_photo_plan(
             yield state.failures[0]
             return
     saving = asyncio.ensure_future(save(photo.user_id, photo.message, state.answers, services))
-    yield await asyncio.shield(saving)
+    try:
+        done = await asyncio.shield(saving)
+    except Exception:
+        logger.exception("failed to save photo reply")
+        _cache_reading(services, photo.user_id, photo.message.id, photo.reading, photo.user_text)
+        yield ReplyFailed(outcome=LlmCallOutcome.ERROR)
+        return
+    if any(part.template_id == DRAFT_FAILED_TEMPLATE_ID for part in done.messages):
+        _cache_reading(services, photo.user_id, photo.message.id, photo.reading, photo.user_text)
+    yield done
 
 
 async def run_photo_turn(
