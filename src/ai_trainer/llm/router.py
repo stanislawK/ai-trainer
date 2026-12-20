@@ -154,6 +154,7 @@ def router_template(
         model_settings_key="router_model",
         provider_settings_key="router_provider_preferences",
         reasoning_effort_settings_key="router_reasoning_effort",
+        timeout_settings_key="router_call_timeout_seconds",
         temperature=0,
         # One malformed reply in a 132-call eval run aborted the baseline write (#127).
         output_retries=2,

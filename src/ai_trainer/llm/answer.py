@@ -79,6 +79,7 @@ def answer_template(spec: AnswerSpec) -> PromptTemplate[AnswerDeps, str]:
         model_settings_key="answer_model",
         provider_settings_key="answer_provider_preferences",
         reasoning_effort_settings_key="answer_reasoning_effort",
+        timeout_settings_key="answer_call_timeout_seconds",
     )
 
 

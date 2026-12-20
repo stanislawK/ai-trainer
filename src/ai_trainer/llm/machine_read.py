@@ -28,6 +28,7 @@ def machine_read_template() -> PromptTemplate[MachineReadDeps, MachineReading]:
         model_settings_key="machine_read_model",
         provider_settings_key="machine_read_provider_preferences",
         reasoning_effort_settings_key="machine_read_reasoning_effort",
+        timeout_settings_key="machine_read_call_timeout_seconds",
         temperature=0,
         output_retries=2,
         persona=False,

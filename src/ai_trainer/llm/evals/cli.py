@@ -360,6 +360,7 @@ async def execute(
             repeat=args.repeat,
             promote=args.promote,
             expected_output_types=expected_output_types,
+            timeout_seconds=call_timeout_seconds(registry.get(args.template_id, version), settings),
         )
     except (JudgeModelMatchesModelUnderTestError, CaseFailedError, EvaluatorFailedError) as exc:
         print(str(exc), file=sys.stderr)
@@ -379,6 +380,7 @@ async def execute_smoke(
     model_for: Callable[[str], tuple[Model, str]],
     judge: Callable[[], tuple[Model, str]],
     decision_runners: Mapping[str, DecisionSmokeRunner] | None = None,
+    timeout_for: Callable[[str], float] | None = None,
 ) -> int:
     """Runs one smoke set, or all of them, once per case (ADR-0034). Every set is read and
     checked first; `model_for` and `judge` are called only after that, so a typo or a bad set
@@ -409,6 +411,9 @@ async def execute_smoke(
                 model=model,
                 model_id=model_id,
                 decision_runner=runners.get(smoke_set.template_id),
+                timeout_seconds=(
+                    timeout_for(smoke_set.template_id) if timeout_for is not None else None
+                ),
             )
     except SmokeError as exc:
         print(str(exc), file=sys.stderr)
@@ -425,6 +430,7 @@ async def _run_one_smoke_set(
     model: Model,
     model_id: str,
     decision_runner: DecisionSmokeRunner | None = None,
+    timeout_seconds: float | None = None,
 ) -> int:
     """Prints a set's cases and returns how many failed outside `known_gaps`."""
     _print_header(smoke_set.id, version, model_id)
@@ -439,6 +445,7 @@ async def _run_one_smoke_set(
             model_id=model_id,
             evaluator_types=_evaluators_for(smoke_set.template_id),
             expected_output_types=_expected_output_types(smoke_set.template_id),
+            timeout_seconds=timeout_seconds,
         )
     for result in results:
         print(_smoke_line(result), flush=True)
@@ -562,6 +569,19 @@ def _decision_model(settings: Settings, *, model_override: str | None, api_key: 
     """Jev through OpenRouter's TypeSafe-compatible endpoint, as the app calls it (ADR-0020)."""
     provider = TypeSafeProvider(base_url=OPENROUTER_SYSTEM_ONE_BASE_URL, api_key=api_key)
     return TypeSafeModel(model_override or settings.decision_model, provider=provider)
+
+
+def call_timeout_seconds(
+    template: PromptTemplate[BaseModel, TemplateOutput], settings: Settings
+) -> float:
+    """The template's own call timeout from `Settings`, or `llm_call_timeout_seconds` when unset
+    (ADR-0026)."""
+    override: float | None = (
+        getattr(settings, template.timeout_settings_key)
+        if template.timeout_settings_key is not None
+        else None
+    )
+    return override if override is not None else settings.llm_call_timeout_seconds
 
 
 def _model_under_test(
@@ -740,6 +760,11 @@ def _main_smoke(
         judge_model = _judge_model(settings.eval_judge_model, provider=openrouter())
         return judge_model, judge_model.model_name
 
+    def timeout_for(template_id: str) -> float:
+        if template_id in decision_runners:
+            return settings.llm_call_timeout_seconds
+        return call_timeout_seconds(registry.get(template_id, versions[template_id]), settings)
+
     return asyncio.run(
         execute_smoke(
             args,
@@ -749,6 +774,7 @@ def _main_smoke(
             model_for=model_for,
             judge=judge,
             decision_runners={**decision_runners, **answer_runners},
+            timeout_for=timeout_for,
         )
     )
 

@@ -79,6 +79,7 @@ def simple_howto_template() -> PromptTemplate[SimpleHowtoDeps, SimpleHowto | NoH
         model_settings_key="simple_howto_model",
         provider_settings_key="simple_howto_provider_preferences",
         reasoning_effort_settings_key="simple_howto_reasoning_effort",
+        timeout_settings_key="exercise_simple_howto_timeout_seconds",
         # Stored once and shown to every athlete: the same text should give the same how-to.
         temperature=0,
         # A catalogue text, not a reply to the athlete.

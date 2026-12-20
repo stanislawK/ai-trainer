@@ -97,6 +97,7 @@ def extract_template(
         model_settings_key="extract_model",
         provider_settings_key="extract_provider_preferences",
         reasoning_effort_settings_key="extract_reasoning_effort",
+        timeout_settings_key="extract_call_timeout_seconds",
         # The app reads the output: the same log should give the same draft twice.
         temperature=0,
         output_retries=2,

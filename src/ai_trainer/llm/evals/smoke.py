@@ -168,6 +168,7 @@ async def run_smoke_set(
     model_id: str,
     evaluator_types: Sequence[type[Evaluator[EvalCaseInputs, BaseModel, object]]] = (),
     expected_output_types: tuple[type[BaseModel], ...] | None = None,
+    timeout_seconds: float | None = None,
 ) -> list[SmokeCaseResult]:
     """Runs each case once. A case passes when every assertion holds and no evaluator or task
     crashed; a case no evaluator asserted on does not pass."""
@@ -177,7 +178,9 @@ async def run_smoke_set(
         # Same as `run_eval`: structured-output evaluators, the dataset's output type is runtime.
         custom_evaluator_types=evaluator_types,  # type: ignore[arg-type]  # the output type is runtime-built
     )
-    task = eval_task(registry, smoke_set.template_id, version, model=model)
+    task = eval_task(
+        registry, smoke_set.template_id, version, model=model, timeout_seconds=timeout_seconds
+    )
     # Bound concurrent OpenRouter calls so a 25-case smoke set doesn't trip in-flight credit caps.
     report = await dataset.evaluate(
         task,

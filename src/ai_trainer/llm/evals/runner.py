@@ -1,3 +1,4 @@
+import asyncio
 import operator
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
@@ -113,7 +114,10 @@ def summarize_report[OutputT](
             )
             for case in report.cases
         ],
-        failures=[failure.name for failure in report.failures],
+        failures=[
+            f"{failure.name}: {failure.error_message}" if failure.error_message else failure.name
+            for failure in report.failures
+        ],
         averages=report.averages(),
     )
 
@@ -191,9 +195,15 @@ def record_baseline(
 
 
 def eval_task(
-    registry: PromptRegistry, template_id: str, version: int, *, model: Model
+    registry: PromptRegistry,
+    template_id: str,
+    version: int,
+    *,
+    model: Model,
+    timeout_seconds: float | None = None,
 ) -> Callable[[EvalCaseInputs], Awaitable[TemplateOutput]]:
-    """The task a case runs: the template's agent on `model`, with deps built from the case."""
+    """The task a case runs: the template's agent on `model`, with deps built from the case.
+    When `timeout_seconds` is set, a hung call fails with a `TimeoutError` naming the limit."""
     template = registry.get(template_id, version)
     agent = registry.build_agent(template_id, version)
 
@@ -201,11 +211,18 @@ def eval_task(
         deps = template.deps_type.model_validate(inputs.deps)
         output_type = _run_output_type(template, deps, registry)
         if output_type is None:
-            result = await agent.run(inputs.prompt, deps=deps, model=model)
+            coro = agent.run(inputs.prompt, deps=deps, model=model)
         else:
-            result = await agent.run(
+            coro = agent.run(
                 inputs.prompt, deps=deps, model=model, output_type=output_types(output_type)
             )
+        if timeout_seconds is None:
+            result = await coro
+        else:
+            try:
+                result = await asyncio.wait_for(coro, timeout=timeout_seconds)
+            except TimeoutError as exc:
+                raise TimeoutError(f"timed out after {timeout_seconds:g}s") from exc
         return result.output
 
     return task
@@ -265,6 +282,7 @@ async def run_eval(
     repeat: int = 1,
     promote: bool = False,
     expected_output_types: tuple[type[BaseModel], ...] | None = None,
+    timeout_seconds: float | None = None,
 ) -> EvalRunResult:
     """Runs `template_id`'s dataset against `model`, writes a report, reports any regression
     against the committed baseline (ADR-0009), and writes the baseline only when `promote`d.
@@ -285,7 +303,7 @@ async def run_eval(
 
     set_default_judge_model(judge_model)
 
-    task = eval_task(registry, template_id, version, model=model)
+    task = eval_task(registry, template_id, version, model=model, timeout_seconds=timeout_seconds)
     dataset = dataset_type(
         registry.get(template_id, version), expected_output_types=expected_output_types
     ).from_file(
