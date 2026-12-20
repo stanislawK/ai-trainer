@@ -13,6 +13,7 @@ Cited findings that tickets and ADRs build on (ADR-0001, amended 2026-10-31). A 
 | [exercise-media.md](exercise-media.md) | Where exercise pictures could come from: open sets and their licences, Gym visual, Claude-written SVGs, an image model; coverage of the first gym session; samples | Choosing or importing a media source for F24 (ADR-0031, M2m) |
 | [machine-photos.md](machine-photos.md) | `z-ai/glm-5.3-flash` at `effort: low` reading gym machine photos across OpenRouter upstreams: image support, ZDR, image tokens, cost, latency, accuracy and G14 headroom | Configuring `gym.machine_read` and M2p machine-photo tickets (ADR-0037, ADR-0026) |
 | [agent-production-access.md](agent-production-access.md) | Read-only deployment records, telemetry queries and scoped app reads | Production diagnostics or access changes (ADR-0023, ADR-0030, ADR-0036, #793) |
+| [workflow-orchestration.md](workflow-orchestration.md) | Plain async, `pydantic-graph`, LangGraph (Graph & Functional API), and Pydantic AI durable execution (`DBOS`, `Temporal`, `Prefect`): tables, migrators, saved state, crash replay, streaming, `uv.lock` footprint, ADR checks, and M4 measurement slice | Designing or building M4 planning-flow orchestration (PRD 0014 B9–B11, F4; #818) |
 
 A link here may point at a document its research ticket hasn't written yet.
 
