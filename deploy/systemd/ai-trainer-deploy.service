@@ -18,6 +18,8 @@ LoadCredential=github-token:/opt/ai-trainer/github-token
 ExecStart=/opt/ai-trainer/deploy/deploy.sh
 # A oneshot has no start timeout by default; a stuck pull or backup would never show as failed.
 TimeoutStartSec=30min
+# Allow rollback to stop the app (105s), wait for readiness (120s) and report failure.
+TimeoutStopSec=5min
 SyslogIdentifier=ai-trainer-deploy
 NoNewPrivileges=yes
 PrivateTmp=yes

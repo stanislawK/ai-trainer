@@ -322,6 +322,8 @@ cd .. && make smoke-down
 - `ingest` comes up with its own limits, 768 MiB and one CPU: `docker inspect ai-trainer-prod-ingest-1 --format '{{.HostConfig.Memory}} {{.HostConfig.NanoCpus}}'` prints `805306368 1000000000`. `make smoke-setup` derives its `.env` from yours, which usually has no `OBJECT_STORAGE_*` keys, since `compose.dev.yaml` supplies them under `make start`. Without them the worker prints `ingest-worker: result=idle reason=not_configured` and waits.
 - `make smoke-down` keeps the smoke stack's volumes; `docker compose -p ai-trainer-prod down -v` drops them. Drop them before re-running `make smoke-setup`: it writes a new database password, which an existing volume refuses (`migrate` fails with `password authentication failed`).
 
+**Graceful shutdown smoke.** From the checkout root, run `SHUTDOWN_SMOKE=1 uv run pytest tests/ops/test_graceful_shutdown.py -n 0 -q -rP`. It builds the production image, runs its Uvicorn command and shutdown limits in a disposable local Compose project with a migrated database, and uses scripted model ports. One probe stops the app during a log and checks the draft after restart. The other waits for Uvicorn to cancel an unending reply and checks the container exit. Allow a few minutes. The probes use synthetic settings and a random loopback port, so they can run alongside `make start`, whose dev overlay runs Uvicorn with `--reload`.
+
 **Telemetry in the smoke run.** `make smoke-setup` also writes `.smoke/alloy.env`, which points Alloy at a local [`grafana/otel-lgtm`](https://github.com/grafana/docker-otel-lgtm) on the host instead of Grafana Cloud. Start it before `make smoke-up`:
 
 ```bash

@@ -2,9 +2,11 @@
 oneshot service as `deploy` that gets the GitHub token as a systemd credential, and a timer that
 starts it every two minutes."""
 
+import re
 from pathlib import Path
 
 import pytest
+import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 UNITS = ROOT / "deploy/systemd"
@@ -60,6 +62,19 @@ def test_service_is_hardened_and_cannot_hang(service: dict[str, dict[str, list[s
     assert unit["UMask"] == ["0077"]
     assert unit["TimeoutStartSec"] == ["30min"]
     assert unit["SyslogIdentifier"] == ["ai-trainer-deploy"]
+
+
+def test_deploy_stop_timeout_covers_app_drain_and_rollback_wait(
+    service: dict[str, dict[str, list[str]]],
+) -> None:
+    [deadline] = service["Service"]["TimeoutStopSec"]
+    grace = yaml.safe_load((ROOT / "compose.prod.yaml").read_text())["services"]["app"][
+        "stop_grace_period"
+    ]
+    script = (ROOT / "deploy/deploy.sh").read_text()
+    [wait] = re.findall(r"^WAIT_TIMEOUT=(\d+)$", script, re.MULTILINE)
+    assert deadline.endswith("min")
+    assert int(deadline.removesuffix("min")) * 60 >= int(grace.removesuffix("s")) + int(wait) + 60
 
 
 def test_service_waits_for_docker_and_the_network(
