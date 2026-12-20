@@ -973,3 +973,136 @@ def test_codex_design_mock_review_lifecycle() -> None:
     ):
         assert requirement in text
     assert "<slug>-options.html` committed as design history" in text
+
+
+SPECIALIST_SKILLS = (
+    "add-decision",
+    "add-endpoint",
+    "add-mcp-tool",
+    "add-sport",
+    "coverage",
+    "tune-prompt",
+    "research-knowledge",
+    "stage-knowledge",
+)
+SPECIALIST_PROVIDER_ACTIONS = {
+    "add-sport": "parallel drafting",
+    "research-knowledge": "web search",
+    "stage-knowledge": "scratch manifest write",
+}
+SPECIALIST_PROVIDER_ONLY_TOOLS = (
+    "invoke_subagent",
+    "run_workflow",
+    "search_web",
+    "write_file",
+    "collaboration.spawn_agent",
+    "request_user_input_async",
+)
+
+
+def _specialist_tool_mapping(section: str) -> dict[tuple[str, str], str]:
+    """Parse `### Specialist tool mapping` rows: `(skill, action) -> mapping`."""
+    if "\n### Specialist tool mapping\n" not in section:
+        return {}
+    block = section.split("\n### Specialist tool mapping\n", 1)[1].split("\n### ", 1)[0]
+    mapping: dict[tuple[str, str], str] = {}
+    for line in block.splitlines():
+        if not line.startswith("|"):
+            continue
+        cells = [cell.strip() for cell in line.strip("|").split("|")]
+        if len(cells) != 3 or cells[0] == "Skill" or cells[0].startswith("---"):
+            continue
+        mapping[(cells[0].strip("`"), cells[1])] = cells[2]
+    return mapping
+
+
+def _specialist_matrix(
+    provider: str,
+    skill_texts: dict[str, str] | None = None,
+    mapping: dict[tuple[str, str], str] | None = None,
+) -> tuple[dict[str, str], list[str]]:
+    section = _section(SKILL_INDEX, PROVIDER_SECTIONS[provider])
+    resolved_mapping = _specialist_tool_mapping(section) if mapping is None else mapping
+    paths: dict[str, str] = {}
+    errors: list[str] = []
+    for skill in SPECIALIST_SKILLS:
+        text = (
+            (AGENTS_SKILLS / skill / "SKILL.md").read_text()
+            if skill_texts is None
+            else skill_texts[skill]
+        )
+        leaked = [tool for tool in SPECIALIST_PROVIDER_ONLY_TOOLS if tool in text]
+        if leaked:
+            errors.append(f"{skill}: unmapped provider-only tool(s): {', '.join(leaked)}")
+        if skill in SPECIALIST_PROVIDER_ACTIONS:
+            action = SPECIALIST_PROVIDER_ACTIONS[skill]
+            key = (skill, action)
+            if key not in resolved_mapping:
+                errors.append(f"{skill}: missing {provider} mapping for '{action}'")
+            else:
+                paths[skill] = resolved_mapping[key]
+        else:
+            paths[skill] = "shared workflow (no provider-only tool)"
+    return paths, errors
+
+
+def test_codex_specialist_matrix_maps_all_eight_skills() -> None:
+    paths, errors = _specialist_matrix("codex")
+    assert errors == []
+    assert set(paths) == set(SPECIALIST_SKILLS)
+    assert len(paths) == 8
+    assert "collaboration.spawn_agent" in paths["add-sport"]
+    assert "Codex web search" in paths["research-knowledge"]
+    assert "temp directory outside the repository" in paths["stage-knowledge"]
+    for skill in SPECIALIST_PROVIDER_ACTIONS:
+        text = (AGENTS_SKILLS / skill / "SKILL.md").read_text()
+        assert "../README.md#execution-gates" in text
+
+
+def test_codex_specialist_matrix_fails_on_unmapped_provider_action() -> None:
+    base_texts = {
+        skill: (AGENTS_SKILLS / skill / "SKILL.md").read_text() for skill in SPECIALIST_SKILLS
+    }
+    leaked_texts = base_texts | {
+        "add-decision": base_texts["add-decision"] + "\nUse `invoke_subagent`.\n"
+    }
+    _, leak_errors = _specialist_matrix("codex", skill_texts=leaked_texts)
+    assert any("add-decision" in err and "invoke_subagent" in err for err in leak_errors)
+
+    codex_section = _section(SKILL_INDEX, PROVIDER_SECTIONS["codex"])
+    incomplete_mapping = _specialist_tool_mapping(codex_section)
+    assert incomplete_mapping, "Codex specialist tool mapping table is missing"
+    incomplete_mapping.pop(("research-knowledge", "web search"), None)
+    _, missing_errors = _specialist_matrix(
+        "codex", skill_texts=base_texts, mapping=incomplete_mapping
+    )
+    assert any("research-knowledge" in err and "web search" in err for err in missing_errors)
+
+
+def test_codex_specialist_dry_runs_preserve_safeguards() -> None:
+    tune = (AGENTS_SKILLS / "tune-prompt/SKILL.md").read_text()
+    assert "explicitly invokes /tune-prompt" in tune
+    assert "cost money" in tune.lower()
+    assert "cost cents" in tune.lower()
+
+    research = (AGENTS_SKILLS / "research-knowledge/SKILL.md").read_text()
+    assert "Europe PMC" in research
+    assert "No paid model call" in research
+    assert "Never upload" in research
+    assert "Write no file" in research
+
+    stage = (AGENTS_SKILLS / "stage-knowledge/SKILL.md").read_text()
+    assert "owner approved" in stage
+    assert "`proposed`" in stage
+    assert "Never read a file's bytes" in stage
+    assert "No paid model call" in stage
+    assert "out of git" in stage
+
+
+def test_codex_specialist_antigravity_preserves_original_tools() -> None:
+    paths, errors = _specialist_matrix("antigravity")
+    assert errors == []
+    assert "invoke_subagent" in paths["add-sport"]
+    assert "run_workflow" in paths["add-sport"]
+    assert "search_web" in paths["research-knowledge"]
+    assert "write_file" in paths["stage-knowledge"]

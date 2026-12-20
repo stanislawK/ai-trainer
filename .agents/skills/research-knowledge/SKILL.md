@@ -22,7 +22,7 @@ Finds sources worth adding to `/admin/knowledge`. Agents never upload directly: 
 
 ## Steps
 
-1. **Search.** Use `search_web` with several queries per topic: reviews and meta-analyses, coaching books, talks and podcasts by credentialed people, long-form articles. Verify a source before listing it; never list a source from a search snippet alone or from memory.
+1. **Search.** Run web searches with the current provider's web search action in [../README.md#execution-gates](../README.md#execution-gates), using several queries per topic: reviews and meta-analyses, coaching books, talks and podcasts by credentialed people, long-form articles. Verify a source before listing it; never list a source from a search snippet alone or from memory.
    - **Peer-reviewed papers: Europe PMC.** Query `https://www.ebi.ac.uk/europepmc/webservices/rest/search` with `resultType=core`, `format=json` and `OPEN_ACCESS:y` in `query`, using only the topic words. Take `pmcid`, `doi`, `pmid`, `license` and `isOpenAccess` from each result; write `none found` for a field it lacks. Send at most 10 requests per second (ADR-0036): one at a time, a few per topic.
    - **Licence**: Europe PMC's `license` is lower case text such as `cc by`. Map it to the closed set (`cc by` to `cc-by`, `cc by-nc` to `cc-by-nc`, `cc0` to `cc0`, and so on); text that fits none is `other` followed by the raw text. No `license` means "unknown: owner to check", never a guess.
 2. **Screen.** Reject a candidate with no credentials or no evidence, and record the reason. Examples: an influencer video with no named qualification; a claim with no cited study or data; an unnamed author; a product page; a source whose author's credentials you couldn't confirm. Popularity is never a credential.
