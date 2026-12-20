@@ -21,7 +21,10 @@ def fingerprint(command: list[str]) -> str:
     digest.update(git("rev-parse", "HEAD"))
     digest.update(git("diff", "--binary", "--no-ext-diff", "HEAD"))
     digest.update(git("diff", "--cached", "--binary", "--no-ext-diff"))
-    digest.update(json.dumps(sorted(os.environ.items())).encode())
+    # Per-call tracing changes even between two identical commands in the same agent.
+    env = os.environ.copy()
+    env.pop("CODEX_TOOL_CALL_ID", None)
+    digest.update(json.dumps(sorted(env.items())).encode())
     for name in git("ls-files", "-z", "--others", "--exclude-standard").split(b"\0")[:-1]:
         path = Path(os.fsdecode(name))
         digest.update(name + b"\0")
@@ -59,9 +62,21 @@ def source_chars(node: str) -> int | None:
     return None
 
 
+def uv_cache() -> Path:
+    root = Path.cwd()
+    if root.parent.name == ".worktrees":
+        root = root.parent.parent
+    return root / ".acceptance/uv-cache"
+
+
 def execute(command: list[str], log: Path) -> int:
     with log.open("xb") as stream:
-        return subprocess.run(command, stdout=stream, stderr=subprocess.STDOUT).returncode
+        return subprocess.run(
+            command,
+            stdout=stream,
+            stderr=subprocess.STDOUT,
+            env={**os.environ, "UV_CACHE_DIR": str(uv_cache())},
+        ).returncode
 
 
 def report(log: Path, code: int, *, reused: bool = False) -> None:
@@ -77,15 +92,34 @@ def report(log: Path, code: int, *, reused: bool = False) -> None:
         print("\n".join(summaries[-3:])[-280:])
 
 
+def verified_log(directory: Path, prior: str, key: str, command: list[str]) -> Path | None:
+    if not re.fullmatch("[a-f0-9]{32}", prior):
+        return None
+    log = directory / f"{prior}.log"
+    try:
+        record = json.loads(log.with_suffix(".json").read_text())
+        if (
+            isinstance(record, dict)
+            and record.get("exit") == 0
+            and record.get("fingerprint") == key
+            and record.get("command") == command
+            and record.get("log_sha256") == hashlib.sha256(log.read_bytes()).hexdigest()
+        ):
+            return log
+    except ValueError, OSError:
+        pass
+    return None
+
+
 def run(directory: Path, command: list[str], *, stage: str, ac: str | None) -> int:
     directory.mkdir(parents=True, exist_ok=True)
     head = git("rev-parse", "HEAD").decode().strip()
-    key = fingerprint(command) if stage in ("green", "check") else None
+    key = fingerprint(command) if stage in ("green", "check", "static") else None
     marker = directory / f"{key}.pass"
-    if stage == "check" and marker.is_file():
-        prior = marker.read_text()
-        if re.fullmatch("[a-f0-9]{32}", prior) and (directory / f"{prior}.log").is_file():
-            report(directory / f"{prior}.log", 0, reused=True)
+    if key and stage != "green" and marker.is_file():
+        prior = verified_log(directory, marker.read_text(), key, command)
+        if prior:
+            report(prior, 0, reused=True)
             return 0
     if key:
         marker.unlink(missing_ok=True)
@@ -99,6 +133,7 @@ def run(directory: Path, command: list[str], *, stage: str, ac: str | None) -> i
         "ac": ac,
         "test_source_chars": source_chars(command[-1]) if ac else None,
         "fingerprint": key,
+        "log_sha256": hashlib.sha256(log.read_bytes()).hexdigest(),
     }
     log.with_suffix(".json").write_text(json.dumps(evidence) + "\n")
     if code:
@@ -110,10 +145,23 @@ def run(directory: Path, command: list[str], *, stage: str, ac: str | None) -> i
     return code
 
 
+def static_checks(directory: Path) -> int:
+    for args in (["ruff", "check", "."], ["ruff", "format", "--check", "."], ["mypy"]):
+        code = run(directory, ["uv", "run", *args], stage="static", ac=None)
+        if code:
+            return code
+    return 0
+
+
+def require_targets(parser: argparse.ArgumentParser, targets: list[str]) -> None:
+    if not targets or any(not t.startswith("tests/") or ".." in Path(t).parts for t in targets):
+        parser.error("supply explicit test targets under tests/")
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("issue", type=int)
-    parser.add_argument("stage", choices=("red", "green", "check", "fresh", "final"))
+    parser.add_argument("stage", choices=("red", "green", "check", "fresh", "static", "final"))
     parser.add_argument("args", nargs=argparse.REMAINDER)
     args = parser.parse_args(argv)
     if git("rev-parse", "--show-prefix").strip():
@@ -121,9 +169,12 @@ def main(argv: list[str] | None = None) -> int:
     stage = args.stage
     targets = args.args
     ac = None
-    if stage == "final":
+    directory = Path(".acceptance") / str(args.issue) / "verification"
+    if stage in ("static", "final"):
         if targets:
-            parser.error("final always runs make check without overrides")
+            parser.error(f"{stage} does not accept overrides")
+        if stage == "static":
+            return static_checks(directory)
         command = ["make", "check"]
     elif stage == "fresh":
         if not targets:
@@ -134,12 +185,11 @@ def main(argv: list[str] | None = None) -> int:
             if len(targets) != 2 or "::" not in targets[1]:
                 parser.error("supply AC ID and one pytest node ID")
             ac, targets = targets[0], targets[1:]
-        if not targets or any(not t.startswith("tests/") or ".." in Path(t).parts for t in targets):
-            parser.error("supply explicit test targets under tests/")
+        require_targets(parser, targets)
         if any(not t.startswith(("tests/unit/", "tests/ops/")) for t in targets):
             stage = "fresh" if stage == "check" else stage
         command = ["uv", "run", "pytest", "-q", "--tb=short", "-n", "0", "-x", *targets]
-    return run(Path(".acceptance") / str(args.issue) / "verification", command, stage=stage, ac=ac)
+    return run(directory, command, stage=stage, ac=ac)
 
 
 if __name__ == "__main__":

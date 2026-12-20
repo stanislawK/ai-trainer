@@ -174,3 +174,65 @@ def test_codex_agents_route_automatic_checks() -> None:
         "scripts.codex_verify <n> final"
         in (skills / "apply-ticket/references/codex-lifecycle.md").read_text()
     )
+
+
+def test_static_batch_reuses_only_verified_success(checkout: list[list[str]]) -> None:
+    for _ in range(2):
+        assert verify.main(["42", "static"]) == 0
+    assert [c[2] for c in checkout] == ["ruff", "ruff", "mypy"]
+    next(LOGS.glob("*.json")).write_text("{}")
+    assert verify.main(["42", "static"]) == 0
+    assert len(checkout) == 4
+    active = next(LOGS.glob("*.pass")).read_text()
+    (LOGS / f"{active}.log").write_text("replaced")
+    assert verify.main(["42", "static"]) == 0
+    assert len(checkout) == 5
+    Path("changed.py").write_text("changed")
+    assert verify.main(["42", "static"]) == 0
+    assert len(checkout) == 8
+    with pytest.raises(SystemExit):
+        verify.main(["42", "static", "--fix"])
+
+
+def test_batch_stops_at_failure(checkout: list[list[str]], monkeypatch: pytest.MonkeyPatch) -> None:
+    def failure(command: list[str], log: Path) -> int:
+        checkout.append(command)
+        log.write_text("failed")
+        return 2
+
+    monkeypatch.setattr(verify, "execute", failure)
+    assert verify.main(["42", "static"]) == 2
+    assert len(checkout) == 1
+
+
+def test_uv_cache_stays_in_workspace(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("UV_CACHE_DIR", "/outside")
+    log = tmp_path / "output"
+    for root in (tmp_path, tmp_path / ".worktrees/ticket"):
+        root.mkdir(exist_ok=True, parents=True)
+        monkeypatch.chdir(root)
+        assert verify.execute(["sh", "-c", "echo $UV_CACHE_DIR"], log) == 0
+        assert Path(log.read_text().strip()) == tmp_path / ".acceptance/uv-cache"
+        log.unlink()
+
+
+def test_invalid_marker_cannot_skip_a_check(checkout: list[list[str]]) -> None:
+    args = ["42", "check", NODE]
+    assert verify.main(args) == 0
+    next(LOGS.glob("*.pass")).write_text("../outside")
+    assert verify.main(args) == 0
+    assert len(checkout) == 2
+
+
+def test_tool_invocation_is_not_a_test_input(
+    checkout: list[list[str]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    args = ["42", "check", NODE]
+    for invocation in ("first", "second"):
+        monkeypatch.setenv("CODEX_TOOL_CALL_ID", invocation)
+        assert verify.main(args) == 0
+    assert len(checkout) == 1
+    monkeypatch.setenv("PYTEST_ADDOPTS", "-v")
+    assert verify.main(args) == 0
+    assert len(checkout) == 2

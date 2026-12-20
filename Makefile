@@ -160,6 +160,7 @@ backup-check: ## Round-trip deploy/backup.sh and deploy/restore-drill.sh against
 worktree: ## Start ticket <n> in ../ai-trainer-<n> on its <area>/<n>-<slug> branch with its own migrated database ai_trainer_wt<n> and print its path; /apply-ticket enters it from the same Claude tab (ADR-0035, #366). Needs Postgres up and gh access. Usage: make worktree issue=<n>
 	uv run python -m scripts.worktree create '$(issue)'
 
+codex-worktree: export UV_CACHE_DIR := $(CURDIR)/.acceptance/uv-cache
 codex-worktree: ## Create or resume the Codex checkout inside the main workspace, preserving legacy siblings. Usage: make codex-worktree issue=<n>
 	uv run python -m scripts.worktree codex '$(issue)'
 

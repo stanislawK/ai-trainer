@@ -23,12 +23,13 @@ make design-studio                           # local Design Studio on :8010 (ADR
 
 ## Automatic Codex verification
 
-The agent runs these commands in the ticket checkout. The owner only starts the normal ticket workflow.
+The agent runs these commands in the ticket checkout. Setup exports a workspace-local uv cache, inherited by sync and migration. The checkout interpreter starts the runner directly so its children use the same cache even in a new shell. Legacy sibling checkouts use their own local cache. The owner only starts the normal ticket workflow.
 
-- `uv run python -m scripts.codex_verify <n> red <AC> <pytest-node>` and the matching `green` invocation always execute. Use a named node under `tests/`. Inspect the red failure reason before implementing. Each record includes the size in characters of the named test function including decorators, when available. Compare the latest green size per AC as a proxy for test verbosity. Parameter cases share a function. Do not sum those sizes as generated tokens.
-- `uv run python -m scripts.codex_verify <n> check <targets...>` runs affected tests between gates. Only identical unit or ops targets can reuse a previous successful green or intermediate run with a matching checkout and environment fingerprint. Use fresh execution for changing services, ignored inputs, dependency changes or uncertainty.
-- `uv run python -m scripts.codex_verify <n> fresh <command...>` always runs the given command. Use it for mandatory checks, including 100% coverage. Pass one command at a time without a shell pipeline.
-- `uv run python -m scripts.codex_verify <n> final` always runs the unmodified `make check` with no overrides.
+- `.venv/bin/python -m scripts.codex_verify <n> red <AC> <pytest-node>` and the matching `green` invocation always execute. Use a named node under `tests/`. Inspect the red failure reason before implementing. Each record includes the size in characters of the named test function including decorators, when available. Compare the latest green size per AC as a proxy for test verbosity. Parameter cases share a function. Do not sum those sizes as generated tokens.
+- `.venv/bin/python -m scripts.codex_verify <n> check <targets...>` runs affected tests between gates. Only identical unit or ops targets can reuse a previous successful green or intermediate run with a matching checkout and environment fingerprint. Use fresh execution for changing services, ignored inputs, dependency changes or uncertainty.
+- `.venv/bin/python -m scripts.codex_verify <n> static` batches intermediate Ruff lint, format checks and mypy, stopping at the first failure. Reuse requires matching inputs, a successful command record and an intact log. Per-call tracing IDs do not affect the fingerprint.
+- `.venv/bin/python -m scripts.codex_verify <n> fresh <command...>` always runs the given command. Use it for mandatory checks, including 100% coverage. Pass one command at a time without a shell pipeline.
+- `.venv/bin/python -m scripts.codex_verify <n> final` always runs the unmodified `make check` with no overrides.
 
 Keep complete logs and matching JSON records under `.acceptance/<n>/verification/`. Each run preserves the child exit status. Use the short summary on success and read only relevant failure lines from the log on failure. Never include credentials in arguments or publish raw logs.
 

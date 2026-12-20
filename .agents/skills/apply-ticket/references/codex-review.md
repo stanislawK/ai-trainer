@@ -12,9 +12,11 @@ Use this reference from the Codex actions for full delivery (ADR-0035, Codex ame
 
 ## Automatic round limits
 
-Full Codex delivery only. Before spawning, reserve once per step and revision with
-`python3 -m scripts.codex_review_round .acceptance/<n>/state.md <step> <digest>` from the ticket checkout.
-Use `plan` with the plan SHA-256, `delivery` with the reviewed commit SHA, or `feedback` for owner PR feedback with the reviewed commit SHA. A combined two-pass review or parallel review pair consumes one reservation. Record verdicts and findings alongside the reservation. Resume pending reviews without relaunching. Never reset on fixes, syncs, acceptance, or resume. For legacy state, reconcile earlier launches into ordered `review-round <step> <number> <digest> -` records before reserving. Escalate uncertain history.
+Full Codex delivery only. Save the original issue body from the existing fetch as `issue.md` beside `plan.md`. Refresh it if the scope changes. Check the recorded issue and AC digests before each gate. For delivery or feedback regenerate the exact `git diff origin/main...HEAD` as `diff.patch` and the complete AC list as `acs.md`. Before spawning, reserve once per step and revision with
+`.venv/bin/python -m scripts.codex_review_round .acceptance/<n>/state.md <step> <digest>` from the ticket checkout.
+The helper snapshots only the required inputs into the returned review packet. On failure correct stale or missing inputs before launch. Give each fresh reviewer only its assigned file paths in that packet, the worktree and the role instructions. Plan critics receive issue and plan, AC skeptics receive ACs and diff, combined reviewers receive both ACs and diff, split code reviewers receive the diff only. Never pass prior verdicts, builder history or state. Read assigned inputs once, then only cited requirement ranges and specific source lines needed to resolve a concrete question. Preserve complete diff coverage and every rubric check. Avoid scans of unrelated files, logs and skills.
+
+Use `plan` with the plan SHA-256, `delivery` with the full reviewed commit SHA, or `feedback` for owner PR feedback with the reviewed commit SHA. A combined two-pass review or parallel review pair consumes one reservation. Record verdicts and findings alongside the reservation. Resume pending reviews without relaunching. Never reset on fixes, syncs, acceptance, or resume. For legacy state, reconcile earlier launches into ordered `review-round <step> <number> <digest> -` records before reserving. Escalate uncertain history.
 
 | Condition | Action |
 | --- | --- |
