@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ai_trainer.adapters import session_draft_lifecycle as lifecycle
 from ai_trainer.adapters.activity_stores import ActivityStore
+from ai_trainer.adapters.chat_repository import message_to_domain, new_message_row
 from ai_trainer.adapters.orm import ClarificationOrm, SessionDraftOrm
 from ai_trainer.adapters.session_draft_lifecycle import (
     CONFIRMED,
@@ -18,6 +19,8 @@ from ai_trainer.adapters.session_draft_lifecycle import (
     with_span,
 )
 from ai_trainer.adapters.training_session_repository import spans_of
+from ai_trainer.application.ports.drafts import ReplyLine
+from ai_trainer.domain.chat import ChatMessage, ChatRole
 from ai_trainer.domain.clarification import Clarification
 from ai_trainer.domain.sports.base import ExtractionSpec
 from ai_trainer.domain.sports.registry import SportRegistry, default_sport_registry
@@ -88,6 +91,57 @@ class SqlAlchemySessionDraftRepository:
             stored = await with_span(session, user_id, row)
             await session.commit()
             return stored
+
+    async def add_with_reply(
+        self,
+        user_id: UUID,
+        conversation_id: UUID,
+        message_id: UUID,
+        sport_id: str,
+        draft: SessionDraft,
+        *,
+        payload_version: int,
+        created_at: datetime,
+        reply: ReplyLine,
+        extends_session_id: UUID | None = None,
+        asks: Clarification | None = None,
+        template_id: str | None = None,
+        template_version: int | None = None,
+    ) -> tuple[StoredDraft, ChatMessage]:
+        async with self._session_factory() as session:
+            message_row = new_message_row(
+                user_id,
+                conversation_id,
+                ChatRole.ASSISTANT,
+                reply.text,
+                reply.created_at,
+                sports=reply.sports,
+                template_id=reply.template_id,
+                template_version=reply.template_version,
+                sources=reply.sources,
+            )
+            draft_row = SessionDraftOrm(
+                user_id=user_id,
+                conversation_id=conversation_id,
+                message_id=message_id,
+                sport_id=sport_id,
+                draft=draft.model_dump(mode="json"),
+                payload_version=payload_version,
+                status=PENDING,
+                extends_session_id=extends_session_id,
+                template_id=template_id,
+                template_version=template_version,
+                created_at=created_at,
+            )
+            session.add(message_row)
+            session.add(draft_row)
+            # Flushed, not read after the commit: a committed row's attributes expire.
+            await session.flush()
+            lifecycle.ask(session, draft_row, asks, created_at)
+            stored = await with_span(session, user_id, draft_row)
+            line = message_to_domain(message_row)
+            await session.commit()
+            return stored, line
 
     async def list_shown(self, user_id: UUID, conversation_id: UUID) -> Sequence[StoredDraft]:
         async with self._session_factory() as session:

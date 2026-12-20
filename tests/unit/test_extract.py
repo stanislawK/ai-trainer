@@ -5,6 +5,7 @@ import shutil
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 import pytest
 from pydantic import BaseModel
@@ -12,6 +13,10 @@ from pydantic_ai import ModelMessage, ModelResponse, TextPart, ToolCallPart, Une
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 from pydantic_evals.evaluators import EvaluatorContext
 
+from ai_trainer.application.ports.conversation import TemplateRef
+from ai_trainer.application.reply.extract import save
+from ai_trainer.application.reply.shared import Answer
+from ai_trainer.domain.chat import ChatRole
 from ai_trainer.domain.clarification import ChoiceOption
 from ai_trainer.domain.sports.base import (
     ExtractionQuestion,
@@ -34,6 +39,7 @@ from ai_trainer.domain.sports.climbing.payload import (
 from ai_trainer.domain.sports.cycling.extraction import CyclingExtraction
 from ai_trainer.domain.sports.gym.extraction import GymExtraction, GymQuestion
 from ai_trainer.domain.sports.registry import SportRegistry, default_sport_registry
+from ai_trainer.domain.training import DRAFT_FAILED_TEMPLATE_ID, SessionDraft
 from ai_trainer.llm.conversation import build_prompt_registry
 from ai_trainer.llm.evals.runner import EvalCaseInputs
 from ai_trainer.llm.extract import (
@@ -48,6 +54,15 @@ from ai_trainer.llm.extract import (
 from ai_trainer.llm.prompts.registry import PromptRegistry
 from ai_trainer.llm.prompts.template import PromptTemplate, PromptTemplateVariableError
 from ai_trainer.llm.router import ChatTurn
+from tests.chat_support import (
+    DRAFT_READY_TEXT,
+    FROZEN_NOW,
+    THREE_6A_TWO_6B,
+    FailingDraftSettler,
+    InMemoryChatRepository,
+    InMemoryDraftRepository,
+    reply_services,
+)
 
 _PROMPTS_ROOT = Path(__file__).parents[2] / "src" / "ai_trainer" / "llm" / "prompts"
 _CLIMBING_EXTRACT = "climbing.extract"
@@ -583,3 +598,77 @@ def test_two_renders_a_minute_apart_share_the_static_prefix(
         assert heading in static
     assert "turn 11" in first[dynamic_start:]
     assert "I did 3 6b+ yesterday" in first[dynamic_start:]
+
+
+def _draft_answer(sport_id: str) -> Answer:
+    extraction = (
+        THREE_6A_TWO_6B
+        if sport_id == "climbing"
+        else CyclingExtraction.model_validate(
+            {
+                "occurred_on": date(2026, 10, 2),
+                "date_source": "assumed_today",
+                "activities": [{"distance": {"original": "15 km", "value": 15, "unit": "km"}}],
+            }
+        )
+    )
+    draft = SessionDraft(
+        occurred_on=extraction.occurred_on,
+        date_source=extraction.date_source,
+        timezone="Europe/Warsaw",
+        payload=extraction.to_payload().model_dump(mode="json"),
+    )
+    return Answer(
+        DRAFT_READY_TEXT,
+        TemplateRef(id=f"{sport_id}.extract", version=1),
+        (sport_id,),
+        draft=(sport_id, draft, 1),
+    )
+
+
+async def test_store_failure_settler_error_leaves_no_assistant_row() -> None:
+    chat = InMemoryChatRepository()
+    drafts = InMemoryDraftRepository()
+    user_id = uuid4()
+    services = reply_services(chat, drafts=drafts, settlers={"climbing": FailingDraftSettler()})
+    asked = await chat.add(
+        user_id,
+        await chat.conversation_of(user_id),
+        ChatRole.USER,
+        "I climbed 3 6A boulders",
+        FROZEN_NOW,
+    )
+
+    with pytest.raises(RuntimeError, match="settler boom"):
+        await save(user_id, asked, [_draft_answer("climbing")], services)
+
+    assert chat.all_of(user_id) == [asked]
+    assert drafts.all_of(user_id) == []
+
+
+async def test_store_failure_mixed_message_turns_second_draft_into_retry_line() -> None:
+    chat = InMemoryChatRepository()
+    drafts = InMemoryDraftRepository()
+    user_id = uuid4()
+    services = reply_services(chat, drafts=drafts, settlers={"cycling": FailingDraftSettler()})
+    asked = await chat.add(
+        user_id,
+        await chat.conversation_of(user_id),
+        ChatRole.USER,
+        "Bouldered 3 6A then rode 15 km",
+        FROZEN_NOW,
+    )
+
+    done = await save(
+        user_id, asked, [_draft_answer("climbing"), _draft_answer("cycling")], services
+    )
+
+    assert [part.template_id for part in done.messages] == [
+        "climbing.extract",
+        DRAFT_FAILED_TEMPLATE_ID,
+    ]
+    assert [part.sports for part in done.messages] == [("climbing",), ("cycling",)]
+    assert done.messages[0].created_at < done.messages[1].created_at
+    assert [draft.sport_id for draft in done.drafts] == ["climbing"]
+    assert [draft.sport_id for draft in drafts.all_of(user_id)] == ["climbing"]
+    assert chat.all_of(user_id) == [asked, *done.messages]

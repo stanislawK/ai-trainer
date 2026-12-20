@@ -46,6 +46,35 @@ def _to_domain(row: ChatMessageOrm) -> ChatMessage:
     )
 
 
+message_to_domain = _to_domain
+
+
+def new_message_row(
+    user_id: UUID,
+    conversation_id: UUID,
+    role: ChatRole,
+    text: str,
+    created_at: datetime,
+    *,
+    sports: Sequence[str] = (),
+    template_id: str | None = None,
+    template_version: int | None = None,
+    sources: Sequence[CitedSource] = (),
+) -> ChatMessageOrm:
+    return ChatMessageOrm(
+        user_id=user_id,
+        conversation_id=conversation_id,
+        role=role.value,
+        text=text,
+        created_at=created_at,
+        sports=list(sports) if role is ChatRole.ASSISTANT else None,
+        template_id=template_id,
+        template_version=template_version,
+        # Null, not an empty list, on a message that cites nothing.
+        sources=_SOURCES.dump_python(tuple(sources), mode="json") if sources else None,
+    )
+
+
 class SqlAlchemyChatRepository:
     """Implements `ChatRepositoryPort` (ADR-0004: repositories live in adapters/)."""
 
@@ -66,22 +95,21 @@ class SqlAlchemyChatRepository:
         sources: Sequence[CitedSource] = (),
     ) -> ChatMessage:
         async with self._session_factory() as session:
-            row = ChatMessageOrm(
-                user_id=user_id,
-                conversation_id=conversation_id,
-                role=role.value,
-                text=text,
-                created_at=created_at,
-                sports=list(sports) if role is ChatRole.ASSISTANT else None,
+            row = new_message_row(
+                user_id,
+                conversation_id,
+                role,
+                text,
+                created_at,
+                sports=sports,
                 template_id=template_id,
                 template_version=template_version,
-                # Null, not an empty list, on a message that cites nothing.
-                sources=_SOURCES.dump_python(tuple(sources), mode="json") if sources else None,
+                sources=sources,
             )
             session.add(row)
             # Flushed, not read after the commit: a committed row's attributes expire.
             await session.flush()
-            message = _to_domain(row)
+            message = message_to_domain(row)
             await session.commit()
             return message
 

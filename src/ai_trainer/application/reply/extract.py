@@ -4,6 +4,7 @@ when it came close after it (B16, ADR-0014) or asking whether it is that session
 later that day (ticket #166), or the question of its readings when the extraction can't read
 the log safely (B17, ticket #164)."""
 
+import logging
 from collections.abc import Sequence
 from datetime import datetime
 from uuid import UUID
@@ -11,6 +12,7 @@ from zoneinfo import ZoneInfo
 
 from ai_trainer.application.chat import is_photo_message
 from ai_trainer.application.ports.conversation import ReplyContext, TemplateRef
+from ai_trainer.application.ports.drafts import ReplyLine
 from ai_trainer.application.reply.photo_fill import fill_empty_photo_draft, try_fill_photo_draft
 from ai_trainer.application.reply.shared import (
     TICK,
@@ -32,12 +34,16 @@ from ai_trainer.domain.conversation import LOG_KIND
 from ai_trainer.domain.sports.base import ExtractionQuestion
 from ai_trainer.domain.sports.gym.names import GYM_SPORT_ID
 from ai_trainer.domain.training import (
+    DRAFT_FAILED_TEMPLATE_ID,
     Continuity,
     SessionDraft,
     SessionSpan,
     StoredDraft,
     continuity,
 )
+
+logger = logging.getLogger(__name__)
+_NON_MODEL_TEMPLATES = frozenset({"not_yet", DRAFT_FAILED_TEMPLATE_ID})
 
 __all__ = [
     "draft_failed",
@@ -140,6 +146,131 @@ def draft_failed(sport_id: str, services: ReplyServices) -> Answer:
     return Answer(fixed.text, fixed.template, (sport_id,))
 
 
+async def _save_plain_part(
+    user_id: UUID,
+    message: ChatMessage,
+    answer: Answer,
+    stamp: datetime,
+    services: ReplyServices,
+) -> tuple[ChatMessage, StoredClarification | None]:
+    line = await services.chat.add(
+        user_id,
+        message.conversation_id,
+        ChatRole.ASSISTANT,
+        answer.text,
+        stamp,
+        sports=answer.sports,
+        template_id=answer.template.id,
+        template_version=answer.template.version,
+        sources=answer.sources,
+    )
+    question = (
+        None
+        if answer.question is None
+        else await services.clarifications.add(
+            user_id,
+            message.conversation_id,
+            message.id,
+            answer.question_purpose,
+            answer.question,
+            created_at=services.clock.now(),
+        )
+    )
+    await services.conversations.touch(user_id, message.conversation_id, services.clock.now())
+    return line, question
+
+
+async def _prepare_draft(
+    user_id: UUID,
+    message: ChatMessage,
+    answer: Answer,
+    services: ReplyServices,
+) -> tuple[StoredDraft | None, tuple[SessionDraft, Clarification | None, UUID | None]]:
+    """Fills an empty photo draft in place or settles a new draft before any row is written."""
+    assert answer.draft is not None
+    sport_id, draft, payload_version = answer.draft
+    is_pre_settled = answer.pre_settled or answer.pre_settled_question is not None
+    if sport_id == GYM_SPORT_ID and not is_pre_settled and not is_photo_message(message.text):
+        filled = await try_fill_photo_draft(
+            user_id, message, draft, payload_version=payload_version, services=services
+        )
+        if filled is not None:
+            return filled, (draft, None, None)
+    kind, latest = await session_continuity(user_id, message, sport_id, draft, services)
+    if is_pre_settled:
+        settled = draft
+        asks = (
+            same_session_question(draft, latest, services)
+            if kind == "ask" and latest is not None
+            else answer.pre_settled_question
+        )
+    else:
+        settled, asks = await settle_draft(
+            user_id, sport_id, draft, kind=kind, latest=latest, services=services
+        )
+    extends_id = latest.id if kind == "join" and latest is not None else None
+    return None, (settled, asks, extends_id)
+
+
+async def _save_draft_part(
+    user_id: UUID,
+    message: ChatMessage,
+    answer: Answer,
+    stamp: datetime,
+    services: ReplyServices,
+) -> tuple[ChatMessage, StoredDraft, StoredClarification | None]:
+    assert answer.draft is not None
+    sport_id, _, payload_version = answer.draft
+    filled, (settled, asks, extends_id) = await _prepare_draft(user_id, message, answer, services)
+    if filled is not None:
+        line, _ = await _save_plain_part(user_id, message, answer, stamp, services)
+        return line, filled, None
+    stored, line = await services.drafts.add_with_reply(
+        user_id,
+        message.conversation_id,
+        message.id,
+        sport_id,
+        settled,
+        payload_version=payload_version,
+        created_at=services.clock.now(),
+        reply=ReplyLine(
+            text=answer.text,
+            created_at=stamp,
+            sports=tuple(answer.sports),
+            template_id=answer.template.id,
+            template_version=answer.template.version,
+            sources=tuple(answer.sources),
+        ),
+        extends_session_id=extends_id,
+        asks=asks,
+        template_id=answer.template.id,
+        template_version=answer.template.version,
+    )
+    question = await _question_on(user_id, stored, services)
+    await services.conversations.touch(user_id, message.conversation_id, services.clock.now())
+    return line, stored, question
+
+
+async def _handle_failed_drafts(
+    user_id: UUID,
+    message: ChatMessage,
+    saved: list[ChatMessage],
+    drafts: list[StoredDraft],
+    failed: list[tuple[datetime, str, Exception]],
+    *,
+    services: ReplyServices,
+) -> None:
+    model_made = bool(drafts) or any(part.template_id not in _NON_MODEL_TEMPLATES for part in saved)
+    if not model_made:
+        raise failed[0][2]
+    for failed_stamp, sport_id, _ in failed:
+        line, _ = await _save_plain_part(
+            user_id, message, draft_failed(sport_id, services), failed_stamp, services
+        )
+        saved.append(line)
+    saved.sort(key=lambda part: part.created_at)
+
+
 async def save(
     user_id: UUID,
     message: ChatMessage,
@@ -159,50 +290,31 @@ async def save(
     saved: list[ChatMessage] = []
     drafts: list[StoredDraft] = []
     questions: list[StoredClarification] = []
+    failed: list[tuple[datetime, str, Exception]] = []
     stamp: datetime = after or message.created_at
     for answer in answers:
         stamp += TICK
-        saved.append(
-            await services.chat.add(
-                user_id,
-                message.conversation_id,
-                ChatRole.ASSISTANT,
-                answer.text,
-                stamp,
-                sports=answer.sports,
-                template_id=answer.template.id,
-                template_version=answer.template.version,
-                sources=answer.sources,
-            )
-        )
-        if answer.draft is not None:
-            sport_id, draft, payload_version = answer.draft
-            stored, question = await store_draft(
-                user_id,
-                message,
-                sport_id=sport_id,
-                draft=draft,
-                payload_version=payload_version,
-                template=answer.template,
-                services=services,
-                pre_settled=answer.pre_settled,
-                pre_settled_question=answer.pre_settled_question,
-            )
-            drafts.append(stored)
+        if answer.draft is None:
+            line, question = await _save_plain_part(user_id, message, answer, stamp, services)
+            saved.append(line)
             if question is not None:
                 questions.append(question)
-        if answer.question is not None:
-            questions.append(
-                await services.clarifications.add(
-                    user_id,
-                    message.conversation_id,
-                    message.id,
-                    answer.question_purpose,
-                    answer.question,
-                    created_at=services.clock.now(),
-                )
+            continue
+        sport_id = answer.draft[0]
+        try:
+            line, stored, question = await _save_draft_part(
+                user_id, message, answer, stamp, services
             )
-        await services.conversations.touch(user_id, message.conversation_id, services.clock.now())
+        except Exception as exc:
+            logger.exception("failed to store draft reply part", extra={"sport_id": sport_id})
+            failed.append((stamp, sport_id, exc))
+            continue
+        saved.append(line)
+        drafts.append(stored)
+        if question is not None:
+            questions.append(question)
+    if failed:
+        await _handle_failed_drafts(user_id, message, saved, drafts, failed, services=services)
     return ReplyDone(messages=saved, drafts=tuple(drafts), clarifications=tuple(questions))
 
 
