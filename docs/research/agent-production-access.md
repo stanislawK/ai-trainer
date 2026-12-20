@@ -48,7 +48,7 @@ The hosted service's instance details are required for its query endpoint and us
 ## Recommendations for this project
 
 - Propose an ADR-0023 amendment permitting only deployment-record GETs for the production environment, with a repository-specific read credential if required. Preserve owner-only release authority (PRD 0014 G12).
-- Propose a separate stack-restricted Cloud Access Policy with read scopes for logs, metrics and traces. Add alert permissions only after establishing the endpoint and minimum authorization. Amend ADR-0030 explicitly before provisioning a token or permitting calls. Keep the ingestion credential separate. Provide bounded, allowlisted query templates, small result limits and redacted output to support diagnostics for PRD 0014 G6 without exposing athlete data.
+- Propose a separate stack-restricted Cloud Access Policy with read scopes for logs, metrics and traces. Add alert permissions only after establishing the endpoint and minimum authorization. Amend ADR-0030 explicitly before provisioning a token or permitting calls. Keep the ingestion credential separate. Provide bounded, allowlisted query templates, small result limits and redacted output to support the telemetry requirements of ADR-0030 and the production reliability goals in PRD 0014 G12–G14 while minimizing athlete-data exposure.
 - Use app-specific HTTPS routes only where facts are absent from deployment records or safe telemetry. Take the ADR-0036 token verification pattern as a starting point, with a separate read-only diagnostics scope, expiry, revocation, per-request authorization, rate and response limits, and aggregate fields. Agree exact routes, purpose and access rules through `/update-docs` before implementing them.
 
 ## Open questions
