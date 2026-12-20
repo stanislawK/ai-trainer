@@ -1,6 +1,6 @@
 # Review mode (`/apply-ticket <n> --review`)
 
-Run after the owner leaves review comments on the PR. Operate in the ticket's worktree (`../ai-trainer-<n>`), following `references/worktree-setup.md` if not already inside it.
+Run after the owner leaves review comments on the PR. Operate in the ticket's worktree following [worktree setup](worktree-setup.md). Codex applies the [automatic round limits](codex-review.md#automatic-round-limits) to the feedback step before any reviewer launch.
 
 For Codex, follow the Review mode and Evidence and resume sections of [codex-lifecycle.md](codex-lifecycle.md) in addition to the steps below.
 

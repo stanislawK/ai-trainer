@@ -27,6 +27,8 @@ Evaluate each action in order. Every comma-separated prerequisite must have a cu
 
 ## Evidence and resume
 
+Apply the [automatic round limits](codex-review.md#automatic-round-limits) before every full-delivery review launch. Invalidating evidence never resets reservations. Use the same delivery counter after acceptance fixes or base sync.
+
 Record each checkpoint in `state.md` against the absolute worktree and branch, exact issue number, current issue body SHA-256 (the full issue scope, including text outside ACs) and routing-relevant labels, plan SHA-256, cited requirements SHA-256 (path and contents), AC SHA-256, current revision and diff SHA-256, approved model tier ordering and actual/requested reviewer identities and reasoning efforts, applicable owner answers and verdicts. For uncommitted changes include the working diff and untracked manifest in the revision evidence. A reviewer verdict names the actual inputs it reviewed; obtain a scoped owner exception for unverified required model identity per [review routing](codex-review.md).
 
 Capture each verification command, cwd, revision and complete stdout/stderr together with its actual exit code in a uniquely named local log under `logs/`. Include the command, log path, exit code and concise relevant output in state and PR evidence. Keep red and green runs separate. Never pipe a check into output filters; capture to a file and read it after the process exits. Missing logs or exit codes mean the run is unverified.

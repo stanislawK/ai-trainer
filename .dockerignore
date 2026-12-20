@@ -34,3 +34,6 @@ scripts
 .acceptance
 .playwright-mcp
 .import_linter_cache
+
+# Nested Codex ticket checkouts
+.worktrees/

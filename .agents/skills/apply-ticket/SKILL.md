@@ -20,7 +20,7 @@ Apply to the requested issue number (and optional `--review`). Only run when exp
 ## Phase A — Plan (main session)
 
 1. **Fetch.** `gh issue view <n> --json number,title,body,labels,state`. Stop if closed, if any `Blocked by #N` is open (`gh issue view N --json state`), or if a non-issue blocker holds (e.g., an ADR still `Proposed`).
-2. **Worktree.** Run in `../ai-trainer-<n>` on `<area>/<n>-<slug>` with DB `ai_trainer_wt<n>` (one session per ticket):
+2. **Worktree.** Run in the checkout returned by the provider’s worktree action on `<area>/<n>-<slug>` with DB `ai_trainer_wt<n>` (one session per ticket):
    - Already on `<area>/<n>-<slug>` → continue.
    - Otherwise follow the current provider’s worktree action and the matching entry of `references/worktree-setup.md`. If Postgres is down, run `docker compose up -d --wait db` and retry once.
 3. **Ground (read minimally, once).**

@@ -215,6 +215,8 @@ It's foreground on purpose (`docker compose watch` can't run detached), so use a
 
 ### One ticket per worktree
 
+Codex runs `make codex-worktree issue=<n>` automatically before planning. New checkouts live under `.worktrees/ai-trainer-<n>` in the main workspace. Existing siblings resume in place. Git metadata and protected paths can still require approval.
+
 Tickets run in parallel, each in its own checkout and database, and each from its own Claude tab in the main VS Code window (ADR-0035, #366). Open a tab, pick the model from the ticket's `model:` label, and run `/apply-ticket <n>`. The agent creates the worktree and works inside it. Once the PR is merged, reply "merged" and it cleans up. The commands it runs, from either checkout, with Postgres up (`make start`, `make up` or `docker compose up -d db`):
 
 ```bash

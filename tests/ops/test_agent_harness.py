@@ -839,3 +839,46 @@ def test_codex_lifecycle_review_mode() -> None:
         "codex-lifecycle.md"
         in (AGENTS_SKILLS / "apply-ticket/references/review-mode.md").read_text()
     )
+
+
+def test_codex_automatic_review_limits() -> None:
+    refs = AGENTS_SKILLS / "apply-ticket/references"
+    policy = (refs / "codex-review.md").read_text()
+    assert "## Automatic round limits" in policy
+    for condition, action in (
+        ("First or second round", "Launch"),
+        ("Third round after a valid new HIGH in round two and its fix", "Verify"),
+        ("Any other third round or any fourth round", "Escalate"),
+    ):
+        assert f"| {condition} | {action} |" in policy
+    for name in ("codex-lifecycle.md", "review-mode.md"):
+        assert "codex-review.md#automatic-round-limits" in (refs / name).read_text()
+    assert "make codex-worktree issue=<n>" in (refs / "worktree-setup.md").read_text()
+
+
+def test_codex_review_reservations_survive_resume(tmp_path: Path) -> None:
+    from scripts.codex_review_round import main
+
+    state = tmp_path / "state.md"
+    state.write_text("phase=B done")
+    with pytest.raises(SystemExit):
+        main([str(state), "delivery", "not a digest"])
+    for step in ("plan", "delivery", "feedback"):
+        assert main([str(state), step, "a"]) == 0
+        assert main([str(state), step, "b"]) == 0
+        assert main([str(state), step, "c"]) == 1
+        high = [str(state), step, "c", "--fixed-new-high", "finding-7"]
+        if step == "plan":
+            assert main(high) == 1
+        else:
+            assert main([str(state), step, "b", "--fixed-new-high", "finding-7"]) == 1
+            assert main(high) == 1
+            with state.open("a") as out:
+                out.write(f"review-fixed {step} 2 b new HIGH finding-7 c\n")
+            assert main(high) == 0
+            assert main([str(state), step, "d", "--fixed-new-high", "finding-8"]) == 1
+    assert state.read_text().startswith("phase=B done\n")
+    assert state.read_text().count("review-round ") == 8
+    with state.open("a") as out:
+        out.write("review-round delivery invalid\n")
+    assert main([str(state), "delivery", "e"]) == 1

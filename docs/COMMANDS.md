@@ -25,8 +25,9 @@ make design-studio                           # local Design Studio on :8010 (ADR
 
 ```bash
 make worktree issue=<n>                      # ticket <n> in ../ai-trainer-<n> on <area>/<n>-<slug> with migrated ai_trainer_wt<n>
+make codex-worktree issue=<n>                # automatic Codex setup or resume, new tickets under .worktrees/
 make antigravity-worktree issue=<n>          # init an Antigravity New Worktree checkout in place: branch, .env, migrated DB, uv sync
-make worktree-rm issue=<n>                   # remove ../ai-trainer-<n> and drop its DB; refuses on uncommitted changes, keeps branch
+make worktree-rm issue=<n>                   # remove either managed ticket checkout and drop its DB; refuses on uncommitted changes, keeps branch
 make worktree-prune                          # remove every ticket worktree whose PR is merged, with its DB and branch (#366)
 make stack-owner                             # which checkout `make start` serves: none, self, or other <path> (exit 3)
 make next-tickets                            # ready, parallel-safe todo tickets against in-flight work (`scripts/next_tickets.py`)

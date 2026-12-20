@@ -3,11 +3,12 @@
 
 Run with `make worktree issue=<n>`, `make antigravity-worktree issue=<n>`,
 `make worktree-rm issue=<n>`, `make worktree-prune` and `make stack-owner`, or
-`uv run python -m scripts.worktree create|init|remove <n>` / `prune` / `stack-owner`.
+`uv run python -m scripts.worktree create|codex|init|remove <n>` / `prune` / `stack-owner`.
 
 `create` makes `../ai-trainer-<n>` on `<area>/<n>-<slug>` from `origin/main`, copies `.env` with
 `DATABASE_URL` pointing at `ai_trainer_wt<n>`, creates and migrates that database, runs
 `uv sync` and prints the path, which the ticket's Claude tab then enters with `EnterWorktree`.
+`codex` resumes a registered ticket or creates it under the main checkout's .worktrees/.
 `init` (`make antigravity-worktree`) runs inside an already-created linked worktree (such as
 Antigravity's New Worktree mode): it switches that worktree onto `<area>/<n>-<slug>` from
 `origin/main`, writes its `.env`, creates and migrates `ai_trainer_wt<n>`, and runs `uv sync`.
@@ -154,6 +155,48 @@ def _worktree_path(root: Path, number: int) -> Path:
     return root.parent / f"{root.name}-{number}"
 
 
+def _ticket_path(root: Path, number: int, listing: str, *, nested: bool = False) -> Path:
+    """Resolve one ticket across both layouts, including stale Git registrations."""
+    sibling = _worktree_path(root, number)
+    local = root / ".worktrees" / sibling.name
+    if local.parent.is_symlink() or local.is_symlink() or sibling.is_symlink():
+        raise WorktreeError(f"redirected worktree path for #{number}")
+    present = [p for p in (local, sibling) if p.exists() or f"worktree {p}\n" in listing]
+    if len(present) > 1:
+        raise WorktreeError(f"conflicting worktrees for #{number}")
+    return present[0] if present else local if nested else sibling
+
+
+def codex(number: int, *, root: Path, run: Run, databases: Databases, base_url: str) -> int:
+    """Resume without rewriting the checkout, or use ordinary creation with nested placement."""
+    try:
+        listing = run(["git", "worktree", "list", "--porcelain"])
+        path = _ticket_path(root, number, listing, nested=True)
+        for block in listing.split("\n\n"):
+            if not block.startswith(f"worktree {path}\n"):
+                continue
+            branch = re.search(r"^branch refs/heads/([^\n]+)$", block, re.M)
+            if not branch or not re.fullmatch(rf"[^/]+/{number}-.+", branch[1]):
+                raise WorktreeError(f"unexpected branch for #{number}")
+            env = path / ".env"
+            url = worktree_database_url(base_url, number)
+            if (
+                env.is_symlink()
+                or not env.is_file()
+                or re.findall(r"^(?:export[ \t]+)?DATABASE_URL[ \t]*=(.*)$", env.read_text(), re.M)
+                != [url]
+            ):
+                raise WorktreeError(f"invalid ticket environment for #{number}")
+            if not databases.exists(make_url(url).database or ""):
+                raise WorktreeError(f"missing ticket database for #{number}")
+            print(f"worktree: {path} on {branch[1]} (resumed)")
+            return 0
+    except (OSError, WorktreeError) as error:
+        print(f"worktree: {error}", file=sys.stderr)
+        return 1
+    return create(number, root=root, run=run, databases=databases, base_url=base_url, nested=True)
+
+
 def _branch_exists_locally(run: Run, branch: str) -> bool:
     try:
         run(["git", "rev-parse", "--verify", "--quiet", f"refs/heads/{branch}"])
@@ -186,14 +229,15 @@ def _preflight_issue_and_db(
 
 
 def _preflight(
-    number: int, *, root: Path, run: Run, databases: Databases, base_url: str
+    number: int, *, nested: bool, root: Path, run: Run, databases: Databases, base_url: str
 ) -> tuple[Path, str, str, str]:
     """Every reason not to start, checked before anything is made."""
     _require_env(root)
-    path = _worktree_path(root, number)
+    listing = run(["git", "worktree", "list", "--porcelain"])
+    path = _ticket_path(root, number, listing, nested=nested)
     if path.exists() or path.is_symlink():
         raise WorktreeError(f"{path} already exists")
-    if f"worktree {path}\n" in run(["git", "worktree", "list", "--porcelain"]):
+    if f"worktree {path}\n" in listing:
         raise WorktreeError(f"git still lists {path} as a worktree; run `git worktree prune`")
     branch, database_url, database = _preflight_issue_and_db(
         number, run=run, databases=databases, base_url=base_url
@@ -248,10 +292,12 @@ def _setup_env_and_db(
     run(["uv", "run", "alembic", "upgrade", "head"], cwd=target, env={"DATABASE_URL": database_url})
 
 
-def create(number: int, *, root: Path, run: Run, databases: Databases, base_url: str) -> int:
+def create(
+    number: int, *, nested: bool = False, root: Path, run: Run, databases: Databases, base_url: str
+) -> int:
     try:
         path, branch, database_url, database = _preflight(
-            number, root=root, run=run, databases=databases, base_url=base_url
+            number, nested=nested, root=root, run=run, databases=databases, base_url=base_url
         )
     except WorktreeError as error:
         print(f"worktree: {error}; nothing was created", file=sys.stderr)
@@ -348,9 +394,9 @@ def init(
 
 
 def remove(number: int, *, root: Path, run: Run, databases: Databases, base_url: str) -> int:
-    path = _worktree_path(root, number)
     database = make_url(worktree_database_url(base_url, number)).database or ""
     try:
+        path = _ticket_path(root, number, run(["git", "worktree", "list", "--porcelain"]))
         run(["git", "worktree", "remove", str(path)])
         databases.drop(database)
     except WorktreeError as error:
@@ -361,14 +407,16 @@ def remove(number: int, *, root: Path, run: Run, databases: Databases, base_url:
 
 
 def _ticket_worktrees(root: Path, run: Run) -> list[tuple[int, Path, str]]:
-    """`(n, path, branch)` for each `../ai-trainer-<n>` worktree on a branch."""
+    """`(n, path, branch)` for each managed worktree on a branch."""
     pattern = re.compile(rf"{re.escape(root.name)}-(\d+)")
     found = []
-    for block in run(["git", "worktree", "list", "--porcelain"]).split("\n\n"):
+    listing = run(["git", "worktree", "list", "--porcelain"])
+    for block in listing.split("\n\n"):
         fields = dict(line.partition(" ")[::2] for line in block.splitlines())
         path = Path(fields.get("worktree", ""))
         match = pattern.fullmatch(path.name)
-        if match and path.parent == root.parent and "branch" in fields:
+        if match and path.parent in (root.parent, root / ".worktrees") and "branch" in fields:
+            _ticket_path(root, int(match[1]), listing)
             found.append((int(match[1]), path, fields["branch"].removeprefix("refs/heads/")))
     return found
 
@@ -418,18 +466,22 @@ def _keep_reason(
 def prune(*, root: Path, run: Run, databases: Databases, base_url: str) -> int:
     """Removes every ticket worktree whose PR is merged, with its database and branch."""
     try:
+        tickets = _ticket_worktrees(root, run)
         listed = json.loads(
             run(["gh", "pr", "list", "--state", "all", "--limit", "500", "--json", _PR_FIELDS])
         )
     except WorktreeError as error:
-        print(f"worktree: can't list PRs: {error}; nothing was removed", file=sys.stderr)
+        print(
+            f"worktree: can't list PRs or ticket worktrees: {error}; nothing was removed",
+            file=sys.stderr,
+        )
         return 1
     prs_by_branch: dict[str, list[dict[str, str]]] = {}
     for pr in listed:
         prs_by_branch.setdefault(pr["headRefName"], []).append(pr)
     served = _served_checkout(run)
     failed = False
-    for number, path, branch in _ticket_worktrees(root, run):
+    for number, path, branch in tickets:
         prs = prs_by_branch.get(branch, [])
         reason = _keep_reason(path, branch, prs, served, run)
         if reason is not None:
@@ -814,10 +866,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     if arguments[:1] == ["review-queue"]:
         return review_queue_main(arguments[1:], run=subprocess_run)
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=["create", "init", "remove", "prune", "stack-owner"])
+    parser.add_argument(
+        "command", choices=["create", "codex", "init", "remove", "prune", "stack-owner"]
+    )
     parser.add_argument("issue", type=int, nargs="?")
     args = parser.parse_args(argv)
-    per_issue = args.command in ("create", "init", "remove")
+    per_issue = args.command in ("create", "codex", "init", "remove")
     if per_issue and args.issue is None:
         parser.error(f"{args.command} needs an issue number")
     if not per_issue and args.issue is not None:
@@ -837,6 +891,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             run=subprocess_run,
             databases=databases,
             base_url=base_url,
+        )
+    if args.command == "codex":
+        return codex(
+            args.issue, root=root, run=subprocess_run, databases=databases, base_url=base_url
         )
     action = create if args.command == "create" else remove
     return action(args.issue, root=root, run=subprocess_run, databases=databases, base_url=base_url)

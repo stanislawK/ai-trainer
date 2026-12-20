@@ -2,6 +2,8 @@
 
 ADRs own the *how*: stack, architecture, testing and agent workflow. The current PRD owns the *what and why* ([docs/prd/README.md](../prd/README.md)).
 
+**Codex delivery (2026-12-20)** — [Review limits and writable worktrees](0035-parallel-agent-delivery.md#codex-review-limits-and-writable-worktrees-2026-12-20).
+
 **Lightweight harness maintenance (2026-12-19)** — Three-tier delivery (`lightweight` / `hybrid` / `full`) for low-risk harness work across [Codex](0035-parallel-agent-delivery.md#codex-lightweight-harness-maintenance-2026-12-19), [Antigravity and Claude Code](0035-parallel-agent-delivery.md#three-tier-harness-maintenance-across-all-providers-2026-12-19).
 
 **Owner-approved Codex amendments (2026-12-19)** for [workflow](0001-docs-driven-agent-workflow.md#amendment-for-codex-integration-2026-12-19), [design review](0019-visual-design-system.md#amendment-for-codex-design-review-2026-12-19) and [ticket delivery](0035-parallel-agent-delivery.md#amendment-for-codex-delivery-2026-12-19). Existing decisions retain their status.

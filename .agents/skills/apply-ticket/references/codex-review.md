@@ -10,13 +10,29 @@ Use this reference from the Codex actions for full delivery (ADR-0035, Codex ame
 4. Keep model:opus and model:sonnet as plan-routing inputs, alongside risk:high and risk:low. High risk always takes precedence. For high risk or model:opus use the top approved tier for the plan critic; otherwise use the approved standard tier (first in the order). The code reviewer depends on risk and the actual builder model, not the plan critic's model or effort. On low risk select the next stronger approved tier, or a fresh peer at the top tier if the builder is at the top. On high risk select the top approved tier for code reviewer and separate AC skeptic. An absent intermediate intended tier does not authorize skipping that tier; an absent intended top tier does not make the builder top-tier by default.
 5. For each requested selection validate the exact ID and supported effort against the live inventory. If any required tier, actual identity, effort, role, spawn, or resulting provenance is unavailable or unverified, stop the affected gate for an explicit scoped owner exception. Report the reason, intended selection, available alternatives and effect on the gate. Record owner decision and approved fallback ID/effort, if any, before continuing. Never silently downgrade or count an effort change as a model upgrade. An exception for one gate or run does not authorize another.
 
+## Automatic round limits
+
+Full Codex delivery only. Before spawning, reserve once per step and revision with
+`python3 -m scripts.codex_review_round .acceptance/<n>/state.md <step> <digest>` from the ticket checkout.
+Use `plan` with the plan SHA-256, `delivery` with the reviewed commit SHA, or `feedback` for owner PR feedback with the reviewed commit SHA. A combined two-pass review or parallel review pair consumes one reservation. Record verdicts and findings alongside the reservation. Resume pending reviews without relaunching. Never reset on fixes, syncs, acceptance, or resume. For legacy state, reconcile earlier launches into ordered `review-round <step> <number> <digest> -` records before reserving. Escalate uncertain history.
+
+| Condition | Action |
+| --- | --- |
+| First or second round | Launch |
+| Third round after a valid new HIGH in round two and its fix | Verify |
+| Any other third round or any fourth round | Escalate |
+
+The plan gate always goes to the owner after two failures. For delivery or feedback only, the parent must verify and record a new, in-scope reviewer-rated HIGH from round two, its finding ID, fix and test evidence and append `review-fixed <step> 2 <round-two-digest> new HIGH <id> <fixed-digest>` to state.md before passing `--fixed-new-high <id>` to the reservation command for the changed revision. Repeated, pre-existing, ungraded or lower-severity findings do not qualify. Keep fresh independent review and existing model selection for verification.
+
+On a blocked reservation or exhausted budget with unresolved findings, stop before another launch or push. Give the owner the findings, severity, evidence, current revision and recommended next action. Record the decision. No automatic fourth round or publication without current passing evidence. Retain stricter maintenance limits.
+
 ## Fresh independent reviewer lifecycle
 
 - Spawn each review using native `collaboration.spawn_agent` with the discovered agent_type, explicit selected model and reasoning_effort, and `fork_turns="none"` for a fresh context. Pass exact ticket worktree and only needed inputs, rubric and applicable rules; require strictly read-only review (no edits, mutating commands or GitHub comments). Project role instructions carry this restriction. Role config inherits parent session authority; do not claim independent sandbox enforcement. If independently enforced read-only execution is available, use it; otherwise enforce the read-only brief and confirm the review did not mutate the checkout.
 - Phase A: run plan-critic with issue body, plan path and cited requirements. Record verdict. Follow the ordinary critic retry and human plan gate.
 - Phase C low risk: spawn one code-reviewer with both AC list and diff; run Pass 1 AC skepticism then Pass 2 structured code review. Record both verdicts from that one fresh reviewer.
 - Phase C high risk: spawn the code-reviewer with diff only and separate ac-skeptic in parallel with AC list and diff. Await both independent verdicts. Do not combine high-risk review. All reviewers use the selected top tier.
-- Fix valid findings and challenges; rerun affected reviews using fresh context and current evidence per shared workflow. Do not reuse a reviewer from Phase B, Phase A or an earlier review.
+- Within the automatic round limits, fix valid findings and challenges and rerun affected reviews using fresh context and current evidence per shared workflow. Do not reuse a reviewer from Phase B, Phase A or an earlier review.
 - Record for each builder/reviewer invocation in state.md: gate, role, input revision or digest, agent/session identifier, requested_model, requested_effort, actual model and effort separately, verdict (or both pass verdicts), source of actual identity, and exception decision if applicable. Record actual_model=unverified and actual_effort=unverified when runtime metadata does not establish them; do not copy request values into actual fields. Check runtime/session metadata correlated to that invocation, then stop under the exception procedure if identity or effort still cannot be verified. Include provenance and verdicts in the draft PR. Never expose raw private session logs.
 
 ## Read-only simulation
