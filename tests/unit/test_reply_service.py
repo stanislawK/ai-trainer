@@ -21,18 +21,20 @@ from ai_trainer.application.reply import (
     ReplyEvent,
     ReplyFailed,
     ReplyPhase,
+    ReplyServices,
     find_message,
     route_message,
     start_reply,
     with_screened_safety,
 )
 from ai_trainer.domain.chat import ChatMessage, ChatRole
+from ai_trainer.domain.clarification import Clarification
 from ai_trainer.domain.conversation import Intent
 from ai_trainer.domain.goals import Goal
 from ai_trainer.domain.llm_calls import LlmCallOutcome, NewLlmCall
 from ai_trainer.domain.sports.climbing.extraction import ClimbingExtraction
 from ai_trainer.domain.sports.registry import SportRegistry, default_sport_registry
-from ai_trainer.domain.training import SessionDraft, SessionSpan
+from ai_trainer.domain.training import SessionDraft, SessionSpan, StoredDraft
 from tests.chat_support import (
     DRAFT_READY_TEXT,
     FROZEN_NOW,
@@ -1265,3 +1267,252 @@ async def test_a_plugin_that_reads_no_recent_sessions_extracts_with_none() -> No
 
     assert _done([event async for event in events]).drafts
     assert [recent for recent, _, _ in conversation.extract_options] == [()]
+
+
+# Concurrent requests for the same message (ticket #825): one turn runs, the second waits.
+
+
+class _BlockingSaveDrafts(InMemoryDraftRepository):
+    def __init__(self, *, fail_after_wait: bool = False) -> None:
+        super().__init__()
+        self.saving_started = asyncio.Event()
+        self.allow_save = asyncio.Event()
+        self.fail_after_wait = fail_after_wait
+
+    async def add(
+        self,
+        user_id: UUID,
+        conversation_id: UUID,
+        message_id: UUID,
+        sport_id: str,
+        draft: SessionDraft,
+        *,
+        payload_version: int,
+        created_at: datetime,
+        extends_session_id: UUID | None = None,
+        asks: Clarification | None = None,
+        template_id: str | None = None,
+        template_version: int | None = None,
+    ) -> StoredDraft:
+        self.saving_started.set()
+        await self.allow_save.wait()
+        if self.fail_after_wait:
+            raise RuntimeError("disk full")
+        return await super().add(
+            user_id,
+            conversation_id,
+            message_id,
+            sport_id,
+            draft,
+            payload_version=payload_version,
+            created_at=created_at,
+            extends_session_id=extends_session_id,
+            asks=asks,
+            template_id=template_id,
+            template_version=template_version,
+        )
+
+
+async def _collect_stream(
+    user_id: UUID, message_id: UUID, services: ReplyServices
+) -> list[ReplyEvent]:
+    stream = await start_reply(user_id, message_id, timezone="Europe/Warsaw", services=services)
+    async with aclosing(stream) as events:
+        return [event async for event in events]
+
+
+async def test_two_streams_for_one_message_save_one_set_of_parts_and_one_draft() -> None:
+    chat, drafts, user_id = InMemoryChatRepository(), InMemoryDraftRepository(), uuid4()
+    asked = await _asked(chat, user_id, _CLIMB)
+    release = asyncio.Event()
+    conversation = ScriptedConversation(
+        intents=[_CLIMB_INTENTS], extract_waits={"climbing": release}
+    )
+    services = reply_services(chat, drafts=drafts, conversation=conversation)
+
+    first_task = asyncio.create_task(_collect_stream(user_id, asked.id, services))
+    await conversation.extract_started.setdefault("climbing", asyncio.Event()).wait()
+    second_task = asyncio.create_task(_collect_stream(user_id, asked.id, services))
+    await asyncio.sleep(0)
+    await asyncio.sleep(0)
+    release.set()
+
+    first_events, second_events = await asyncio.gather(first_task, second_task)
+
+    assert len(drafts.all_of(user_id)) == 1
+    assert len(chat.all_of(user_id)) == 2
+    assert _done(second_events) == _done(first_events)
+
+
+async def test_two_streams_for_one_message_run_the_models_once() -> None:
+    chat, drafts, user_id = InMemoryChatRepository(), InMemoryDraftRepository(), uuid4()
+    asked = await _asked(chat, user_id, _CLIMB)
+    release = asyncio.Event()
+    conversation = ScriptedConversation(
+        intents=[_CLIMB_INTENTS], extract_waits={"climbing": release}
+    )
+    screen = ScriptedSafetyScreen()
+    services = reply_services(chat, drafts=drafts, conversation=conversation, safety_screen=screen)
+
+    first_task = asyncio.create_task(_collect_stream(user_id, asked.id, services))
+    await conversation.extract_started.setdefault("climbing", asyncio.Event()).wait()
+    second_task = asyncio.create_task(_collect_stream(user_id, asked.id, services))
+    await asyncio.sleep(0)
+    await asyncio.sleep(0)
+    release.set()
+    await asyncio.gather(first_task, second_task)
+
+    assert len(conversation.routed) == 1
+    assert len(screen.screened) == 1
+    assert len(conversation.extracted) == 1
+    assert len(conversation.chitchatted) == 0
+
+
+async def test_two_streams_share_failure_when_the_first_turn_fails() -> None:
+    chat, drafts, user_id = InMemoryChatRepository(), InMemoryDraftRepository(), uuid4()
+    asked = await _asked(chat, user_id, _CLIMB)
+    release = asyncio.Event()
+    conversation = ScriptedConversation(
+        intents=[_CLIMB_INTENTS],
+        extract_outcomes=[LlmCallOutcome.TIMEOUT],
+        extract_waits={"climbing": release},
+    )
+    services = reply_services(chat, drafts=drafts, conversation=conversation)
+
+    first_task = asyncio.create_task(_collect_stream(user_id, asked.id, services))
+    await conversation.extract_started.setdefault("climbing", asyncio.Event()).wait()
+    second_task = asyncio.create_task(_collect_stream(user_id, asked.id, services))
+    await asyncio.sleep(0)
+    await asyncio.sleep(0)
+    release.set()
+
+    first_events, second_events = await asyncio.gather(first_task, second_task)
+
+    assert first_events[-1] == ReplyFailed(outcome=LlmCallOutcome.TIMEOUT)
+    assert second_events[-1] == ReplyFailed(outcome=LlmCallOutcome.TIMEOUT)
+    assert len(conversation.extracted) == 1
+    assert chat.all_of(user_id) == [asked]
+    assert drafts.all_of(user_id) == []
+
+
+async def test_after_the_first_stream_is_stopped_retry_runs_a_fresh_turn() -> None:
+    chat, user_id = InMemoryChatRepository(), uuid4()
+    message = await _asked(chat, user_id)
+    hanging = _HangingRouter()
+    services = reply_services(chat, conversation=hanging)
+
+    stream = await start_reply(user_id, message.id, timezone="Europe/Warsaw", services=services)
+    assert await anext(stream) == ReplyPhase("routing")
+    task = asyncio.ensure_future(anext(stream))
+    await hanging.routing.wait()
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+
+    retry_services = replace(services, conversation=ScriptedConversation(intents=[_HI]))
+    retried = await _collect_stream(user_id, message.id, retry_services)
+
+    assert [reply.text for reply in _done(retried).messages] == ["Hey! Good to hear from you."]
+
+
+async def test_two_streams_for_different_messages_run_concurrently() -> None:
+    chat, user_id = InMemoryChatRepository(), uuid4()
+    first_msg = await _asked(chat, user_id, _CLIMB)
+    second_msg = await chat.add(
+        user_id, first_msg.conversation_id, ChatRole.USER, _CLIMB, FROZEN_NOW + _MINUTE
+    )
+    both_started = asyncio.Event()
+    conversation = ScriptedConversation(
+        intents=[_CLIMB_INTENTS], extract_waits={"climbing": both_started}
+    )
+    services = reply_services(chat, conversation=conversation)
+
+    first_task = asyncio.create_task(_collect_stream(user_id, first_msg.id, services))
+    second_task = asyncio.create_task(_collect_stream(user_id, second_msg.id, services))
+
+    async def wait_for_both() -> None:
+        while len(conversation.extracted) < 2:
+            await asyncio.sleep(0)
+        both_started.set()
+
+    await asyncio.wait_for(wait_for_both(), timeout=2)
+    first_events, second_events = await asyncio.wait_for(
+        asyncio.gather(first_task, second_task), timeout=2
+    )
+
+    assert _done(first_events).drafts
+    assert _done(second_events).drafts
+    assert len(conversation.extracted) == 2
+
+
+async def test_two_streams_first_disconnects_during_save_second_gets_saved_reply() -> None:
+    chat, drafts, user_id = InMemoryChatRepository(), _BlockingSaveDrafts(), uuid4()
+    asked = await _asked(chat, user_id, _CLIMB)
+    conversation = ScriptedConversation(intents=[_CLIMB_INTENTS])
+    services = reply_services(chat, drafts=drafts, conversation=conversation)
+
+    first_stream = await start_reply(user_id, asked.id, timezone="Europe/Warsaw", services=services)
+    first_reader = asyncio.create_task(anext(first_stream))
+
+    async def drain_until_saving() -> None:
+        nonlocal first_reader
+        while not drafts.saving_started.is_set():
+            if first_reader.done():
+                first_reader.result()
+                first_reader = asyncio.create_task(anext(first_stream))
+            await asyncio.sleep(0)
+
+    await asyncio.wait_for(drain_until_saving(), timeout=2)
+    first_reader.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await first_reader
+    await first_stream.aclose()
+
+    second_task = asyncio.create_task(_collect_stream(user_id, asked.id, services))
+    await asyncio.sleep(0)
+    await asyncio.sleep(0)
+    drafts.allow_save.set()
+
+    second_events = await asyncio.wait_for(second_task, timeout=2)
+
+    assert len(conversation.extracted) == 1
+    assert len(drafts.all_of(user_id)) == 1
+    done = _done(second_events)
+    assert len(done.messages) == 1
+    assert done.drafts == tuple(drafts.all_of(user_id))
+
+
+async def test_two_streams_first_disconnects_and_save_fails_second_gets_error() -> None:
+    chat, user_id = InMemoryChatRepository(), uuid4()
+    drafts = _BlockingSaveDrafts(fail_after_wait=True)
+    asked = await _asked(chat, user_id, _CLIMB)
+    conversation = ScriptedConversation(intents=[_CLIMB_INTENTS])
+    services = reply_services(chat, drafts=drafts, conversation=conversation)
+
+    first_stream = await start_reply(user_id, asked.id, timezone="Europe/Warsaw", services=services)
+    first_reader = asyncio.create_task(anext(first_stream))
+
+    async def drain_until_saving() -> None:
+        nonlocal first_reader
+        while not drafts.saving_started.is_set():
+            if first_reader.done():
+                first_reader.result()
+                first_reader = asyncio.create_task(anext(first_stream))
+            await asyncio.sleep(0)
+
+    await asyncio.wait_for(drain_until_saving(), timeout=2)
+    first_reader.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await first_reader
+    await first_stream.aclose()
+
+    second_task = asyncio.create_task(_collect_stream(user_id, asked.id, services))
+    await asyncio.sleep(0)
+    await asyncio.sleep(0)
+    drafts.allow_save.set()
+
+    second_events = await asyncio.wait_for(second_task, timeout=2)
+
+    assert second_events[-1] == ReplyFailed(outcome=LlmCallOutcome.ERROR)
+    assert len(conversation.extracted) == 1
+    assert chat.all_of(user_id) == [asked]

@@ -20,6 +20,7 @@ from ai_trainer.application.reply.shared import (
     _QUESTION_KINDS,
     PART_BREAK,
     Answer,
+    InFlightTurn,
     ReplyChunk,
     ReplyDone,
     ReplyEvent,
@@ -72,17 +73,34 @@ async def start_reply(
 async def _reply(
     user_id: UUID, message: ChatMessage, timezone: str, services: ReplyServices
 ) -> AsyncGenerator[ReplyEvent]:
-    saved = await services.chat.list_replies(user_id, message)
-    if saved:
-        yield await _replayed(user_id, message, saved, services)
+    while True:
+        saved = await services.chat.list_replies(user_id, message)
+        if saved:
+            yield await _replayed(user_id, message, saved, services)
+            return
+        turn, is_leader = services.turn_locks.acquire(user_id, message.id)
+        if not is_leader:
+            await turn.done.wait()
+            if turn.failure is not None:
+                yield ReplyFailed(outcome=turn.failure)
+                return
+            continue
+        failure: LlmCallOutcome | None = None
+        try:
+            async with aclosing(
+                _fresh_reply(user_id, message, timezone, services, turn=turn)
+            ) as events:
+                async for event in events:
+                    if isinstance(event, ReplyDone) and event.drafts:
+                        # From sending the log to its draft card (G14); a replay is not a turn.
+                        elapsed = services.clock.now() - message.created_at
+                        services.metrics.log_turn(elapsed.total_seconds())
+                    if isinstance(event, ReplyFailed):
+                        failure = event.outcome
+                    yield event
+        finally:
+            services.turn_locks.finish(user_id, message.id, turn, failure=failure)
         return
-    async with aclosing(_fresh_reply(user_id, message, timezone, services)) as events:
-        async for event in events:
-            if isinstance(event, ReplyDone) and event.drafts:
-                # From sending the log to its draft card (G14); a replayed reply is not a turn.
-                elapsed = services.clock.now() - message.created_at
-                services.metrics.log_turn(elapsed.total_seconds())
-            yield event
 
 
 def _pop_photo_input(
@@ -97,7 +115,12 @@ def _pop_photo_input(
 
 
 async def _fresh_reply(
-    user_id: UUID, message: ChatMessage, timezone: str, services: ReplyServices
+    user_id: UUID,
+    message: ChatMessage,
+    timezone: str,
+    services: ReplyServices,
+    *,
+    turn: InFlightTurn,
 ) -> AsyncGenerator[ReplyEvent]:
     pending, cached = _pop_photo_input(user_id, message, services)
     if pending is not None or cached is not None:
@@ -128,6 +151,7 @@ async def _fresh_reply(
     if routing.sport_choice and not pain:
         # Saved in its own task, as the reply is: a reader who leaves now still finds the card.
         asking = asyncio.ensure_future(ask_sport(user_id, message, routing.sport_choice, services))
+        turn.pending_save = asking
         yield await asyncio.shield(asking)
         return
 
@@ -169,7 +193,7 @@ async def _fresh_reply(
             extraction.cancel()
 
     # Saved in its own task: a reader who leaves now can't cut a reply off halfway through.
-    yield await _shielded_save(user_id, message, answers, services)
+    yield await _shielded_save(user_id, message, answers, services, turn)
 
 
 async def _shielded_save(
@@ -177,8 +201,10 @@ async def _shielded_save(
     message: ChatMessage,
     answers: Sequence[Answer],
     services: ReplyServices,
+    turn: InFlightTurn,
 ) -> ReplyDone | ReplyFailed:
     saving = asyncio.ensure_future(save(user_id, message, answers, services))
+    turn.pending_save = saving
     try:
         return await asyncio.shield(saving)
     except Exception:
