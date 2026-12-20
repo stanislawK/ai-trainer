@@ -54,6 +54,41 @@ For Codex, check the live tool inventory in the current worktree before using a 
 - If a required server is absent or its discovery fails, block only the dependent operation and continue unrelated work. For Context7, restore the Context7 integration and restart Codex before library/API work. For Playwright, restore the Playwright MCP registration and runtime in Codex before browser or parity work. For OpenRouter, restore the project MCP registration if missing, have the owner authorize the registered server in Codex if needed (`codex mcp login openrouter`), and restart the session before retrying required model or provider lookups. Follow the existing topic rules for documented fallbacks.
 - Report only the server name, availability and applicable recovery steps. Never include raw connection errors, credentials, private configuration, environment variables or athlete data in the report. Do not sign in or change global configuration as part of the check.
 
+### Codex delivery benchmarking
+
+Use this optional, read-only measurement procedure when reviewing Codex delivery usage. Compare **OpenAI-only** personal audit summaries supplied by the owner from the same observation period and with the same accounting definitions. Keep summaries private; use synthetic values in shared examples. Leave the existing delivery instructions, model routing, eligibility and approval gates in force.
+
+1. Group completed tickets by risk label, UI scope (yes/no), build mode (`lightweight`, `hybrid`, `fast-track`, or delegated full), and comparable size and scope. Report sample sizes, date range and model/effort provenance. Separate full build modes when comparing usage; combine comparable full low-risk harness PRs for the quality review. Flag unmatched cohorts and exclude them from comparisons. Compare medians per ticket and retain the role breakdown for Phase A/C automatic reviews, Phase B builders and main-session work, including child usage. Count each child once when computing ticket totals; if a parent total includes children and cannot be disaggregated, flag coverage as ambiguous.
+2. For each role report fresh input (total input minus cached input when both are measured), cache share (cached input / total input), output, measured request count where available, and child invocations/usage. Include retries, review findings and confirmed defects, time from work start to draft PR, and human interventions. Keep actual request counts separate from approximations based on turns or tool calls. Label estimated counts and unknown values individually; an absent field is unknown, and exclude it from the corresponding median. Report the resulting denominator for each metric. If data cannot distinguish repeated reads from large tool results, record that gap. Do not extrapolate savings from incomplete or unmatched data.
+3. Rank avoidable repeated reads (including repeated logs and context across review calls) and oversized tool results by observed fresh-input volume before considering model changes. Preserve independent reviews and every applicable gate; use existing scoped reads, batched checks and bounded results. Treat any model change as a separate proposal subject to the existing routing rules and quality evidence.
+
+**Worked example — entirely synthetic, no local telemetry.** Two comparable low-risk, non-UI full tickets of the same size, both delegated, using the same OpenAI-only accounting period and model tiers. Tokens are in thousands; role rows are exclusive and the main-session row excludes children. `R` is a measured request count; `E` means estimated. Review and builder rows are child usage. Cache share uses cached / (fresh + cached).
+
+| Ticket / role | Fresh input | Cached input / share | Output | Requests | Child invocations | Retries |
+|---|---:|---:|---:|---:|---:|---:|
+| A automatic reviews | 24 | 6 / 20% | 3 | 8 R | 2 | 1 |
+| A builder | 18 | 12 / 40% | 4 | 12 R | 1 | 2 |
+| A main | 8 | 2 / 20% | 1 | 4 R | 0 | 0 |
+| B automatic reviews | 12 | 8 / 40% | 3 | 6 E | 2 | 0 |
+| B builder | 20 | 20 / 50% | 5 | 10 R | 1 | 1 |
+| B main | 8 | 2 / 20% | 1 | unknown | 0 | 0 |
+
+A totals 50k fresh input, 20k cached (28.6% share), 8k output, 24 actual requests, three children and three retries. B totals 40k fresh, 30k cached (42.9%), 9k output, three children and one retry. B has ten confirmed requests in the builder alone; its whole-ticket request count is unknown. The two-ticket medians are 45k fresh, 8.5k output and three child invocations (n=2 each); the actual whole-ticket request median is 24 (n=1). Modest sample sizes give no savings estimate. A recorded two pre-merge review corrections, B one; draft times were 35 and 45 minutes (median 40), human interventions 0 and 1 (median 0.5). Post-merge defects are unknown until linked evidence matures. A third UI ticket or a high-risk ticket would occupy a separate, unmatched cohort.
+
+Synthetic attribution for A's 24k review fresh input identifies 9k from repeated reads of the same excerpts and 5k from large tool results, measured as distinct portions; remaining 10k is unattributed. First investigate repeated reads (9k), then bound results (5k), then consider model changes only with valid quality and usage evidence. B's attribution is missing. These are investigation priorities, not achievable token savings; existing gates still apply.
+
+**Ten-merge quality review (ADR-0035).** At ten merged lightweight tickets and every ten thereafter, compare mature lightweight, hybrid and comparable full low-risk harness PRs with a fixed 30-day observation window after each merge. Count each mature PR once if a linked fix or revert confirms a regression introduced by that PR within its window. Report affected PRs / mature PRs per group and separately list immature, missing or ambiguous cases, review corrections and metrics from step 2. Prefer comparable risk, UI scope and size across modes. Investigate any escaped safeguard change immediately; use the existing ADR review and eligibility process for recurring defects. Small samples and incomplete links cannot establish safety.
+
+Synthetic ten-merge checkpoint, with complete links for mature records:
+
+| Mode | Merged | Mature | Immature | PRs with confirmed regressions | 30-day rate | Pre-merge review corrections |
+|---|---:|---:|---:|---:|---:|---:|
+| Lightweight | 10 | 8 | 2 | 1 | 1/8 = 12.5% | 3 |
+| Comparable full | 9 | 6 | 3 | 1 | 1/6 = 16.7% | 4 |
+| Hybrid | 4 | 3 | 1 | 0 | 0/3 = 0% | 2 |
+
+One additional unmatched full UI PR is excluded. If a mature record has a missing link or ambiguous attribution, list it separately and report both the known count and the evidence gap rather than presenting an apparent zero-defect record as verified. Review corrections are findings addressed before merge and do not enter the regression numerator. For the checkpoint also report per-mode median fresh input, output, invocations, time to draft PR and human interventions; here those summaries are unavailable, so no usage or safety advantage is established.
+
 ## Antigravity actions
 
 - Read the [Antigravity rule](../rules/antigravity.md) for scoped triggers, file limits, native tool contracts, workspace subagents and design/browser artifacts. Use the [Antigravity maintenance procedure](apply-ticket/references/harness-maintenance.md) for eligible tickets. Use `make antigravity-worktree issue=<n>` for a fresh Antigravity worktree as described in the [worktree reference](apply-ticket/references/worktree-setup.md).
