@@ -859,7 +859,10 @@ def test_codex_automatic_review_limits() -> None:
     assert "make codex-worktree issue=<n>" in (refs / "worktree-setup.md").read_text()
 
 
-def test_codex_review_reservations_survive_resume(tmp_path: Path) -> None:
+def test_codex_review_reservations_survive_resume(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("scripts.codex_review_round.prepare", lambda *args: tmp_path)
     from scripts.codex_review_round import main
 
     state = tmp_path / "state.md"
@@ -976,6 +979,83 @@ def test_codex_design_mock_review_lifecycle() -> None:
     ):
         assert requirement in text
     assert "<slug>-options.html` committed as design history" in text
+
+
+def test_codex_review_packets_are_complete_and_role_scoped(tmp_path: Path) -> None:
+    from hashlib import sha256
+
+    from scripts.codex_review_round import main
+
+    state = tmp_path / "state.md"
+    state.write_text("")
+    plan = b"Plan including binding excerpts"
+    digest = sha256(plan).hexdigest()
+    (tmp_path / "plan.md").write_bytes(plan)
+    assert main([str(state), "plan", digest]) == 1
+    assert not state.read_text()
+    (tmp_path / "issue.md").write_text(" ")
+    assert main([str(state), "plan", digest]) == 1
+    (tmp_path / "issue.md").write_text("original issue")
+    assert main([str(state), "plan", "dead"]) == 1
+    assert main([str(state), "plan", digest]) == 0
+    packet = tmp_path / "review-plan-1"
+    assert (packet / "plan.md").read_bytes() == plan
+    assert (packet / "issue.md").read_text() == "original issue"
+    assert not (packet / "state.md").exists()
+
+
+def test_codex_delivery_packet_rejects_stale_diff(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts import codex_review_round as rounds
+
+    monkeypatch.chdir(tmp_path)
+    rounds.git("init", "-q")
+    commit = (
+        "-c",
+        "user.name=Test",
+        "-c",
+        "user.email=test@example.invalid",
+        "-c",
+        "commit.gpgsign=false",
+        "commit",
+        "-qm",
+    )
+    rounds.git(*commit, "base", "--allow-empty")
+    rounds.git("update-ref", "refs/remotes/origin/main", "HEAD")
+    (tmp_path / "example").write_text("change")
+    rounds.git("add", "example")
+    rounds.git(*commit, "change")
+    head = rounds.git("rev-parse", "HEAD").decode().strip()
+    patch = rounds.git("diff", "origin/main...HEAD")
+    state = tmp_path / "state.md"
+    state.write_text("private decisions")
+    (tmp_path / "acs.md").write_text("criteria")
+    diff = tmp_path / "diff.patch"
+    diff.write_text("stale")
+    assert rounds.main([str(state), "delivery", head]) == 1
+    diff.write_bytes(patch)
+    assert rounds.main([str(state), "delivery", "dead"]) == 1
+    assert rounds.main([str(state), "delivery", head]) == 0
+    packet = tmp_path / "review-delivery-1"
+    assert (packet / "diff.patch").read_bytes() == patch
+    assert (packet / "acs.md").read_text() == "criteria"
+    assert not (packet / "plan.md").exists()
+    assert not (packet / "state.md").exists()
+
+
+def test_codex_bounded_handoffs_preserve_independence() -> None:
+    policy = _codex_review_reference()
+    assert "issue.md" in policy
+    assert "diff only" in policy
+    assert 'fork_turns="none"' in policy
+    for role in ("plan-critic", "ac-skeptic", "code-reviewer"):
+        rules = tomllib.loads((ROOT / ".codex/agents" / f"{role}.toml").read_text())
+        assert "review packet" in rules["developer_instructions"]
+    routing = _section(SKILL_INDEX, "Codex actions")
+    assert "timeout_ms=600000" in routing
+    assert "followup_task" in routing
+    assert ".venv/bin/python -m scripts.codex_verify" in routing
 
 
 SPECIALIST_SKILLS = (

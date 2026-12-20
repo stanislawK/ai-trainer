@@ -2,9 +2,36 @@
 
 import argparse
 import fcntl
+import hashlib
 import re
+import subprocess
 from collections.abc import Sequence
 from pathlib import Path
+
+
+def git(*args: str) -> bytes:
+    return subprocess.check_output(["git", *args])
+
+
+def prepare(root: Path, step: str, number: int, digest: str) -> Path:
+    """Snapshot only current inputs. Never carry earlier conclusions into a fresh review."""
+    names = ("issue.md", "plan.md") if step == "plan" else ("acs.md", "diff.patch")
+    inputs = {name: (root / name).read_bytes() for name in names}
+    if not all(data.strip() for data in inputs.values()):
+        raise ValueError("empty review input")
+    if step == "plan":
+        if hashlib.sha256(inputs["plan.md"]).hexdigest() != digest:
+            raise ValueError("stale plan")
+    elif (
+        git("rev-parse", "HEAD").decode().strip() != digest
+        or git("diff", "origin/main...HEAD") != inputs["diff.patch"]
+    ):
+        raise ValueError("stale revision or diff")
+    packet = root / f"review-{step}-{number}"
+    packet.mkdir()
+    for name, data in inputs.items():
+        (packet / name).write_bytes(data)
+    return packet
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -39,10 +66,15 @@ def main(argv: Sequence[str] | None = None) -> int:
         if (number > 2 or finding) and not exception:
             print("Review blocked. Escalate to the owner before continuing.")
             return 1
+        try:
+            packet = prepare(args.state.parent, args.step, number, args.digest)
+        except (ValueError, OSError, subprocess.CalledProcessError) as error:
+            print(f"Review inputs unavailable, no round reserved: {error}")
+            return 1
         if text and not text.endswith("\n"):
             state.write("\n")
         state.write(f"{prefix}{number} {args.digest} {finding or '-'}\n")
-    print(f"Reserved {args.step} round {number}")
+    print(f"Reserved {args.step} round {number} inputs={packet}")
     return 0
 
 
