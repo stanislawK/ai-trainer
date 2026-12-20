@@ -212,19 +212,19 @@ async def _prepare_draft(
     return None, (settled, asks, extends_id)
 
 
-async def _save_draft_part(
+async def _store_draft_part(
     user_id: UUID,
     message: ChatMessage,
     answer: Answer,
     stamp: datetime,
     services: ReplyServices,
-) -> tuple[ChatMessage, StoredDraft, StoredClarification | None]:
+) -> tuple[ChatMessage, StoredDraft, bool]:
     assert answer.draft is not None
     sport_id, _, payload_version = answer.draft
     filled, (settled, asks, extends_id) = await _prepare_draft(user_id, message, answer, services)
     if filled is not None:
         line, _ = await _save_plain_part(user_id, message, answer, stamp, services)
-        return line, filled, None
+        return line, filled, False
     stored, line = await services.drafts.add_with_reply(
         user_id,
         message.conversation_id,
@@ -246,9 +246,7 @@ async def _save_draft_part(
         template_id=answer.template.id,
         template_version=answer.template.version,
     )
-    question = await _question_on(user_id, stored, services)
-    await services.conversations.touch(user_id, message.conversation_id, services.clock.now())
-    return line, stored, question
+    return line, stored, True
 
 
 async def _handle_failed_drafts(
@@ -268,7 +266,24 @@ async def _handle_failed_drafts(
             user_id, message, draft_failed(sport_id, services), failed_stamp, services
         )
         saved.append(line)
-    saved.sort(key=lambda part: part.created_at)
+
+
+async def _flush_deferred_plain(
+    user_id: UUID,
+    message: ChatMessage,
+    deferred: Sequence[tuple[datetime, Answer]],
+    saved: list[ChatMessage],
+    questions: list[StoredClarification],
+    *,
+    services: ReplyServices,
+) -> None:
+    for plain_stamp, plain_answer in deferred:
+        line, question = await _save_plain_part(
+            user_id, message, plain_answer, plain_stamp, services
+        )
+        saved.append(line)
+        if question is not None:
+            questions.append(question)
 
 
 async def save(
@@ -291,10 +306,14 @@ async def save(
     drafts: list[StoredDraft] = []
     questions: list[StoredClarification] = []
     failed: list[tuple[datetime, str, Exception]] = []
+    deferred_plain: list[tuple[datetime, Answer]] = []
     stamp: datetime = after or message.created_at
     for answer in answers:
         stamp += TICK
         if answer.draft is None:
+            if answer.template.id in _NON_MODEL_TEMPLATES:
+                deferred_plain.append((stamp, answer))
+                continue
             line, question = await _save_plain_part(user_id, message, answer, stamp, services)
             saved.append(line)
             if question is not None:
@@ -302,7 +321,7 @@ async def save(
             continue
         sport_id = answer.draft[0]
         try:
-            line, stored, question = await _save_draft_part(
+            line, stored, needs_followup = await _store_draft_part(
                 user_id, message, answer, stamp, services
             )
         except Exception as exc:
@@ -311,10 +330,20 @@ async def save(
             continue
         saved.append(line)
         drafts.append(stored)
-        if question is not None:
-            questions.append(question)
+        if needs_followup:
+            question = await _question_on(user_id, stored, services)
+            await services.conversations.touch(
+                user_id, message.conversation_id, services.clock.now()
+            )
+            if question is not None:
+                questions.append(question)
     if failed:
         await _handle_failed_drafts(user_id, message, saved, drafts, failed, services=services)
+    await _flush_deferred_plain(
+        user_id, message, deferred_plain, saved, questions, services=services
+    )
+    if failed or deferred_plain:
+        saved.sort(key=lambda part: part.created_at)
     return ReplyDone(messages=saved, drafts=tuple(drafts), clarifications=tuple(questions))
 
 

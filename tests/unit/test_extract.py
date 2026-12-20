@@ -672,3 +672,49 @@ async def test_store_failure_mixed_message_turns_second_draft_into_retry_line() 
     assert [draft.sport_id for draft in done.drafts] == ["climbing"]
     assert [draft.sport_id for draft in drafts.all_of(user_id)] == ["climbing"]
     assert chat.all_of(user_id) == [asked, *done.messages]
+
+
+async def test_store_failure_non_model_part_with_failing_draft_leaves_no_assistant_row() -> None:
+    chat = InMemoryChatRepository()
+    drafts = InMemoryDraftRepository()
+    user_id = uuid4()
+    services = reply_services(chat, drafts=drafts, settlers={"climbing": FailingDraftSettler()})
+    asked = await chat.add(
+        user_id,
+        await chat.conversation_of(user_id),
+        ChatRole.USER,
+        "Something unsupported and 3 6A boulders",
+        FROZEN_NOW,
+    )
+    not_yet = Answer("Not yet", TemplateRef(id="not_yet", version=2), ("cycling",))
+
+    with pytest.raises(RuntimeError, match="settler boom"):
+        await save(user_id, asked, [not_yet, _draft_answer("climbing")], services)
+
+    assert chat.all_of(user_id) == [asked]
+    assert drafts.all_of(user_id) == []
+
+
+async def test_store_failure_post_commit_touch_error_keeps_saved_draft_without_retry_line() -> None:
+    class _FailingTouchConversations(type(InMemoryChatRepository().conversations)):  # type: ignore[misc]
+        async def touch(self, user_id: object, conversation_id: object, when: object) -> None:
+            raise RuntimeError("touch failed")
+
+    chat = InMemoryChatRepository()
+    chat.conversations = _FailingTouchConversations()
+    drafts = InMemoryDraftRepository()
+    user_id = uuid4()
+    services = reply_services(chat, drafts=drafts)
+    asked = await chat.add(
+        user_id,
+        await chat.conversation_of(user_id),
+        ChatRole.USER,
+        "Bouldered 3 6A then rode 15 km",
+        FROZEN_NOW,
+    )
+
+    with pytest.raises(RuntimeError, match="touch failed"):
+        await save(user_id, asked, [_draft_answer("climbing"), _draft_answer("cycling")], services)
+
+    assert [part.template_id for part in chat.all_of(user_id)[1:]] == ["climbing.extract"]
+    assert [draft.sport_id for draft in drafts.all_of(user_id)] == ["climbing"]

@@ -38,7 +38,7 @@ from ai_trainer.domain.sports.base import DateSource, ExtractionQuestion
 from ai_trainer.domain.sports.gym.machines import MachineReadFailed, MachineReading
 from ai_trainer.domain.sports.gym.names import GYM_SPORT_ID
 from ai_trainer.domain.sports.gym.payload import Exercise, GymPayload
-from ai_trainer.domain.training import SessionDraft
+from ai_trainer.domain.training import DRAFT_FAILED_TEMPLATE_ID, SessionDraft
 
 logger = logging.getLogger(__name__)
 
@@ -333,10 +333,15 @@ async def _execute_photo_plan(
             return
     saving = asyncio.ensure_future(save(photo.user_id, photo.message, state.answers, services))
     try:
-        yield await asyncio.shield(saving)
+        done = await asyncio.shield(saving)
     except Exception:
         logger.exception("failed to save photo reply")
+        _cache_reading(services, photo.user_id, photo.message.id, photo.reading, photo.user_text)
         yield ReplyFailed(outcome=LlmCallOutcome.ERROR)
+        return
+    if any(part.template_id == DRAFT_FAILED_TEMPLATE_ID for part in done.messages):
+        _cache_reading(services, photo.user_id, photo.message.id, photo.reading, photo.user_text)
+    yield done
 
 
 async def run_photo_turn(
