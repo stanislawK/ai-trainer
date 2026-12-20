@@ -13,7 +13,7 @@ from urllib.parse import urlsplit
 from uuid import UUID, uuid5
 
 from sqlalchemy import select
-from sqlalchemy.engine import make_url
+from sqlalchemy.engine import URL, make_url
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ai_trainer.adapters.db import build_engine, build_session_factory
@@ -152,16 +152,26 @@ class SeedSettings(Settings):
     # libpq can override the address even with an explicit hostname in DATABASE_URL.
     pghostaddr: str | None = None
     pgservice: str | None = None
+    pgport: str | None = None
 
 
-def _matches_checkout(ticket: str) -> bool:
+def _matches_checkout(ticket: str, url: URL) -> bool:
     root = main_checkout(subprocess_run)
     here = current_checkout(subprocess_run)
     name = f"{root.name}-{ticket}"
     branch = subprocess_run(["git", "symbolic-ref", "--quiet", "--short", "HEAD"]).strip()
-    return here in (root.parent / name, root / ".worktrees" / name) and bool(
-        re.fullmatch(rf"[^/]+/{ticket}-.+", branch)
-    )
+    if here not in (root.parent / name, root / ".worktrees" / name) or not re.fullmatch(
+        rf"[^/]+/{ticket}-.+", branch
+    ):
+        return False
+    # worktree_env generates exactly this unquoted key in the selected checkout's .env.
+    # Compare against the file, independently of environment overrides to Settings.
+    configured = [
+        line.removeprefix("DATABASE_URL=")
+        for line in (here / ".env").read_text().splitlines()
+        if line.startswith("DATABASE_URL=")
+    ]
+    return len(configured) == 1 and make_url(configured[0]) == url
 
 
 def _local_ticket(settings: SeedSettings) -> bool:
@@ -173,10 +183,11 @@ def _local_ticket(settings: SeedSettings) -> bool:
         and url.drivername == "postgresql+psycopg"
         and url.host in local
         and not url.query
-        and not settings.pghostaddr
-        and not settings.pgservice
+        and settings.pghostaddr is None
+        and settings.pgservice is None
+        and settings.pgport is None
         and urlsplit(settings.public_base_url).hostname in local
-        and _matches_checkout(ticket[1])
+        and _matches_checkout(ticket[1], url)
     )
 
 

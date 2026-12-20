@@ -3,6 +3,7 @@
 import runpy
 from collections.abc import Callable
 from datetime import UTC, date, datetime
+from pathlib import Path
 from uuid import UUID, uuid4, uuid5
 
 import pytest
@@ -75,10 +76,11 @@ async def test_acceptance_history_populated_seed_account(
     assert f"/history/{session_id}" in page.text
     detail = client.get(f"/history/{session_id}")
     assert detail.status_code == 200
-    assert 'aria-label="Saved session"' in detail.text
-    assert "Thu 5 Nov" in detail.text
-    assert "Bench press" in detail.text
-    assert "3 \u00d7 8 · 60 kg" in detail.text
+    panel = detail.text.split('id="history-session"', 1)[1].split("</section>", 1)[0]
+    assert 'aria-label="Saved session"' in panel
+    assert "Thu 5 Nov" in panel
+    assert "Bench press" in panel
+    assert "3 \u00d7 8 · 60 kg" in panel
 
 
 async def _ids(factory: Factory, user_id: UUID) -> tuple[set[UUID], ...]:
@@ -229,17 +231,25 @@ _BRANCH = "infra/42-history"
 _LOCAL = "http://localhost:8000"
 
 
-def _checkout(monkeypatch: pytest.MonkeyPatch, here: str = _HERE, branch: str = _BRANCH) -> None:
+def _checkout(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, here: str = _HERE, branch: str = _BRANCH
+) -> None:
+    root = tmp_path / "ai-trainer"
+    checkout = Path(here.replace(_ROOT, str(root)))
+    checkout.mkdir(parents=True)
+    (checkout / ".env").write_text(f"DATABASE_URL={_DB}\n")
+
     def git(args: list[str]) -> str:
         return {
-            "--show-toplevel": here,
-            "--git-common-dir": f"{_ROOT}/.git",
+            "--show-toplevel": str(checkout),
+            "--git-common-dir": str(root / ".git"),
             "HEAD": branch,
         }[args[-1]]
 
     monkeypatch.setattr(seed, "subprocess_run", git)
     monkeypatch.delenv("PGHOSTADDR", raising=False)
     monkeypatch.delenv("PGSERVICE", raising=False)
+    monkeypatch.delenv("PGPORT", raising=False)
     monkeypatch.setenv("DATABASE_URL", _DB)
     monkeypatch.setenv("PUBLIC_BASE_URL", _LOCAL)
 
@@ -249,6 +259,9 @@ def _checkout(monkeypatch: pytest.MonkeyPatch, here: str = _HERE, branch: str = 
     [
         pytest.param(_DB.removesuffix("_wt42"), _HERE, _BRANCH, _LOCAL, id="default"),
         pytest.param(_DB + "1", _HERE, _BRANCH, _LOCAL, id="wrong-ticket"),
+        pytest.param(
+            _DB.replace("localhost", "localhost:5433"), _HERE, _BRANCH, _LOCAL, id="wrong-port"
+        ),
         pytest.param(
             _DB.replace("localhost", "remote.invalid"), _HERE, _BRANCH, _LOCAL, id="remote"
         ),
@@ -263,12 +276,13 @@ def _checkout(monkeypatch: pytest.MonkeyPatch, here: str = _HERE, branch: str = 
 async def test_acceptance_history_rejects_non_worktree_database_before_engine(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
     url: str,
     here: str,
     branch: str,
     origin: str,
 ) -> None:
-    _checkout(monkeypatch, here, branch)
+    _checkout(monkeypatch, tmp_path, here, branch)
     monkeypatch.setenv("DATABASE_URL", url)
     monkeypatch.setenv("PUBLIC_BASE_URL", origin)
     monkeypatch.setattr(seed, "build_engine", lambda _: pytest.fail("engine created"))
@@ -276,12 +290,19 @@ async def test_acceptance_history_rejects_non_worktree_database_before_engine(
     assert capsys.readouterr() == ("", "History seed requires a matching local ticket worktree.\n")
 
 
-@pytest.mark.parametrize("key", ["PGHOSTADDR", "PGSERVICE"])
+@pytest.mark.parametrize("key", ["PGHOSTADDR", "PGSERVICE", "PGPORT"])
+@pytest.mark.parametrize("masked", [False, True], ids=["plain", "case-masked"])
 async def test_database_environment_override_rejected(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], key: str
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+    key: str,
+    masked: bool,
 ) -> None:
-    _checkout(monkeypatch)
+    _checkout(monkeypatch, tmp_path)
     monkeypatch.setenv(key, "external")
+    if masked:
+        monkeypatch.setenv(key.lower(), "")
     monkeypatch.setattr(seed, "build_engine", lambda _: pytest.fail("engine created"))
     assert await seed.main() == 1
     assert capsys.readouterr() == ("", "History seed requires a matching local ticket worktree.\n")
@@ -290,10 +311,11 @@ async def test_database_environment_override_rejected(
 async def test_acceptance_history_command_output_has_no_cookies(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
     db_session_factory: Factory,
     athlete: User,
 ) -> None:
-    _checkout(monkeypatch)
+    _checkout(monkeypatch, tmp_path)
     monkeypatch.setattr(seed, "build_session_factory", lambda _: db_session_factory)
     assert await seed.main() == 0
     assert capsys.readouterr() == (
