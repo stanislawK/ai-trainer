@@ -142,7 +142,7 @@ This document informs and decides nothing; any architecture decision belongs in 
 
 ## House style
 
-Measured baseline for Option 1 (plain async functions over `typing.Protocol` ports, ADR-0003) implementing the M4 slice from section 6. The spike lives in the session scratchpad outside this repository (no spike code committed, `uv.lock` unchanged).
+Measured baseline for Option 1 (plain async functions over `typing.Protocol` ports, ADR-0003) implementing the M4 slice from section 6 (measured 2026-12-20). The runnable spike scripts stay in the session scratchpad outside this repository (no `.py` spike files committed, `uv.lock` unchanged); the flow module source is appended below as required by #824.
 
 ### Measured figures
 
@@ -164,7 +164,7 @@ Fake gateway counts distinguish `phases`, `week`, `revise`, `tweak`, and `stream
 | 1 | `test_01_happy_path` | Passed | `1 / 1 / 0 / 0 / 0` = **2** | Valid v1 skips `revise`; `propose` writes zero `plans` rows; `confirm` saves `PlanVersion` with no `conversation_id` field. |
 | 2 | `test_02_revise_loop_on_failed_check` | Passed | `1 / 1 / 1 / 0 / 0` = **3** | Over-booked v1 fails `check_plan`; single `revise` produces valid v2 and stops before cap. |
 | 3 | `test_03_max_revision_cap_and_fallback` | Passed | `1 / 1 / 2 / 0 / 0` = **4** | Always-invalid drafts stop at `MAX_REVISIONS = 2`; proposal explanation surfaces `unresolved:` issues. |
-| 4 | `test_04_live_token_streaming_and_cancel_safety` | Passed | `0 / 0 / 0 / 0 / 1` = **1** | Producer task + `asyncio.Queue` with `asyncio.shield` in `finally`; mid-stream cancel records 1 `llm_calls` row (`outcome="cancelled"`, `debounce_by=None`) cleanly. |
+| 4 | `test_04_live_token_streaming_and_cancel_safety` | Passed | `0 / 0 / 0 / 0 / 1` = **1** | Fake-gateway only: producer task + `asyncio.Queue` with `asyncio.shield` in `finally`; mid-stream cancel records 1 `llm_calls` row (`outcome="cancelled"`, `debounce_by=None`) cleanly. Does not exercise `OpenRouterGateway.stream`'s per-wait timeout or retry accounting, and `_pump_stream` records `outcome="error"` without preserving the exception cause. |
 | 5 | `test_05_resume_after_mid_run_failure_simulated` | Passed on fake only | `1 / 1 / 2 / 0 / 0` = **4** | Resumes from saved `phases` + `draft` after injected `RuntimeError` during `revise` (first `revise` fails, second succeeds). **Real test gap:** hard OS process kill and durable PostgreSQL persistence require real planning-run tables + worker harness. |
 | 6 | `test_06_human_answer_after_restart_simulated` | Passed on fake only | `1 / 1 / 0 / 1 / 0` = **3** | Recreates fresh repos over shared store between `propose`, `tweak`, and `confirm`; previous plan version is preserved (B11). **Real test gap:** true cross-process restart requires PostgreSQL persistence. |
 | 7 | `test_07_tenancy_isolation_and_delete_cascade_simulated` | Passed on fake only | `2 / 2 / 0 / 0 / 0` = **4** | `user_b` cannot read or confirm `user_a`'s run; simulated delete removes `user_a` and keeps `user_b`. **Real test gap:** verifying PostgreSQL FK `ON DELETE CASCADE` (ADR-0004 inv. 1, ADR-0021 inv. 5) requires migrated tables and a real DB test. |
