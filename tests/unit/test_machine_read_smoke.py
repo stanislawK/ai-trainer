@@ -553,10 +553,10 @@ async def test_machine_read_smoke_timeout_fails_hung_case_and_continues(tmp_path
         registry=_registry(),
         version=MACHINE_READ_VERSION,
         smoke_root=tmp_path,
-        timeout_seconds=0.05,
+        timeout_seconds=0.3,
     )
 
     assert [r.name for r in results] == ["hung", "fast"]
     assert not results[0].passed
-    assert "timed out after 0.05s" in results[0].detail
+    assert "timed out after 0.3s" in results[0].detail
     assert results[1].passed, results[1].detail

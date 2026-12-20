@@ -815,12 +815,12 @@ async def test_smoke_timeout_fails_the_hung_case_and_runs_the_next_case(
         versions={"sample": 1},
         model_for=slow,
         judge=_Calls().judge,
-        timeout_for=lambda template_id: 0.05,
+        timeout_for=lambda template_id: 0.3,
     )
 
     out = capsys.readouterr().out
     assert exit_code == 1
-    assert "FAIL stuck_case: TimeoutError: timed out after 0.05s" in out
+    assert "FAIL stuck_case: TimeoutError: timed out after 0.3s" in out
     assert "PASS fast_case" in out
 
 

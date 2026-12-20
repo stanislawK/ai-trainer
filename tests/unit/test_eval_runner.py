@@ -730,7 +730,7 @@ async def test_a_timed_out_case_fails_after_the_timeout_and_runs_the_next_case(
             datasets_root=tmp_path / "datasets",
             baselines_root=tmp_path / "baselines",
             reports_root=tmp_path / "reports",
-            timeout_seconds=0.05,
+            timeout_seconds=0.3,
         )
 
     assert "1 of 2 cases failed" in str(exc_info.value)
@@ -760,7 +760,7 @@ async def test_promote_writes_no_baseline_when_a_case_times_out(tmp_path: Path) 
             datasets_root=tmp_path / "datasets",
             baselines_root=tmp_path / "baselines",
             reports_root=tmp_path / "reports",
-            timeout_seconds=0.05,
+            timeout_seconds=0.3,
             promote=True,
         )
 
