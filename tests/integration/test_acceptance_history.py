@@ -232,12 +232,17 @@ _LOCAL = "http://localhost:8000"
 
 
 def _checkout(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, here: str = _HERE, branch: str = _BRANCH
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    here: str = _HERE,
+    branch: str = _BRANCH,
+    *,
+    configured_url: str = _DB,
 ) -> None:
     root = tmp_path / "ai-trainer"
     checkout = Path(here.replace(_ROOT, str(root)))
     checkout.mkdir(parents=True)
-    (checkout / ".env").write_text(f"DATABASE_URL={_DB}\n")
+    (checkout / ".env").write_text(f"DATABASE_URL={configured_url}\n")
 
     def git(args: list[str]) -> str:
         return {
@@ -250,7 +255,7 @@ def _checkout(
     monkeypatch.delenv("PGHOSTADDR", raising=False)
     monkeypatch.delenv("PGSERVICE", raising=False)
     monkeypatch.delenv("PGPORT", raising=False)
-    monkeypatch.setenv("DATABASE_URL", _DB)
+    monkeypatch.setenv("DATABASE_URL", configured_url)
     monkeypatch.setenv("PUBLIC_BASE_URL", _LOCAL)
 
 
@@ -285,6 +290,15 @@ async def test_acceptance_history_rejects_non_worktree_database_before_engine(
     _checkout(monkeypatch, tmp_path, here, branch)
     monkeypatch.setenv("DATABASE_URL", url)
     monkeypatch.setenv("PUBLIC_BASE_URL", origin)
+    monkeypatch.setattr(seed, "build_engine", lambda _: pytest.fail("engine created"))
+    assert await seed.main() == 1
+    assert capsys.readouterr() == ("", "History seed requires a matching local ticket worktree.\n")
+
+
+async def test_matching_non_compose_port_is_rejected(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    _checkout(monkeypatch, tmp_path, configured_url=_DB.replace("localhost", "localhost:5433"))
     monkeypatch.setattr(seed, "build_engine", lambda _: pytest.fail("engine created"))
     assert await seed.main() == 1
     assert capsys.readouterr() == ("", "History seed requires a matching local ticket worktree.\n")

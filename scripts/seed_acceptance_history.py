@@ -182,6 +182,7 @@ def _local_ticket(settings: SeedSettings) -> bool:
         ticket is not None
         and url.drivername == "postgresql+psycopg"
         and url.host in local
+        and url.port in (None, 5432)  # compose.yaml publishes Postgres on 5432
         and not url.query
         and settings.pghostaddr is None
         and settings.pgservice is None
