@@ -150,6 +150,10 @@ if "exec" in args and "psql" in args:
         sys.exit(3)
 if "exec" in args and "wget" in args:
     serving = (state / "serving").read_text() if (state / "serving").exists() else ""
+    if serving in os.environ.get("FAKE_HEALTH_PARTIAL", "").split(","):
+        sys.stdout.write('{"database":"ok"')
+        sys.stderr.write("wget: connection closed unexpectedly\\n")
+        sys.exit(1)
     bad = unhealthy + os.environ.get("FAKE_HEALTH_UNHEALTHY", "").split(",")
     if serving in bad:
         sys.stderr.write("wget: server returned error: HTTP/1.1 503 Service Unavailable\\n")
@@ -749,7 +753,8 @@ def test_a_failed_rollback_does_not_claim_success(
     assert server.recorded_version() == "v0.1.0"
     assert [p["state"] for p in server.posted()] == ["in_progress", "failure"]
     description = server.posted()[-1]["description"]
-    assert "rollback" in description and "unconfirmed" in description
+    assert "rollback" in description
+    assert "unconfirmed" in description
     assert "Compose failed" in description
     assert "rolled back" not in description
 
@@ -886,9 +891,74 @@ def test_a_stopped_deploy_reports_unconfirmed_rollback(
     assert server.recorded_version() == "v0.1.0"
     assert [p["state"] for p in server.posted()] == ["in_progress", "failure"]
     description = server.posted()[-1]["description"]
-    assert "rollback" in description and "unconfirmed" in description
+    assert "rollback" in description
+    assert "unconfirmed" in description
     assert reason in description
     assert "rolled back" not in description
+
+
+@pytest.mark.parametrize("interrupted", [False, True], ids=["normal", "timeout"])
+def test_a_failed_health_command_cannot_confirm_rollback(server: Server, interrupted: bool) -> None:
+    server.env["FAKE_HEALTH_PARTIAL"] = f"{IMAGE}@{OLD}"
+    if interrupted:
+        server.env["FAKE_HANG"] = "app"
+        server.env["FAKE_HANG_DIGEST"] = NEW
+        result = _stop_while_hanging(server)
+    else:
+        server.env["FAKE_HEALTH_UNHEALTHY"] = f"{IMAGE}@{NEW}"
+        result = server.run().returncode
+
+    assert result != 0
+    assert server.serving() == f"{IMAGE}@{OLD}"
+    assert [p["state"] for p in server.posted()] == ["in_progress", "failure"]
+    description = server.posted()[-1]["description"]
+    assert "rollback" in description
+    assert "unconfirmed" in description
+    assert "rolled back" not in description
+
+
+@pytest.mark.parametrize(
+    ("marker", "previous_state"),
+    [
+        ("image", "complete"),
+        ("version", "complete"),
+        ("version", "no-tag"),
+        ("version", "first-deploy"),
+    ],
+    ids=["after-image", "after-tag", "legacy-no-tag", "first-deploy"],
+)
+def test_interrupted_release_marker_write_restores_last_success(
+    server: Server, marker: str, previous_state: str
+) -> None:
+    image_path = server.root / "app-image"
+    version_path = server.root / "app-version"
+    if previous_state != "complete":
+        version_path.unlink()
+    if previous_state == "first-deploy":
+        image_path.unlink()
+
+    # Export an echo function into the local script's Bash to signal TERM exactly after
+    # writing the selected new release marker, before the next shell statement.
+    server.env["FAKE_INTERRUPT_RECORD_VALUE"] = f"{IMAGE}@{NEW}" if marker == "image" else "v0.2.0"
+    server.env["BASH_FUNC_echo%%"] = (
+        '() { builtin echo "$@"; '
+        'if [[ ${1-} == "$FAKE_INTERRUPT_RECORD_VALUE" ]]; then kill -TERM "$$"; fi; }'
+    )
+
+    assert server.run().returncode != 0
+
+    assert [p["state"] for p in server.posted()] == ["in_progress", "failure"]
+    if previous_state == "first-deploy":
+        assert not image_path.exists()
+        assert server.serving() == f"{IMAGE}@{NEW}"
+    else:
+        assert server.serving() == f"{IMAGE}@{OLD}"
+        assert server.recorded_image() == f"{IMAGE}@{OLD}"
+        assert "rolled back" in server.posted()[-1]["description"]
+    if previous_state == "complete":
+        assert server.recorded_version() == "v0.1.0"
+    else:
+        assert not version_path.exists()
 
 
 def test_a_failed_read_of_the_deployments_fails_the_unit(server: Server) -> None:
