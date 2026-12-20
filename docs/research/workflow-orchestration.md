@@ -627,6 +627,613 @@ async def answer_proposal(
     )
 ```
 
+## pydantic-graph
+
+Measured evaluation of Option 2 (`pydantic-graph==2.66.0`, `GraphBuilder` / `Step` / `Decision` API) implementing the M4 slice from section 6 (measured 2026-12-20). The runnable spike scripts stay in the session scratchpad outside this repository (no `.py` spike files committed, `uv.lock` unchanged); the flow module source is appended below.
+
+### Stability label
+
+**Stable (graduated from beta in V2).** In V2, `GraphBuilder` moved out of `pydantic_graph.beta` to the top-level `pydantic_graph` module ([Pydantic AI — Changelog](https://pydantic.dev/docs/ai/project/changelog/) referencing PR `#5470`; [Pydantic AI — Migration Guide](https://pydantic.dev/docs/ai/overview/migration/), read 2026-12-20). Per [Pydantic AI — Version Policy (Beta Features)](https://pydantic.dev/docs/ai/project/version-policy/) (read 2026-12-20), beta features are indicated by a `beta` module; confirmed in installed `.venv/lib/python3.14/site-packages/pydantic_graph/__init__.py` (`2.66.0`, read 2026-12-20), which exports `GraphBuilder`, `Graph`, `GraphRun`, `Step`, `StepContext`, and `Decision` at top level with no `beta` module.
+
+### Measured figures
+
+| Metric | Value | Command | Result |
+|---|---:|---|---|
+| Flow module lines | 539 | `wc -l <scratch>/planning_slice_pydantic_graph.py` | `539` lines (+94 vs House style `445`, mostly `JsonFilePlanningRunRepository` and graph wiring) |
+| Test module lines | 634 | `wc -l <scratch>/test_planning_slice_pydantic_graph.py` | `634` lines (`1173` total; +42 vs House style `592`, due to real subprocess `SIGKILL` and restart harnesses) |
+| Files touched for a load-conflict check | 2 (baseline) | manual inspection of `planning_slice_pydantic_graph.py` + `test_planning_slice_pydantic_graph.py` | Same as House style: add rule in `check_plan` + test; graph topology unchanged |
+| Ruff `C901` McCabe complexity | max 9 | `uv run ruff check --select C901 --config "lint.mccabe.max-complexity=0" <scratch>/planning_slice_pydantic_graph.py` | Exit `1` (28 functions flagged against cap `0`). Max **`9`**: `_build_planning_graph` (counts nested `@g.step` bodies inside the builder function); `stream_proposal_explanation` (`5`), `answer_proposal` (`5`), `run_planning_slice` (`3`), `draft_phases_step` (`3`), `check_plan` (`3`), `_pump_stream` (`3`), `_finish_stream` (`3`), `JsonFilePlanningRunRepository.get` (`3`), `check_step` (`2`), `_format_explanation` (`2`); remaining stubs/steps (`1` each) |
+| Mypy strict check | 40 errors | `uv run mypy --strict <scratch>/planning_slice_pydantic_graph.py` | Exit `1`: `Found 40 errors in 1 file (checked 1 source file)` (`mypy 2.4.1`, `pydantic-graph 2.66.0`). `"Graph" expects no type arguments, but 4 given [type-arg]` (`2`), `"StepContext" expects no type arguments, but 3 given [type-arg]` (`5`), `StateT?`/`DepsT? has no attribute ... [attr-defined]` (`28`), `no-any-return` (`1`), `match(Literal[...])` `[arg-type]` (`4`) |
+| Scratchpad pytest run | 9 passed | `uv run pytest -v -n0 <scratch>/test_planning_slice_pydantic_graph.py` | `9 passed in 1.59s` (exit `0`, zero real LLM calls) |
+| Cold import time | 41.95 ms | `.venv/bin/python -c "import time; t0=time.perf_counter(); import pydantic_graph; print(f'{(time.perf_counter()-t0)*1000:.2f} ms')"` | `41.95 ms` (exit `0`) |
+| Resident memory (RSS) delta | +14.34 MiB | `.venv/bin/python -c "import resource; before=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss; import pydantic_graph; after=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss; print(f'before={before} B ({before/1048576:.2f} MiB) after={after} B ({after/1048576:.2f} MiB) delta={(after-before)/1048576:.2f} MiB')"` | `before=14680064 B (14.00 MiB) after=29720576 B (28.34 MiB) delta=14.34 MiB` (exit `0`; macOS `ru_maxrss` is bytes, divided by `1048576` for MiB) |
+
+### Eight numbered tests + retry edge case
+
+Fake gateway counts distinguish `phases`, `week`, `revise`, `tweak`, and `stream` calls (`total` is their sum). Zero real LLM calls were made.
+
+| # | Test | Status | Model calls (`phases` / `week` / `revise` / `tweak` / `stream` = **total**) | Notes / gap without new infrastructure |
+|---|---|---|---|---|
+| 1 | `test_01_happy_path` | Passed | `1 / 1 / 0 / 0 / 0` = **2** | Valid v1 skips `revise`; `propose` writes zero `plans` rows; `confirm` saves `PlanVersion` with no `conversation_id` field. |
+| 2 | `test_02_revise_loop_on_failed_check` | Passed | `1 / 1 / 1 / 0 / 0` = **3** | Over-booked v1 fails `check_step`; `Decision` routes to `revise` once, produces valid v2, and routes to `propose` before cap. |
+| 3 | `test_03_max_revision_cap_and_fallback` | Passed | `1 / 1 / 2 / 0 / 0` = **4** | Always-invalid drafts stop at `MAX_REVISIONS = 2`; proposal explanation surfaces `unresolved:` issues. |
+| 4 | `test_04_live_token_streaming_and_cancel_safety` | Passed | `0 / 0 / 0 / 0 / 1` = **1** | Producer task + `asyncio.Queue` with `asyncio.shield` in `finally` works identically to House style; mid-stream cancel records 1 `llm_calls` row (`outcome="cancelled"`, `debounce_by=None`). Does not exercise `OpenRouterGateway.stream`'s per-wait timeout or retry accounting. |
+| 5 | `test_05_process_kill_and_resume` | Passed (JSON file store; no real DB) | pre-kill: `1 / 1 / 1(killed) / 0 / 0`; resumed: `0 / 0 / 1 / 0 / 0` = **4** attempts (**3** completed) | Real child `.venv/bin/python` process killed with `SIGKILL` after `draft` is persisted and while blocked in `revise_plan`, then resumed in-process with a fresh `JsonFilePlanningRunRepository` against `<scratch>/state/<run_id>.json`. See surviving-state note below. |
+| 6 | `test_06_human_answer_after_restart` | Passed (JSON file store; no real DB) | propose: `1 / 1 / 0 / 0 / 0`; tweak: `0 / 0 / 0 / 1 / 0`; confirm: `0 / 0 / 0 / 0 / 0` = **3** | Three separate fresh Python subprocesses (`propose`, `tweak`, `confirm`) sharing only `<scratch>/state/<run_id>.json` and `plans_restart.json`; previous plan version `1` is preserved alongside confirmed version `2` (B11). **Real test gap:** production requires PostgreSQL persistence. |
+| 7 | `test_07_tenancy_isolation_and_delete_cascade_simulated` | Passed on fake only | `2 / 2 / 0 / 0 / 0` = **4** | `user_b` cannot read or confirm `user_a`'s run; simulated delete removes `user_a` and keeps `user_b`. **Real test gap:** verifying PostgreSQL FK `ON DELETE CASCADE` (ADR-0004 inv. 1, ADR-0021 inv. 5) requires migrated tables and a real DB test. |
+| 8 | `test_08_conversation_purge_independence_simulated` | Passed on fake only | `1 / 1 / 0 / 0 / 0` = **2** | Domain model has no FK to conversations; simulated purge leaves saved `PlanVersion` intact. **Real test gap:** running the real `ai-trainer purge-conversations` CLI against PostgreSQL requires migrated plan tables. |
+| Edge | `test_edge_week_draft_retry_skips_phases_call` | Passed | `1 / 2 / 0 / 0 / 0` = **3** | Injected `RuntimeError` in `draft_week` after `draft_phases` is saved; retry re-enters `draft_phases_step`, skips the gateway call because `run.phases` is present, and calls `draft_week` (`phases == 1`, `week == 2`). |
+
+**`test_05_process_kill_and_resume` surviving state and storage location:**
+- **Storage location:** `<scratch>/state/00000000-0000-0000-0000-000000000055.json` (written atomically via temp file + `os.replace` by the hand-written `JsonFilePlanningRunRepository`).
+- **Surviving fields verified after `SIGKILL`:** `run_id`, `user_id`, `status` (`"drafting"`), `phases`, `draft` (v1), `revisions_used` (`0`), `updated_at`.
+- **What `pydantic-graph` itself loses:** the entire in-memory `GraphRun` (current node pointer, `StepContext`, pending `GraphTask` queue, and any unsaved state mutation).
+- **What re-runs vs is restored:** `draft_phases` and `draft_week` gateway calls are **not** re-run (their outputs are restored from the JSON file, though the `draft_phases` step node itself still runs once on re-entry to read `run.phases`/`run.draft` and route via `draft_route` directly to `check`). The in-flight `revise_plan` call that was interrupted by `SIGKILL` **re-runs** in full.
+- **Production gap:** PostgreSQL + Alembic planning-run tables with `user_id` FK `ON DELETE CASCADE` (ADR-0004, ADR-0021, ADR-0024) are still required; `pydantic-graph` provides none.
+
+### Pause / state-saving support and what had to be hand-written
+
+`pydantic-graph` `2.66.0` has **no built-in pause-across-restart or state snapshotting**. `pydantic_graph.persistence` was removed in V2 due to the complexity of consistent snapshotting with parallel execution ([Pydantic AI — Graph Builder (Persistence and Resumability)](https://pydantic.dev/docs/ai/graph/builder/), [Pydantic AI — Changelog](https://pydantic.dev/docs/ai/project/changelog/), read 2026-12-20). `Graph.iter()` / `GraphRun.next()` only pause in memory within a live Python process ([Pydantic AI — API reference (`GraphRun.next`, `iter`)](https://pydantic.dev/docs/ai/api/pydantic_graph/graph_builder/), read 2026-12-20).
+
+To support `test_05`, `test_06`, and `test_edge_week_draft_retry_skips_phases_call`, the following had to be hand-written outside `pydantic-graph`:
+- The `JsonFilePlanningRunRepository` adapter with atomic temp-file write + `os.replace` and `user_id` check on `get()`.
+- Explicit `await ctx.deps.runs.save(run)` calls inside `draft_phases_step`, `draft_week_step`, `revise_step`, and `propose_step`.
+- Re-entry guards and conditional routing in `draft_phases_step` (`need_week` vs `have_draft`) so restarting enters the graph at `g.start_node` without re-calling completed LLM steps.
+- External `answer_proposal` handling for human-in-the-loop waits (`confirm`, `tweak`, `discard`) because `GraphRun` cannot hibernate across HTTP requests or process restarts.
+- The `stream_proposal_explanation` producer-task / `asyncio.Queue` / `asyncio.shield` wrapper (identical to House style).
+
+### Load-conflict check footprint vs House style
+
+Adding a deterministic load-conflict rule touches **2 files** — identical to House style:
+- `planning_slice_pydantic_graph.py`: add the rule check inside `check_plan`.
+- `test_planning_slice_pydantic_graph.py`: add a test covering the new conflict.
+
+The `GraphBuilder` topology (`check_step` → `check_route` → `revise` / `propose`) does not need to change unless a rule introduces a new step or route branch.
+
+### Verbatim flow source (`planning_slice_pydantic_graph.py`)
+
+```python
+"""M4 planning slice measured in pydantic-graph 2.66.0 (GraphBuilder API).
+
+Scratchpad measurement script for issue #827. Never committed to the repo.
+Matches the domain models, Protocol ports, deterministic check_plan, MAX_REVISIONS,
+and producer-task streaming pattern from the House style baseline.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import os
+from collections.abc import AsyncGenerator, AsyncIterator
+from dataclasses import dataclass
+from datetime import date, datetime
+from pathlib import Path
+from typing import Final, Literal, Protocol
+from uuid import UUID
+
+from pydantic import BaseModel, ConfigDict
+from pydantic_graph import Graph, GraphBuilder, StepContext
+
+MAX_REVISIONS: Final[int] = 2
+
+UnitSystem = Literal["metric"]
+ChoiceOption = Literal["confirm", "tweak", "discard"]
+RunStatus = Literal["drafting", "awaiting_choice", "confirmed", "discarded"]
+CallOutcome = Literal["success", "cancelled", "timeout", "error"]
+DraftRoute = Literal["need_week", "have_draft"]
+CheckRoute = Literal["revise", "propose"]
+
+
+class _Done:
+    pass
+
+
+_DONE: Final[_Done] = _Done()
+
+
+class Goal(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    sport: str
+    description: str
+    target_date: date
+
+
+class Availability(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    sessions_per_week: int
+    max_finger_load_units: int
+
+
+class AthleteProfile(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    user_id: UUID
+    unit_system: UnitSystem
+    goal: Goal
+    availability: Availability
+    recent_load_units: int
+
+
+class PlannedSession(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    day: str
+    focus: str
+    finger_load_units: int
+
+
+class PhasesDraft(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    phases: tuple[str, ...]
+
+
+class WeekDraft(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    sessions: tuple[PlannedSession, ...]
+
+
+class PlanDraft(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    version: int
+    phases: PhasesDraft
+    week: WeekDraft
+
+
+class CheckReport(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    ok: bool
+    issues: tuple[str, ...]
+
+
+class PlanProposal(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    run_id: UUID
+    draft: PlanDraft
+    check: CheckReport
+    explanation: str
+    options: tuple[ChoiceOption, ...] = ("confirm", "tweak", "discard")
+
+
+class PlanningRun(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    run_id: UUID
+    user_id: UUID
+    status: RunStatus
+    phases: PhasesDraft | None = None
+    draft: PlanDraft | None = None
+    check: CheckReport | None = None
+    revisions_used: int = 0
+    proposal: PlanProposal | None = None
+    updated_at: datetime
+
+
+class PlanVersion(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    plan_id: UUID
+    user_id: UUID
+    version: int
+    draft: PlanDraft
+    created_at: datetime
+
+
+class LlmCallRecord(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    user_id: UUID
+    step: str
+    outcome: CallOutcome
+    debounce_by: None = None
+    recorded_at: datetime
+
+
+class ClockPort(Protocol):
+    def now(self) -> datetime: ...
+
+
+class PlanningGatewayPort(Protocol):
+    async def draft_phases(self, *, user_id: UUID, profile: AthleteProfile) -> PhasesDraft: ...
+
+    async def draft_week(
+        self, *, user_id: UUID, profile: AthleteProfile, phases: PhasesDraft
+    ) -> WeekDraft: ...
+
+    async def revise_plan(
+        self,
+        *,
+        user_id: UUID,
+        profile: AthleteProfile,
+        draft: PlanDraft,
+        issues: tuple[str, ...],
+    ) -> PlanDraft: ...
+
+    async def tweak_plan(
+        self, *, user_id: UUID, profile: AthleteProfile, draft: PlanDraft, note: str
+    ) -> PlanDraft: ...
+
+    def stream_explanation_deltas(
+        self, *, user_id: UUID, draft: PlanDraft, check: CheckReport
+    ) -> AsyncIterator[str]: ...
+
+
+class PlanningRunRepositoryPort(Protocol):
+    async def get(self, *, user_id: UUID, run_id: UUID) -> PlanningRun | None: ...
+
+    async def save(self, run: PlanningRun) -> None: ...
+
+
+class PlanRepositoryPort(Protocol):
+    async def list_versions(self, *, user_id: UUID) -> list[PlanVersion]: ...
+
+    async def append_version(
+        self, *, user_id: UUID, draft: PlanDraft, created_at: datetime
+    ) -> PlanVersion: ...
+
+
+class LlmCallLogPort(Protocol):
+    async def record(self, entry: LlmCallRecord) -> None: ...
+
+
+class JsonFilePlanningRunRepository:
+    """Scratchpad-only atomic JSON file store for cross-process kill/restart tests."""
+
+    def __init__(self, state_dir: Path) -> None:
+        self._state_dir = state_dir
+
+    def path_for(self, run_id: UUID) -> Path:
+        return self._state_dir / f"{run_id}.json"
+
+    async def get(self, *, user_id: UUID, run_id: UUID) -> PlanningRun | None:
+        path = self.path_for(run_id)
+        if not path.exists():
+            return None
+        loaded = PlanningRun.model_validate_json(path.read_text(encoding="utf-8"))
+        if loaded.user_id != user_id:
+            return None
+        return loaded
+
+    async def save(self, run: PlanningRun) -> None:
+        self._state_dir.mkdir(parents=True, exist_ok=True)
+        target = self.path_for(run.run_id)
+        tmp = target.with_suffix(".json.tmp")
+        tmp.write_text(run.model_dump_json(), encoding="utf-8")
+        os.replace(tmp, target)
+
+
+def check_plan(draft: PlanDraft, profile: AthleteProfile) -> CheckReport:
+    """Deterministic checks against availability and finger-load limits."""
+    issues: list[str] = []
+    session_count = len(draft.week.sessions)
+    if session_count > profile.availability.sessions_per_week:
+        issues.append(f"sessions_exceeded:{session_count}>{profile.availability.sessions_per_week}")
+    finger_load = sum(s.finger_load_units for s in draft.week.sessions)
+    if finger_load > profile.availability.max_finger_load_units:
+        issues.append(
+            f"finger_load_exceeded:{finger_load}>{profile.availability.max_finger_load_units}"
+        )
+    return CheckReport(ok=not issues, issues=tuple(issues))
+
+
+async def _pump_stream(
+    queue: asyncio.Queue[str | Exception | _Done],
+    source: AsyncIterator[str],
+) -> None:
+    try:
+        async for delta in source:
+            await queue.put(delta)
+    except Exception as exc:
+        await queue.put(exc)
+        return
+    await queue.put(_DONE)
+
+
+async def _finish_stream(
+    producer: asyncio.Task[None],
+    log: LlmCallLogPort,
+    *,
+    user_id: UUID,
+    outcome: CallOutcome,
+    recorded_at: datetime,
+) -> None:
+    if not producer.done():
+        producer.cancel()
+        try:
+            await producer
+        except asyncio.CancelledError, Exception:
+            pass
+    await log.record(
+        LlmCallRecord(
+            user_id=user_id,
+            step="propose_explanation",
+            outcome=outcome,
+            debounce_by=None,
+            recorded_at=recorded_at,
+        )
+    )
+
+
+async def stream_proposal_explanation(
+    *,
+    user_id: UUID,
+    draft: PlanDraft,
+    check: CheckReport,
+    gateway: PlanningGatewayPort,
+    llm_calls: LlmCallLogPort,
+    clock: ClockPort,
+    wait_seconds: float = 5.0,
+) -> AsyncGenerator[str]:
+    """Stream explanation deltas using OpenRouterGateway.stream's producer-task pattern."""
+    queue: asyncio.Queue[str | Exception | _Done] = asyncio.Queue()
+    source = gateway.stream_explanation_deltas(user_id=user_id, draft=draft, check=check)
+    producer = asyncio.create_task(_pump_stream(queue, source))
+    outcome: CallOutcome = "cancelled"
+
+    try:
+        while True:
+            try:
+                item = await asyncio.wait_for(queue.get(), timeout=wait_seconds)
+            except TimeoutError:
+                outcome = "timeout"
+                break
+            if isinstance(item, Exception):
+                outcome = "error"
+                break
+            if isinstance(item, _Done):
+                outcome = "success"
+                break
+            yield item
+    finally:
+        await asyncio.shield(
+            _finish_stream(
+                producer,
+                llm_calls,
+                user_id=user_id,
+                outcome=outcome,
+                recorded_at=clock.now(),
+            )
+        )
+
+
+def _format_explanation(draft: PlanDraft, check: CheckReport) -> str:
+    base = f"Draft v{draft.version}: {len(draft.week.sessions)} sessions"
+    if check.ok:
+        return base
+    return f"{base}; unresolved: {', '.join(check.issues)}"
+
+
+@dataclass
+class _GraphState:
+    run: PlanningRun
+    max_revisions: int
+
+
+@dataclass(frozen=True)
+class _GraphDeps:
+    profile: AthleteProfile
+    gateway: PlanningGatewayPort
+    runs: PlanningRunRepositoryPort
+    clock: ClockPort
+
+
+def _build_planning_graph() -> Graph[_GraphState, _GraphDeps, None, PlanningRun]:
+    """Construct the M4 planning slice graph using pydantic-graph GraphBuilder."""
+    g = GraphBuilder(
+        name="m4_planning_slice",
+        state_type=_GraphState,
+        deps_type=_GraphDeps,
+        input_type=type(None),
+        output_type=PlanningRun,
+        auto_instrument=False,
+    )
+
+    @g.step(node_id="draft_phases")
+    async def draft_phases_step(
+        ctx: StepContext[_GraphState, _GraphDeps, object],
+    ) -> DraftRoute:
+        run = ctx.state.run
+        if run.phases is None:
+            phases = await ctx.deps.gateway.draft_phases(
+                user_id=run.user_id, profile=ctx.deps.profile
+            )
+            run = run.model_copy(update={"phases": phases, "updated_at": ctx.deps.clock.now()})
+            ctx.state.run = run
+            await ctx.deps.runs.save(run)
+        if run.draft is None:
+            return "need_week"
+        return "have_draft"
+
+    @g.step(node_id="draft_week")
+    async def draft_week_step(
+        ctx: StepContext[_GraphState, _GraphDeps, object],
+    ) -> None:
+        run = ctx.state.run
+        assert run.phases is not None
+        week = await ctx.deps.gateway.draft_week(
+            user_id=run.user_id, profile=ctx.deps.profile, phases=run.phases
+        )
+        draft = PlanDraft(version=1, phases=run.phases, week=week)
+        run = run.model_copy(update={"draft": draft, "updated_at": ctx.deps.clock.now()})
+        ctx.state.run = run
+        await ctx.deps.runs.save(run)
+
+    @g.step(node_id="check")
+    async def check_step(
+        ctx: StepContext[_GraphState, _GraphDeps, object],
+    ) -> CheckRoute:
+        run = ctx.state.run
+        assert run.draft is not None
+        report = check_plan(run.draft, ctx.deps.profile)
+        run = run.model_copy(update={"check": report, "updated_at": ctx.deps.clock.now()})
+        ctx.state.run = run
+        if not report.ok and run.revisions_used < ctx.state.max_revisions:
+            return "revise"
+        return "propose"
+
+    @g.step(node_id="revise")
+    async def revise_step(
+        ctx: StepContext[_GraphState, _GraphDeps, object],
+    ) -> None:
+        run = ctx.state.run
+        assert run.draft is not None
+        assert run.check is not None
+        revised = await ctx.deps.gateway.revise_plan(
+            user_id=run.user_id,
+            profile=ctx.deps.profile,
+            draft=run.draft,
+            issues=run.check.issues,
+        )
+        report = check_plan(revised, ctx.deps.profile)
+        run = run.model_copy(
+            update={
+                "draft": revised,
+                "check": report,
+                "revisions_used": run.revisions_used + 1,
+                "updated_at": ctx.deps.clock.now(),
+            }
+        )
+        ctx.state.run = run
+        await ctx.deps.runs.save(run)
+
+    @g.step(node_id="propose")
+    async def propose_step(
+        ctx: StepContext[_GraphState, _GraphDeps, object],
+    ) -> PlanningRun:
+        run = ctx.state.run
+        assert run.draft is not None
+        assert run.check is not None
+        proposal = PlanProposal(
+            run_id=run.run_id,
+            draft=run.draft,
+            check=run.check,
+            explanation=_format_explanation(run.draft, run.check),
+        )
+        run = run.model_copy(
+            update={
+                "status": "awaiting_choice",
+                "proposal": proposal,
+                "updated_at": ctx.deps.clock.now(),
+            }
+        )
+        ctx.state.run = run
+        await ctx.deps.runs.save(run)
+        return run
+
+    g.add(
+        g.edge_from(g.start_node).to(draft_phases_step),
+        g.edge_from(draft_phases_step).to(
+            g.decision(node_id="draft_route")
+            .branch(g.match(Literal["need_week"]).to(draft_week_step))
+            .branch(g.match(Literal["have_draft"]).to(check_step))
+        ),
+        g.edge_from(draft_week_step).to(check_step),
+        g.edge_from(check_step).to(
+            g.decision(node_id="check_route")
+            .branch(g.match(Literal["revise"]).to(revise_step))
+            .branch(g.match(Literal["propose"]).to(propose_step))
+        ),
+        g.edge_from(revise_step).to(check_step),
+        g.edge_from(propose_step).to(g.end_node),
+    )
+    return g.build()
+
+
+PLANNING_GRAPH: Final[Graph[_GraphState, _GraphDeps, None, PlanningRun]] = _build_planning_graph()
+
+
+async def run_planning_slice(
+    *,
+    user_id: UUID,
+    run_id: UUID,
+    profile: AthleteProfile,
+    gateway: PlanningGatewayPort,
+    runs: PlanningRunRepositoryPort,
+    clock: ClockPort,
+    max_revisions: int = MAX_REVISIONS,
+) -> PlanningRun:
+    """Run or resume draft (phases -> week), check, revise (<=2), and propose via pydantic-graph."""
+    run = await runs.get(user_id=user_id, run_id=run_id)
+    if run is None:
+        run = PlanningRun(
+            run_id=run_id,
+            user_id=user_id,
+            status="drafting",
+            updated_at=clock.now(),
+        )
+        await runs.save(run)
+
+    if run.status != "drafting":
+        return run
+
+    state = _GraphState(run=run, max_revisions=max_revisions)
+    deps = _GraphDeps(profile=profile, gateway=gateway, runs=runs, clock=clock)
+    return await PLANNING_GRAPH.run(state=state, deps=deps, inputs=None)
+
+
+async def answer_proposal(
+    *,
+    user_id: UUID,
+    run_id: UUID,
+    profile: AthleteProfile,
+    choice: ChoiceOption,
+    note: str = "",
+    gateway: PlanningGatewayPort,
+    runs: PlanningRunRepositoryPort,
+    plans: PlanRepositoryPort,
+    clock: ClockPort,
+    max_revisions: int = MAX_REVISIONS,
+) -> PlanningRun | PlanVersion:
+    """Handle human choice after propose (works across restarts from app-persisted state)."""
+    run = await runs.get(user_id=user_id, run_id=run_id)
+    if run is None:
+        raise KeyError(f"planning_run_not_found:{run_id}")
+    if run.status != "awaiting_choice" or run.draft is None:
+        raise ValueError(f"planning_run_not_awaiting_choice:{run.status}")
+
+    if choice == "discard":
+        discarded = run.model_copy(update={"status": "discarded", "updated_at": clock.now()})
+        await runs.save(discarded)
+        return discarded
+
+    if choice == "confirm":
+        saved_version = await plans.append_version(
+            user_id=user_id,
+            draft=run.draft,
+            created_at=clock.now(),
+        )
+        confirmed = run.model_copy(update={"status": "confirmed", "updated_at": clock.now()})
+        await runs.save(confirmed)
+        return saved_version
+
+    tweaked = await gateway.tweak_plan(
+        user_id=user_id,
+        profile=profile,
+        draft=run.draft,
+        note=note,
+    )
+    reset_run = run.model_copy(
+        update={
+            "status": "drafting",
+            "draft": tweaked,
+            "check": None,
+            "revisions_used": 0,
+            "proposal": None,
+            "updated_at": clock.now(),
+        }
+    )
+    await runs.save(reset_run)
+    state = _GraphState(run=reset_run, max_revisions=max_revisions)
+    deps = _GraphDeps(profile=profile, gateway=gateway, runs=runs, clock=clock)
+    return await PLANNING_GRAPH.run(state=state, deps=deps, inputs=None)
+```
+
 ## Sources
 
 | Source | Kind | Version or date read |
@@ -634,6 +1241,10 @@ async def answer_proposal(
 | Local repo `uv.lock` + temp `uv add --no-sync <pkg>` diffs | Upstream code / local measurement | `uv 0.13.6`, baseline 141 pkgs; measured & re-verified 2026-12-20 |
 | `.venv/lib/python3.14/site-packages/pydantic_ai_slim-2.66.0.dist-info/METADATA` | Upstream code | `pydantic-ai-slim 2.66.0`, read 2026-12-20 |
 | `.venv/lib/python3.14/site-packages/pydantic_graph/__init__.py` | Upstream code | `pydantic-graph 2.66.0`, read 2026-12-20 |
+| `.venv/lib/python3.14/site-packages/pydantic_graph/step.py`, `decision.py`, `graph_builder.py` | Upstream code | `pydantic-graph 2.66.0`, read 2026-12-20 |
+| [Pydantic AI — Changelog (V2 `GraphBuilder` promotion & `pydantic_graph.persistence` removal, PR `#5470`)](https://pydantic.dev/docs/ai/project/changelog/) | Official docs (via Context7) | read 2026-12-20 |
+| [Pydantic AI — Version Policy (Beta Features)](https://pydantic.dev/docs/ai/project/version-policy/) | Official docs (via Context7) | read 2026-12-20 |
+| [Pydantic AI — `GraphBuilder` / `GraphRun.next` / `iter` API reference](https://pydantic.dev/docs/ai/api/pydantic_graph/graph_builder/) | Official docs (via Context7) | read 2026-12-20 |
 | `.venv/lib/python3.14/site-packages/pydantic_ai/durable_exec/__init__.py` | Upstream code | `pydantic-ai-slim 2.66.0`, read 2026-12-20 |
 | `.venv/lib/python3.14/site-packages/pydantic_ai/durable_exec/temporal/__init__.py` | Upstream code | `pydantic-ai-slim 2.66.0`, read 2026-12-20 |
 | [Pydantic AI — Graph Builder (Persistence and Resumability)](https://pydantic.dev/docs/ai/graph/builder/) | Official docs (via Context7) | read 2026-12-20 |
