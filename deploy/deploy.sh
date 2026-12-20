@@ -139,8 +139,14 @@ previous_short=
 stopped() {
   local why="deploy.sh stopped before it finished"
   if [[ -n $switched && -n $previous ]]; then
-    APP_IMAGE=$previous RELEASE_TAG=$previous_version compose up -d --wait --wait-timeout "$WAIT_TIMEOUT" --no-deps app || true
-    why="$why; rolled back to ${previous_short}"
+    if ! APP_IMAGE=$previous RELEASE_TAG=$previous_version compose up -d --wait \
+      --wait-timeout "$WAIT_TIMEOUT" --no-deps app; then
+      why="$why; rollback to $previous_short unconfirmed (Compose failed)"
+    elif healthy_once "$previous"; then
+      why="$why; rolled back to $previous_short"
+    else
+      why="$why; rollback to $previous_short unconfirmed (health check failed)"
+    fi
   fi
   report failure "$why" || echo "deploy: could not report the failure to GitHub" >&2
   outcome failed >&2
@@ -194,15 +200,20 @@ APP_IMAGE=$image "$(dirname "$0")/monitor-password.sh" "$root/alloy.env" \
   docker compose --project-directory "$root" -f "$root/compose.prod.yaml" >/dev/null ||
   echo "deploy: the monitor password was not set; Postgres metrics are off until it is" >&2
 
-# Polls the app serving image $1. compose.prod.yaml requires APP_IMAGE even for `exec`.
+# From inside the stack: through Cloudflare, Bot Fight Mode challenges the host's own
+# requests (ADR-0023, amended 2026-10-28). The Host header gets past TrustedHostMiddleware.
+# /health answers 200 even when Postgres is unreachable, with "database":"unavailable".
+# compose.prod.yaml requires APP_IMAGE even for `exec`.
+healthy_once() {
+  [[ $(APP_IMAGE=$1 compose exec -T caddy wget -qO- -T 10 --header "Host: $SITE_HOST" \
+    http://app:8000/health) == *'"database":"ok"'* ]]
+}
+
+# Polls the app serving image $1. The timeout trap uses only one bounded probe.
 healthy() {
   local poll
   for ((poll = 1; poll <= HEALTH_POLLS; poll++)); do
-    # From inside the stack: through Cloudflare, Bot Fight Mode challenges the host's own
-    # requests (ADR-0023, amended 2026-10-28). The Host header gets past TrustedHostMiddleware.
-    # /health answers 200 even when Postgres is unreachable, with "database":"unavailable".
-    [[ $(APP_IMAGE=$1 compose exec -T caddy wget -qO- -T 10 --header "Host: $SITE_HOST" \
-      http://app:8000/health) == *'"database":"ok"'* ]] && return 0
+    healthy_once "$1" && return 0
     sleep "$HEALTH_INTERVAL"
   done
   return 1
@@ -233,9 +244,11 @@ fi
 # The previous image's alembic doesn't know the new head, so --no-deps keeps `migrate` out of
 # the rollback. The schema stays as migrated.
 [[ -n $previous ]] || fail "health check failed for $short; no previous release to roll back to"
-if APP_IMAGE=$previous RELEASE_TAG=$previous_version compose up -d --wait \
-  --wait-timeout "$WAIT_TIMEOUT" --no-deps app &&
-  healthy "$previous"; then
+if ! APP_IMAGE=$previous RELEASE_TAG=$previous_version compose up -d --wait \
+  --wait-timeout "$WAIT_TIMEOUT" --no-deps app; then
+  fail "health check failed for $short; rollback to $previous_short unconfirmed (Compose failed)"
+fi
+if healthy "$previous"; then
   fail "health check failed for $short; rolled back to $previous_short"
 fi
-fail "health check failed for $short; rolled back to $previous_short, unhealthy too"
+fail "health check failed for $short; rollback to $previous_short unconfirmed, unhealthy too"

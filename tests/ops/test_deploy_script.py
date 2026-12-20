@@ -163,6 +163,9 @@ if "up" in args and "ingest" in args and os.environ.get("FAKE_INGEST_FAIL"):
     sys.stderr.write("Error response from daemon: ingest failed to start\\n")
     sys.exit(1)
 if "up" in args and "app" in args:
+    if os.environ["APP_IMAGE"] in os.environ.get("FAKE_APP_START_FAIL", "").split(","):
+        sys.stderr.write("Error response from daemon: app failed to start\\n")
+        sys.exit(1)
     (state / "serving").write_text(os.environ["APP_IMAGE"])
     if os.environ["APP_IMAGE"].endswith(os.environ.get("FAKE_HANG_DIGEST", "-")):
         hang("app")
@@ -719,13 +722,36 @@ def test_the_database_is_never_rolled_back(server: Server) -> None:
 
 
 def test_a_rollback_that_is_unhealthy_too_says_so(server: Server) -> None:
-    server.env["FAKE_UNHEALTHY"] = f"{IMAGE}@{NEW},{IMAGE}@{OLD}"
+    server.env["FAKE_HEALTH_UNHEALTHY"] = f"{IMAGE}@{NEW},{IMAGE}@{OLD}"
 
     result = server.run()
 
     assert result.returncode != 0
     assert "unhealthy too" in server.posted()[-1]["description"]
     assert server.recorded_image() == f"{IMAGE}@{OLD}"
+
+
+@pytest.mark.parametrize(
+    ("failure", "serving_digest"),
+    [("FAKE_APP_START_FAIL", NEW), ("FAKE_UNHEALTHY", OLD)],
+    ids=["start-failed", "wait-failed"],
+)
+def test_a_failed_rollback_does_not_claim_success(
+    server: Server, failure: str, serving_digest: str
+) -> None:
+    server.env["FAKE_HEALTH_UNHEALTHY"] = f"{IMAGE}@{NEW}"
+    server.env[failure] = f"{IMAGE}@{OLD}"
+
+    assert server.run().returncode != 0
+
+    assert server.serving() == f"{IMAGE}@{serving_digest}"
+    assert server.recorded_image() == f"{IMAGE}@{OLD}"
+    assert server.recorded_version() == "v0.1.0"
+    assert [p["state"] for p in server.posted()] == ["in_progress", "failure"]
+    description = server.posted()[-1]["description"]
+    assert "rollback" in description and "unconfirmed" in description
+    assert "Compose failed" in description
+    assert "rolled back" not in description
 
 
 @pytest.mark.parametrize("seen_by", ["FAKE_UNHEALTHY", "FAKE_HEALTH_UNHEALTHY"])
@@ -836,6 +862,33 @@ def test_a_run_stopped_once_the_new_app_started_rolls_back(server: Server) -> No
     assert server.recorded_image() == f"{IMAGE}@{OLD}"
     assert server.app_starts()[-1]["release_tag"] == "v0.1.0"
     assert server.recorded_version() == "v0.1.0"
+
+
+@pytest.mark.parametrize(
+    ("failure", "serving_digest", "reason"),
+    [
+        ("FAKE_APP_START_FAIL", NEW, "Compose failed"),
+        ("FAKE_DB_UNAVAILABLE", OLD, "health check failed"),
+    ],
+    ids=["start-failed", "readiness-failed"],
+)
+def test_a_stopped_deploy_reports_unconfirmed_rollback(
+    server: Server, failure: str, serving_digest: str, reason: str
+) -> None:
+    server.env["FAKE_HANG"] = "app"
+    server.env["FAKE_HANG_DIGEST"] = NEW
+    server.env[failure] = f"{IMAGE}@{OLD}"
+
+    assert _stop_while_hanging(server) != 0
+
+    assert server.serving() == f"{IMAGE}@{serving_digest}"
+    assert server.recorded_image() == f"{IMAGE}@{OLD}"
+    assert server.recorded_version() == "v0.1.0"
+    assert [p["state"] for p in server.posted()] == ["in_progress", "failure"]
+    description = server.posted()[-1]["description"]
+    assert "rollback" in description and "unconfirmed" in description
+    assert reason in description
+    assert "rolled back" not in description
 
 
 def test_a_failed_read_of_the_deployments_fails_the_unit(server: Server) -> None:

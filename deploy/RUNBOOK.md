@@ -347,6 +347,8 @@ The poller changes only the app image. When `compose.prod.yaml`, `deploy/Caddyfi
 
 **Draining app requests during a deploy.** Docker sends SIGTERM to Uvicorn when it stops the previous app. Uvicorn stops accepting new connections and gives in-flight requests up to 90 seconds to finish and save their replies. It then cancels outstanding requests and runs lifespan shutdown. The app's Compose `stop_grace_period` is 105 seconds, with 15 seconds for cleanup before Docker can force-kill it. Several slow calls in a single turn can exceed that window, and picture generation (120 seconds by default) can still be interrupted. If you increase model call timeouts, increase both shutdown limits and keep the Docker grace longer than Uvicorn's timeout. The deploy unit's `TimeoutStopSec=5min` covers the 105-second drain, the 120-second rollback readiness wait and failure reporting. Adjust that budget along with the app limits. Install the updated Compose and unit files before approving the release.
 
+A failed deploy reports `rolled back` only after Compose starts the previous app and `/health` confirms its database is reachable. If Compose fails or the health check cannot confirm readiness, the status reports the rollback as `unconfirmed` and names the previous digest. The timeout trap checks health once after the Compose wait to leave time for failure reporting. Check the app and deploy journal before assuming service has recovered.
+
 ### 10.1 The GitHub token (laptop)
 
 *GitHub → Settings → Developer settings → Fine-grained tokens → Generate new token*:
