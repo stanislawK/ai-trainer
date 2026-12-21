@@ -434,7 +434,8 @@ def test_diagnostics(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None
                 tmp_path,
                 [
                     result(-1, "old", "secret" * 2000),
-                    usage(0, large, large),
+                    usage(-60, large, large),
+                    usage(0, (80000, 0, 10), large),
                     result(2, "live", "secret" * 2000),
                     result(20000, "late", "secret" * 2000),
                 ],

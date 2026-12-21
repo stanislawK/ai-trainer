@@ -79,7 +79,22 @@ def record(state: Path, case: str, step: str = "delivery", number: int = 1) -> N
                     stage=stage,
                     exit=status,
                     ac="AC1",
-                    command=["pytest", stage if case == "wrong" else "tests/test.py::test_cli"],
+                    head="d" if case == "wrong-head" else reviewed if stage == "red" else fixed,
+                    fingerprint=None if stage == "red" or case == "no-key" else "a" * 64,
+                    clean=case != "dirty",
+                    command=[None]
+                    if case == "invalid-command"
+                    else [
+                        "uv",
+                        "run",
+                        "pytest",
+                        "-q",
+                        "--tb=short",
+                        "-n",
+                        "0",
+                        "-x",
+                        f"tests/test.py::{stage if case == 'wrong' else 'test_cli'}",
+                    ],
                     log_sha256=sha256(log.read_bytes()).hexdigest(),
                 )
             )
@@ -133,6 +148,10 @@ def record(state: Path, case: str, step: str = "delivery", number: int = 1) -> N
 @pytest.mark.parametrize(
     "case",
     [
+        "wrong-head",
+        "no-key",
+        "dirty",
+        "invalid-command",
         "wrong",
         "outside",
         "roles",
@@ -175,3 +194,10 @@ def test_unqualified_third(state: Path) -> None:
         out.write("review-round delivery 2 b -\nreview-fixed delivery 2 b new HIGH other c\n")
     record(state, "combined", number=2)
     assert rounds.main([str(state), "delivery", "c", "--fixed-new-high", "other"]) == 1
+
+
+def test_same_commit_new_acs(state: Path) -> None:
+    record(state, "sync")
+    path = state.parent / "repair-delivery-1-a.json"
+    path.write_text(json.dumps(dict(version=1, fixed="a", responses=[], reason="ACs changed")))
+    assert rounds.main([str(state), "delivery", "a"]) == 0

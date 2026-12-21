@@ -1,6 +1,7 @@
 """Structural checks only. The coordinator verifies the substance against original verdicts."""
 
 import json
+import re
 from hashlib import sha256
 from pathlib import Path
 from typing import Any, Literal
@@ -46,6 +47,36 @@ class Inventory(Record):
             raise ValueError("Incomplete or inconsistent reviewer verdicts")
 
 
+class Run(Record):
+    stage: Literal["red", "green"]
+    head: str
+    command: list[str]
+    exit: int
+    ac: str
+    clean: bool
+    test_source_chars: int | None = None
+    fingerprint: str | None
+    log_sha256: str
+
+    def verify(self, stage: str, ac: str, revision: str) -> None:
+        prefix = ["uv", "run", "pytest", "-q", "--tb=short", "-n", "0", "-x"]
+        if (
+            self.stage != stage
+            or self.ac != ac
+            or self.head != revision
+            or self.exit != int(stage == "red")
+            or self.command[:-1] != prefix
+            or not self.command[-1].startswith("tests/")
+            or "::" not in self.command[-1]
+            or ".." in Path(self.command[-1]).parts
+        ):
+            raise ValueError("Wrong revision, stage, AC, command or exit")
+        if stage == "green" and (
+            not self.clean or not re.fullmatch("[a-f0-9]{64}", self.fingerprint or "")
+        ):
+            raise ValueError("Expected clean green proof on fixed commit")
+
+
 class Proof(Record):
     path: str
     sha256: str
@@ -63,24 +94,11 @@ class Proof(Record):
             raise ValueError("Empty or stale evidence")
         return data
 
-    def test_command(self, root: Path, stage: str, ac: str) -> list[str]:
-        report = json.loads(self.check(root), object_pairs_hook=unique)
-        if not isinstance(report, dict) or not self.path.endswith(".json"):
-            raise ValueError("Expected verification record")
-        command = report.get("command")
-        digest = report.get("log_sha256")
-        if (
-            report.get("stage") != stage
-            or report.get("ac") != ac
-            or type(report.get("exit")) is not int
-            or report["exit"] != int(stage == "red")
-            or not isinstance(digest, str)
-            or not isinstance(command, list)
-            or not command
-        ):
-            raise ValueError("Wrong AC, stage, command or exit")
-        Proof(path=self.path[:-5] + ".log", sha256=digest).check(root)
-        return command
+    def test_command(self, root: Path, stage: str, ac: str, revision: str) -> list[str]:
+        report = Run.model_validate(json.loads(self.check(root), object_pairs_hook=unique))
+        report.verify(stage, ac, revision)
+        Proof(path=str(Path(self.path).with_suffix(".log")), sha256=report.log_sha256).check(root)
+        return report.command
 
 
 class Response(Record):
@@ -97,7 +115,9 @@ class Response(Record):
     risk: str | None = None
     decision: str | None = None
 
-    def check(self, item: Finding, root: Path, history: list[str]) -> None:
+    def check(
+        self, item: Finding, root: Path, history: list[str], revisions: tuple[str, str]
+    ) -> None:
         self.proof.check(root)
         if item.kind in ("owner", "disputed"):
             if not self.decision or f"decision: {self.decision}" not in history:
@@ -111,8 +131,8 @@ class Response(Record):
             return
         if not self.red or not self.green or self.red.sha256 == self.green.sha256:
             raise ValueError("Expected distinct red and green evidence")
-        if self.red.test_command(root, "red", item.ac) != self.green.test_command(
-            root, "green", item.ac
+        if self.red.test_command(root, "red", item.ac, revisions[0]) != self.green.test_command(
+            root, "green", item.ac, revisions[1]
         ):
             raise ValueError("Different red and green commands")
 
@@ -147,7 +167,7 @@ def validate(
     repair = Repair.model_validate(
         json.loads((root / f"repair-{key}.json").read_bytes(), object_pairs_hook=unique)
     )
-    if repair.fixed != fixed or fixed == reviewed:
+    if repair.fixed != fixed or (fixed == reviewed and inventory.findings):
         raise ValueError("Repair requires the changed revision")
     findings = {item.id: item for item in inventory.findings}
     responses = {answer.id: answer for answer in repair.responses}
@@ -160,7 +180,7 @@ def validate(
     if bool(findings) == bool(repair.reason):
         raise ValueError("A clean re-review requires a reason instead of findings")
     for identifier, item in findings.items():
-        responses[identifier].check(item, root, history)
+        responses[identifier].check(item, root, history, (reviewed, fixed))
     if high and not any(
         item.id == high
         and item.severity == "HIGH"

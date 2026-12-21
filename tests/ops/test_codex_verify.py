@@ -71,6 +71,7 @@ def test_tdd_always_runs_and_records_test_size(
     assert len(list(LOGS.glob("*.log"))) == 2
     records = [json.loads(p.read_text()) for p in LOGS.glob("*.json")]
     assert len(records) == 2
+    assert all(r["clean"] is False for r in records)
     assert all(r["ac"] == "AC1" and r["test_source_chars"] > 0 for r in records)
 
 

@@ -123,10 +123,12 @@ def run(directory: Path, command: list[str], *, stage: str, ac: str | None) -> i
             return 0
     if key:
         marker.unlink(missing_ok=True)
+    clean = not git("status", "--porcelain") if ac else None
     log = directory / f"{uuid4().hex}.log"
     code = execute(command, log)
     evidence = {
         "stage": stage,
+        "clean": clean,
         "head": head,
         "command": command,
         "exit": code,

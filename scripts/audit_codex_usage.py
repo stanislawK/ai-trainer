@@ -187,7 +187,13 @@ class CounterReader:
         )
 
     def usage(
-        self, data: dict[str, Any], stamp: datetime, role: str, gaps: Counter[str]
+        self,
+        data: dict[str, Any],
+        stamp: datetime,
+        role: str,
+        gaps: Counter[str],
+        *,
+        inherited: bool = False,
     ) -> Usage | None:
         info = data.get("info")
         if not info:
@@ -209,7 +215,7 @@ class CounterReader:
             last[0],
             last[1],
             last[2],
-            gap=self.bucket(stamp, delta != last),
+            gap="unknown" if inherited else self.bucket(stamp, delta != last),
         )
 
 
@@ -293,7 +299,7 @@ def read_events(
             if kind == "turn_context":
                 reader.context(data)
             elif kind == "event_msg" and data.get("type") == "token_count":
-                usage = reader.usage(data, stamp, role, gaps)
+                usage = reader.usage(data, stamp, role, gaps, inherited=stamp < session.start)
                 if usage and stamp >= max(cutoff, session.start):
                     session.rows.append(usage)
             elif kind == "response_item":
