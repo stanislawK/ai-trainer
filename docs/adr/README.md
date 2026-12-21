@@ -2,6 +2,8 @@
 
 ADRs own the *how*: stack, architecture, testing and agent workflow. The current PRD owns the *what and why* ([docs/prd/README.md](../prd/README.md)).
 
+**Codex repair evidence (2026-12-21)** — [Repeat review verification](0035-parallel-agent-delivery.md#codex-repair-evidence-2026-12-21).
+
 **Codex delivery (2026-12-20)** — [Review limits and writable worktrees](0035-parallel-agent-delivery.md#codex-review-limits-and-writable-worktrees-2026-12-20).
 
 **Lightweight harness maintenance (2026-12-19)** — Three-tier delivery (`lightweight` / `hybrid` / `full`) for low-risk harness work across [Codex](0035-parallel-agent-delivery.md#codex-lightweight-harness-maintenance-2026-12-19), [Antigravity and Claude Code](0035-parallel-agent-delivery.md#three-tier-harness-maintenance-across-all-providers-2026-12-19).

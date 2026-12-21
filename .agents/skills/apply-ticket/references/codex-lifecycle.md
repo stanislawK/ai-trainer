@@ -58,3 +58,37 @@ Only open a draft PR after all applicable gates pass. Transition issue to `statu
 ## Review mode
 
 Follow [review-mode](review-mode.md). Read owner comments, record planned actions and rerun affected TDD, coverage, review/check and applicable human acceptance gates. Merge origin/main, never rebase after first push. Keep the existing PR draft. Before every review-mode push, enforce the current Phase C rollout safeguards, both provider smokes, checks, review and applicable acceptance gates; UI review mode remains blocked until the same pilot and human acceptance requirements pass. Verify the logs and review inputs before pushing and post one summary after the push. Run `make next-tickets` and report ready parallel-safe tickets. Preserve the review state and record the updated revision.
+
+## Routine tool output
+
+At phase entry group adjacent sandboxed reads of known paths with identical permissions. Reuse the current issue, routing labels, manifest, revision and cited ranges until inputs change. Start with filenames and line matches. Aim for 8,000 characters per ordinary read, identify omitted ranges and fetch further context whenever correctness requires it. Preserve full local sources, logs and complete review inputs.
+
+Keep individual red and green runs per AC. Group compatible affected nodes in one runner check before the static batch. Use fresh for mandatory suites, coverage and external state. On failure inspect the relevant log section and exact exit first. Distinguish environment failures from assertions, retain failed evidence and reproduce the check after correction within the three-attempt circuit breaker. Always run final fresh.
+
+Isolate only the operation requiring escalation. Return to sandboxed reads immediately. Never combine privileged writes with reads, broaden prefixes or retry unrelated reads with elevated permissions. Compare automatic review usage and tool volume independently on matched runs.
+
+## Pause checkpoint
+
+At a required owner decision, interrupted builder, exhausted review budget or completed milestone append one checkpoint to state.md. Aim for 250 words. Include phase, unfinished action, revision, proof and decision references, active builder and milestone, completed ACs, unresolved finding IDs, current reservation, pending owner decision, live resources and next permitted action. Link detailed proof and logs separately. Include every unresolved safety issue regardless of length.
+
+Read state and plan on resume. The checkpoint only helps locate evidence in the authoritative state history. Apply [Evidence and resume](#evidence-and-resume) first, checking branch, live agents and UI resources too. Missing or contradictory proof blocks dependent actions including publication. Combine applicable rows below, applying the earliest invalidation first. Never infer approval, reset the budget or launch duplicate work.
+
+| Action | Required evidence or compared inputs | Outcome |
+| --- | --- | --- |
+| failed AC | current milestone, same builder available, failed log | resume the same available builder |
+| reserved pair | live reservation, reviewer handles | wait for both verdicts |
+| owner question | pending decision | wait for an explicit answer |
+| live UI | live resources, pending acceptance | retain resources until release is authorized |
+| legacy state | state, plan | reconstruct from state and plan |
+| issue body | changed scope | repeat Phase A |
+| cited requirements | changed requirements | repeat Phase A |
+| revision | changed revision | repeat affected checks |
+| status-only | same routing, unchanged inputs | keep current evidence |
+
+Use the legacy state row whenever a checkpoint is missing. For changed inputs rerun all affected downstream gates as described above.
+
+## Repair verification
+
+In Phase C and feedback, inventory findings by ID, severity, reviewer, revision and AC before sending compatible fixes to the builder. Group related causes without losing obligations. Separate defects, owner evidence and disputes. Keep manual checks open until performed, escalate disputes, and return new design or manifest changes to the plan gate.
+
+For HIGH, challenged AC or recurring causes require the invariant, entry points, adjacent failure and cancellation paths, counterexample, red and green proof, fixed revision and remaining risk. Record smaller fixes proportionately. Preserve mandatory TDD. The coordinator compares each answer to the original verdicts, inspects changed ranges and sibling paths and verifies counterexamples and logs. For example, exercise direct callers and failure output even when a CLI check passes. Test competing startup and interrupted cleanup independently. Follow [repeat review evidence](codex-review.md#repeat-review-evidence) before reservation. Fresh reviewers receive only the existing packets and never debug or implement repairs.

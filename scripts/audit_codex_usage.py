@@ -98,6 +98,7 @@ class Usage:
     input: int
     cached: int
     output: int
+    gap: str = "first"
 
     @property
     def fresh(self) -> int:
@@ -120,6 +121,8 @@ class Session:
     unknown_parent: bool = False
     incomplete: bool = False
     rows: list[Usage] = field(default_factory=list)
+    tool_role: str = "unknown"
+    tools: list[tuple[datetime, str, int]] = field(default_factory=list)
     drafts: list[Draft] = field(default_factory=list)
 
 
@@ -158,6 +161,23 @@ class CounterReader:
     model: str = "unknown"
     effort: str = "unknown"
 
+    prior: datetime | None = None
+    interrupted: bool = False
+
+    def bucket(self, stamp: datetime, reset: bool) -> str:
+        prior, self.prior = self.prior, stamp
+        interrupted, self.interrupted = self.interrupted, False
+        if interrupted or reset:
+            return "unknown"
+        if prior is None:
+            return "first"
+        seconds = (stamp - prior).total_seconds()
+        if seconds < 0:
+            return "unknown"
+        if seconds < 900:
+            return "<15m"
+        return "15-60m" if seconds <= 3600 else ">60m"
+
     def context(self, data: dict[str, Any]) -> None:
         name = data.get("model", "")
         self.model = name if re.fullmatch(r"[a-zA-Z0-9._-]{1,60}", name) else "unknown"
@@ -167,7 +187,13 @@ class CounterReader:
         )
 
     def usage(
-        self, data: dict[str, Any], stamp: datetime, role: str, gaps: Counter[str]
+        self,
+        data: dict[str, Any],
+        stamp: datetime,
+        role: str,
+        gaps: Counter[str],
+        *,
+        inherited: bool = False,
     ) -> Usage | None:
         info = data.get("info")
         if not info:
@@ -186,7 +212,10 @@ class CounterReader:
             stamp,
             "auto-review" if self.model == "codex-auto-review" else role,
             f"{self.model} / effort {self.effort}",
-            *last,
+            last[0],
+            last[1],
+            last[2],
+            gap="unknown" if inherited else self.bucket(stamp, delta != last),
         )
 
 
@@ -209,6 +238,51 @@ def parent_id(data: dict[str, Any]) -> str | None:
     return str(parent) if parent else None
 
 
+def result_size(output: object) -> int:
+    if isinstance(output, str):
+        return len(output)
+    if not isinstance(output, list):
+        return 0
+    return sum(
+        len(part["text"])
+        for part in output
+        if isinstance(part, dict) and isinstance(part.get("text"), str)
+    )
+
+
+def observe_response(
+    *,
+    data: dict[str, Any],
+    stamp: datetime,
+    cutoff: datetime,
+    session: Session,
+    reader: CounterReader,
+    tracker: DraftTracker,
+) -> None:
+    if stamp >= max(cutoff, session.start) and data.get("type") in (
+        "function_call_output",
+        "custom_tool_call_output",
+    ):
+        size = result_size(data.get("output"))
+        category = (
+            "auto-review"
+            if reader.model == "codex-auto-review"
+            else session.tool_role
+            if session.parent
+            else "main"
+        )
+        session.tools.append((stamp, category, size))
+    if session.parent:
+        return
+    response_kind = data.get("type")
+    if response_kind in ("function_call", "custom_tool_call"):
+        tracker.call(data)
+    elif response_kind in ("function_call_output", "custom_tool_call_output") and (
+        draft := tracker.result(data, stamp)
+    ):
+        session.drafts.append(draft)
+
+
 def read_events(
     stream: Iterable[str], session: Session, cutoff: datetime, gaps: Counter[str]
 ) -> None:
@@ -225,18 +299,20 @@ def read_events(
             if kind == "turn_context":
                 reader.context(data)
             elif kind == "event_msg" and data.get("type") == "token_count":
-                usage = reader.usage(data, stamp, role, gaps)
+                usage = reader.usage(data, stamp, role, gaps, inherited=stamp < session.start)
                 if usage and stamp >= max(cutoff, session.start):
                     session.rows.append(usage)
-            elif kind == "response_item" and session.parent is None:
-                response_kind = data.get("type")
-                if response_kind in ("function_call", "custom_tool_call"):
-                    tracker.call(data)
-                elif response_kind in ("function_call_output", "custom_tool_call_output") and (
-                    draft := tracker.result(data, stamp)
-                ):
-                    session.drafts.append(draft)
+            elif kind == "response_item":
+                observe_response(
+                    data=data,
+                    stamp=stamp,
+                    cutoff=cutoff,
+                    session=session,
+                    reader=reader,
+                    tracker=tracker,
+                )
         except KeyError, TypeError, ValueError, AttributeError, OverflowError:
+            reader.interrupted = True
             gaps["invalid records"] += 1
     session.incomplete = gaps.total() != previous_gaps
 
@@ -252,11 +328,15 @@ def read_metadata(path: Path, gaps: Counter[str]) -> Session | None:
         return None
     parent = parent_id(meta)
     source = meta.get("source")
+    role = meta.get("agent_role")
     return Session(
         meta["id"],
         parent,
         Path(meta["cwd"]).resolve(),
         timestamp(first),
+        tool_role=role
+        if role in ("worker", "builder", "code-reviewer", "ac-skeptic", "plan-critic")
+        else "unknown",
         unknown_parent=parent is None and isinstance(source, dict) and "subagent" in source,
     )
 
@@ -397,6 +477,7 @@ class TicketRun:
     rows: list[Usage]
     delegated: int
     incomplete: bool
+    tools: list[tuple[str, int]]
 
 
 def ticket_runs(sessions: dict[str, Session], cutoff: datetime) -> tuple[list[TicketRun], int]:
@@ -428,12 +509,74 @@ def ticket_runs(sessions: dict[str, Session], cutoff: datetime) -> tuple[list[Ti
                 rows,
                 delegated,
                 any(s.incomplete for s in tree),
+                [
+                    (role, size)
+                    for s in tree
+                    for stamp, role, size in s.tools
+                    if root.start <= stamp <= draft.stamp
+                ],
             )
         )
     return runs, unmatched
 
 
-def report_tickets(sessions: dict[str, Session], cutoff: datetime, ticket: int | None) -> None:
+def peaks(rows: list[Usage]) -> tuple[int, int, int]:
+    """Independent maxima over (end - 5h, end]."""
+    ordered = sorted(rows, key=lambda row: row.stamp)
+    left = fresh = output = peak_input = peak_output = updates = 0
+    for right, row in enumerate(ordered):
+        fresh += row.fresh
+        output += row.output
+        while row.stamp - ordered[left].stamp >= timedelta(hours=5):
+            fresh -= ordered[left].fresh
+            output -= ordered[left].output
+            left += 1
+        peak_input = max(peak_input, fresh)
+        peak_output = max(peak_output, output)
+        updates = max(updates, right - left + 1)
+    return peak_input, peak_output, updates
+
+
+def report_diagnostics(run: TicketRun, index: int) -> None:
+    fresh, output, updates = peaks(run.rows)
+    print(
+        f"Run {index} · rolling five-hour measurement window maxima: "
+        f"fresh={fresh:,} output={output:,} updates={updates:,}"
+    )
+    reviews = Totals.from_rows([row for row in run.rows if row.role == "auto-review"])
+    print(
+        f"- automatic reviews updates={reviews.requests:,} fresh={reviews.fresh:,} "
+        f"share={Totals.from_rows(run.rows).approval_share:.1%} "
+        f"reuse={reviews.cached / max(1, reviews.input):.1%} "
+        f"fresh/update={reviews.fresh / max(1, reviews.requests):,.1f}"
+    )
+    groups: dict[str, list[Usage]] = defaultdict(list)
+    for row in run.rows:
+        if row.cached == 0 and row.input > 30000:
+            groups[f"{row.role} / {row.model}"].append(row)
+    large = [row for values in groups.values() for row in values]
+    print(f"- zero-cache >30k updates/fresh={len(large)}/{sum(row.fresh for row in large):,}")
+    for label, values in sorted(groups.items()):
+        buckets: dict[str, list[int]] = defaultdict(list)
+        for row in values:
+            buckets[row.gap].append(row.fresh)
+        print(
+            f"  - {label} "
+            + " ".join(
+                f"{key}={len(items)}/{sum(items):,}" for key, items in sorted(buckets.items())
+            )
+        )
+    tools: dict[str, list[int]] = defaultdict(list)
+    for role, size in run.tools:
+        tools[role].append(size)
+    for role, sizes in sorted(tools.items()):
+        big = [size for size in sizes if size > 10000]
+        print(f"- {role} results={len(sizes)} chars={sum(sizes):,} large={len(big)}/{sum(big):,}")
+
+
+def report_tickets(
+    sessions: dict[str, Session], cutoff: datetime, ticket: int | None, *, diagnostics: bool = False
+) -> None:
     runs, unmatched = ticket_runs(sessions, cutoff)
     groups: dict[tuple[int, int], list[TicketRun]] = defaultdict(list)
     for run in runs:
@@ -467,6 +610,9 @@ def report_tickets(sessions: dict[str, Session], cutoff: datetime, ticket: int |
         elapsed = ", ".join(f"{run.elapsed // 60}m {run.elapsed % 60}s" for run in deliveries)
         print(f"\n### #{number} / PR #{pr} · elapsed {elapsed}")
         report_groups([row for run in deliveries for row in run.rows])
+        if diagnostics:
+            for index, run in enumerate(deliveries, 1):
+                report_diagnostics(run, index)
 
 
 def workspace_roots() -> list[Path]:
@@ -484,6 +630,9 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--days", type=int, default=14)
     parser.add_argument("--ticket", type=int, help="Show delivery details for one issue")
+    parser.add_argument(
+        "--diagnostics", action="store_true", help="Include aggregate ticket diagnostics"
+    )
     args = parser.parse_args()
     if not 1 <= args.days <= 3650 or (args.ticket is not None and args.ticket < 1):
         parser.error("choose 1-3650 days and a positive ticket number")
@@ -502,7 +651,7 @@ def main() -> None:
     )
     sessions, gaps = audit(files, roots, cutoff)
     report_window(sessions)
-    report_tickets(sessions, cutoff, args.ticket)
+    report_tickets(sessions, cutoff, args.ticket, diagnostics=args.diagnostics)
     if gaps:
         print(
             "\nScan caveats · " + ", ".join(f"{key} {value}" for key, value in sorted(gaps.items()))

@@ -16,6 +16,7 @@ Apply to the requested issue number (and optional `--review`). Only run when exp
 - **`.acceptance/<n>/state.md`** stores progress across sessions/compaction. Append `phase=<A|B|C> done <UTC ISO>` per finished phase, reviewer provenance (`reviewer=... model=...`), and a `decision:` line for every owner answer or gotcha.
 - **Progress:** Track Plan / Build / Verify & PR and active work using the selected provider actions. Use the provider’s model routing and review lifecycle for every gate (ADR-0035).
 - **Resume:** After step 2, if `state.md` exists, read `state.md` + `plan.md` and resume at the phase after the last `done` line. Never re-plan an unchanged passed plan.
+  Codex applies the [pause checkpoint](references/codex-lifecycle.md#pause-checkpoint) before choosing the next action and at interruptions in steps 8–10.
 
 ## Phase A — Plan (main session)
 
@@ -44,6 +45,7 @@ Apply to the requested issue number (and optional `--review`). Only run when exp
 ## Phase B — Build
 
 8. **Build (subagent(s), or tiny fast-track).**
+   - Codex follows [routine tool output](references/codex-lifecycle.md#routine-tool-output).
    - **Fast-track (in-session, no subagent spawn):** Permitted **only** when the ticket is **`risk:low`, non-UI, ≤3 ACs, ≤2 touched modules** *and* either (a) this main session is on a fast/orchestrator model (Flash/Orchestrator) or (b) the implementation is tiny (1–3 small edits where subagent cold-start outweighs the build loop). Follow `/run-tdd` + `/coverage` directly here, commit on the ticket branch, append `build=fast-track` and `phase=B done <UTC>` to `state.md`, and jump to step 10.
    - **Standard (builder subagent — single or sequential milestones):** Invoke one Phase B Builder using the selected provider’s builder action and model routing:
      - **Milestone splitting (large tickets):** If `plan.md` spans multiple layers or touches more than ~6–8 files, split Phase B into 2–3 **sequential** builder subagents by logical milestone (e.g., Milestone 1: Models/Migrations, Milestone 2: Services/API, Milestone 3: UI/Tests/Coverage) instead of one long subagent session. Wait for each milestone subagent to finish before launching the next; never run two coding agents concurrently (ADR-0035 invariant 7).
@@ -61,6 +63,7 @@ Apply to the requested issue number (and optional `--review`). Only run when exp
 ## Phase C — Verify, review & draft PR (main session)
 
 10. **Verify & automated review.**
+    - Codex uses [repair verification](references/codex-lifecycle.md#repair-verification) for step 9 handoffs, this review and step 12.
     - Gather AC evidence (test names, command output, the provider’s browser check for ad-hoc UI checks, smoke run for `llm` tickets; Playwright MCP probes + parity PNGs under `.acceptance/<n>/parity/` for designed screens — never read full-size PNGs). From here to the PR, run pytest, ruff, mypy and `make` checks without a pipe into `tail`, `head` or `grep`: a pipe hides the exit code, and the exit code is the evidence.
     - Commit, write `diff.patch` (`git diff origin/main...HEAD > <worktree>/.acceptance/<n>/diff.patch`) and `<worktree>/.acceptance/<n>/acs.md`, then run the selected provider’s automated review:
       - **`risk:low` (combined two-pass):** AC skepticism against `acs.md` + `diff.patch` and structured code review against the diff.

@@ -403,3 +403,68 @@ def test_supported_draft_commands_and_results() -> None:
         is None
     )
     assert command_result([None, {}, {"text": "not json"}]) is None
+
+
+def test_diagnostics(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    large = (40000, 0, 5)
+    for i in range(2):
+        write_session(
+            tmp_path / f"main{i}",
+            f"private{i}",
+            tmp_path,
+            [
+                context(0, "codex-auto-review"),
+                usage(0, large, large),
+                usage(1, large, large),
+                usage(900, (80000, 0, 10), large),
+                usage(18000, large, large),
+                call(18001, "draft", 'gh pr create --draft --title "Fix (#42)"'),
+                result(
+                    18002,
+                    "draft",
+                    '{"exit_code":0,"output":"https://github.com/stanislawK/ai-trainer/pull/55"}',
+                ),
+                usage(18003, (80000, 0, 10), large),
+            ],
+        )
+        for j in range(2):
+            write_session(
+                tmp_path / f"child{i}{j}",
+                f"sensitive{i}{j}",
+                tmp_path,
+                [
+                    result(-1, "old", "secret" * 2000),
+                    usage(-60, large, large),
+                    usage(0, (80000, 0, 10), large),
+                    result(2, "live", "secret" * 2000),
+                    result(20000, "late", "secret" * 2000),
+                ],
+                parent=f"private{i}",
+            )
+    sessions, _ = audit(tmp_path.iterdir(), [tmp_path], START)
+    report_tickets(sessions, START, 42, diagnostics=True)
+    output = capsys.readouterr().out
+    for expected in (
+        "first=2/80,000",
+        "first=1/40,000",
+        "15-60m=1/40,000",
+        "unknown=1/40,000",
+        "fresh=160,000 output=20 updates=4",
+        "unknown results=2 chars=24,000 large=2/24,000",
+        "automatic reviews updates=3 fresh=120,000 share=60.0%",
+    ):
+        assert output.count(expected) == 2
+    assert all(value not in output for value in ("secret", "sensitive", "private", str(tmp_path)))
+
+
+def test_gap_edges_and_text_sizes() -> None:
+    from scripts.audit_codex_usage import CounterReader, result_size
+
+    reader = CounterReader()
+    assert reader.bucket(START, False) == "first"
+    assert reader.bucket(START - timedelta(seconds=1), False) == "unknown"
+    assert reader.bucket(START, False) == "<15m"
+    assert reader.bucket(START + timedelta(hours=1), False) == "15-60m"
+    assert reader.bucket(START + timedelta(hours=3), False) == ">60m"
+    assert result_size("abc") == 3
+    assert result_size(None) == 0

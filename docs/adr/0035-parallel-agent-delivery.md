@@ -200,6 +200,12 @@ After the first push:
 - **Not ported, on the same transcripts.** The combined two-pass review: the Claude `ac-skeptic` starts at 5k tokens and runs 3 requests, and it found real defects (#692, #705), so merging it into a reviewer saves little and costs its independence. The in-session Phase B fast-track: a tab starts about 21k tokens heavier than a builder, so building in the tab costs more per request. Cross-vendor review needs a second vendor, which Claude Code doesn't have.
 - **Every gate stays.**
 
+### Codex repair evidence (2026-12-21)
+
+Owner-directed Codex change for review in this draft. Before repeat full delivery or feedback reviews, reconcile findings and verify revision-bound repairs under the existing reservation lock. A checklist alone cannot detect missing or stale proof. Retain the original rounds, permissions, model choices, independent reviewers and owner decisions. Keep detailed evidence local, outside reviewer packets. Reconstruct legacy evidence or escalate. See [repeat review evidence](../../.agents/skills/apply-ticket/references/codex-review.md#repeat-review-evidence).
+
+The owner authorized one combined draft without tickets and one independent review for this harness change only. Ordinary delivery remains one ticket per worktree and session. No change to automatic compaction.
+
 ### Codex review limits and writable worktrees (2026-12-20)
 
 Owner-directed amendment to Codex delivery. Repeated reviews and approvals consumed substantial context in the ticket usage audits. Keep model routing, independent reviewers, human gates, maintenance limits and other providers unchanged.
