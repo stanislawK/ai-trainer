@@ -48,6 +48,14 @@ class CyclingRideOrm(Base):
             "(external_provider IS NULL) = (external_activity_id IS NULL)",
             name="cycling_rides_external_source_pair",
         ),
+        CheckConstraint(
+            "external_provider IS NULL OR btrim(external_provider) <> ''",
+            name="cycling_rides_external_provider_nonblank",
+        ),
+        CheckConstraint(
+            "external_activity_id IS NULL OR btrim(external_activity_id) <> ''",
+            name="cycling_rides_external_activity_id_nonblank",
+        ),
         UniqueConstraint(
             "training_session_id",
             "position",

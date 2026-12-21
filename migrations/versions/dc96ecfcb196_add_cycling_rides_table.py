@@ -53,6 +53,14 @@ def upgrade() -> None:
             "(external_provider IS NULL) = (external_activity_id IS NULL)",
             name="cycling_rides_external_source_pair",
         ),
+        sa.CheckConstraint(
+            "external_provider IS NULL OR btrim(external_provider) <> ''",
+            name="cycling_rides_external_provider_nonblank",
+        ),
+        sa.CheckConstraint(
+            "external_activity_id IS NULL OR btrim(external_activity_id) <> ''",
+            name="cycling_rides_external_activity_id_nonblank",
+        ),
         sa.CheckConstraint("avg_hr BETWEEN 20 AND 260", name="cycling_rides_avg_hr_range"),
         sa.CheckConstraint("avg_watts >= 0", name="cycling_rides_avg_watts_nonneg"),
         sa.CheckConstraint("distance_km >= 0", name="cycling_rides_distance_km_nonneg"),

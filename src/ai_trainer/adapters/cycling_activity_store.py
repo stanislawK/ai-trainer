@@ -46,6 +46,27 @@ def _ride_values(ride: Ride) -> dict[str, object]:
     }
 
 
+def _row_dicts(
+    rides: Sequence[Ride],
+    *,
+    user_id: UUID,
+    session_id: UUID,
+    source_id: UUID | None,
+    start_position: int,
+) -> list[dict[str, object]]:
+    return [
+        {
+            "id": uuid4(),
+            "user_id": user_id,
+            "training_session_id": session_id,
+            "source_id": source_id,
+            "position": position,
+            **_ride_values(ride),
+        }
+        for position, ride in enumerate(rides, start=start_position)
+    ]
+
+
 def _apply_ride(row: CyclingRideOrm, ride: Ride) -> None:
     row.distance_km = None if ride.distance is None else _to_decimal(ride.distance.km)
     row.distance_original = None if ride.distance is None else ride.distance.original
@@ -62,6 +83,40 @@ def _apply_ride(row: CyclingRideOrm, ride: Ride) -> None:
     row.external_activity_id = ride.external_activity_id
 
 
+def _removed_positions(current: Sequence[Ride], addition: Sequence[Ride]) -> set[int]:
+    """1-based positions of `addition` rides matched from the end of `current`, mirroring
+    `withdraw_payload` so legacy `source_id IS NULL` rows stay aligned on undo."""
+    available = list(enumerate(current, start=1))
+    removed: set[int] = set()
+    for target in reversed(addition):
+        for idx in range(len(available) - 1, -1, -1):
+            pos, candidate = available[idx]
+            if candidate == target:
+                removed.add(pos)
+                del available[idx]
+                break
+    return removed
+
+
+async def _renumber_positions(tx: AsyncSession, user_id: UUID, session_id: UUID) -> None:
+    """Packs remaining ride positions to 1..N in ascending order so positions stay aligned with
+    `training_sessions.payload['activities']`."""
+    remaining = (
+        await tx.scalars(
+            select(CyclingRideOrm)
+            .where(
+                CyclingRideOrm.user_id == user_id,
+                CyclingRideOrm.training_session_id == session_id,
+            )
+            .order_by(CyclingRideOrm.position)
+        )
+    ).all()
+    for new_pos, row in enumerate(remaining, start=1):
+        if row.position != new_pos:
+            row.position = new_pos
+            await tx.flush()
+
+
 class SqlAlchemyCyclingActivityStore:
     """Implements `ActivityStorePort[AsyncSession]` over `cycling_rides` with dual-write to
     `training_sessions.payload` (ADR-0024, ADR-0032)."""
@@ -70,7 +125,9 @@ class SqlAlchemyCyclingActivityStore:
         self, tx: AsyncSession, user_id: UUID, log: LoggedActivities
     ) -> dict[str, JsonValue]:
         """Appends the log's rides after the session's own; the caller holds the session's row
-        lock so two additions cannot take the same position."""
+        lock so two additions cannot take the same position. When extending a pre-table legacy
+        session that has no `cycling_rides` rows yet, backfills its existing payload rides with
+        `source_id=None` first so `cycling_rides` and `training_sessions.payload` stay in sync."""
         last = (
             await tx.scalar(
                 select(func.coalesce(func.max(CyclingRideOrm.position), 0)).where(
@@ -79,18 +136,29 @@ class SqlAlchemyCyclingActivityStore:
                 )
             )
         ) or 0
+        rows: list[dict[str, object]] = []
+        if log.session_payload is not None and last == 0:
+            legacy = CyclingPayload.model_validate(log.session_payload)
+            rows.extend(
+                _row_dicts(
+                    legacy.activities,
+                    user_id=user_id,
+                    session_id=log.session_id,
+                    source_id=None,
+                    start_position=1,
+                )
+            )
+            last = len(legacy.activities)
         payload = CyclingPayload.model_validate(log.addition)
-        rows = [
-            {
-                "id": uuid4(),
-                "user_id": user_id,
-                "training_session_id": log.session_id,
-                "source_id": log.source_id,
-                "position": position,
-                **_ride_values(ride),
-            }
-            for position, ride in enumerate(payload.activities, start=last + 1)
-        ]
+        rows.extend(
+            _row_dicts(
+                payload.activities,
+                user_id=user_id,
+                session_id=log.session_id,
+                source_id=log.source_id,
+                start_position=last + 1,
+            )
+        )
         await tx.execute(insert(CyclingRideOrm), rows)
         if log.session_payload is None:
             return dict(log.addition)
@@ -101,16 +169,45 @@ class SqlAlchemyCyclingActivityStore:
     async def withdraw(
         self, tx: AsyncSession, user_id: UUID, log: LoggedActivities
     ) -> dict[str, JsonValue]:
-        """Deletes the log's own rides from `cycling_rides` and removes them from the dual-written
-        session payload."""
-        await tx.execute(
-            delete(CyclingRideOrm).where(
-                CyclingRideOrm.user_id == user_id,
-                CyclingRideOrm.training_session_id == log.session_id,
-                CyclingRideOrm.source_id == log.source_id,
-            )
-        )
+        """Deletes the log's own rides from `cycling_rides`, packs remaining positions to 1..N,
+        and removes those exact rides from the dual-written session payload (even if edited
+        between confirm and undo)."""
         assert log.session_payload is not None  # a session that keeps other logs has one
+        deleted = set(
+            (
+                await tx.scalars(
+                    delete(CyclingRideOrm)
+                    .where(
+                        CyclingRideOrm.user_id == user_id,
+                        CyclingRideOrm.training_session_id == log.session_id,
+                        CyclingRideOrm.source_id == log.source_id,
+                    )
+                    .returning(CyclingRideOrm.position)
+                )
+            ).all()
+        )
+        if deleted:
+            current = CyclingPayload.model_validate(log.session_payload)
+            kept = [
+                ride for pos, ride in enumerate(current.activities, start=1) if pos not in deleted
+            ]
+            await _renumber_positions(tx, user_id, log.session_id)
+            return CyclingPayload(activities=kept).model_dump(mode="json")
+
+        # Legacy pre-table log (`source_id IS NULL` rows or none): remove matching rows by value.
+        current = CyclingPayload.model_validate(log.session_payload)
+        addition = CyclingPayload.model_validate(log.addition)
+        removed = _removed_positions(current.activities, addition.activities)
+        if removed:
+            await tx.execute(
+                delete(CyclingRideOrm).where(
+                    CyclingRideOrm.user_id == user_id,
+                    CyclingRideOrm.training_session_id == log.session_id,
+                    CyclingRideOrm.source_id.is_(None),
+                    CyclingRideOrm.position.in_(removed),
+                )
+            )
+            await _renumber_positions(tx, user_id, log.session_id)
         return withdraw_payload(CyclingPayload, log.session_payload, log.addition).model_dump(
             mode="json"
         )
@@ -132,17 +229,13 @@ class SqlAlchemyCyclingActivityStore:
         ).all()
         payload = CyclingPayload.model_validate(edit.payload)
         if not existing:
-            rows = [
-                {
-                    "id": uuid4(),
-                    "user_id": user_id,
-                    "training_session_id": edit.session_id,
-                    "source_id": None,
-                    "position": position,
-                    **_ride_values(ride),
-                }
-                for position, ride in enumerate(payload.activities, start=1)
-            ]
+            rows = _row_dicts(
+                payload.activities,
+                user_id=user_id,
+                session_id=edit.session_id,
+                source_id=None,
+                start_position=1,
+            )
             await tx.execute(insert(CyclingRideOrm), rows)
         elif len(existing) != len(payload.activities):
             raise SessionChangedError(edit.session_id)

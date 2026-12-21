@@ -84,6 +84,8 @@ def test_cycling_rides_schema_constraints_and_roundtrip() -> None:
         "cycling_rides_intensity_nonneg",
         "cycling_rides_zones_array",
         "cycling_rides_external_source_pair",
+        "cycling_rides_external_provider_nonblank",
+        "cycling_rides_external_activity_id_nonblank",
     }
     assert expected_checks <= set(checks)
 

@@ -243,20 +243,61 @@ def test_cycling_payload_v2_optional_metrics_and_external_source() -> None:
     "ride",
     [
         {"avg_watts": -1},
+        {"avg_watts": 2_147_483_648},
         {"weighted_watts": -1},
+        {"weighted_watts": 2_147_483_648},
         {"avg_hr": 19},
         {"avg_hr": 261},
         {"training_load": -0.1},
+        {"training_load": 100_000.0},
+        {"training_load": float("inf")},
+        {"training_load": float("nan")},
         {"intensity": -0.01},
+        {"intensity": 100.0},
+        {"intensity": float("inf")},
+        {"distance": {"original": "100000 km", "value": 100_000.0, "unit": "km", "km": 100_000.0}},
+        {"distance": {"original": "inf km", "value": float("inf"), "unit": "km", "km": 1.0}},
+        {"elevation": {"original": "inf m", "value": float("inf"), "unit": "m", "m": 0}},
+        {"elevation": {"original": "huge m", "value": 1.0, "unit": "m", "m": 2_147_483_648}},
         {"external_provider": "intervals_icu"},
         {"external_activity_id": "i123456"},
         {"external_provider": "", "external_activity_id": "i123456"},
+        {"external_provider": "   ", "external_activity_id": "i123456"},
         {"external_provider": "intervals_icu", "external_activity_id": ""},
+        {"external_provider": "intervals_icu", "external_activity_id": "   "},
     ],
 )
 def test_payload_v2_rejects_invalid_metrics_and_half_external_source(ride: dict[str, Any]) -> None:
     with pytest.raises(ValidationError):
         CyclingPayload.model_validate({"activities": [ride]})
+
+
+def test_payload_v2_strips_external_source_and_quantizes_decimals() -> None:
+    payload = CyclingPayload.model_validate(
+        {
+            "activities": [
+                {
+                    "distance": {
+                        "original": "62.345 km",
+                        "value": 62.345,
+                        "unit": "km",
+                        "km": 62.345,
+                    },
+                    "training_load": 118.55,
+                    "intensity": 0.8456,
+                    "external_provider": "  intervals_icu  ",
+                    "external_activity_id": "  i123456  ",
+                }
+            ]
+        }
+    )
+    (ride,) = payload.activities
+    assert ride.distance is not None
+    assert ride.distance.km == 62.35
+    assert ride.training_load == 118.6
+    assert ride.intensity == 0.846
+    assert ride.external_provider == "intervals_icu"
+    assert ride.external_activity_id == "i123456"
 
 
 @pytest.mark.parametrize("version", [0, 3])

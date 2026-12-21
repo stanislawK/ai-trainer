@@ -15,8 +15,10 @@ from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from ai_trainer.adapters.chat_repository import SqlAlchemyChatRepository
 from ai_trainer.adapters.training_session_editor import SqlAlchemySessionEditor
 from ai_trainer.application.ports.activities import EditedActivities, LoggedActivities
+from ai_trainer.domain.chat import ChatRole
 from ai_trainer.domain.history import SessionChangedError
 from ai_trainer.domain.sports.cycling.payload import CYCLING_PAYLOAD_VERSION, CyclingPayload
 from ai_trainer.domain.training import SessionDraft, StoredDraft
@@ -39,6 +41,29 @@ def _cycling_draft(*rides: dict[str, Any]) -> SessionDraft:
     return _draft(payload.model_dump(mode="json"))
 
 
+async def _create_cycling_draft(
+    athlete: _Athlete,
+    log: str,
+    draft: SessionDraft,
+    *,
+    at: Any = _START,
+    extends: UUID | None = None,
+) -> StoredDraft:
+    message = await SqlAlchemyChatRepository(athlete.factory).add(
+        athlete.user_id, athlete.conversation_id, ChatRole.USER, log, at
+    )
+    return await athlete.drafts.add(
+        athlete.user_id,
+        athlete.conversation_id,
+        message.id,
+        "cycling",
+        draft,
+        payload_version=CYCLING_PAYLOAD_VERSION,
+        created_at=at,
+        extends_session_id=extends,
+    )
+
+
 async def _logged_ride(
     athlete: _Athlete,
     log: str,
@@ -47,7 +72,7 @@ async def _logged_ride(
     at: Any = _START,
     extends: UUID | None = None,
 ) -> StoredDraft:
-    created = await athlete.draft(log, at, draft, sport_id="cycling", extends=extends)
+    created = await _create_cycling_draft(athlete, log, draft, at=at, extends=extends)
     return await athlete.confirmed(created, at=at)
 
 
@@ -135,8 +160,14 @@ async def test_confirming_cycling_draft_writes_cycling_ride_row(
     assert (external_provider, external_activity_id) == ("intervals_icu", "i1001")
     assert raw_text == "62 km, 800 m climbing"
 
-    # Dual-write: training_sessions.payload is preserved for backward compatibility (ADR-0024).
+    # Dual-write: training_sessions.payload and payload_version are preserved (ADR-0024).
     stored_session = await _session(db_session_factory, confirmed.session_id)
+    async with db_session_factory() as db:
+        stored_version = await db.scalar(
+            text("SELECT payload_version FROM training_sessions WHERE id = :id"),
+            {"id": confirmed.session_id},
+        )
+    assert stored_version == CYCLING_PAYLOAD_VERSION
     assert CyclingPayload.model_validate(stored_session.payload).activities[0].avg_watts == 215
 
     # Appending a second log to the same session writes position=2 with NULLs for missing measures.
@@ -153,6 +184,11 @@ async def test_confirming_cycling_draft_writes_cycling_ride_row(
     assert rows_after[1][0] == 2
     assert rows_after[1][4:15] == (None, None, 30, None, None, None, None, None, None, None, [])
     assert rows_after[1][15:17] == (None, None)
+    stored_after_append = await _session(db_session_factory, confirmed.session_id)
+    assert [
+        r.moving_time_min
+        for r in CyclingPayload.model_validate(stored_after_append.payload).activities
+    ] == [135, 30]
 
 
 # --- AC 1 (tenancy): User scoping across store operations ------------------------------------
@@ -214,6 +250,38 @@ async def test_cycling_activity_store_enforces_user_scoping(
 
     # Bob's row is completely untouched.
     assert await _ride_count_for_user(db_session_factory, bob.user_id) == 1
+
+    # Alice cannot add to or replace Bob's session (composite FK blocks cross-user writes).
+    async with db_session_factory() as db:
+        with pytest.raises(IntegrityError):
+            await store.add(
+                db,
+                alice.user_id,
+                LoggedActivities(
+                    session_id=bob_confirmed.session_id,
+                    source_id=bob_source_id,
+                    session_payload=None,
+                    addition={"sport": "cycling", "activities": [{"moving_time_min": 20}]},
+                ),
+            )
+        await db.rollback()
+
+    async with db_session_factory() as db:
+        with pytest.raises(IntegrityError):
+            await store.replace(
+                db,
+                alice.user_id,
+                EditedActivities(
+                    session_id=bob_confirmed.session_id,
+                    session_payload={"sport": "cycling", "activities": [{"moving_time_min": 75}]},
+                    payload={"sport": "cycling", "activities": [{"moving_time_min": 99}]},
+                ),
+            )
+        await db.rollback()
+
+    bob_rows_after = await _rides(db_session_factory, bob_confirmed.session_id)
+    assert len(bob_rows_after) == 1
+    assert bob_rows_after[0][6] == 75
 
 
 # --- AC 2: Undoing a confirmed cycling session removes its cycling_rides row -----------------
@@ -349,7 +417,115 @@ async def test_editing_cycling_session_updates_cycling_rides_and_checks_row_coun
         )
         await db.commit()
 
-    assert len(await _rides(db_session_factory, confirmed.session_id)) == 1
+    legacy_rows = await _rides(db_session_factory, confirmed.session_id)
+    assert len(legacy_rows) == 1
+    assert legacy_rows[0][3] is None  # source_id is NULL on legacy backfill
+    assert legacy_rows[0][4:10] == (Decimal("65.00"), "65 km", 125, 500, "500 m", 200)
+    assert legacy_rows[0][15:17] == ("intervals_icu", "i2001")
+    stored_legacy = await _session(db_session_factory, confirmed.session_id)
+    assert CyclingPayload.model_validate(stored_legacy.payload).activities[0].moving_time_min == 125
+
+
+async def test_extending_legacy_session_backfills_and_stays_editable(
+    db_session_factory: Callable[[], AsyncSession],
+) -> None:
+    """Extending a pre-table cycling session (0 rows in cycling_rides) backfills its legacy
+    payload ride at position=1 with source_id=None before appending position=2."""
+    athlete = await _athlete(db_session_factory, "cycling-legacy-extend")
+    first = await _logged_ride(athlete, "Legacy 50 km", _cycling_draft({"moving_time_min": 100}))
+    assert first.session_id is not None
+
+    # Simulate a pre-deploy session: payload exists, cycling_rides has 0 rows.
+    async with db_session_factory() as db:
+        await db.execute(
+            text("DELETE FROM cycling_rides WHERE training_session_id = :id"),
+            {"id": first.session_id},
+        )
+        await db.commit()
+
+    await _logged_ride(
+        athlete,
+        "Added 25 min spin",
+        _cycling_draft({"moving_time_min": 25}),
+        at=_LATER,
+        extends=first.session_id,
+    )
+    rows = await _rides(db_session_factory, first.session_id)
+    assert [(r[0], r[3] is None, r[6]) for r in rows] == [(1, True, 100), (2, False, 25)]
+
+    # Subsequent edit succeeds because cycling_rides matches payload length (2 == 2).
+    stored = await _session(db_session_factory, first.session_id)
+    editor = SqlAlchemySessionEditor(db_session_factory, stores=STORES, clock=_Clock())
+    edited = CyclingPayload.model_validate(
+        {"sport": "cycling", "activities": [{"moving_time_min": 105}, {"moving_time_min": 30}]}
+    ).model_dump(mode="json")
+    await editor.replace_activities(
+        athlete.user_id,
+        first.session_id,
+        sport_id="cycling",
+        payload=edited,
+        expected_updated_at=stored.updated_at,
+    )
+    rows_after = await _rides(db_session_factory, first.session_id)
+    assert [r[6] for r in rows_after] == [105, 30]
+
+
+async def test_undo_after_edit_keeps_cycling_rides_and_payload_in_sync(
+    db_session_factory: Callable[[], AsyncSession],
+) -> None:
+    """Undoing a log after replace() edited its ride removes the edited ride from both
+    cycling_rides and training_sessions.payload and packs remaining positions to 1..N."""
+    athlete = await _athlete(db_session_factory, "cycling-edit-undo")
+    first = await _logged_ride(athlete, "Morning 50 km", _cycling_draft({"moving_time_min": 100}))
+    second = await _logged_ride(
+        athlete,
+        "Afternoon 20 km",
+        _cycling_draft({"moving_time_min": 40}),
+        at=_LATER,
+        extends=first.session_id,
+    )
+    assert first.session_id is not None
+
+    stored = await _session(db_session_factory, first.session_id)
+    editor = SqlAlchemySessionEditor(db_session_factory, stores=STORES, clock=_Clock())
+    edited = CyclingPayload.model_validate(
+        {"sport": "cycling", "activities": [{"moving_time_min": 105}, {"moving_time_min": 55}]}
+    ).model_dump(mode="json")
+    await editor.replace_activities(
+        athlete.user_id,
+        first.session_id,
+        sport_id="cycling",
+        payload=edited,
+        expected_updated_at=stored.updated_at,
+    )
+
+    # Undo the first (edited) log: position 2 packs to position 1, payload keeps only 55 min.
+    await athlete.drafts.undo(athlete.user_id, first.id, undone_at=_LATER + timedelta(minutes=1))
+    remaining = await _rides(db_session_factory, first.session_id)
+    assert [(r[0], r[6]) for r in remaining] == [(1, 55)]
+    stored_after = await _session(db_session_factory, first.session_id)
+    assert [
+        r.moving_time_min for r in CyclingPayload.model_validate(stored_after.payload).activities
+    ] == [55]
+
+    # Undo on a legacy (source_id IS NULL) multi-log session removes the matching row cleanly.
+    third = await _logged_ride(
+        athlete,
+        "Evening 15 km",
+        _cycling_draft({"moving_time_min": 30}),
+        at=_LATER + timedelta(minutes=2),
+        extends=first.session_id,
+    )
+    async with db_session_factory() as db:
+        await db.execute(
+            text("UPDATE cycling_rides SET source_id = NULL WHERE training_session_id = :id"),
+            {"id": first.session_id},
+        )
+        await db.commit()
+    await athlete.drafts.undo(athlete.user_id, third.id, undone_at=_LATER + timedelta(minutes=3))
+    remaining_legacy = await _rides(db_session_factory, first.session_id)
+    assert [(r[0], r[6]) for r in remaining_legacy] == [(1, 55)]
+    assert second.id != third.id
 
 
 # --- AC 4: Deleting a user cascades and removes all their cycling_rides rows (G7) ------------
@@ -391,8 +567,8 @@ async def test_external_activity_uniqueness_is_per_user(
     await _logged_ride(alice, "Imported ride 1", _cycling_draft(external_ride))
 
     # Same user, same (external_provider, external_activity_id) -> uniqueness violation.
-    dup_draft = await alice.draft(
-        "Duplicate import", _LATER, _cycling_draft(external_ride), sport_id="cycling"
+    dup_draft = await _create_cycling_draft(
+        alice, "Duplicate import", _cycling_draft(external_ride), at=_LATER
     )
     with pytest.raises(IntegrityError):
         await alice.confirmed(dup_draft, at=_LATER)
