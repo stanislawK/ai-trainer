@@ -1,5 +1,7 @@
 """The local S3 service `make start` runs, so development needs no R2 account (ADR-0033, #420)."""
 
+import os
+import subprocess
 from pathlib import Path
 from typing import Any
 
@@ -116,3 +118,56 @@ def test_review_marker_labels_only_the_dev_review_services() -> None:
     } == expected
     assert "db" not in overlay
     assert marker not in (ROOT / "compose.yaml").read_text()
+
+
+def test_review_does_not_replace_a_competing_stack_during_build(tmp_path: Path) -> None:
+    # Exercise the actual make recipe. The fake Docker sees an unmarked app
+    # immediately after the build and records any attempted startup mutation.
+    docker = tmp_path / "docker"
+    calls = tmp_path / "calls"
+    docker.write_text(f"""#!/bin/sh
+echo "$*" >> "$CALLS"
+if [ "$1" = ps ]; then
+    echo '["{"a" * 64}","ai-trainer-app-1","running","ai-trainer","app","False","","/elsewhere"]'
+fi
+""")
+    docker.chmod(0o755)
+    result = subprocess.run(
+        ["make", "start"],
+        cwd=ROOT,
+        capture_output=True,
+        env={
+            **os.environ,
+            "PATH": f"{tmp_path}:{os.environ['PATH']}",
+            "CALLS": str(calls),
+            "COMPOSE_PROJECT_NAME": "ai-trainer",
+            "AI_TRAINER_REVIEW_ID": "a" * 32,
+        },
+    )
+    commands = calls.read_text().splitlines()
+    assert commands[0].endswith(" build")
+    assert result.returncode != 0
+    assert len(commands) == 2
+    assert commands[1].startswith("ps ")
+
+
+def test_review_recipe_cannot_recreate_services_or_implicitly_start_watch() -> None:
+    env = os.environ.copy()
+    env.pop("AI_TRAINER_REVIEW_ID", None)
+    ordinary = subprocess.check_output(["make", "-n", "start"], cwd=ROOT, env=env, text=True)
+    assert " run --rm migrate" in ordinary
+    assert ordinary.rstrip().endswith(" watch")
+    env["AI_TRAINER_REVIEW_ID"] = "b" * 32
+    recipe = subprocess.check_output(["make", "-n", "start"], cwd=ROOT, env=env, text=True)
+    assert " run --rm migrate" not in recipe
+    assert "docker compose" in recipe
+    steps = [
+        " build",
+        'check_start("empty")',
+        " up --no-recreate --no-build --no-start",
+        'check_start("created")',
+        " up --no-recreate --no-build --detach",
+        'check_start("running")',
+        " watch --no-up",
+    ]
+    assert [recipe.index(step) for step in steps] == sorted(recipe.index(step) for step in steps)

@@ -162,6 +162,10 @@ class LocalStack:
         assert kwargs["start_new_session"]
         self.child_env = kwargs.get("env", dict(os.environ))
         self.events.extend(["reserve", "start"])
+        if self.problem == "spawn-int":
+            signal.raise_signal(signal.SIGINT)
+        if self.problem == "spawn-term":
+            signal.raise_signal(signal.SIGTERM)
         self.running = self.present = True
         if self.problem.startswith("during-"):
             self.independent["worker-id"] = "ai-trainer-ingest-1"
@@ -589,3 +593,54 @@ def test_interrupted_launch_holds_slot_on_unconfirmed_browser_close(stack: Local
     assert review.main([]) == 1
     assert stack.running
     assert "release" not in stack.events
+
+
+@pytest.mark.parametrize("problem", ["spawn-term", "spawn-int"])
+def test_cancellation_during_spawn_reaps_child_before_release(
+    stack: LocalStack, problem: str
+) -> None:
+    stack.problem = problem
+    assert review.main([]) == 1
+    assert stack.events == ["reserve", "start", "watch-stop", "stop", "release"]
+
+
+def test_review_startup_verifies_each_service_before_start_and_watch(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    marker = "a" * 32
+    monkeypatch.setenv("AI_TRAINER_REVIEW_ID", marker)
+    monkeypatch.setenv("COMPOSE_PROJECT_NAME", "ai-trainer")
+    inventory: list[review.Container] = []
+    monkeypatch.setattr(review, "containers", lambda: inventory)
+    review.check_start("empty")
+    with pytest.raises(RuntimeError, match="Unexpected Compose"):
+        review.check_start("created")
+
+    def services(state: str, app_marker: str) -> list[review.Container]:
+        return [
+            review.Container(
+                f"{number:064x}",
+                f"ai-trainer-{name}-1",
+                state,
+                "ai-trainer",
+                name,
+                "False",
+                app_marker if name == "app" else marker,
+                str(Path.cwd()),
+            )
+            for number, name in enumerate(review.REVIEW_SERVICES)
+        ]
+
+    inventory = services("created", marker)
+    review.check_start("created")
+    with pytest.raises(RuntimeError, match="app is not running"):
+        review.check_start("running")
+    for stage in ("created", "running"):
+        inventory = services("running", "other")
+        with pytest.raises(RuntimeError, match="Unexpected Compose"):
+            review.check_start(stage)
+    inventory = services("running", marker)
+    review.check_start("running")
+    monkeypatch.setenv("AI_TRAINER_REVIEW_ID", "")
+    with pytest.raises(RuntimeError, match="Invalid review reservation"):
+        review.check_start("empty")

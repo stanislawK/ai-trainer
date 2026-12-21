@@ -233,19 +233,13 @@ class Container:
         )
 
     def belongs_to(self, request: worktree.ReviewRequest) -> bool:
-        # A partial start can leave the separate compose run --rm migrate job.
-        canonical = self.oneoff == "False" and self.name == f"{PROJECT}-{self.service}-1"
-        migration = (
-            self.oneoff == "True"
-            and self.service == "migrate"
-            and self.name.startswith(f"{PROJECT}-migrate-run-")
-        )
         return (
             self.service in REVIEW_SERVICES
             and self.project == PROJECT
             and self.marker == request.session
             and self.checkout == request.checkout
-            and (canonical or migration)
+            and self.oneoff == "False"
+            and self.name == f"{PROJECT}-{self.service}-1"
         )
 
 
@@ -362,6 +356,26 @@ def wait_ready(watch: Popen[bytes], request: worktree.ReviewRequest) -> None:
     raise RuntimeError("Stack unavailable")
 
 
+def check_start(stage: str) -> None:
+    """Guard the review-only make recipe after build, creation and startup."""
+    marker = os.environ["AI_TRAINER_REVIEW_ID"]
+    if os.environ.get("COMPOSE_PROJECT_NAME") != PROJECT or not re.fullmatch(
+        "[0-9a-f]{32}", marker
+    ):
+        raise RuntimeError("Invalid review reservation")
+    request = worktree.ReviewRequest(str(Path.cwd()), marker, None)
+    stack = [item for item in containers() if item.ordinary]
+    expected = set() if stage == "empty" else REVIEW_SERVICES
+    if (
+        len(stack) != len(expected)
+        or {item.service for item in stack} != expected
+        or not all(item.belongs_to(request) for item in stack)
+    ):
+        raise RuntimeError("Unexpected Compose services during review startup")
+    if stage == "running":
+        review_app_id(request)
+
+
 def start(request: worktree.ReviewRequest) -> Popen[bytes]:
     # Refuse even a stopped container: Compose could recreate it or reuse it
     # without ever proving that this reservation owns it. PostgreSQL is shared.
@@ -451,6 +465,28 @@ def preview(scenarios: list[str], request: worktree.ReviewRequest) -> None:
                 print("History refreshed.", flush=True)
 
 
+@contextmanager
+def defer_cancellation() -> Iterator[None]:
+    """Record cancellation without passing blocked signals to a child process."""
+    pending = False
+
+    def remember(signum: int, frame: object) -> None:
+        nonlocal pending
+        pending = True
+
+    previous_int = signal.signal(signal.SIGINT, remember)
+    try:
+        previous_term = signal.signal(signal.SIGTERM, remember)
+        try:
+            yield
+        finally:
+            signal.signal(signal.SIGTERM, previous_term)
+    finally:
+        signal.signal(signal.SIGINT, previous_int)
+    if pending:
+        raise KeyboardInterrupt
+
+
 def run_review(scenarios: list[str]) -> None:
     ticket_settings()
     run = worktree.subprocess_run
@@ -467,7 +503,8 @@ def run_review(scenarios: list[str]) -> None:
     try:
         queue.check(request)
         ticket_settings()
-        watch = start(request)
+        with defer_cancellation():
+            watch = start(request)
         wait_ready(watch, request)
         preview(scenarios, request)
     except PreviewCloseError:
@@ -475,9 +512,10 @@ def run_review(scenarios: list[str]) -> None:
         raise
     finally:
         if can_release:
-            if watch is not None:
-                stop(watch, request)
-            queue.release(request)
+            with defer_cancellation():
+                if watch is not None:
+                    stop(watch, request)
+                queue.release(request)
 
 
 def interrupt(signum: int, frame: object) -> None:

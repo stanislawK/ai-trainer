@@ -101,7 +101,13 @@ uv run python -m scripts.codex_review_browser
 
 The helper waits behind other reviews and existing workers, rechecks checkout
 ownership, probes health and compares the running app database with the local
-ticket database. It signs in the synthetic dev user in an isolated Chromium
+ticket database. During review startup, `make start` checks for competing
+services again after the build. It creates containers without starting or
+replacing existing ones, verifies reservation labels before starting the
+stack, and checks them again before attaching Watch with `--no-up`. The app
+still waits for the migration step. Ordinary `make start` is unchanged.
+
+The helper signs in the synthetic dev user in an isolated Chromium
 window and verifies both November workouts after refresh. Wait for
 `History ready`. The owner can inspect the open 5 November bench press detail,
 close it and select the 3 November back squat without signing in or using the

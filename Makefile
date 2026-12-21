@@ -78,10 +78,20 @@ up-build: ## Rebuild images, then start app + postgres
 
 start: ## Dev loop: app + postgres with uvicorn --reload, a live Tailwind CSS rebuild and a one-shot migrate step (#64) over src/ (foreground; needs a 2nd terminal for make health/make logs)
 	docker compose -f compose.yaml -f compose.dev.yaml build
+ifdef AI_TRAINER_REVIEW_ID
+	@# A new stack can appear during the build. Never adopt or recreate it.
+	@.venv/bin/python -c 'from scripts.codex_review_browser import check_start; check_start("empty")'
+	docker compose -f compose.yaml -f compose.dev.yaml up --no-recreate --no-build --no-start
+	@.venv/bin/python -c 'from scripts.codex_review_browser import check_start; check_start("created")'
+	docker compose -f compose.yaml -f compose.dev.yaml up --no-recreate --no-build --detach
+	@.venv/bin/python -c 'from scripts.codex_review_browser import check_start; check_start("running")'
+	docker compose -f compose.yaml -f compose.dev.yaml watch --no-up
+else
 	@# Foreground first: `watch` streams only `app`, so a failing `migrate` (a blank Google key, #72) would
 	@# show as a bare "exit 1". Here its output reaches this terminal and a failure stops `make`.
 	docker compose -f compose.yaml -f compose.dev.yaml run --rm migrate
 	docker compose -f compose.yaml -f compose.dev.yaml watch
+endif
 
 stop: ## Stop the make start stack (keeps the postgres volume)
 	docker compose -f compose.yaml -f compose.dev.yaml down
