@@ -15,6 +15,7 @@ Cited findings that tickets and ADRs build on (ADR-0001, amended 2026-10-31). A 
 | [agent-production-access.md](agent-production-access.md) | Read-only deployment records, telemetry queries and scoped app reads | Production diagnostics or access changes (ADR-0023, ADR-0030, ADR-0036, #793) |
 | [langsmith.md](langsmith.md) | Tracing privacy modes (`hide_inputs`/`hide_outputs`, `LANGSMITH_OTEL_ONLY`), pricing, EU endpoint, retention, Pydantic AI OTLP support, and comparison with Grafana/`llm_calls`/Pydantic Evals | Considering LangSmith or expanding LLM trace inspection (ADR-0007, ADR-0018, ADR-0030, ADR-0034, #810) |
 | [workflow-orchestration.md](workflow-orchestration.md) | Plain async, `pydantic-graph`, LangGraph (Graph & Functional API), and Pydantic AI durable execution (`DBOS`, `Temporal`, `Prefect`): tables, migrators, saved state, crash replay, streaming, `uv.lock` footprint, ADR checks, and M4 measurement slice | Designing or building M4 planning-flow orchestration (PRD 0014 B9–B11, F4; #818) |
+| [cycling-intervals-icu.md](cycling-intervals-icu.md) | Auuki ↔ Intervals.icu API bridge, OAuth 2.0 scopes, workout DSL, webhooks, Strava caveat, and orchestrator-agnostic design | Designing or building cycling platform sync and workout push (ADR-0040, PRD-0015) |
 
 A link here may point at a document its research ticket hasn't written yet.
 
