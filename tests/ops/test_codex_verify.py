@@ -236,3 +236,22 @@ def test_tool_invocation_is_not_a_test_input(
     monkeypatch.setenv("PYTEST_ADDOPTS", "-v")
     assert verify.main(args) == 0
     assert len(checkout) == 2
+
+
+@pytest.mark.parametrize(
+    ("message", "status"), [("service unavailable", 69), ("permission denied", 126)]
+)
+def test_no_fallback(
+    checkout: list[list[str]], monkeypatch: pytest.MonkeyPatch, message: str, status: int
+) -> None:
+    def failure(command: list[str], log: Path) -> int:
+        checkout.append(command)
+        log.write_text(message)
+        return status
+
+    monkeypatch.setattr(verify, "execute", failure)
+    for _ in range(2):
+        assert verify.main(["42", "final"]) == status
+    assert checkout == [["make", "check"]] * 2
+    assert [log.read_text() for log in LOGS.glob("*.log")] == [message] * 2
+    assert not list(LOGS.glob("*.pass"))

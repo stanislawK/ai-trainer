@@ -58,3 +58,11 @@ Only open a draft PR after all applicable gates pass. Transition issue to `statu
 ## Review mode
 
 Follow [review-mode](review-mode.md). Read owner comments, record planned actions and rerun affected TDD, coverage, review/check and applicable human acceptance gates. Merge origin/main, never rebase after first push. Keep the existing PR draft. Before every review-mode push, enforce the current Phase C rollout safeguards, both provider smokes, checks, review and applicable acceptance gates; UI review mode remains blocked until the same pilot and human acceptance requirements pass. Verify the logs and review inputs before pushing and post one summary after the push. Run `make next-tickets` and report ready parallel-safe tickets. Preserve the review state and record the updated revision.
+
+## Routine tool output
+
+At phase entry group adjacent sandboxed reads of known paths with identical permissions. Reuse the current issue, routing labels, manifest, revision and cited ranges until inputs change. Start with filenames and line matches. Aim for 8,000 characters per ordinary read, identify omitted ranges and fetch further context whenever correctness requires it. Preserve full local sources, logs and complete review inputs.
+
+Keep individual red and green runs per AC. Group compatible affected nodes in one runner check before the static batch. Use fresh for mandatory suites, coverage and external state. On failure inspect the relevant log section and exact exit first. Distinguish environment failures from assertions, retain failed evidence and reproduce the check after correction within the three-attempt circuit breaker. Always run final fresh.
+
+Isolate only the operation requiring escalation. Return to sandboxed reads immediately. Never combine privileged writes with reads, broaden prefixes or retry unrelated reads with elevated permissions. Compare automatic review usage and tool volume independently on matched runs.

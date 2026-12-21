@@ -44,6 +44,7 @@ Apply to the requested issue number (and optional `--review`). Only run when exp
 ## Phase B — Build
 
 8. **Build (subagent(s), or tiny fast-track).**
+   - Codex follows [routine tool output](references/codex-lifecycle.md#routine-tool-output).
    - **Fast-track (in-session, no subagent spawn):** Permitted **only** when the ticket is **`risk:low`, non-UI, ≤3 ACs, ≤2 touched modules** *and* either (a) this main session is on a fast/orchestrator model (Flash/Orchestrator) or (b) the implementation is tiny (1–3 small edits where subagent cold-start outweighs the build loop). Follow `/run-tdd` + `/coverage` directly here, commit on the ticket branch, append `build=fast-track` and `phase=B done <UTC>` to `state.md`, and jump to step 10.
    - **Standard (builder subagent — single or sequential milestones):** Invoke one Phase B Builder using the selected provider’s builder action and model routing:
      - **Milestone splitting (large tickets):** If `plan.md` spans multiple layers or touches more than ~6–8 files, split Phase B into 2–3 **sequential** builder subagents by logical milestone (e.g., Milestone 1: Models/Migrations, Milestone 2: Services/API, Milestone 3: UI/Tests/Coverage) instead of one long subagent session. Wait for each milestone subagent to finish before launching the next; never run two coding agents concurrently (ADR-0035 invariant 7).

@@ -1189,3 +1189,16 @@ def test_codex_specialist_antigravity_preserves_original_tools() -> None:
     assert "run_workflow" in paths["add-sport"]
     assert "search_web" in paths["research-knowledge"]
     assert "write_file" in paths["stage-knowledge"]
+
+
+def test_codex_bounded_reads() -> None:
+    lifecycle = (AGENTS_DIR / "skills/apply-ticket/references/codex-lifecycle.md").read_text()
+    for phrase in (
+        "8,000 characters",
+        "omitted ranges",
+        "identical permissions",
+        "Return to sandboxed reads",
+        "three-attempt",
+        "individual red and green",
+    ):
+        assert phrase in lifecycle
