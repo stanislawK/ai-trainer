@@ -87,6 +87,70 @@ can advance. Reservations without an owner PID use manual recovery: verify that 
 and that its services are stopped before explicitly releasing with its original checkout,
 session and port. Never delete queue state to take over running services.
 
+## Hand off a populated History review in Codex (ADR-0035)
+
+From the numbered ticket checkout, the agent runs the following command with a
+visible desktop and an interactive terminal. Keep standard input open. The helper
+owns the app-only reservation and starts `make start` itself. Skip the manual
+acquire and startup commands above. Install Chromium once with
+`uv run playwright install chromium` if needed.
+
+```bash
+uv run python -m scripts.codex_review_browser
+```
+
+The helper waits behind other reviews and existing workers, rechecks checkout
+ownership, probes health and compares the running app database with the local
+ticket database. During review startup, `make start` checks for competing
+services again after the build. It creates containers without starting or
+replacing existing ones, verifies reservation labels before starting the
+stack, and checks them again before attaching Watch with `--no-up`. The app
+still waits for the migration step. Ordinary `make start` is unchanged.
+
+The helper signs in the synthetic dev user in an isolated Chromium
+window and verifies both November workouts after refresh. Wait for
+`History ready`. The owner can inspect the open 5 November bench press detail,
+close it and select the 3 November back squat without signing in or using the
+terminal. Keep that window open during review. The return link
+[History](http://localhost:8000/history) uses the session only in that window.
+
+For side-by-side cases append one or more of `--also empty`, `--also pending`
+and `--also signed-out`. Each opens a separate context alongside the populated
+account. Expect “No sessions yet”, “You're on the list” and “Please sign in”
+respectively. Keep authentication in memory. Never paste the dev session
+output, enable protocol logging or capture cookies in screenshots or traces.
+
+The agent types `refresh` in the same process to reopen the populated detail
+and recheck each companion window. A 401 on the list or detail triggers one
+fresh sign-in and a full retry. Empty and pending sessions get their own
+retry. The signed-out window stays signed out.
+
+After the owner's decision enter `approve`, `cancel` or `rebuild`. Each closes
+the preview, stops the owned watcher and services, removes containers created
+by the review and releases the verified slot. The controller pins its child
+to the `ai-trainer` Compose project. It labels the dev services with the
+reservation ID and verifies that label, the checkout and the service identity
+before handoff and cleanup, including partial startup. Shared PostgreSQL,
+volumes and independent services stay untouched. For a rebuild, fix the issue
+and launch again to reacquire and repeat the handoff. Ctrl-C and SIGTERM also initiate cleanup.
+If a browser launch or close is interrupted and closure cannot be verified,
+the helper keeps the services and slot reserved for manual recovery.
+
+If setup or cleanup fails, check `make stack-owner` and the reservation ID
+printed at launch. Confirm the preview has closed and verify container
+ownership before following the queue recovery procedure above. Leave other
+checkouts' services alone. A running worker or storage service can still hold
+the slot after its app has stopped. A stopped app, worker, migration or storage
+container also blocks startup to prevent Compose from replacing or reusing it.
+Resolve ownership with that checkout’s operator before trying again.
+
+The helper disables protocol logging before starting the browser and only
+supplies sessions to browsers it manages. The browser regression tests use
+separate synthetic accounts per worker. They accept
+a numbered local ticket database or the isolated GitHub Actions job's exact
+loopback database configuration. They skip the local main database. The review
+command always requires a numbered ticket worktree.
+
 ## Verify trusted Codex release protection (ADR-0001)
 
 ```bash

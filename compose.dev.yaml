@@ -16,8 +16,14 @@
 # `migrate` below) can be left on a stale image tag by `watch` alone, serving an out-of-date
 # `migrations/` directory. An explicit `build` first keeps every dev-stack image, watched or
 # not, in sync with the working tree on every `make start`. See ADR-0002 Consequences.
+# The review controller alone sets this per-reservation ID. Leave the shared
+# PostgreSQL service untouched. Ordinary dev stacks have no reservation.
+x-review-labels: &review-labels
+  ai-trainer.codex-review: "${AI_TRAINER_REVIEW_ID:-}"
+
 services:
   app:
+    labels: *review-labels
     # dev_start.sh runs the Dockerfile's CMD plus --reload (no `uv run`, same non-root-venv
     # reason as production, ADR-0002) alongside a Tailwind `--watch` process that recompiles
     # app.css on every synced template/CSS change (#63, ADR-0012 Consequences).
@@ -77,6 +83,7 @@ services:
   # synced change restarts it (`sync+restart`). Kept identical to `app`'s storage block
   # (tests/ops/test_compose_ingest.py).
   ingest:
+    labels: *review-labels
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -113,6 +120,7 @@ services:
   # against the root-owned .venv fails for the nonroot runtime user) applies to any command
   # in this image, not just the app's own CMD.
   migrate:
+    labels: *review-labels
     build: .
     env_file:
       - .env
@@ -131,6 +139,7 @@ services:
   # `mkdir` is all the setup it needs. `--region auto` is R2's region name: it refuses any other
   # than its own. Only on this machine's loopback, with dev-only keys, like `db`.
   storage:
+    labels: *review-labels
     image: versity/versitygw:v1.10.0@sha256:89cad13cc981986ee284cbafea4613f9533ce6fd5f37a2c96c4c4fb8adb3a316
     entrypoint:
       - sh
@@ -150,6 +159,7 @@ services:
   # ACL lives in the bucket's xattrs in `storage_data`, so a re-run changes nothing. Retries up
   # to 60 times while the gateway starts, then fails, so a stuck stack shows its error.
   storage-init:
+    labels: *review-labels
     image: amazon/aws-cli:2.27.50@sha256:48c3d4212e2f5b0e24bdc6af7708f9412ce65425a79575e0f78b8f8c0dcd70ab
     entrypoint:
       - sh
