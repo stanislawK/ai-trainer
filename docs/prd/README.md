@@ -20,5 +20,6 @@ Only one PRD may be Approved at a time. Older PRDs stay in this folder as histor
 | 0012 | [AI training companion v1.3](0012-ai-training-companion.md) | Superseded by 0013 | 0011 |
 | 0013 | [AI training companion v1.4](0013-ai-training-companion.md) | Superseded by 0014 | 0012 |
 | 0014 | [AI training companion v1.5](0014-ai-training-companion.md) | Approved | 0013 |
+| 0015 | [AI training companion v1.6](0015-ai-training-companion.md) | Draft | 0014 |
 
 How to add a revision: [docs/templates/README.md](../templates/README.md).
