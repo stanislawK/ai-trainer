@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Proposed |
+| Status | Accepted |
 | Date | 2026-12-21 |
 | Related | PRD-0015 (B51–B53, F26, G1, G7), ADR-0003, ADR-0005, ADR-0007, ADR-0024, ADR-0029, ADR-0032, [docs/research/cycling-intervals-icu.md](../research/cycling-intervals-icu.md), [docs/research/workflow-orchestration.md](../research/workflow-orchestration.md) |
 
@@ -47,4 +47,4 @@ Integrate Auuki through the **Intervals.icu REST API v1** behind a hexagonal por
   - Register the Intervals.icu OAuth app (`https://intervals.icu/oauth/apply`) and confirm redirect URIs for local and production (`public_base_url`).
   - Confirm the exact async HTTP client dependency and encryption library (`cryptography` / `fernet` or `joserfc`) at the first implementation ticket's plan gate.
   - Validate Auuki's rendering of Intervals.icu workout text DSL on a real indoor ride before Phase 3 workout push.
-- **Activation gate:** This ADR stays `Proposed` until accepted by the owner; no credentials, migrations, or routes are added before acceptance.
+- **Activation gate:** Accepted by the owner on 2026-12-21; open items above remain to be settled before or at the first implementation ticket's plan gate.

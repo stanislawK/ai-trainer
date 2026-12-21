@@ -1,6 +1,6 @@
 # Product requirements (PRD)
 
-**Current:** [PRD 0014 — AI training companion v1.5](0014-ai-training-companion.md) — *Approved* 2026-11-30, together with v1.4. v1.5 adds machine photos: a gym athlete photographs a machine, which is read once and never kept; the app names the machine and the exercise, remembers the athlete's machines across gyms, and shows progress per machine (B47–B50, F25, M2p after M2f). It keeps PRD 0013 (v1.4), which widened gym to stretching, mobility, classes, cardio machines and circuits, with a kind on each goal and answers that weigh goals and limits (B41–B46, M2f after M2g). Both supersede PRD 0012 (v1.3), which keeps its place as history: a non-commercial side project (G17), exercise media embedded from where it is published (F24, G16), gym first (B40), gym exercises (B37–B39, F23), a sport's own tables (G4), lean evals (G6), admin knowledge upload (B7), the install card (F22), Europe first (G15), AI onboarding (B33–B36, F20, F21), and gyms and the location check (B27–B32, F18, F19).
+**Current:** [PRD 0015 — AI training companion v1.6](0015-ai-training-companion.md) — *Approved* 2026-12-21. v1.6 adds opt-in cycling platform integration with Auuki through Intervals.icu (ADR-0040): per-user OAuth 2.0 connection (B51), on-demand import of completed rides into user-confirmed cycling drafts (B52), confirm-before-push structured cycling workouts (B53), and a beginner-friendly guided setup card in Settings (F26), delivered as M2c and M4c. It supersedes PRD 0014 (v1.5), which added machine photos (B47–B50, F25, M2p after M2f) and kept PRD 0013 (v1.4, B41–B46, M2f after M2g) and PRD 0012 (v1.3, G17, F24, G16, B40, B37–B39, F23, G4, G6, B7, F22, G15, B33–B36, F20, F21, B27–B32, F18, F19).
 
 Only one PRD may be Approved at a time. Older PRDs stay in this folder as history (Deprecated / Superseded).
 
@@ -19,7 +19,7 @@ Only one PRD may be Approved at a time. Older PRDs stay in this folder as histor
 | 0011 | [AI training companion v1.2](0011-ai-training-companion.md) | Superseded by 0012 | 0010 |
 | 0012 | [AI training companion v1.3](0012-ai-training-companion.md) | Superseded by 0013 | 0011 |
 | 0013 | [AI training companion v1.4](0013-ai-training-companion.md) | Superseded by 0014 | 0012 |
-| 0014 | [AI training companion v1.5](0014-ai-training-companion.md) | Approved | 0013 |
-| 0015 | [AI training companion v1.6](0015-ai-training-companion.md) | Draft | 0014 |
+| 0014 | [AI training companion v1.5](0014-ai-training-companion.md) | Superseded by 0015 | 0013 |
+| 0015 | [AI training companion v1.6](0015-ai-training-companion.md) | Approved | 0014 |
 
 How to add a revision: [docs/templates/README.md](../templates/README.md).
