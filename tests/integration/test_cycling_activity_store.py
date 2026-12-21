@@ -508,24 +508,36 @@ async def test_undo_after_edit_keeps_cycling_rides_and_payload_in_sync(
         r.moving_time_min for r in CyclingPayload.model_validate(stored_after.payload).activities
     ] == [55]
 
-    # Undo on a legacy (source_id IS NULL) multi-log session removes the matching row cleanly.
-    third = await _logged_ride(
+    # Mixed legacy (source_id IS NULL, pos 1) + post-deploy (source_id IS NOT NULL, pos 2)
+    # with identical ride metrics: undoing the legacy log removes pos 1 and keeps pos 2.
+    legacy = await _logged_ride(
         athlete,
-        "Evening 15 km",
+        "Pre-deploy 30 min",
         _cycling_draft({"moving_time_min": 30}),
         at=_LATER + timedelta(minutes=2),
-        extends=first.session_id,
     )
+    assert legacy.session_id is not None
     async with db_session_factory() as db:
         await db.execute(
-            text("UPDATE cycling_rides SET source_id = NULL WHERE training_session_id = :id"),
-            {"id": first.session_id},
+            text("DELETE FROM cycling_rides WHERE training_session_id = :id"),
+            {"id": legacy.session_id},
         )
         await db.commit()
-    await athlete.drafts.undo(athlete.user_id, third.id, undone_at=_LATER + timedelta(minutes=3))
-    remaining_legacy = await _rides(db_session_factory, first.session_id)
-    assert [(r[0], r[6]) for r in remaining_legacy] == [(1, 55)]
-    assert second.id != third.id
+    post_deploy = await _logged_ride(
+        athlete,
+        "Post-deploy 30 min",
+        _cycling_draft({"moving_time_min": 30}),
+        at=_LATER + timedelta(minutes=3),
+        extends=legacy.session_id,
+    )
+    await athlete.drafts.undo(athlete.user_id, legacy.id, undone_at=_LATER + timedelta(minutes=4))
+    remaining_mixed = await _rides(db_session_factory, legacy.session_id)
+    assert [(r[0], r[3] is not None, r[6]) for r in remaining_mixed] == [(1, True, 30)]
+    stored_mixed = await _session(db_session_factory, legacy.session_id)
+    assert [
+        r.moving_time_min for r in CyclingPayload.model_validate(stored_mixed.payload).activities
+    ] == [30]
+    assert second.id != post_deploy.id
 
 
 # --- AC 4: Deleting a user cascades and removes all their cycling_rides rows (G7) ------------

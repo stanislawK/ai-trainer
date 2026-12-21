@@ -83,10 +83,13 @@ def _apply_ride(row: CyclingRideOrm, ride: Ride) -> None:
     row.external_activity_id = ride.external_activity_id
 
 
-def _removed_positions(current: Sequence[Ride], addition: Sequence[Ride]) -> set[int]:
-    """1-based positions of `addition` rides matched from the end of `current`, mirroring
-    `withdraw_payload` so legacy `source_id IS NULL` rows stay aligned on undo."""
-    available = list(enumerate(current, start=1))
+def _removed_positions(
+    current: Sequence[Ride], addition: Sequence[Ride], *, eligible: set[int]
+) -> set[int]:
+    """1-based positions of `addition` rides matched from the end of `current` restricted to
+    `eligible` (`source_id IS NULL`) rows, so undoing a legacy log never targets a post-deploy
+    log's identical ride."""
+    available = [(pos, ride) for pos, ride in enumerate(current, start=1) if pos in eligible]
     removed: set[int] = set()
     for target in reversed(addition):
         for idx in range(len(available) - 1, -1, -1):
@@ -194,10 +197,26 @@ class SqlAlchemyCyclingActivityStore:
             await _renumber_positions(tx, user_id, log.session_id)
             return CyclingPayload(activities=kept).model_dump(mode="json")
 
-        # Legacy pre-table log (`source_id IS NULL` rows or none): remove matching rows by value.
+        # Legacy pre-table log (`source_id IS NULL` rows or none): restrict matching to
+        # `source_id IS NULL` rows so an identical post-deploy ride is never targeted.
+        existing = (
+            await tx.execute(
+                select(CyclingRideOrm.position, CyclingRideOrm.source_id)
+                .where(
+                    CyclingRideOrm.user_id == user_id,
+                    CyclingRideOrm.training_session_id == log.session_id,
+                )
+                .order_by(CyclingRideOrm.position)
+            )
+        ).all()
+        if not existing:
+            return withdraw_payload(CyclingPayload, log.session_payload, log.addition).model_dump(
+                mode="json"
+            )
         current = CyclingPayload.model_validate(log.session_payload)
         addition = CyclingPayload.model_validate(log.addition)
-        removed = _removed_positions(current.activities, addition.activities)
+        eligible = {pos for pos, src in existing if src is None}
+        removed = _removed_positions(current.activities, addition.activities, eligible=eligible)
         if removed:
             await tx.execute(
                 delete(CyclingRideOrm).where(
@@ -208,9 +227,8 @@ class SqlAlchemyCyclingActivityStore:
                 )
             )
             await _renumber_positions(tx, user_id, log.session_id)
-        return withdraw_payload(CyclingPayload, log.session_payload, log.addition).model_dump(
-            mode="json"
-        )
+        kept = [ride for pos, ride in enumerate(current.activities, start=1) if pos not in removed]
+        return CyclingPayload(activities=kept).model_dump(mode="json")
 
     async def replace(
         self, tx: AsyncSession, user_id: UUID, edit: EditedActivities
