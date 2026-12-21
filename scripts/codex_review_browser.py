@@ -9,6 +9,7 @@ import re
 import signal
 import sys
 import time
+from collections.abc import Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import suppress
 from datetime import timedelta
@@ -109,25 +110,39 @@ def authenticate(page: Page, scenario: str = "history") -> None:
 
 
 def verify_history(page: Page) -> None:
+    if not check_history(page):
+        authenticate(page)
+        if not check_history(page):
+            raise RuntimeError("Review session expired after retry")
+
+
+def check_history(page: Page) -> bool:
+    """Return False only for a lost session. Other verification failures propagate."""
     page.goto(HISTORY)
     response = page.reload()
     if response is not None and response.status == 401:
-        authenticate(page)
-        page.reload()
+        return False
     expect(page).to_have_url(HISTORY)
     expect(page.get_by_text(dev_session.DEV_SESSION_EMAIL, exact=True)).to_be_visible()
     squat = page.get_by_role("link", name=re.compile(r"Tue\s*3\s*Nov"))
     bench = page.get_by_role("link", name=re.compile(r"Thu\s*5\s*Nov"))
     expect(squat).to_contain_text("Back squat")
     expect(bench).to_contain_text("Bench press")
-    bench.click()
-    expect(page).to_have_url(re.compile(rf"^{HISTORY}/[a-f0-9-]+$"))
-    page.reload()
+    detail_url = re.compile(rf"^{HISTORY}/[a-f0-9-]+$")
+    with page.expect_response(detail_url) as opened:
+        bench.click()
+    if opened.value.status == 401:
+        return False
+    expect(page).to_have_url(detail_url)
+    response = page.reload()
+    if response is not None and response.status == 401:
+        return False
     expect(page.get_by_text(dev_session.DEV_SESSION_EMAIL, exact=True)).to_be_visible()
     detail = page.get_by_role("region", name="Saved session")
     expect(detail).to_be_visible()
     for value in ("Thu 5 Nov", "Bench press", "3 \u00d7 8 · 60 kg"):
         expect(detail).to_contain_text(value)
+    return True
 
 
 def open_history(browser: Browser) -> Page:
@@ -141,8 +156,16 @@ def open_scenario(browser: Browser, scenario: str) -> Page:
     page = browser.new_context().new_page()
     if scenario != "signed-out":
         authenticate(page, scenario)
+    verify_scenario(page, scenario)
+    return page
+
+
+def verify_scenario(page: Page, scenario: str) -> None:
     page.goto(HISTORY)
-    page.reload()
+    response = page.reload()
+    if scenario != "signed-out" and response is not None and response.status == 401:
+        authenticate(page, scenario)
+        page.reload()
     expect(page).to_have_url(HISTORY)
     if scenario == "empty":
         expect(page.get_by_text(seed.EMPTY_EMAIL, exact=True)).to_be_visible()
@@ -152,15 +175,15 @@ def open_scenario(browser: Browser, scenario: str) -> Page:
         expect(page.get_by_text("You're on the list", exact=True)).to_be_visible()
     else:
         expect(page.get_by_text("Please sign in", exact=True)).to_be_visible()
-    return page
 
 
-def services() -> dict[str, tuple[str, str]]:
+def services(*, all_states: bool = False) -> dict[str, tuple[str, str]]:
     """Only non-sensitive metadata. Paths can include spaces."""
     rows = worktree.subprocess_run(
         [
             "docker",
             "ps",
+            *(["--all"] if all_states else []),
             "--no-trunc",
             "--filter",
             "label=com.docker.compose.project=ai-trainer",
@@ -175,10 +198,24 @@ def services() -> dict[str, tuple[str, str]]:
     return result
 
 
+def probe_resources(
+    args: Sequence[str], *, cwd: Path | None = None, env: Mapping[str, str] | None = None
+) -> str:
+    """Docker also reports an absent app with a lowercase diagnostic."""
+    try:
+        return worktree.subprocess_run(args, cwd=cwd, env=env)
+    except worktree.CommandError as error:
+        inspect = ["docker", "inspect", "ai-trainer-app-1", "--format", "{{.State.Running}}"]
+        missing = worktree.CommandError(inspect, "error: no such object: ai-trainer-app-1")
+        if str(error) == str(missing):
+            return "false"
+        raise
+
+
 def available(request: worktree.ReviewRequest) -> bool:
     # A worker or storage service can outlive the app. Compose would replace it.
     return worktree.review_resources_free(
-        request, run=worktree.subprocess_run, probe_checkout=Path.cwd()
+        request, run=probe_resources, probe_checkout=Path.cwd()
     ) and all(name == "ai-trainer-db-1" for name, _ in services().values())
 
 
@@ -221,19 +258,29 @@ def wait_ready(watch: Popen[bytes]) -> None:
     raise RuntimeError("Stack unavailable")
 
 
-def stop(watch: Popen[bytes], previous: set[str]) -> None:
+def stop(watch: Popen[bytes], previous: set[str], existing: set[str]) -> None:
     # Never use project-wide down. Even a failed startup may share a pre-existing DB.
     with suppress(ProcessLookupError):
         os.killpg(watch.pid, signal.SIGTERM)
     watch.wait(timeout=30)
     running = services()
     started = running.keys() - previous
-    if any(Path(running[key][1]).resolve() != Path.cwd() for key in started):
-        raise RuntimeError("Cannot verify service ownership")
+    # Include newly created one-shot or already stopped containers. Compose may
+    # otherwise reuse a storage container with this checkout's label next time.
+    containers = services(all_states=True)
+    created = containers.keys() - existing
+    for key in started | created:
+        owner = Path(containers[key][1])
+        if not owner.is_absolute() or owner.resolve() != Path.cwd():
+            raise RuntimeError("Cannot verify service ownership")
     if started:
         worktree.subprocess_run(["docker", "stop", *sorted(started)])
     if services().keys() - previous:
         raise RuntimeError("Services still running")
+    if created:
+        worktree.subprocess_run(["docker", "rm", *sorted(created)])
+    if services(all_states=True).keys() - existing:
+        raise RuntimeError("Review containers still present")
 
 
 class PreviewCloseError(Exception):
@@ -247,20 +294,21 @@ def preview(scenarios: list[str]) -> None:
         )
         try:
             baseline = open_history(browser)
-            for scenario in scenarios:
-                open_scenario(browser, scenario)
+            companions = [(name, open_scenario(browser, name)) for name in scenarios]
             baseline.bring_to_front()
             print("History ready. Enter approve, cancel, rebuild or refresh.", flush=True)
             while (action := input().strip()) not in {"approve", "cancel", "rebuild"}:
                 if action == "refresh":
                     verify_app()
                     verify_history(baseline)
+                    for name, page in companions:
+                        verify_scenario(page, name)
                     baseline.bring_to_front()
                     print("History refreshed.", flush=True)
         finally:
             try:
                 browser.close()
-            except Exception:
+            except Exception, KeyboardInterrupt:
                 raise PreviewCloseError from None
 
 
@@ -276,15 +324,18 @@ def run_review(scenarios: list[str]) -> None:
     print(f"Review reservation {request.session}", flush=True)
     queue.acquire(request)
     previous: set[str] = set()
+    existing: set[str] = set()
     watch = None
     can_release = True
     try:
         queue.check(request)
         ticket_settings()
+        existing = set(services(all_states=True))
         before = services()
         if any(name != "ai-trainer-db-1" for name, _ in before.values()):
             raise RuntimeError("Review resource claimed during setup")
         previous = set(before)
+        existing.update(previous)
         watch = Popen(
             ["make", "start"], start_new_session=True, stdout=DEVNULL, stderr=DEVNULL, stdin=DEVNULL
         )
@@ -296,7 +347,7 @@ def run_review(scenarios: list[str]) -> None:
     finally:
         if can_release:
             if watch is not None:
-                stop(watch, previous)
+                stop(watch, previous, existing)
             queue.release(request)
 
 
@@ -320,6 +371,7 @@ def main(scenarios: list[str]) -> int:
 if __name__ == "__main__":
     # Playwright protocol debugging would include BrowserContext.addCookies.
     os.environ.pop("DEBUG", None)
+    os.environ.pop("DEBUGP", None)
     os.environ.pop("PWDEBUG", None)
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--also", action="append", choices=SCENARIOS, default=[])

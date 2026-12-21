@@ -43,6 +43,9 @@ class LocalStack:
         self.endings = ["approve"]
         self.problem = ""
         self.running = False
+        self.storage_owner: Path | None = None
+        self.owner_label: str | None = None
+        self.removed: list[list[str]] = []
 
     def command(self, args: Sequence[str], **kwargs: object) -> str:
         if args[0] == "git":
@@ -51,7 +54,11 @@ class LocalStack:
             services = "db-id ai-trainer-db-1 /shared\n"
             if self.running:
                 owner = "/elsewhere" if self.problem == "conflict" else self.path
+                if self.owner_label is not None:
+                    owner = self.owner_label
                 services += f"app-id ai-trainer-app-1 {owner}\n"
+            if self.storage_owner and (self.running or "--all" in args):
+                services += f"storage-id ai-trainer-storage-1 {self.storage_owner}\n"
             return services
         if args[0] == "make":
             if self.problem == "wrong-checkout":
@@ -60,9 +67,15 @@ class LocalStack:
         if args[:2] == ["docker", "exec"]:
             return "ai_trainer_wt777" if self.problem != "wrong-db" else "other"
         if args[:2] == ["docker", "stop"]:
-            assert args[2:] == ["app-id"]
+            assert args[2:] == (["app-id", "storage-id"] if self.storage_owner else ["app-id"])
             self.events.append("stop")
             self.running = self.problem == "stuck"
+            return ""
+        if args[:2] == ["docker", "rm"]:
+            assert not self.running
+            self.removed.append(list(args[2:]))
+            if self.problem != "remove-failed":
+                self.storage_owner = None
             return ""
         raise AssertionError(args)
 
@@ -72,6 +85,8 @@ class LocalStack:
         assert kwargs["start_new_session"]
         self.events.extend(["reserve", "start"])
         self.running = True
+        if self.problem in {"storage", "remove-failed"} and self.storage_owner is None:
+            self.storage_owner = self.path
         return SimpleNamespace(
             pid=123,
             wait=lambda **kw: 0,
@@ -87,6 +102,8 @@ class LocalStack:
 
     def close(self) -> None:
         self.events.append("close")
+        if self.problem == "terminate-close":
+            signal.raise_signal(signal.SIGTERM)
         if self.problem == "close":
             raise RuntimeError
         if self.problem == "ownership-changed":
@@ -198,6 +215,7 @@ def test_refresh_rechecks_baseline(stack: LocalStack, monkeypatch: pytest.Monkey
     stack.endings = ["refresh", "approve"]
     monkeypatch.setattr(review, "open_scenario", lambda _, name: stack.events.append(name))
     monkeypatch.setattr(review, "verify_history", lambda _: stack.events.append("verify"))
+    monkeypatch.setattr(review, "verify_scenario", lambda *_: None, raising=False)
     assert review.main(["pending"]) == 0
     assert stack.events[3:8] == ["history", "pending", "focus", "verify", "focus"]
 
@@ -261,13 +279,15 @@ def test_health_probe_uses_local_app(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_cli_disables_driver_debug_output(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("DEBUG", "pw:protocol")
     monkeypatch.setenv("PWDEBUG", "1")
+    monkeypatch.setenv("DEBUGP", "pw:protocol")
     monkeypatch.setenv("DATABASE_URL", "postgresql+psycopg://localhost/ai_trainer")
     monkeypatch.setattr(sys, "argv", ["codex_review_browser.py", "--also", "empty"])
     with pytest.raises(SystemExit) as result:
         runpy.run_path(review.__file__, run_name="__main__")
     assert result.value.code == 1
-    assert "DEBUG" not in os.environ
-    assert "PWDEBUG" not in os.environ
+    debug_switches = {"DEBUG", "PWDEBUG", "DEBUGP"}
+    remaining = debug_switches.intersection(os.environ)
+    assert not remaining
 
 
 async def test_new_pending_identity_is_never_activated(
@@ -296,3 +316,59 @@ async def test_new_pending_identity_is_never_activated(
     assert len(created) == 1
     assert created[0].status == "pending"
     assert created[0].email == review.PENDING_EMAIL
+
+
+def test_queue_recognizes_only_the_missing_app(monkeypatch: pytest.MonkeyPatch) -> None:
+    message = "error: no such object: ai-trainer-app-1"
+
+    def probe(args: Sequence[str], **kwargs: object) -> str:
+        if args[:2] == ["docker", "inspect"]:
+            raise worktree.CommandError(args, message)
+        if args[0] == "make":
+            return "none"
+        assert args[:2] == ["docker", "ps"]
+        return ""
+
+    monkeypatch.setattr(worktree, "subprocess_run", probe)
+    monkeypatch.setattr(worktree, "review_port_free", lambda _: True)
+    request = worktree.ReviewRequest("/checkout", "review", None)
+    assert review.available(request)
+    for message in ("error: no such object: ai-trainer-app-10", "permission denied"):
+        with pytest.raises(worktree.CommandError, match=message):
+            review.available(request)
+
+
+def test_interrupted_close_holds_stack_and_reservation(stack: LocalStack) -> None:
+    stack.problem = "terminate-close"
+    assert review.main([]) == 1
+    assert stack.events[-1] == "close"
+    assert stack.running
+
+
+@pytest.mark.parametrize("label", ["", ".", "worktree/.."])
+def test_unverified_owner_cannot_stop_containers(stack: LocalStack, label: str) -> None:
+    stack.owner_label = label
+    assert review.main([]) == 1
+    assert "stop" not in stack.events
+    assert "release" not in stack.events
+
+
+def test_second_worktree_gets_fresh_storage_container(
+    stack: LocalStack, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stack.problem = "storage"
+    stack.endings = ["approve", "approve"]
+    assert review.main([]) == 0
+    stack.path = stack.path / "second"
+    stack.path.mkdir()
+    monkeypatch.chdir(stack.path)
+    assert review.main([]) == 0
+    assert stack.removed == [["app-id", "storage-id"], ["app-id", "storage-id"]]
+    assert stack.events.count("release") == 2
+
+
+def test_stopped_container_left_over_keeps_reservation(stack: LocalStack) -> None:
+    stack.problem = "remove-failed"
+    assert review.main([]) == 1
+    assert stack.removed == [["app-id", "storage-id"]]
+    assert "release" not in stack.events

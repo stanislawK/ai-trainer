@@ -114,13 +114,18 @@ account. Expect “No sessions yet”, “You're on the list” and “Please si
 respectively. Keep authentication in memory. Never paste the dev session
 output, enable protocol logging or capture cookies in screenshots or traces.
 
-The agent types `refresh` in the same process to verify the app and reopen the
-populated detail after a pause. A 401 triggers one fresh sign-in and another
-check. After the owner's decision enter `approve`, `cancel` or `rebuild`.
-Each closes the preview, stops the owned watcher and containers, preserves
-pre-existing PostgreSQL and releases the verified slot. For a rebuild, fix the
-issue and launch again to reacquire and repeat the handoff. Ctrl-C and SIGTERM
-also initiate cleanup.
+The agent types `refresh` in the same process to reopen the populated detail
+and recheck each companion window. A 401 on the list or detail triggers one
+fresh sign-in and a full retry. Empty and pending sessions get their own
+retry. The signed-out window stays signed out.
+
+After the owner's decision enter `approve`, `cancel` or `rebuild`. Each closes
+the preview, stops the owned watcher and services, removes containers created
+by the review and releases the verified slot. Pre-existing PostgreSQL and
+volumes are preserved. For a rebuild, fix the issue and launch again to
+reacquire and repeat the handoff. Ctrl-C and SIGTERM also initiate cleanup.
+If browser closure is interrupted, the helper keeps the services and slot
+reserved until the preview can be verified closed.
 
 If setup or cleanup fails, check `make stack-owner` and the reservation ID
 printed at launch. Confirm the preview has closed and verify container
