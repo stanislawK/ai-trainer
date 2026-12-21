@@ -16,6 +16,7 @@ from ai_trainer.adapters.orm.profile import (
     OnboardingAnswerOrm,
     SportProfileOrm,
 )
+from ai_trainer.adapters.orm.sports.cycling import CyclingRideOrm
 from ai_trainer.adapters.orm.sports.gym import (
     AthleteBandOrm,
     AthleteMachineOrm,
@@ -45,6 +46,7 @@ __all__ = [
     "ChatMessageOrm",
     "ClarificationOrm",
     "ConversationOrm",
+    "CyclingRideOrm",
     "ExerciseAliasOrm",
     "ExerciseMediaOrm",
     "ExerciseOrm",

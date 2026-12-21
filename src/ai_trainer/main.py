@@ -42,6 +42,7 @@ from ai_trainer.adapters.clarification_repository import SqlAlchemyClarification
 from ai_trainer.adapters.clock import UtcClock
 from ai_trainer.adapters.cloudflare_cache import CloudflareCdnCache
 from ai_trainer.adapters.conversation_repository import SqlAlchemyConversationRepository
+from ai_trainer.adapters.cycling_activity_store import SqlAlchemyCyclingActivityStore
 from ai_trainer.adapters.db import build_engine, build_session_factory
 from ai_trainer.adapters.exercise_history import SqlAlchemyExerciseHistory
 from ai_trainer.adapters.exercise_repository import SqlAlchemyExerciseRepository
@@ -260,7 +261,8 @@ def build_activity_stores(
     places a band question offers at once (ticket #431); `clock` dates a machine's use
     (ADR-0037, ticket #676), the wall clock unless a test freezes it."""
     gym = GymActivityStore(max_options=max_options, clock=clock or UtcClock())
-    return ActivityStores(sports, {"gym": gym})
+    cycling = SqlAlchemyCyclingActivityStore()
+    return ActivityStores(sports, {"gym": gym, "cycling": cycling})
 
 
 def build_gym_exercises(

@@ -23,6 +23,7 @@ from ai_trainer.domain.sports.cycling.payload import (
     Elevation,
     Ride,
     ZoneTime,
+    upcast_cycling_payload,
 )
 from ai_trainer.domain.sports.registry import default_sport_registry
 
@@ -152,14 +153,116 @@ def test_extraction_needs_at_least_one_ride() -> None:
         _extraction(activities=[])
 
 
-def test_payload_is_version_one_and_tagged_cycling() -> None:
-    assert CYCLING_PAYLOAD_VERSION == 1
+def test_payload_is_version_two_and_tagged_cycling() -> None:
+    assert CYCLING_PAYLOAD_VERSION == 2
     payload = CyclingPayload.model_validate({"activities": [{"moving_time_min": 120}]})
 
     assert payload.model_dump(mode="json") == {
         "sport": "cycling",
-        "activities": [{"distance": None, "moving_time_min": 120, "elevation": None, "zones": []}],
+        "activities": [
+            {
+                "distance": None,
+                "moving_time_min": 120,
+                "elevation": None,
+                "zones": [],
+                "avg_watts": None,
+                "weighted_watts": None,
+                "avg_hr": None,
+                "training_load": None,
+                "intensity": None,
+                "external_provider": None,
+                "external_activity_id": None,
+            }
+        ],
     }
+
+
+def test_cycling_payload_upcasts_v1_without_data_loss() -> None:
+    v1_raw: dict[str, Any] = {
+        "sport": "cycling",
+        "activities": [
+            {
+                "distance": {"original": "62 km", "value": 62.0, "unit": "km", "km": 62.0},
+                "moving_time_min": 135,
+                "elevation": {"original": "800 m", "value": 800.0, "unit": "m", "m": 800},
+                "zones": [{"zone": 2, "minutes": 90}, {"zone": 4, "minutes": 20}],
+            }
+        ],
+    }
+    assert CYCLING_PAYLOAD_VERSION == 2
+    payload = upcast_cycling_payload(v1_raw, version=1)
+    assert payload == CyclingPayload.model_validate(v1_raw)
+    (ride,) = payload.activities
+    assert ride.distance == Distance(original="62 km", value=62.0, unit="km", km=62.0)
+    assert ride.moving_time_min == 135
+    assert ride.elevation == Elevation(original="800 m", value=800.0, unit="m", m=800)
+    assert ride.zones == [ZoneTime(zone=2, minutes=90), ZoneTime(zone=4, minutes=20)]
+    assert (
+        ride.avg_watts,
+        ride.weighted_watts,
+        ride.avg_hr,
+        ride.training_load,
+        ride.intensity,
+        ride.external_provider,
+        ride.external_activity_id,
+    ) == (None, None, None, None, None, None, None)
+
+
+def test_cycling_payload_v2_optional_metrics_and_external_source() -> None:
+    payload = CyclingPayload.model_validate(
+        {
+            "sport": "cycling",
+            "activities": [
+                {
+                    "distance": {"original": "80 km", "value": 80.0, "unit": "km", "km": 80.0},
+                    "moving_time_min": 160,
+                    "elevation": {"original": "950 m", "value": 950.0, "unit": "m", "m": 950},
+                    "zones": [{"zone": 3, "minutes": 45}],
+                    "avg_watts": 215,
+                    "weighted_watts": 232,
+                    "avg_hr": 152,
+                    "training_load": 118.5,
+                    "intensity": 0.845,
+                    "external_provider": "intervals_icu",
+                    "external_activity_id": "i123456",
+                }
+            ],
+        }
+    )
+    (ride,) = payload.activities
+    assert ride.avg_watts == 215
+    assert ride.weighted_watts == 232
+    assert ride.avg_hr == 152
+    assert ride.training_load == 118.5
+    assert ride.intensity == 0.845
+    assert ride.external_provider == "intervals_icu"
+    assert ride.external_activity_id == "i123456"
+
+
+@pytest.mark.parametrize(
+    "ride",
+    [
+        {"avg_watts": -1},
+        {"weighted_watts": -1},
+        {"avg_hr": 19},
+        {"avg_hr": 261},
+        {"training_load": -0.1},
+        {"intensity": -0.01},
+        {"external_provider": "intervals_icu"},
+        {"external_activity_id": "i123456"},
+        {"external_provider": "", "external_activity_id": "i123456"},
+        {"external_provider": "intervals_icu", "external_activity_id": ""},
+    ],
+)
+def test_payload_v2_rejects_invalid_metrics_and_half_external_source(ride: dict[str, Any]) -> None:
+    with pytest.raises(ValidationError):
+        CyclingPayload.model_validate({"activities": [ride]})
+
+
+@pytest.mark.parametrize("version", [0, 3])
+def test_upcast_cycling_payload_rejects_unsupported_version(version: int) -> None:
+    with pytest.raises(ValueError, match="Unsupported cycling payload version"):
+        upcast_cycling_payload({"sport": "cycling", "activities": [{}]}, version=version)
 
 
 @pytest.mark.parametrize(
