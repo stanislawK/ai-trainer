@@ -46,27 +46,36 @@ class LocalStack:
         self.storage_owner: Path | None = None
         self.owner_label: str | None = None
         self.removed: list[list[str]] = []
+        self.independent: dict[str, str] = {}
+        self.stopped: list[str] = []
 
     def command(self, args: Sequence[str], **kwargs: object) -> str:
         if args[0] == "git":
             return str(self.path)
         if args[:2] == ["docker", "ps"]:
-            services = "db-id ai-trainer-db-1 /shared\n"
+            services = "db-id ai-trainer-db-1 False /shared\n"
             if self.running:
                 owner = "/elsewhere" if self.problem == "conflict" else self.path
                 if self.owner_label is not None:
                     owner = self.owner_label
-                services += f"app-id ai-trainer-app-1 {owner}\n"
+                services += f"app-id ai-trainer-app-1 False {owner}\n"
             if self.storage_owner and (self.running or "--all" in args):
-                services += f"storage-id ai-trainer-storage-1 {self.storage_owner}\n"
+                services += f"storage-id ai-trainer-storage-1 False {self.storage_owner}\n"
+            if self.problem == "late-existing" and "--all" in args and not self.independent:
+                services += f"worker-id ai-trainer-ingest-1 False {self.path}\n"
+            for key, name in self.independent.items():
+                services += f"{key} {name} {key == 'job-id'} {self.path}\n"
             return services
         if args[0] == "make":
             if self.problem == "wrong-checkout":
                 return "other"
             return "self" if self.running else "none"
         if args[:2] == ["docker", "exec"]:
+            if self.problem == "vanished":
+                self.running = False
             return "ai_trainer_wt777" if self.problem != "wrong-db" else "other"
         if args[:2] == ["docker", "stop"]:
+            self.stopped.extend(args[2:])
             assert args[2:] == (["app-id", "storage-id"] if self.storage_owner else ["app-id"])
             self.events.append("stop")
             self.running = self.problem == "stuck"
@@ -85,6 +94,8 @@ class LocalStack:
         assert kwargs["start_new_session"]
         self.events.extend(["reserve", "start"])
         self.running = True
+        if self.problem == "early-exit":
+            self.independent["job-id"] = "ai-trainer-app-run-012345"
         if self.problem in {"storage", "remove-failed"} and self.storage_owner is None:
             self.storage_owner = self.path
         return SimpleNamespace(
@@ -116,6 +127,10 @@ class LocalStack:
         return SimpleNamespace(bring_to_front=lambda: self.events.append("focus"))
 
     def read(self) -> str:
+        if self.problem in {"oneoff", "new-service"}:
+            self.independent["job-id"] = "ai-trainer-app-run-deadbeef"
+        if self.problem in {"new-service", "late-existing"}:
+            self.independent["worker-id"] = "ai-trainer-ingest-1"
         if self.problem == "terminate":
             signal.raise_signal(signal.SIGTERM)
         if self.problem == "interrupt":
@@ -372,3 +387,39 @@ def test_stopped_container_left_over_keeps_reservation(stack: LocalStack) -> Non
     assert review.main([]) == 1
     assert stack.removed == [["app-id", "storage-id"]]
     assert "release" not in stack.events
+
+
+@pytest.mark.parametrize("problem", ["oneoff", "new-service", "early-exit", "late-existing"])
+def test_cleanup_targets_only_recorded_review_services(stack: LocalStack, problem: str) -> None:
+    stack.problem = problem
+    result = review.main([])
+    assert stack.stopped == ["app-id"]
+    assert stack.removed == [["app-id"]]
+    assert (result == 0) == (problem == "oneoff")
+    # A new shared service prevents a safe handoff. A one-off alone does not.
+    assert ("release" in stack.events) == (problem not in {"new-service", "late-existing"})
+
+
+def test_stopped_foreign_storage_blocks_start_without_removal(stack: LocalStack) -> None:
+    stack.storage_owner = Path("/other/checkout")
+    assert review.main([]) == 1
+    assert "start" not in stack.events
+    assert not stack.stopped
+    assert not stack.removed
+    assert stack.storage_owner == Path("/other/checkout")
+    assert "release" in stack.events
+
+
+def test_a_oneoff_cannot_claim_a_reserved_service_name(stack: LocalStack) -> None:
+    stack.independent["job-id"] = "ai-trainer-storage-1"
+    assert review.main([]) == 1
+    assert "start" not in stack.events
+    assert not stack.stopped
+    assert not stack.removed
+
+
+def test_missing_app_at_ownership_capture_never_opens_browser(stack: LocalStack) -> None:
+    stack.problem = "vanished"
+    assert review.main([]) == 1
+    assert "open" not in stack.events
+    assert stack.events[-1] == "release"

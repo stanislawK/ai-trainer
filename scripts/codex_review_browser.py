@@ -34,8 +34,13 @@ from scripts import seed_acceptance_history as seed
 
 BASE = "http://localhost:8000"
 HISTORY = f"{BASE}/history"
+PENDING_SUB = "dev-history-pending"
 PENDING_EMAIL = "dev-history-pending@example.com"
 SCENARIOS = ("empty", "pending", "signed-out")
+# Pinned Compose project and its singleton services in compose{,.dev}.yaml.
+REVIEW_SERVICES = {
+    f"ai-trainer-{name}-1" for name in ("app", "ingest", "migrate", "storage", "storage-init", "db")
+}
 
 
 def ticket_settings() -> seed.SeedSettings:
@@ -53,7 +58,7 @@ async def scenario_session(scenario: str) -> SetCookieParam:
         users = SqlAlchemyUsersRepository(factory)
         identity = (
             NewUser(
-                sub="dev-history-pending",
+                sub=PENDING_SUB,
                 email=PENDING_EMAIL,
                 name=None,
                 locale="en",
@@ -188,13 +193,17 @@ def services(*, all_states: bool = False) -> dict[str, tuple[str, str]]:
             "--filter",
             "label=com.docker.compose.project=ai-trainer",
             "--format",
-            '{{.ID}} {{.Names}} {{.Label "com.docker.compose.project.working_dir"}}',
+            '{{.ID}} {{.Names}} {{.Label "com.docker.compose.oneoff"}} '
+            '{{.Label "com.docker.compose.project.working_dir"}}',
         ]
     )
     result = {}
     for row in rows.splitlines():
-        container, name, checkout = row.split(" ", 2)
-        result[container] = name, checkout
+        container, name, oneoff, checkout = row.split(" ", 3)
+        if name in REVIEW_SERVICES:
+            if oneoff.lower() != "false":
+                raise worktree.WorktreeError("Cannot verify Compose service identity")
+            result[container] = name, checkout
     return result
 
 
@@ -258,28 +267,47 @@ def wait_ready(watch: Popen[bytes]) -> None:
     raise RuntimeError("Stack unavailable")
 
 
-def stop(watch: Popen[bytes], previous: set[str], existing: set[str]) -> None:
-    # Never use project-wide down. Even a failed startup may share a pre-existing DB.
+def require_owner(checkout: str) -> None:
+    owner = Path(checkout)
+    if not owner.is_absolute() or owner.resolve() != Path.cwd():
+        raise RuntimeError("Cannot verify service ownership")
+
+
+def preflight() -> tuple[set[str], set[str]]:
+    # Compose can restart stopped services without updating their checkout labels.
+    existing = services(all_states=True)
+    running = services()
+    for key, (name, checkout) in existing.items():
+        if name != "ai-trainer-db-1" or key not in running:
+            require_owner(checkout)
+    if any(name != "ai-trainer-db-1" for name, _ in running.values()):
+        raise RuntimeError("Review resource claimed during setup")
+    return set(running), existing.keys() | running.keys()
+
+
+def stop(
+    watch: Popen[bytes], previous: set[str], existing: set[str], owned: set[str] | None
+) -> None:
     with suppress(ProcessLookupError):
         os.killpg(watch.pid, signal.SIGTERM)
     watch.wait(timeout=30)
-    running = services()
-    started = running.keys() - previous
-    # Include newly created one-shot or already stopped containers. Compose may
-    # otherwise reuse a storage container with this checkout's label next time.
     containers = services(all_states=True)
-    created = containers.keys() - existing
-    for key in started | created:
-        owner = Path(containers[key][1])
-        if not owner.is_absolute() or owner.resolve() != Path.cwd():
-            raise RuntimeError("Cannot verify service ownership")
+    running = services()
+    # The only time we discover IDs here is a failed startup before handoff.
+    # After readiness even a same-checkout replacement belongs to someone else.
+    if owned is None:
+        owned = (containers.keys() - existing) | (running.keys() - previous)
+    for key in containers.keys() & owned:
+        require_owner(containers[key][1])
+    started = running.keys() & owned
     if started:
         worktree.subprocess_run(["docker", "stop", *sorted(started)])
-    if services().keys() - previous:
+    if services().keys() & owned:
         raise RuntimeError("Services still running")
+    created = (containers.keys() & owned) - existing
     if created:
         worktree.subprocess_run(["docker", "rm", *sorted(created)])
-    if services(all_states=True).keys() - existing:
+    if services(all_states=True).keys() & created:
         raise RuntimeError("Review containers still present")
 
 
@@ -325,21 +353,25 @@ def run_review(scenarios: list[str]) -> None:
     queue.acquire(request)
     previous: set[str] = set()
     existing: set[str] = set()
+    owned: set[str] | None = None
     watch = None
     can_release = True
     try:
         queue.check(request)
         ticket_settings()
-        existing = set(services(all_states=True))
-        before = services()
-        if any(name != "ai-trainer-db-1" for name, _ in before.values()):
-            raise RuntimeError("Review resource claimed during setup")
-        previous = set(before)
-        existing.update(previous)
+        previous, existing = preflight()
         watch = Popen(
             ["make", "start"], start_new_session=True, stdout=DEVNULL, stderr=DEVNULL, stdin=DEVNULL
         )
         wait_ready(watch)
+        # Pin IDs before opening the browser, including exited migration jobs.
+        ready = services(all_states=True)
+        running = services()
+        owned = (ready.keys() - existing) | (running.keys() - previous)
+        if not any(name == "ai-trainer-app-1" for name, _ in running.values()):
+            raise RuntimeError("Review app stopped during setup")
+        for key in owned:
+            require_owner(ready[key][1])
         preview(scenarios)
     except PreviewCloseError:
         can_release = False
@@ -347,7 +379,7 @@ def run_review(scenarios: list[str]) -> None:
     finally:
         if can_release:
             if watch is not None:
-                stop(watch, previous, existing)
+                stop(watch, previous, existing, owned)
             queue.release(request)
 
 

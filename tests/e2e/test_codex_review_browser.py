@@ -1,5 +1,6 @@
-"""Real History handoff against the ticket worktree's running app."""
+"""Real History handoff against the numbered ticket app or the isolated CI stack."""
 
+import os
 import re
 from collections.abc import Iterator
 from contextlib import nullcontext
@@ -13,12 +14,46 @@ from scripts import dev_session
 from scripts import seed_acceptance_history as seed
 from tests.e2e.conftest import BASE_URL
 
+CI_DATABASE_URL = "postgresql+psycopg://ai_trainer:ai_trainer@localhost:5432/ai_trainer"
+
+
+def review_settings() -> seed.SeedSettings:
+    """Only the disposable GitHub runner uses the default Compose database."""
+    settings = seed.SeedSettings()
+    if (
+        os.getenv("GITHUB_ACTIONS") == "true"
+        and os.getenv("CI") == "true"
+        and settings.public_base_url == BASE_URL
+        and str(settings.database_url) == CI_DATABASE_URL
+        and settings.pghostaddr is None
+        and settings.pgservice is None
+        and settings.pgport is None
+    ):
+        return settings
+    return review.ticket_settings()
+
 
 @pytest.fixture
 def baseline(browser: Browser, monkeypatch: pytest.MonkeyPatch) -> Iterator[Page]:
     monkeypatch.setenv("PUBLIC_BASE_URL", BASE_URL)
-    if not seed._local_ticket(seed.SeedSettings()):
-        pytest.skip("Review fixtures require a numbered local ticket database")
+    if (
+        os.getenv("CI") != "true"
+        and os.getenv("GITHUB_ACTIONS") != "true"
+        and str(seed.SeedSettings().database_url) == CI_DATABASE_URL
+    ):
+        pytest.skip("Preserve the local main database. Use a numbered ticket checkout.")
+    settings = review_settings()
+    monkeypatch.setattr(review, "ticket_settings", lambda: settings)
+    # Reserve distinct subjects for these specs. Never populate the ordinary
+    # dev account or change the manual reviewer's pending and empty identities.
+    for module, prefix, scenario in (
+        (dev_session, "DEV_SESSION", "history"),
+        (seed, "EMPTY", "empty"),
+        (review, "PENDING", "pending"),
+    ):
+        subject = f"e2e-codex-review-{scenario}"
+        monkeypatch.setattr(module, f"{prefix}_SUB", subject)
+        monkeypatch.setattr(module, f"{prefix}_EMAIL", f"{subject}@example.com")
     try:
         yield review.open_history(browser)
     finally:
@@ -139,3 +174,27 @@ def test_refresh_repairs_each_companion_without_signing_in_signed_out(
     ):
         expect(pages[name].get_by_text(text, exact=True)).to_be_visible()
     expect(baseline.get_by_role("region", name="Saved session")).to_contain_text("Bench press")
+
+
+def test_ci_fixture_accepts_only_the_expected_local_stack(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Validate settings only. Never connect to the default DB from a worktree.
+    monkeypatch.setenv("PUBLIC_BASE_URL", BASE_URL)
+    monkeypatch.setenv("DATABASE_URL", CI_DATABASE_URL)
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    monkeypatch.setenv("CI", "true")
+    assert review_settings().public_base_url == BASE_URL
+    with pytest.raises(ValueError, match="matching local ticket"):
+        review.ticket_settings()
+    for key, value in (
+        ("CI", "false"),
+        ("GITHUB_ACTIONS", "false"),
+        ("PGHOSTADDR", "192.0.2.1"),
+        ("PGSERVICE", "elsewhere"),
+        ("PGPORT", "5433"),
+        ("DATABASE_URL", "postgresql+psycopg://elsewhere/ai_trainer"),
+        ("PUBLIC_BASE_URL", "https://example.org"),
+    ):
+        with monkeypatch.context() as override:
+            override.setenv(key, value)
+            with pytest.raises(ValueError, match="matching local ticket"):
+                review_settings()

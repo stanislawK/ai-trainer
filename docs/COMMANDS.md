@@ -121,9 +121,10 @@ retry. The signed-out window stays signed out.
 
 After the owner's decision enter `approve`, `cancel` or `rebuild`. Each closes
 the preview, stops the owned watcher and services, removes containers created
-by the review and releases the verified slot. Pre-existing PostgreSQL and
-volumes are preserved. For a rebuild, fix the issue and launch again to
-reacquire and repeat the handoff. Ctrl-C and SIGTERM also initiate cleanup.
+by the review and releases the verified slot. The helper records service IDs
+before opening the browser. It leaves independent one-off jobs, later containers,
+pre-existing PostgreSQL and volumes untouched. For a rebuild, fix the issue
+and launch again to reacquire and repeat the handoff. Ctrl-C and SIGTERM also initiate cleanup.
 If browser closure is interrupted, the helper keeps the services and slot
 reserved until the preview can be verified closed.
 
@@ -131,7 +132,14 @@ If setup or cleanup fails, check `make stack-owner` and the reservation ID
 printed at launch. Confirm the preview has closed and verify container
 ownership before following the queue recovery procedure above. Leave other
 checkouts' services alone. A running worker or storage service can still hold
-the slot after its app has stopped.
+the slot after its app has stopped. If a stopped container belongs to another
+checkout, startup fails before Compose can reuse it. Resolve ownership with
+that checkout's operator before trying again.
+
+The browser regression tests use separate synthetic accounts. They accept
+a numbered local ticket database or the isolated GitHub Actions job's exact
+loopback database configuration. They skip the local main database. The review
+command always requires a numbered ticket worktree.
 
 ## Verify trusted Codex release protection (ADR-0001)
 
