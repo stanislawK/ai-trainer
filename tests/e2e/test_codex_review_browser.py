@@ -7,12 +7,16 @@ from contextlib import nullcontext
 from types import SimpleNamespace
 
 import pytest
-from playwright.sync_api import Browser, Locator, Page, Response, expect
+from playwright.sync_api import Browser, Locator, Page, Playwright, Response, expect
 
 from scripts import codex_review_browser as review
-from scripts import dev_session
+from scripts import dev_session, worktree
 from scripts import seed_acceptance_history as seed
 from tests.e2e.conftest import BASE_URL
+
+# pytest-playwright starts its session-scoped driver before function fixtures.
+# Scrub during collection, before *any* E2E test can start that shared driver.
+review.quiet_transport()
 
 CI_DATABASE_URL = "postgresql+psycopg://ai_trainer:ai_trainer@localhost:5432/ai_trainer"
 
@@ -34,7 +38,16 @@ def review_settings() -> seed.SeedSettings:
 
 
 @pytest.fixture
-def baseline(browser: Browser, monkeypatch: pytest.MonkeyPatch) -> Iterator[Page]:
+def browser(playwright: Playwright, monkeypatch: pytest.MonkeyPatch) -> Iterator[Browser]:
+    # Reuse the sanitized plugin driver. A second synchronous Playwright loop
+    # cannot run on its thread. The controller still creates and owns its browser.
+    monkeypatch.setattr(review, "sync_playwright", lambda: nullcontext(playwright))
+    with review.managed_browser(headless=True) as owned:
+        yield owned
+
+
+@pytest.fixture
+def baseline(browser: Browser, monkeypatch: pytest.MonkeyPatch, worker_id: str) -> Page:
     monkeypatch.setenv("PUBLIC_BASE_URL", BASE_URL)
     if (
         os.getenv("CI") != "true"
@@ -51,14 +64,10 @@ def baseline(browser: Browser, monkeypatch: pytest.MonkeyPatch) -> Iterator[Page
         (seed, "EMPTY", "empty"),
         (review, "PENDING", "pending"),
     ):
-        subject = f"e2e-codex-review-{scenario}"
+        subject = f"e2e-codex-review-{scenario}-{worker_id}"
         monkeypatch.setattr(module, f"{prefix}_SUB", subject)
         monkeypatch.setattr(module, f"{prefix}_EMAIL", f"{subject}@example.com")
-    try:
-        yield review.open_history(browser)
-    finally:
-        for context in browser.contexts:
-            context.close()
+    return review.open_history(browser)
 
 
 def test_review_handoff_opens_refreshed_history_detail(baseline: Page) -> None:
@@ -156,7 +165,7 @@ def test_refresh_repairs_each_companion_without_signing_in_signed_out(
     )
     monkeypatch.setattr(review, "open_history", lambda _: baseline)
     monkeypatch.setattr(review, "open_scenario", lambda _, name: pages[name])
-    monkeypatch.setattr(review, "verify_app", lambda: None)
+    monkeypatch.setattr(review, "verify_app", lambda _: None)
     choices = iter(["refresh", "approve"])
 
     def read() -> str:
@@ -168,7 +177,7 @@ def test_refresh_repairs_each_companion_without_signing_in_signed_out(
         return action
 
     monkeypatch.setattr("builtins.input", read)
-    review.preview(list(pages))
+    review.preview(list(pages), worktree.ReviewRequest("/checkout", "test", None))
     for name, text in zip(
         review.SCENARIOS, ("No sessions yet", "You're on the list", "Please sign in"), strict=True
     ):
@@ -198,3 +207,62 @@ def test_ci_fixture_accepts_only_the_expected_local_stack(monkeypatch: pytest.Mo
             override.setenv(key, value)
             with pytest.raises(ValueError, match="matching local ticket"):
                 review_settings()
+
+
+def test_direct_browser_transport_never_logs_cookie(
+    browser: Browser, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]
+) -> None:
+    # Exercise the installed Python transport. No session or database in this probe.
+    sentinel = "synthetic-transport-sentinel"
+
+    async def synthetic_cookie() -> dict[str, str]:
+        return {"name": "synthetic", "value": sentinel, "domain": "localhost", "path": "/"}
+
+    monkeypatch.setattr(review, "seed_baseline", synthetic_cookie)
+    monkeypatch.setattr(review, "verify_history", lambda _: None)
+    monkeypatch.setenv("DEBUGP", "1")
+    page = review.open_history(browser)
+    page.context.close()
+    out, err = capfd.readouterr()
+    leaked = sentinel in out or sentinel in err
+    assert not leaked
+
+
+def test_browser_accounts_are_worker_scoped(baseline: Page, worker_id: str) -> None:
+    for subject in (dev_session.DEV_SESSION_SUB, seed.EMPTY_SUB, review.PENDING_SUB):
+        assert subject.endswith(f"-{worker_id}")
+    expect(baseline.get_by_text(dev_session.DEV_SESSION_EMAIL, exact=True)).to_be_visible()
+
+
+def test_unmanaged_driver_rejected_before_seeding(
+    playwright: Playwright, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def forbidden() -> None:
+        pytest.fail("unmanaged driver reached session issuance")
+
+    monkeypatch.setattr(review, "seed_baseline", forbidden)
+    browser = playwright.chromium.launch(headless=True)
+    try:
+        with pytest.raises(RuntimeError, match="managed"):
+            review.open_history(browser)
+    finally:
+        browser.close()
+
+
+def test_transport_errors_do_not_surface_cookie_details(
+    browser: Browser, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    page = browser.new_page()
+    sentinel = "synthetic-exception-sentinel"
+
+    async def synthetic_cookie() -> dict[str, str]:
+        return {"value": sentinel}
+
+    def reject(cookies: object) -> None:
+        raise RuntimeError(str(cookies))
+
+    monkeypatch.setattr(review, "seed_baseline", synthetic_cookie)
+    monkeypatch.setattr(page.context, "add_cookies", reject)
+    with pytest.raises(RuntimeError, match="Failed to install review session") as failure:
+        review.authenticate(page)
+    assert failure.value.__suppress_context__

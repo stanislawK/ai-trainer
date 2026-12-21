@@ -103,3 +103,16 @@ def test_the_init_step_is_pinned_and_the_app_waits_for_it() -> None:
     assert services["app"]["depends_on"]["storage-init"]["condition"] == (
         "service_completed_successfully"
     )
+
+
+def test_review_marker_labels_only_the_dev_review_services() -> None:
+    overlay = _compose()["services"]
+    expected = {"app", "ingest", "migrate", "storage", "storage-init"}
+    marker = "ai-trainer.codex-review"
+    assert {
+        name
+        for name, service in overlay.items()
+        if service.get("labels", {}).get(marker) == "${AI_TRAINER_REVIEW_ID:-}"
+    } == expected
+    assert "db" not in overlay
+    assert marker not in (ROOT / "compose.yaml").read_text()

@@ -121,22 +121,26 @@ retry. The signed-out window stays signed out.
 
 After the owner's decision enter `approve`, `cancel` or `rebuild`. Each closes
 the preview, stops the owned watcher and services, removes containers created
-by the review and releases the verified slot. The helper records service IDs
-before opening the browser. It leaves independent one-off jobs, later containers,
-pre-existing PostgreSQL and volumes untouched. For a rebuild, fix the issue
+by the review and releases the verified slot. The controller pins its child
+to the `ai-trainer` Compose project. It labels the dev services with the
+reservation ID and verifies that label, the checkout and the service identity
+before handoff and cleanup, including partial startup. Shared PostgreSQL,
+volumes and independent services stay untouched. For a rebuild, fix the issue
 and launch again to reacquire and repeat the handoff. Ctrl-C and SIGTERM also initiate cleanup.
-If browser closure is interrupted, the helper keeps the services and slot
-reserved until the preview can be verified closed.
+If a browser launch or close is interrupted and closure cannot be verified,
+the helper keeps the services and slot reserved for manual recovery.
 
 If setup or cleanup fails, check `make stack-owner` and the reservation ID
 printed at launch. Confirm the preview has closed and verify container
 ownership before following the queue recovery procedure above. Leave other
 checkouts' services alone. A running worker or storage service can still hold
-the slot after its app has stopped. If a stopped container belongs to another
-checkout, startup fails before Compose can reuse it. Resolve ownership with
-that checkout's operator before trying again.
+the slot after its app has stopped. A stopped app, worker, migration or storage
+container also blocks startup to prevent Compose from replacing or reusing it.
+Resolve ownership with that checkout’s operator before trying again.
 
-The browser regression tests use separate synthetic accounts. They accept
+The helper disables protocol logging before starting the browser and only
+supplies sessions to browsers it manages. The browser regression tests use
+separate synthetic accounts per worker. They accept
 a numbered local ticket database or the isolated GitHub Actions job's exact
 loopback database configuration. They skip the local main database. The review
 command always requires a numbered ticket worktree.

@@ -9,9 +9,10 @@ import re
 import signal
 import sys
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import suppress
+from contextlib import contextmanager, suppress
+from dataclasses import dataclass
 from datetime import timedelta
 from pathlib import Path
 from subprocess import DEVNULL, Popen
@@ -28,7 +29,7 @@ from ai_trainer.adapters.db import build_engine, build_session_factory
 from ai_trainer.adapters.sessions_repository import SqlAlchemySessionsRepository
 from ai_trainer.adapters.users_repository import SqlAlchemyUsersRepository
 from ai_trainer.domain.sessions import NewSession
-from ai_trainer.domain.users import NewUser, UserStatus
+from ai_trainer.domain.users import NewUser, UserAlreadyExistsError, UserStatus
 from scripts import dev_session, worktree
 from scripts import seed_acceptance_history as seed
 
@@ -37,10 +38,9 @@ HISTORY = f"{BASE}/history"
 PENDING_SUB = "dev-history-pending"
 PENDING_EMAIL = "dev-history-pending@example.com"
 SCENARIOS = ("empty", "pending", "signed-out")
-# Pinned Compose project and its singleton services in compose{,.dev}.yaml.
-REVIEW_SERVICES = {
-    f"ai-trainer-{name}-1" for name in ("app", "ingest", "migrate", "storage", "storage-init", "db")
-}
+PROJECT = "ai-trainer"
+REVIEW_SERVICES = {"app", "ingest", "migrate", "storage", "storage-init"}
+SERVICE_NAMES = {f"{PROJECT}-{name}-1" for name in REVIEW_SERVICES}
 
 
 def ticket_settings() -> seed.SeedSettings:
@@ -75,7 +75,10 @@ async def scenario_session(scenario: str) -> SetCookieParam:
         )
         user = await users.get_by_sub(identity.sub)
         if user is None and scenario == "pending":
-            user = await users.create(identity)
+            try:
+                user = await users.create(identity)
+            except UserAlreadyExistsError:
+                user = await users.get_by_sub(identity.sub)
         if user is None or (user.email, user.status) != (identity.email, identity.status):
             raise ValueError("Unexpected review identity")
         session = await SqlAlchemySessionsRepository(factory).create(
@@ -106,12 +109,37 @@ async def seed_baseline() -> SetCookieParam:
     return cookie
 
 
+_managed_browser_ids: set[int] = set()
+
+
+def quiet_transport() -> None:
+    # Node reads these at launch. Python reads DEBUGP on *each* protocol message.
+    for key in (
+        "DEBUG",
+        "DEBUG_FILE",
+        "DEBUGP",
+        "PWDEBUG",
+        "PWDEBUGIMPL",
+        "npm_config_pwdebug",
+        "npm_package_config_pwdebug",
+    ):
+        os.environ.pop(key, None)
+
+
 def authenticate(page: Page, scenario: str = "history") -> None:
+    if id(page.context.browser) not in _managed_browser_ids:
+        raise RuntimeError("Review sessions require a managed browser")
     # Sync Playwright owns the caller's event loop. Keep the async DB work off it.
     with ThreadPoolExecutor(max_workers=1) as pool:
         setup = seed_baseline() if scenario == "history" else scenario_session(scenario)
         cookie = pool.submit(asyncio.run, setup).result()
-    page.context.add_cookies([cookie])
+    quiet_transport()
+    try:
+        page.context.add_cookies([cookie])
+    except Exception:
+        raise RuntimeError("Failed to install review session") from None
+    finally:
+        del cookie
 
 
 def verify_history(page: Page) -> None:
@@ -182,29 +210,83 @@ def verify_scenario(page: Page, scenario: str) -> None:
         expect(page.get_by_text("Please sign in", exact=True)).to_be_visible()
 
 
-def services(*, all_states: bool = False) -> dict[str, tuple[str, str]]:
-    """Only non-sensitive metadata. Paths can include spaces."""
+@dataclass(frozen=True)
+class Container:
+    id: str
+    name: str
+    state: str
+    project: str
+    service: str
+    oneoff: str
+    marker: str
+    checkout: str
+
+    @property
+    def active(self) -> bool:
+        return self.state not in {"created", "exited", "dead"}
+
+    @property
+    def ordinary(self) -> bool:
+        # Other compose run jobs are independent, even from this same checkout.
+        return self.name in SERVICE_NAMES or (
+            self.service in REVIEW_SERVICES and self.oneoff != "True"
+        )
+
+    def belongs_to(self, request: worktree.ReviewRequest) -> bool:
+        # A partial start can leave the separate compose run --rm migrate job.
+        canonical = self.oneoff == "False" and self.name == f"{PROJECT}-{self.service}-1"
+        migration = (
+            self.oneoff == "True"
+            and self.service == "migrate"
+            and self.name.startswith(f"{PROJECT}-migrate-run-")
+        )
+        return (
+            self.service in REVIEW_SERVICES
+            and self.project == PROJECT
+            and self.marker == request.session
+            and self.checkout == request.checkout
+            and (canonical or migration)
+        )
+
+
+def containers() -> list[Container]:
+    """Only non-sensitive metadata. JSON preserves empty labels and paths with spaces."""
     rows = worktree.subprocess_run(
         [
             "docker",
             "ps",
-            *(["--all"] if all_states else []),
+            "--all",
             "--no-trunc",
             "--filter",
-            "label=com.docker.compose.project=ai-trainer",
+            f"label=com.docker.compose.project={PROJECT}",
             "--format",
-            '{{.ID}} {{.Names}} {{.Label "com.docker.compose.oneoff"}} '
-            '{{.Label "com.docker.compose.project.working_dir"}}',
+            "[{{json .ID}},{{json .Names}},{{json .State}},"
+            '{{json (.Label "com.docker.compose.project")}},'
+            '{{json (.Label "com.docker.compose.service")}},'
+            '{{json (.Label "com.docker.compose.oneoff")}},'
+            '{{json (.Label "ai-trainer.codex-review")}},'
+            '{{json (.Label "com.docker.compose.project.working_dir")}}]',
         ]
     )
-    result = {}
-    for row in rows.splitlines():
-        container, name, oneoff, checkout = row.split(" ", 3)
-        if name in REVIEW_SERVICES:
-            if oneoff.lower() != "false":
-                raise worktree.WorktreeError("Cannot verify Compose service identity")
-            result[container] = name, checkout
+    result = []
+    for line in rows.splitlines():
+        fields = json.loads(line)
+        if (
+            not isinstance(fields, list)
+            or len(fields) != 8
+            or not all(isinstance(value, str) for value in fields)
+            or not re.fullmatch("[0-9a-f]{64}", fields[0])
+        ):
+            raise worktree.WorktreeError("Malformed Compose identity")
+        container = Container(*fields)
+        if container.name in SERVICE_NAMES and container.oneoff != "False":
+            raise worktree.WorktreeError("Ambiguous Compose service name")
+        result.append(container)
     return result
+
+
+def owned_services(request: worktree.ReviewRequest) -> list[Container]:
+    return [service for service in containers() if service.belongs_to(request)]
 
 
 def probe_resources(
@@ -225,7 +307,7 @@ def available(request: worktree.ReviewRequest) -> bool:
     # A worker or storage service can outlive the app. Compose would replace it.
     return worktree.review_resources_free(
         request, run=probe_resources, probe_checkout=Path.cwd()
-    ) and all(name == "ai-trainer-db-1" for name, _ in services().values())
+    ) and not any(service.active and service.ordinary for service in containers())
 
 
 def healthy() -> bool:
@@ -236,7 +318,20 @@ def healthy() -> bool:
         return False
 
 
-def verify_app() -> None:
+def review_app_id(request: worktree.ReviewRequest) -> str:
+    app = None
+    for container in containers():
+        if container.ordinary and not container.belongs_to(request):
+            raise RuntimeError("Unexpected shared service")
+        if container.name == f"{PROJECT}-app-1" and container.state == "running":
+            app = container.id
+    if app is None:
+        raise RuntimeError("Review app is not running")
+    return app
+
+
+def verify_app(request: worktree.ReviewRequest) -> None:
+    app_id = review_app_id(request)
     run = worktree.subprocess_run
     if run(["make", "-s", "stack-owner"]).strip() != "self":
         raise RuntimeError("Cannot verify the running checkout")
@@ -246,68 +341,69 @@ def verify_app() -> None:
         [
             "docker",
             "exec",
-            "ai-trainer-app-1",
+            app_id,
             "python",
             "-c",
             "import os, urllib.parse; u=urllib.parse.urlsplit(os.environ['DATABASE_URL']); "
             "print(u.path[1:] if u.hostname == 'db' and u.port == 5432 and not u.query else '')",
         ]
     )
-    if actual.strip() != expected:
-        raise RuntimeError("Wrong app database")
+    if actual.strip() != expected or app_id != review_app_id(request):
+        raise RuntimeError("Wrong review app or database")
 
 
-def wait_ready(watch: Popen[bytes]) -> None:
+def wait_ready(watch: Popen[bytes], request: worktree.ReviewRequest) -> None:
     deadline = time.monotonic() + 300
     while watch.poll() is None and time.monotonic() < deadline:
         if healthy():
-            verify_app()
+            verify_app(request)
             return
         time.sleep(1)
     raise RuntimeError("Stack unavailable")
 
 
-def require_owner(checkout: str) -> None:
-    owner = Path(checkout)
-    if not owner.is_absolute() or owner.resolve() != Path.cwd():
-        raise RuntimeError("Cannot verify service ownership")
+def start(request: worktree.ReviewRequest) -> Popen[bytes]:
+    # Refuse even a stopped container: Compose could recreate it or reuse it
+    # without ever proving that this reservation owns it. PostgreSQL is shared.
+    if any(service.ordinary for service in containers()):
+        raise RuntimeError("Pre-existing Compose service")
+    env = {
+        key: value
+        for key, value in os.environ.items()
+        if not key.startswith("COMPOSE_")
+        and key not in {"MAKEFLAGS", "MAKEFILES", "GNUMAKEFLAGS", "MFLAGS", "MAKEOVERRIDES"}
+    }
+    env.update(
+        COMPOSE_PROJECT_NAME=PROJECT,
+        AI_TRAINER_REVIEW_ID=request.session,
+        COMPOSE_COMPATIBILITY="0",
+        COMPOSE_REMOVE_ORPHANS="0",
+    )
+    return Popen(
+        ["make", "start"],
+        start_new_session=True,
+        env=env,
+        stdout=DEVNULL,
+        stderr=DEVNULL,
+        stdin=DEVNULL,
+    )
 
 
-def preflight() -> tuple[set[str], set[str]]:
-    # Compose can restart stopped services without updating their checkout labels.
-    existing = services(all_states=True)
-    running = services()
-    for key, (name, checkout) in existing.items():
-        if name != "ai-trainer-db-1" or key not in running:
-            require_owner(checkout)
-    if any(name != "ai-trainer-db-1" for name, _ in running.values()):
-        raise RuntimeError("Review resource claimed during setup")
-    return set(running), existing.keys() | running.keys()
-
-
-def stop(
-    watch: Popen[bytes], previous: set[str], existing: set[str], owned: set[str] | None
-) -> None:
+def stop(watch: Popen[bytes], request: worktree.ReviewRequest) -> None:
+    # Only the owned child process group and positively labelled service IDs.
+    # This applies equally on startup failure, cancellation and successful review.
     with suppress(ProcessLookupError):
         os.killpg(watch.pid, signal.SIGTERM)
     watch.wait(timeout=30)
-    containers = services(all_states=True)
-    running = services()
-    # The only time we discover IDs here is a failed startup before handoff.
-    # After readiness even a same-checkout replacement belongs to someone else.
-    if owned is None:
-        owned = (containers.keys() - existing) | (running.keys() - previous)
-    for key in containers.keys() & owned:
-        require_owner(containers[key][1])
-    started = running.keys() & owned
-    if started:
-        worktree.subprocess_run(["docker", "stop", *sorted(started)])
-    if services().keys() & owned:
+    active = sorted(c.id for c in owned_services(request) if c.active)
+    if active:
+        worktree.subprocess_run(["docker", "stop", *active])
+    remaining = owned_services(request)
+    if any(service.active for service in remaining):
         raise RuntimeError("Services still running")
-    created = (containers.keys() & owned) - existing
-    if created:
-        worktree.subprocess_run(["docker", "rm", *sorted(created)])
-    if services(all_states=True).keys() & created:
+    if remaining:
+        worktree.subprocess_run(["docker", "rm", *sorted(c.id for c in remaining)])
+    if owned_services(request):
         raise RuntimeError("Review containers still present")
 
 
@@ -315,29 +411,44 @@ class PreviewCloseError(Exception):
     """Retain the reservation and stack if closing the isolated browser failed."""
 
 
-def preview(scenarios: list[str]) -> None:
+@contextmanager
+def managed_browser(*, headless: bool = False) -> Iterator[Browser]:
+    """Only drivers started with protocol logging off may receive sessions."""
+    quiet_transport()
     with sync_playwright() as pw:
-        browser = pw.chromium.launch(
-            headless=False, handle_sigint=False, handle_sigterm=False, handle_sighup=False
-        )
         try:
-            baseline = open_history(browser)
-            companions = [(name, open_scenario(browser, name)) for name in scenarios]
-            baseline.bring_to_front()
-            print("History ready. Enter approve, cancel, rebuild or refresh.", flush=True)
-            while (action := input().strip()) not in {"approve", "cancel", "rebuild"}:
-                if action == "refresh":
-                    verify_app()
-                    verify_history(baseline)
-                    for name, page in companions:
-                        verify_scenario(page, name)
-                    baseline.bring_to_front()
-                    print("History refreshed.", flush=True)
+            browser = pw.chromium.launch(
+                headless=headless, handle_sigint=False, handle_sigterm=False, handle_sighup=False
+            )
+        except KeyboardInterrupt:
+            # The driver may already have launched Chromium without returning a handle.
+            raise PreviewCloseError from None
+        try:
+            _managed_browser_ids.add(id(browser))
+            yield browser
         finally:
+            _managed_browser_ids.discard(id(browser))
             try:
                 browser.close()
             except Exception, KeyboardInterrupt:
                 raise PreviewCloseError from None
+
+
+def preview(scenarios: list[str], request: worktree.ReviewRequest) -> None:
+    with managed_browser() as browser:
+        baseline = open_history(browser)
+        companions = [(name, open_scenario(browser, name)) for name in scenarios]
+        verify_app(request)
+        baseline.bring_to_front()
+        print("History ready. Enter approve, cancel, rebuild or refresh.", flush=True)
+        while (action := input().strip()) not in {"approve", "cancel", "rebuild"}:
+            if action == "refresh":
+                verify_app(request)
+                verify_history(baseline)
+                for name, page in companions:
+                    verify_scenario(page, name)
+                baseline.bring_to_front()
+                print("History refreshed.", flush=True)
 
 
 def run_review(scenarios: list[str]) -> None:
@@ -351,35 +462,21 @@ def run_review(scenarios: list[str]) -> None:
     request = worktree.ReviewRequest(str(checkout), uuid4().hex, None, os.getpid())
     print(f"Review reservation {request.session}", flush=True)
     queue.acquire(request)
-    previous: set[str] = set()
-    existing: set[str] = set()
-    owned: set[str] | None = None
     watch = None
     can_release = True
     try:
         queue.check(request)
         ticket_settings()
-        previous, existing = preflight()
-        watch = Popen(
-            ["make", "start"], start_new_session=True, stdout=DEVNULL, stderr=DEVNULL, stdin=DEVNULL
-        )
-        wait_ready(watch)
-        # Pin IDs before opening the browser, including exited migration jobs.
-        ready = services(all_states=True)
-        running = services()
-        owned = (ready.keys() - existing) | (running.keys() - previous)
-        if not any(name == "ai-trainer-app-1" for name, _ in running.values()):
-            raise RuntimeError("Review app stopped during setup")
-        for key in owned:
-            require_owner(ready[key][1])
-        preview(scenarios)
+        watch = start(request)
+        wait_ready(watch, request)
+        preview(scenarios, request)
     except PreviewCloseError:
         can_release = False
         raise
     finally:
         if can_release:
             if watch is not None:
-                stop(watch, previous, existing, owned)
+                stop(watch, request)
             queue.release(request)
 
 
@@ -388,6 +485,7 @@ def interrupt(signum: int, frame: object) -> None:
 
 
 def main(scenarios: list[str]) -> int:
+    quiet_transport()
     old_term = signal.signal(signal.SIGTERM, interrupt)
     try:
         run_review(scenarios)
@@ -401,10 +499,6 @@ def main(scenarios: list[str]) -> int:
 
 
 if __name__ == "__main__":
-    # Playwright protocol debugging would include BrowserContext.addCookies.
-    os.environ.pop("DEBUG", None)
-    os.environ.pop("DEBUGP", None)
-    os.environ.pop("PWDEBUG", None)
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--also", action="append", choices=SCENARIOS, default=[])
     raise SystemExit(main(parser.parse_args().also))

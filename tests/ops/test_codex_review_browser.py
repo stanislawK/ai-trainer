@@ -1,5 +1,6 @@
 """Codex review CLI safety and resource ownership."""
 
+import json
 import os
 import runpy
 import signal
@@ -34,6 +35,10 @@ def test_review_redacts_cookie_from_failure_output(
     assert "review failed" in err
 
 
+APP_ID = "a" * 64
+STORAGE_ID = "b" * 64
+
+
 class LocalStack:
     """Fake the OS boundaries, including a DB that predates this reservation."""
 
@@ -43,40 +48,102 @@ class LocalStack:
         self.endings = ["approve"]
         self.problem = ""
         self.running = False
+        self.present = False
         self.storage_owner: Path | None = None
         self.owner_label: str | None = None
         self.removed: list[list[str]] = []
         self.independent: dict[str, str] = {}
         self.stopped: list[str] = []
+        self.child_env: dict[str, str] = {}
+        self.debug_at_launch: set[str] = set()
 
     def command(self, args: Sequence[str], **kwargs: object) -> str:
         if args[0] == "git":
             return str(self.path)
         if args[:2] == ["docker", "ps"]:
-            services = "db-id ai-trainer-db-1 False /shared\n"
-            if self.running:
-                owner = "/elsewhere" if self.problem == "conflict" else self.path
+            marker = self.child_env.get("AI_TRAINER_REVIEW_ID", "")
+            state = "running" if self.running else "exited"
+            rows = [
+                ["d" * 64, "ai-trainer-db-1", "running", "ai-trainer", "db", "False", "", "/shared"]
+            ]
+            if self.running or self.present:
+                owner = "/elsewhere" if self.problem == "conflict" else str(self.path)
                 if self.owner_label is not None:
                     owner = self.owner_label
-                services += f"app-id ai-trainer-app-1 False {owner}\n"
-            if self.storage_owner and (self.running or "--all" in args):
-                services += f"storage-id ai-trainer-storage-1 False {self.storage_owner}\n"
-            if self.problem == "late-existing" and "--all" in args and not self.independent:
-                services += f"worker-id ai-trainer-ingest-1 False {self.path}\n"
+                row = [
+                    APP_ID,
+                    "ai-trainer-app-1",
+                    state,
+                    "ai-trainer",
+                    "app",
+                    "False",
+                    marker,
+                    owner,
+                ]
+                if self.problem == "unmarked":
+                    row[6] = ""
+                if self.problem == "wrong-marker":
+                    row[6] = "f" * 32
+                if self.problem == "wrong-project":
+                    row[3] = "another"
+                if self.problem == "wrong-service":
+                    row[4] = "ingest"
+                if self.problem == "bad-id":
+                    row[0] = "not-an-id"
+                rows.append(row)
+            if self.storage_owner:
+                rows.append(
+                    [
+                        STORAGE_ID,
+                        "ai-trainer-storage-1",
+                        state,
+                        "ai-trainer",
+                        "storage",
+                        "False",
+                        marker,
+                        str(self.storage_owner),
+                    ]
+                )
+            if self.problem == "late-existing" and not self.independent:
+                rows.append(
+                    [
+                        "c" * 64,
+                        "ai-trainer-ingest-1",
+                        "exited",
+                        "ai-trainer",
+                        "ingest",
+                        "False",
+                        "",
+                        str(self.path),
+                    ]
+                )
             for key, name in self.independent.items():
-                services += f"{key} {name} {key == 'job-id'} {self.path}\n"
-            return services
+                job = key == "job-id"
+                rows.append(
+                    [
+                        ("e" if job else "c") * 64,
+                        name,
+                        "running",
+                        "ai-trainer",
+                        "app" if job else "ingest",
+                        str(job),
+                        "",
+                        str(self.path),
+                    ]
+                )
+            return "\n".join(json.dumps(row) for row in rows)
         if args[0] == "make":
             if self.problem == "wrong-checkout":
                 return "other"
             return "self" if self.running else "none"
         if args[:2] == ["docker", "exec"]:
+            assert args[2] == APP_ID
             if self.problem == "vanished":
-                self.running = False
+                self.running = self.present = False
             return "ai_trainer_wt777" if self.problem != "wrong-db" else "other"
         if args[:2] == ["docker", "stop"]:
             self.stopped.extend(args[2:])
-            assert args[2:] == (["app-id", "storage-id"] if self.storage_owner else ["app-id"])
+            assert args[2:] == ([APP_ID, STORAGE_ID] if self.storage_owner else [APP_ID])
             self.events.append("stop")
             self.running = self.problem == "stuck"
             return ""
@@ -84,6 +151,7 @@ class LocalStack:
             assert not self.running
             self.removed.append(list(args[2:]))
             if self.problem != "remove-failed":
+                self.present = False
                 self.storage_owner = None
             return ""
         raise AssertionError(args)
@@ -92,8 +160,11 @@ class LocalStack:
         assert args == ["make", "start"]
         assert kwargs["stdout"] == kwargs["stderr"] == DEVNULL
         assert kwargs["start_new_session"]
+        self.child_env = kwargs.get("env", dict(os.environ))
         self.events.extend(["reserve", "start"])
-        self.running = True
+        self.running = self.present = True
+        if self.problem.startswith("during-"):
+            self.independent["worker-id"] = "ai-trainer-ingest-1"
         if self.problem == "early-exit":
             self.independent["job-id"] = "ai-trainer-app-run-012345"
         if self.problem in {"storage", "remove-failed"} and self.storage_owner is None:
@@ -101,13 +172,21 @@ class LocalStack:
         return SimpleNamespace(
             pid=123,
             wait=lambda **kw: 0,
-            poll=lambda: 1 if self.problem == "early-exit" else None,
+            poll=self.poll,
         )
 
+    def poll(self) -> int | None:
+        if self.problem == "during-interrupt":
+            raise KeyboardInterrupt
+        return 1 if self.problem in {"early-exit", "during-failure"} else None
+
     def browser(self, **kwargs: Any) -> SimpleNamespace:
+        self.debug_at_launch = {"DEBUG", "DEBUG_FILE", "DEBUGP", "PWDEBUG"}.intersection(os.environ)
         assert not kwargs["headless"]
         if self.problem == "browser":
             raise RuntimeError
+        if self.problem == "interrupt-launch":
+            raise KeyboardInterrupt
         self.events.append("open")
         return SimpleNamespace(close=self.close)
 
@@ -378,14 +457,14 @@ def test_second_worktree_gets_fresh_storage_container(
     stack.path.mkdir()
     monkeypatch.chdir(stack.path)
     assert review.main([]) == 0
-    assert stack.removed == [["app-id", "storage-id"], ["app-id", "storage-id"]]
+    assert stack.removed == [[APP_ID, STORAGE_ID], [APP_ID, STORAGE_ID]]
     assert stack.events.count("release") == 2
 
 
 def test_stopped_container_left_over_keeps_reservation(stack: LocalStack) -> None:
     stack.problem = "remove-failed"
     assert review.main([]) == 1
-    assert stack.removed == [["app-id", "storage-id"]]
+    assert stack.removed == [[APP_ID, STORAGE_ID]]
     assert "release" not in stack.events
 
 
@@ -393,8 +472,14 @@ def test_stopped_container_left_over_keeps_reservation(stack: LocalStack) -> Non
 def test_cleanup_targets_only_recorded_review_services(stack: LocalStack, problem: str) -> None:
     stack.problem = problem
     result = review.main([])
-    assert stack.stopped == ["app-id"]
-    assert stack.removed == [["app-id"]]
+    if problem == "late-existing":
+        assert result == 1
+        assert "start" not in stack.events
+        assert not stack.stopped
+        assert not stack.removed
+        return
+    assert stack.stopped == [APP_ID]
+    assert stack.removed == [[APP_ID]]
     assert (result == 0) == (problem == "oneoff")
     # A new shared service prevents a safe handoff. A one-off alone does not.
     assert ("release" in stack.events) == (problem not in {"new-service", "late-existing"})
@@ -423,3 +508,84 @@ def test_missing_app_at_ownership_capture_never_opens_browser(stack: LocalStack)
     assert review.main([]) == 1
     assert "open" not in stack.events
     assert stack.events[-1] == "release"
+
+
+@pytest.mark.parametrize("stage", ["ready", "failure", "interrupt"])
+def test_same_checkout_race_never_claims_an_independent_worker(
+    stack: LocalStack, stage: str
+) -> None:
+    stack.problem = f"during-{stage}"
+    assert review.main([]) == 1
+    assert stack.stopped == [APP_ID]
+    assert stack.removed == [[APP_ID]]
+    assert "open" not in stack.events
+    assert "release" not in stack.events
+
+
+def test_make_start_uses_a_private_marker_and_fixed_compose_project(
+    stack: LocalStack, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("COMPOSE_PROJECT_NAME", "competing-project")
+    monkeypatch.setenv("AI_TRAINER_REVIEW_ID", "inherited")
+    monkeypatch.setenv("MAKEFLAGS", "COMPOSE_PROJECT_NAME=other")
+    stack.endings = ["approve", "approve"]
+    assert review.main([]) == 0
+    assert stack.child_env["COMPOSE_PROJECT_NAME"] == "ai-trainer"
+    assert "MAKEFLAGS" not in stack.child_env
+    marker = stack.child_env["AI_TRAINER_REVIEW_ID"]
+    assert len(marker) == 32
+    assert review.main([]) == 0
+    assert stack.child_env["AI_TRAINER_REVIEW_ID"] != marker
+    assert os.environ["AI_TRAINER_REVIEW_ID"] == "inherited"
+
+
+def test_direct_preview_disables_driver_debug_before_launch(
+    stack: LocalStack, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for key in ("DEBUG", "DEBUGP", "DEBUG_FILE", "PWDEBUG"):
+        monkeypatch.setenv(key, "enabled")
+    assert review.main([]) == 0
+    assert not stack.debug_at_launch
+
+
+async def test_pending_signup_race_rereads_and_validates_the_winner(
+    stack: LocalStack, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class Users:
+        reads = 0
+
+        async def get_by_sub(self, sub: str) -> SimpleNamespace | None:
+            self.reads += 1
+            if self.reads == 1:
+                return None
+            return SimpleNamespace(email=review.PENDING_EMAIL, status="active")
+
+        async def create(self, user: object) -> None:
+            from scripts import dev_session
+
+            raise vars(dev_session)["UserAlreadyExistsError"]("dev-history-pending")
+
+    users = Users()
+    monkeypatch.setattr(review, "SqlAlchemyUsersRepository", lambda _: users)
+    with pytest.raises(ValueError, match="Unexpected review identity"):
+        await review.scenario_session("pending")
+    assert users.reads == 2
+
+
+@pytest.mark.parametrize(
+    "problem", ["unmarked", "wrong-marker", "wrong-project", "wrong-service", "bad-id"]
+)
+def test_ambiguous_services_are_never_claimed(stack: LocalStack, problem: str) -> None:
+    stack.problem = problem
+    assert review.main([]) == 1
+    assert "open" not in stack.events
+    assert not stack.stopped
+    assert not stack.removed
+    assert "release" not in stack.events
+
+
+def test_interrupted_launch_holds_slot_on_unconfirmed_browser_close(stack: LocalStack) -> None:
+    stack.problem = "interrupt-launch"
+    assert review.main([]) == 1
+    assert stack.running
+    assert "release" not in stack.events
