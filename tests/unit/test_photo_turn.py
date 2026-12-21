@@ -913,7 +913,7 @@ async def test_start_reply_routes_photo_turn_and_fails_safely_when_missing() -> 
         user_id, msg.id, timezone="Europe/Warsaw", services=no_photo_services
     )
     events = [event async for event in stream]
-    assert events[-1] == ReplyFailed(outcome=LlmCallOutcome.ERROR)
+    assert events[-1] == ReplyFailed(outcome=LlmCallOutcome.ERROR, photo_lost=True)
 
     # With cached reading in PendingPhotoStore, start_reply delegates cleanly.
     store.put_reading(user_id, msg.id, reading, None)

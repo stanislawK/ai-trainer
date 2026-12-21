@@ -146,7 +146,7 @@ def test_the_suggestions_popover_shows_its_keyboard_hint_on_desktop_only() -> No
     [
         (
             "partials/chat/reply_failed.html",
-            {"message_id": _MESSAGE_ID, "limited": False, "timed_out": True},
+            {"message_id": _MESSAGE_ID, "limited": False, "timed_out": True, "photo_lost": False},
         ),
         ("partials/chat/reply_stopped.html", {"message_id": _MESSAGE_ID}),
     ],

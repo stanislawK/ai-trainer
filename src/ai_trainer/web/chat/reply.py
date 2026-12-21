@@ -64,6 +64,7 @@ class _ReplyRoutes:
                 message_id=message_id,
                 timed_out=event.outcome is LlmCallOutcome.TIMEOUT,
                 limited=event.outcome is LlmCallOutcome.RATE_LIMITED,
+                photo_lost=event.photo_lost,
             )
         return ServerSentEvent(raw_data=html)
 

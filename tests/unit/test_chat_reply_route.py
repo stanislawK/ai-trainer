@@ -9,16 +9,20 @@ from uuid import UUID, uuid4
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from ai_trainer.application.chat import PHOTO_MESSAGE_LABEL
+from ai_trainer.application.machine_photos import PendingPhotoStore
 from ai_trainer.application.ports.conversation import ReplyContext
 from ai_trainer.application.reply.route import question_sport
 from ai_trainer.domain.chat import ChatMessage, ChatRole
 from ai_trainer.domain.conversation import Intent
 from ai_trainer.domain.llm_calls import LlmCallOutcome
+from ai_trainer.domain.sports.gym.machines import MachineReading
 from ai_trainer.web.templating import build_templates
 from tests.chat_support import (
     FROZEN_NOW,
     NOT_YET_TEXT,
     UNLOGGABLE_SPORT,
+    FixedClock,
     InMemoryChatRepository,
     ScriptedConversation,
     ScriptedQuestionSport,
@@ -634,3 +638,77 @@ async def test_two_answer_sports_in_the_latest_reply_give_no_sport() -> None:
 
 async def test_a_history_with_no_athlete_turn_gives_no_sport() -> None:
     assert await _question_sport([_gym_answer()]) is None
+
+
+async def test_photo_lost_shows_resend_text_and_no_retry_button() -> None:
+    conversation = ScriptedConversation()
+    client, user_id, chat = _client(conversation)
+    asked = await _asked(chat, user_id, PHOTO_MESSAGE_LABEL)
+
+    final = _sse_data(client.get(f"/messages/{asked.id}/reply").text)[-1]
+
+    assert "The photo was lost. Please send it again." in final
+    assert f'hx-get="/messages/{asked.id}/retry"' not in final
+    assert "Retry" not in final
+    assert conversation.routed == []
+
+
+async def test_photo_routing_failure_with_cached_reading_keeps_retry() -> None:
+    pending_photos = PendingPhotoStore(clock=FixedClock())
+    conversation = ScriptedConversation(route_outcomes=[LlmCallOutcome.ERROR])
+    app = FastAPI()
+    chat = include_chat(
+        app,
+        build_templates(),
+        conversation=conversation,
+        pending_photos=pending_photos,
+    )
+    user = sign_in_as(app)
+    client = TestClient(app)
+    asked = await _asked(chat, user.id, PHOTO_MESSAGE_LABEL)
+    pending_photos.put_reading(
+        user.id,
+        asked.id,
+        MachineReading(is_machine=True, kind="leg press", likely_exercises=["leg press"]),
+        user_text=None,
+    )
+
+    final = _sse_data(client.get(f"/messages/{asked.id}/reply").text)[-1]
+
+    assert "didn&#39;t come through" in final or "didn't come through" in final
+    assert "The photo was lost" not in final
+    assert f'hx-get="/messages/{asked.id}/retry"' in final
+
+
+async def test_timeout_and_rate_limit_lines_unchanged() -> None:
+    timeout_client, timeout_user, timeout_chat = _client(
+        ScriptedConversation(chitchat_outcomes=[LlmCallOutcome.TIMEOUT])
+    )
+    timeout_asked = await _asked(timeout_chat, timeout_user)
+    timeout_final = _sse_data(timeout_client.get(f"/messages/{timeout_asked.id}/reply").text)[-1]
+    assert "The reply took too long." in timeout_final
+    assert "The photo was lost" not in timeout_final
+    assert f'hx-get="/messages/{timeout_asked.id}/retry"' in timeout_final
+
+    limit_client, limit_user, limit_chat = _client(
+        ScriptedConversation(chitchat_outcomes=[LlmCallOutcome.RATE_LIMITED])
+    )
+    limit_asked = await _asked(limit_chat, limit_user)
+    limit_final = _sse_data(limit_client.get(f"/messages/{limit_asked.id}/reply").text)[-1]
+    assert "Give it a little while, then try again." in limit_final
+    assert "The photo was lost" not in limit_final
+    assert f'hx-get="/messages/{limit_asked.id}/retry"' in limit_final
+
+
+async def test_photo_lost_reload_reconnects_to_same_resend_line() -> None:
+    client, user_id, chat = _client()
+    asked = await _asked(chat, user_id, PHOTO_MESSAGE_LABEL)
+
+    first = _sse_data(client.get(f"/messages/{asked.id}/reply").text)[-1]
+    page = client.get("/")
+    reloaded = _sse_data(client.get(f"/messages/{asked.id}/reply").text)[-1]
+
+    assert "The photo was lost. Please send it again." in first
+    assert f'hx-sse:connect="/messages/{asked.id}/reply"' in page.text
+    assert "The photo was lost. Please send it again." in reloaded
+    assert f'hx-get="/messages/{asked.id}/retry"' not in reloaded
