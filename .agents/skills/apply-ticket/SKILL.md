@@ -63,6 +63,7 @@ Apply to the requested issue number (and optional `--review`). Only run when exp
 ## Phase C — Verify, review & draft PR (main session)
 
 10. **Verify & automated review.**
+    - Codex uses [repair verification](references/codex-lifecycle.md#repair-verification) for step 9 handoffs, this review and step 12.
     - Gather AC evidence (test names, command output, the provider’s browser check for ad-hoc UI checks, smoke run for `llm` tickets; Playwright MCP probes + parity PNGs under `.acceptance/<n>/parity/` for designed screens — never read full-size PNGs). From here to the PR, run pytest, ruff, mypy and `make` checks without a pipe into `tail`, `head` or `grep`: a pipe hides the exit code, and the exit code is the evidence.
     - Commit, write `diff.patch` (`git diff origin/main...HEAD > <worktree>/.acceptance/<n>/diff.patch`) and `<worktree>/.acceptance/<n>/acs.md`, then run the selected provider’s automated review:
       - **`risk:low` (combined two-pass):** AC skepticism against `acs.md` + `diff.patch` and structured code review against the diff.

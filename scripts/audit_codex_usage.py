@@ -206,7 +206,9 @@ class CounterReader:
             stamp,
             "auto-review" if self.model == "codex-auto-review" else role,
             f"{self.model} / effort {self.effort}",
-            *last,
+            last[0],
+            last[1],
+            last[2],
             gap=self.bucket(stamp, delta != last),
         )
 

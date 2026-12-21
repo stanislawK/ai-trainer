@@ -18,6 +18,8 @@ The helper snapshots only the required inputs into the returned review packet. O
 
 Use `plan` with the plan SHA-256, `delivery` with the full reviewed commit SHA, or `feedback` for owner PR feedback with the reviewed commit SHA. A combined two-pass review or parallel review pair consumes one reservation. Record verdicts and findings alongside the reservation. Resume pending reviews without relaunching. Never reset on fixes, syncs, acceptance, or resume. For legacy state, reconcile earlier launches into ordered `review-round <step> <number> <digest> -` records before reserving. Escalate uncertain history.
 
+Apply this table only after input checks and [repeat review evidence](#repeat-review-evidence) for every repeat delivery or feedback reservation.
+
 | Condition | Action |
 | --- | --- |
 | First or second round | Launch |
@@ -52,3 +54,20 @@ For the prompt “Simulate low, high and unavailable review tiers without GitHub
 | low | standard | unsupported effort | stop | stop | exception |
 
 Run in fresh Codex sessions from a clean checkout and sibling ticket worktree; capture the live role roster and inventory separately from fixture routing. For available cases use approved real model IDs to demonstrate fresh reviewer selection, collect runtime provenance and verify resulting mode. For unavailable cases demonstrate a stop and the exception request without spawning the unavailable selection. No GitHub writes or production access. Distinguish simulated routing, configuration checks and actual live discovery/selection; a blocked execution remains blocked evidence.
+
+## Repeat review evidence
+
+Before another delivery or feedback reservation, reconcile **all** original verdicts under the [repair procedure](codex-lifecycle.md#repair-verification). Keep the following JSON records beside state.md, outside packets. Use the exact source key `<step>-<round>-<reviewed-sha>`. For legacy rounds reconstruct from original verdicts or escalate if uncertain. Never change steps or reset a budget.
+
+1. Before fixes, save `findings-<key>.json` and append exactly one `review-inventory <step> <round> <reviewed-sha> <sha256-of-file>` line to state.md. Use mode `combined` for one two-pass reviewer or `parallel` with both code-reviewer and ac-skeptic verdicts. Preserve both pass results in state. Normalize each role to PASS only with no open obligations, FAIL otherwise. Never record a pending review as complete. Use unique IDs, retaining original reviewer IDs in state with any necessary role qualification.
+2. Save `repair-<key>.json` against the fixed commit. Proof paths are ticket-relative and digests cover exact bytes. Red and green refer to runner JSON files with adjacent logs, matching AC and command. Use `executable:false` in the inventory only for allowed non-executable cases and supply `rationale` and proof instead. Owner and disputed items require actual resolution, proof and the exact text following `decision: ` in state as `decision`. Never classify a required code fix as an owner check.
+3. For sync or acceptance changes after clean verdicts use empty findings and responses plus a nonempty repair `reason`. For an isolated smaller fix only id, fix and applicable evidence are needed. Severity is HIGH, MEDIUM, LOW or ungraded. Kinds are code, challenge, owner and disputed.
+
+Synthetic example with placeholder digests and paths, one object per file in order:
+
+```json
+{"version":1,"mode":"combined","verdicts":{"code-reviewer":"FAIL"},"findings":[{"id":"F1","role":"code-reviewer","severity":"HIGH","ac":"AC1","kind":"code","new":true,"recurring":false}]}
+{"version":1,"fixed":"<commit>","responses":[{"id":"F1","fix":"clear debug flags before launch","rule":"no debug output","entry_points":"CLI and direct","adjacent":"launch failure","counterexample":"direct call with debug enabled","risk":"manual transport check remains","proof":{"path":"inspection.md","sha256":"<digest>"},"red":{"path":"verification/<red>.json","sha256":"<digest>"},"green":{"path":"verification/<green>.json","sha256":"<digest>"}}]}
+```
+
+The reservation helper checks structure and evidence under the state lock before packet creation. A complete record never grants an extra round, a passing review or owner acceptance. Keep the existing third-round conditions and escalation limits.

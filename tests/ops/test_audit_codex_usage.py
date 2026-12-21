@@ -454,3 +454,16 @@ def test_diagnostics(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None
     ):
         assert output.count(expected) == 2
     assert all(value not in output for value in ("secret", "sensitive", "private", str(tmp_path)))
+
+
+def test_gap_edges_and_text_sizes() -> None:
+    from scripts.audit_codex_usage import CounterReader, result_size
+
+    reader = CounterReader()
+    assert reader.bucket(START, False) == "first"
+    assert reader.bucket(START - timedelta(seconds=1), False) == "unknown"
+    assert reader.bucket(START, False) == "<15m"
+    assert reader.bucket(START + timedelta(hours=1), False) == "15-60m"
+    assert reader.bucket(START + timedelta(hours=3), False) == ">60m"
+    assert result_size("abc") == 3
+    assert result_size(None) == 0

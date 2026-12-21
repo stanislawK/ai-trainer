@@ -8,6 +8,8 @@ import subprocess
 from collections.abc import Sequence
 from pathlib import Path
 
+from scripts import codex_repair
+
 
 def git(*args: str) -> bytes:
     return subprocess.check_output(["git", *args])
@@ -67,6 +69,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             print("Review blocked. Escalate to the owner before continuing.")
             return 1
         try:
+            if previous and args.step != "plan":
+                codex_repair.validate(
+                    args.state.parent, text.splitlines(), previous[-1], args.digest, finding
+                )
             packet = prepare(args.state.parent, args.step, number, args.digest)
         except (ValueError, OSError, subprocess.CalledProcessError) as error:
             print(f"Review inputs unavailable, no round reserved: {error}")

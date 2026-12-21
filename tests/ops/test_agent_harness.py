@@ -867,10 +867,14 @@ def test_codex_review_reservations_survive_resume(
 
     state = tmp_path / "state.md"
     state.write_text("phase=B done")
+    from tests.ops.test_codex_repair import record
+
     with pytest.raises(SystemExit):
         main([str(state), "delivery", "not a digest"])
     for step in ("plan", "delivery", "feedback"):
         assert main([str(state), step, "a"]) == 0
+        if step != "plan":
+            record(state, "combined", step)
         assert main([str(state), step, "b"]) == 0
         assert main([str(state), step, "c"]) == 1
         high = [str(state), step, "c", "--fixed-new-high", "finding-7"]
@@ -881,6 +885,8 @@ def test_codex_review_reservations_survive_resume(
             assert main(high) == 1
             with state.open("a") as out:
                 out.write(f"review-fixed {step} 2 b new HIGH finding-7 c\n")
+            assert main(high) == 1
+            record(state, "combined", step, 2)
             assert main(high) == 0
             assert main([str(state), step, "d", "--fixed-new-high", "finding-8"]) == 1
     assert state.read_text().startswith("phase=B done\n")
@@ -1220,5 +1226,9 @@ def test_codex_bounded_reads() -> None:
 )
 def test_codex_pause_actions(pause: str, action: str) -> None:
     lifecycle = (AGENTS_DIR / "skills/apply-ticket/references/codex-lifecycle.md").read_text()
-    assert f"| {pause} | {action}" in lifecycle
+    required, _ = _lifecycle_rows()[pause]
+    ready = dict.fromkeys(required, "PASS")
+    assert _run_lifecycle([pause], ready.copy()) == [action]
+    for missing in required:
+        assert _run_lifecycle([pause], ready | {missing: "UNKNOWN"}) == []
     assert "Missing or contradictory proof blocks" in lifecycle

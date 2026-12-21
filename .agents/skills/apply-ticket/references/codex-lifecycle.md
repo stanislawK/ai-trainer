@@ -73,15 +73,22 @@ At a required owner decision, interrupted builder, exhausted review budget or co
 
 Read state and plan on resume. The checkpoint only helps locate evidence in the authoritative state history. Apply [Evidence and resume](#evidence-and-resume) first, checking branch, live agents and UI resources too. Missing or contradictory proof blocks dependent actions including publication. Combine applicable rows below, applying the earliest invalidation first. Never infer approval, reset the budget or launch duplicate work.
 
-| Interruption or change | Next action |
-|---|---|
-| failed AC | resume the same available builder on that milestone after reconciling live work |
-| reserved pair | wait for both verdicts under the existing reservation |
-| owner question | wait for an explicit answer applicable to the current inputs |
-| live UI | retain resources until release is authorized under the existing handoff rules |
-| missing checkpoint or legacy history | use the legacy state procedure below |
-| legacy state | reconstruct from state and plan and reconcile pending work before acting |
-| issue body | repeat Phase A and dependent gates |
-| cited requirements | repeat Phase A and dependent gates |
-| revision | repeat affected checks, reviews and acceptance before publication |
-| status-only | keep current evidence if routing and all other inputs match |
+| Action | Required evidence or compared inputs | Outcome |
+| --- | --- | --- |
+| failed AC | current milestone, same builder available, failed log | resume the same available builder |
+| reserved pair | live reservation, reviewer handles | wait for both verdicts |
+| owner question | pending decision | wait for an explicit answer |
+| live UI | live resources, pending acceptance | retain resources until release is authorized |
+| legacy state | state, plan | reconstruct from state and plan |
+| issue body | changed scope | repeat Phase A |
+| cited requirements | changed requirements | repeat Phase A |
+| revision | changed revision | repeat affected checks |
+| status-only | same routing, unchanged inputs | keep current evidence |
+
+Use the legacy state row whenever a checkpoint is missing. For changed inputs rerun all affected downstream gates as described above.
+
+## Repair verification
+
+In Phase C and feedback, inventory findings by ID, severity, reviewer, revision and AC before sending compatible fixes to the builder. Group related causes without losing obligations. Separate defects, owner evidence and disputes. Keep manual checks open until performed, escalate disputes, and return new design or manifest changes to the plan gate.
+
+For HIGH, challenged AC or recurring causes require the invariant, entry points, adjacent failure and cancellation paths, counterexample, red and green proof, fixed revision and remaining risk. Record smaller fixes proportionately. Preserve mandatory TDD. The coordinator compares each answer to the original verdicts, inspects changed ranges and sibling paths and verifies counterexamples and logs. For example, exercise direct callers and failure output even when a CLI check passes. Test competing startup and interrupted cleanup independently. Follow [repeat review evidence](codex-review.md#repeat-review-evidence) before reservation. Fresh reviewers receive only the existing packets and never debug or implement repairs.
