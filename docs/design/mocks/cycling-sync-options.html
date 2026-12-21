@@ -1,0 +1,1005 @@
+<!doctype html>
+<html lang="en" data-theme="trainer-dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Cycling Sync Setup Card Options · ai-trainer</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/studio.css">
+  <script src="/mocks/studio-shell.js" defer></script>
+</head>
+<body class="wallpaper min-h-screen p-6 text-base-content antialiased">
+  <header class="mx-auto mb-8 max-w-[1440px]">
+    <div class="mat-content rounded-3xl p-6">
+      <div class="flex flex-wrap items-center justify-between gap-4">
+        <div class="min-w-0">
+          <p class="lbl-3 text-xs font-medium uppercase tracking-wider">Design Options · #852 · PRD-0015 F26 / G11 · ADR-0019 / ADR-0040</p>
+          <h1 class="lbl-1 mt-1 text-2xl font-semibold">Intervals.icu Cycling Setup Card — Layout Options</h1>
+          <p class="lbl-2 mt-1 text-sm">Three Liquid Glass v4 options inside Settings at mobile (390×844) and desktop (1440×900). Switch states live in any frame to inspect Disconnected, Connected, Syncing/Success, and long Error wrapping.</p>
+        </div>
+        <div class="flex flex-wrap gap-2">
+          <a href="#opt-a" class="lg lg-clear lg-sm relative">Option A · Guided Stepper<span aria-hidden="true" class="absolute -inset-x-1 -inset-y-1.5"></span></a>
+          <a href="#opt-b" class="lg lg-clear lg-sm relative">Option B · Compact + Guide<span aria-hidden="true" class="absolute -inset-x-1 -inset-y-1.5"></span></a>
+          <a href="#opt-c" class="lg lg-clear lg-sm relative">Option C · Split Cards<span aria-hidden="true" class="absolute -inset-x-1 -inset-y-1.5"></span></a>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main class="mx-auto flex max-w-[1900px] flex-col gap-16">
+
+    <!-- ============================================================ -->
+    <!-- OPTION A: Guided 3-Step Flow (Single Card)                   -->
+    <!-- ============================================================ -->
+    <section id="opt-a" class="flex flex-col gap-4">
+      <div class="flex flex-wrap items-end justify-between gap-4 px-1">
+        <div class="min-w-0">
+          <h2 class="lbl-1 text-lg font-semibold">Option A — Guided 3-Step Flow (Single Card)</h2>
+          <p class="lbl-2 text-sm">One <code class="font-mono text-xs">mat-content</code> card walks a beginner through 1. Connect Intervals.icu, 2. Link Auuki, and 3. Sync rides. Completed steps collapse cleanly once connected.</p>
+        </div>
+        <div class="flex flex-wrap gap-2" role="group" aria-label="Option A state">
+          <button type="button" class="lg lg-clear lg-chip relative" data-opt-state="a:disconnected" aria-pressed="false"><span>Disconnected</span><span aria-hidden="true" class="absolute -inset-x-1 -inset-y-1.5"></span></button>
+          <button type="button" class="lg lg-tinted lg-chip relative" data-opt-state="a:connected" aria-pressed="true"><span>Connected</span><span aria-hidden="true" class="absolute -inset-x-1 -inset-y-1.5"></span></button>
+          <button type="button" class="lg lg-clear lg-chip relative" data-opt-state="a:syncing" aria-pressed="false"><span>Syncing / Success</span><span aria-hidden="true" class="absolute -inset-x-1 -inset-y-1.5"></span></button>
+          <button type="button" class="lg lg-clear lg-chip relative" data-opt-state="a:error" aria-pressed="false"><span>Error (long)</span><span aria-hidden="true" class="absolute -inset-x-1 -inset-y-1.5"></span></button>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-start gap-8">
+        <!-- Option A · Mobile (390x844) -->
+        <div
+          data-screen-label="Option A — Mobile (390×844)"
+          data-option-group="a"
+          class="wallpaper relative flex h-[844px] w-[390px] shrink-0 flex-col overflow-hidden rounded-[40px] border border-base-content/10"
+        >
+          <div class="flex-1 overflow-y-auto px-4 pt-10 pb-24">
+            <div class="flex flex-col gap-5">
+              <h3 class="lbl-1 px-1 text-[34px]/[40px] font-semibold tracking-tight">Settings</h3>
+
+              <!-- Existing Appearance context -->
+              <div class="flex flex-col gap-2">
+                <p class="lbl-2 px-1 text-[13px] font-medium">Appearance</p>
+                <div class="mat-content rounded-box flex items-center justify-between gap-3 p-4">
+                  <span class="lbl-1 text-[16px]">Theme</span>
+                  <span class="lbl-2 inline-flex items-center gap-1.5 text-sm">
+                    <studio-icon name="moon" class="size-4"></studio-icon>
+                    <span>Dark</span>
+                  </span>
+                </div>
+              </div>
+
+              <!-- Cycling sync section (Option A) -->
+              <div class="flex flex-col gap-2">
+                <p class="lbl-2 px-1 text-[13px] font-medium">Cycling sync</p>
+
+                <!-- State: Disconnected -->
+                <div class="mat-content rounded-box flex flex-col gap-4 p-4" data-state-panel="disconnected" hidden>
+                  <div class="flex items-start gap-3">
+                    <span class="mt-0.5 grid size-9 shrink-0 place-items-center rounded-2xl bg-base-content/10 text-primary">
+                      <studio-icon name="bike" class="size-5"></studio-icon>
+                    </span>
+                    <div class="min-w-0 flex-1">
+                      <p class="lbl-1 text-[15px] font-semibold leading-[22px]">Sync indoor rides with Auuki</p>
+                      <p class="lbl-2 mt-0.5 text-[14px] leading-[20px] break-words">Connect your free Intervals.icu account. It bridges AI Trainer and Auuki so completed rides arrive as drafts for you to confirm.</p>
+                    </div>
+                  </div>
+
+                  <ol class="flex flex-col gap-3">
+                    <li class="flex items-start gap-3">
+                      <span class="mt-0.5 grid size-6 shrink-0 place-items-center rounded-full bg-primary/20 text-[13px] font-semibold tabular-nums text-primary">1</span>
+                      <div class="min-w-0 flex-1 flex flex-col gap-2.5">
+                        <div>
+                          <p class="lbl-1 text-[14px] font-medium leading-[20px]">Connect Intervals.icu</p>
+                          <p class="lbl-2 text-[13px] leading-[18px] break-words">Sign in with one click. We only ask to read completed rides.</p>
+                        </div>
+                        <button type="button" class="lg lg-tinted w-full">
+                          <studio-icon name="arrow-up-right" class="size-4"></studio-icon>
+                          <span>Connect Intervals.icu</span>
+                        </button>
+                      </div>
+                    </li>
+                    <li class="flex items-start gap-3 opacity-60">
+                      <span class="mt-0.5 grid size-6 shrink-0 place-items-center rounded-full bg-base-content/10 text-[13px] font-semibold tabular-nums">2</span>
+                      <div class="min-w-0 flex-1">
+                        <p class="lbl-1 text-[14px] font-medium leading-[20px]">Link Auuki to Intervals.icu</p>
+                        <p class="lbl-2 text-[13px] leading-[18px]">We'll show a 3-step checklist right after you connect.</p>
+                      </div>
+                    </li>
+                    <li class="flex items-start gap-3 opacity-60">
+                      <span class="mt-0.5 grid size-6 shrink-0 place-items-center rounded-full bg-base-content/10 text-[13px] font-semibold tabular-nums">3</span>
+                      <div class="min-w-0 flex-1">
+                        <p class="lbl-1 text-[14px] font-medium leading-[20px]">Sync rides on demand</p>
+                        <p class="lbl-2 text-[13px] leading-[18px]">Pull finished rides anytime and confirm each draft.</p>
+                      </div>
+                    </li>
+                  </ol>
+
+                  <p class="lbl-3 flex items-center gap-1.5 text-[12px] leading-[17px]">
+                    <studio-icon name="shield-check" class="size-3.5 shrink-0"></studio-icon>
+                    <span class="min-w-0 break-words">Tokens are encrypted and deleted if you disconnect or delete your account.</span>
+                  </p>
+                </div>
+
+                <!-- State: Connected -->
+                <div class="mat-content rounded-box flex flex-col gap-4 p-4" data-state-panel="connected">
+                  <div class="flex items-start justify-between gap-3">
+                    <div class="flex min-w-0 items-start gap-3">
+                      <span class="mt-0.5 grid size-9 shrink-0 place-items-center rounded-2xl bg-base-content/10 text-primary">
+                        <studio-icon name="bike" class="size-5"></studio-icon>
+                      </span>
+                      <div class="min-w-0">
+                        <div class="flex flex-wrap items-center gap-2">
+                          <p class="lbl-1 text-[15px] font-semibold leading-[22px]">Intervals.icu</p>
+                          <span class="badge badge-soft badge-success badge-sm">Connected</span>
+                        </div>
+                        <p class="lbl-2 mt-0.5 text-[13px] leading-[18px] break-words">Athlete i48291 · Last synced 2 h ago</p>
+                      </div>
+                    </div>
+                  </div>
+
+                  <ol class="flex flex-col gap-3 border-t border-base-content/10 pt-3">
+                    <li class="flex items-center gap-2.5">
+                      <studio-icon name="circle-check" class="size-5 shrink-0 text-success"></studio-icon>
+                      <span class="lbl-2 min-w-0 flex-1 text-[14px] leading-[20px]">Intervals.icu account connected</span>
+                    </li>
+                    <li class="flex items-start gap-2.5">
+                      <span class="mt-0.5 grid size-5 shrink-0 place-items-center rounded-full bg-base-content/10 text-[12px] font-semibold tabular-nums">2</span>
+                      <details class="min-w-0 flex-1 group" open>
+                        <summary class="flex min-h-[44px] -my-2.5 cursor-pointer list-none items-center justify-between gap-2 text-[14px] font-medium leading-[20px]">
+                          <span class="lbl-1">Link Auuki in 3 quick steps</span>
+                          <studio-icon name="chevron-down" class="size-4 shrink-0 lbl-2 transition-transform group-open:rotate-180"></studio-icon>
+                        </summary>
+                        <div class="mt-2 flex flex-col gap-2 rounded-2xl bg-base-content/10 p-3 text-[13px] leading-[19px]">
+                          <p class="lbl-2 break-words">Auuki doesn't connect to AI Trainer directly — it syncs your rides through Intervals.icu automatically:</p>
+                          <ol class="flex flex-col gap-1.5 lbl-1">
+                            <li class="break-words"><b class="font-semibold">1.</b> Open <b class="font-semibold">Auuki</b> in your browser and go to <b class="font-semibold">Settings → Connections</b>.</li>
+                            <li class="break-words"><b class="font-semibold">2.</b> Tap <b class="font-semibold">Connect Intervals.icu</b> and sign in to the same Intervals.icu account.</li>
+                            <li class="break-words"><b class="font-semibold">3.</b> Finish an indoor ride in Auuki — it uploads to Intervals.icu automatically, ready to sync here.</li>
+                          </ol>
+                        </div>
+                      </details>
+                    </li>
+                  </ol>
+
+                  <div class="flex flex-wrap items-center gap-2 border-t border-base-content/10 pt-3">
+                    <button type="button" class="lg lg-tinted flex-1 min-w-[140px]">
+                      <studio-icon name="refresh-cw" class="size-4"></studio-icon>
+                      <span>Sync rides</span>
+                    </button>
+                    <button type="button" class="lg lg-quiet">
+                      <span>Disconnect</span>
+                    </button>
+                  </div>
+                </div>
+
+                <!-- State: Syncing / Success -->
+                <div class="mat-content rounded-box flex flex-col gap-4 p-4" data-state-panel="syncing" hidden>
+                  <div class="flex items-start gap-3">
+                    <span class="mt-0.5 grid size-9 shrink-0 place-items-center rounded-2xl bg-base-content/10 text-primary">
+                      <studio-icon name="bike" class="size-5"></studio-icon>
+                    </span>
+                    <div class="min-w-0 flex-1">
+                      <div class="flex flex-wrap items-center gap-2">
+                        <p class="lbl-1 text-[15px] font-semibold leading-[22px]">Intervals.icu</p>
+                        <span class="badge badge-soft badge-info badge-sm">Syncing…</span>
+                      </div>
+                      <p class="lbl-2 mt-0.5 text-[13px] leading-[18px]">Checking recent rides from the last 14 days…</p>
+                    </div>
+                  </div>
+
+                  <!-- Success feedback preview -->
+                  <div class="flex items-start gap-2.5 rounded-2xl bg-base-content/10 p-3" role="status">
+                    <studio-icon name="circle-check" class="mt-0.5 size-4 shrink-0 text-success"></studio-icon>
+                    <div class="min-w-0 flex-1 text-[13px] leading-[19px]">
+                      <p class="lbl-1 font-medium break-words">Imported 2 new rides as drafts.</p>
+                      <p class="lbl-2 mt-0.5 break-words">Open Chat to review and confirm them. Already-imported rides were skipped.</p>
+                    </div>
+                  </div>
+
+                  <div class="flex flex-wrap items-center gap-2">
+                    <button type="button" class="lg lg-tinted flex-1 min-w-[140px]" disabled>
+                      <span class="loading loading-spinner loading-xs" aria-hidden="true"></span>
+                      <span>Syncing…</span>
+                    </button>
+                    <button type="button" class="lg lg-quiet" disabled>
+                      <span>Disconnect</span>
+                    </button>
+                  </div>
+                </div>
+
+                <!-- State: Error (long message) -->
+                <div class="mat-content rounded-box flex flex-col gap-4 p-4" data-state-panel="error" hidden>
+                  <div class="flex items-start gap-3">
+                    <span class="mt-0.5 grid size-9 shrink-0 place-items-center rounded-2xl bg-base-content/10 text-primary">
+                      <studio-icon name="bike" class="size-5"></studio-icon>
+                    </span>
+                    <div class="min-w-0 flex-1">
+                      <div class="flex flex-wrap items-center gap-2">
+                        <p class="lbl-1 text-[15px] font-semibold leading-[22px]">Intervals.icu</p>
+                        <span class="badge badge-soft badge-error badge-sm">Action needed</span>
+                      </div>
+                      <p class="lbl-2 mt-0.5 text-[13px] leading-[18px] break-words">Athlete i48291 · Last successful sync 3 days ago</p>
+                    </div>
+                  </div>
+
+                  <div class="flex items-start gap-2.5 rounded-2xl bg-error/10 p-3" role="alert">
+                    <studio-icon name="circle-alert" class="mt-0.5 size-4 shrink-0 text-error"></studio-icon>
+                    <div class="min-w-0 flex-1 text-[13px] leading-[19px]">
+                      <p class="lbl-1 font-medium break-words">Could not reach Intervals.icu with your saved permission.</p>
+                      <p class="lbl-2 mt-1 break-words">Intervals.icu rejected the authorization token (HTTP 401 — access was revoked in Intervals.icu Settings → Apps or expired after a password reset). Reconnect your account below to resume importing rides from Auuki without losing any confirmed history.</p>
+                    </div>
+                  </div>
+
+                  <div class="flex flex-wrap items-center gap-2">
+                    <button type="button" class="lg lg-tinted flex-1 min-w-[160px]">
+                      <studio-icon name="refresh-cw" class="size-4"></studio-icon>
+                      <span>Reconnect Intervals.icu</span>
+                    </button>
+                    <button type="button" class="lg lg-quiet">
+                      <span>Disconnect</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Danger zone context -->
+              <div class="flex flex-col gap-2">
+                <p class="px-1 text-[13px] font-medium text-error">Danger zone</p>
+                <div class="mat-content rounded-box p-4 opacity-70">
+                  <p class="text-[14px] leading-[20px]"><span class="lbl-1 font-medium">Delete account.</span> <span class="lbl-2">Removes your sessions, plans and messages.</span></p>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Option A · Desktop (1440x900) -->
+        <div
+          data-screen-label="Option A — Desktop (1440×900)"
+          data-option-group="a"
+          class="wallpaper relative flex h-[900px] w-[1440px] shrink-0 overflow-hidden rounded-3xl border border-base-content/10"
+        >
+          <!-- Desktop Sidebar context -->
+          <aside class="mat-content m-4 flex w-72 shrink-0 flex-col justify-between rounded-3xl p-4">
+            <div class="flex flex-col gap-1">
+              <div class="mb-4 flex items-center gap-2.5 px-2 py-1">
+                <span class="lg lg-clear lg-mark flex items-center justify-center">
+                  <studio-icon name="trending-up" class="size-4 text-primary"></studio-icon>
+                </span>
+                <span class="lbl-1 text-[15px] font-semibold">AI Trainer</span>
+              </div>
+              <div class="lbl-2 flex h-11 items-center gap-3 rounded-full px-3 text-[14px]"><studio-icon name="message-circle" class="size-4"></studio-icon><span>Chat</span></div>
+              <div class="lbl-2 flex h-11 items-center gap-3 rounded-full px-3 text-[14px]"><studio-icon name="history" class="size-4"></studio-icon><span>History</span></div>
+              <div class="lbl-2 flex h-11 items-center gap-3 rounded-full px-3 text-[14px]"><studio-icon name="chart-no-axes-column" class="size-4"></studio-icon><span>Stats</span></div>
+              <div class="lg lg-clear lg-nav w-full justify-start" aria-current="page"><studio-icon name="settings" class="size-4"></studio-icon><span>Settings</span></div>
+            </div>
+            <div class="flex items-center gap-3 px-2 pt-3 border-t border-base-content/10">
+              <span class="grid size-9 place-items-center rounded-full bg-base-content/10 text-xs font-semibold">SK</span>
+              <div class="min-w-0 flex-1">
+                <p class="lbl-1 truncate text-[13px] font-medium">Stanislaw</p>
+                <p class="lbl-3 truncate text-[12px]">Cycling · Gym</p>
+              </div>
+            </div>
+          </aside>
+
+          <!-- Main Settings column (w-[640px] centered, matches live Settings) -->
+          <div class="flex-1 overflow-y-auto px-8 py-6">
+            <div class="mx-auto flex w-[640px] flex-col gap-5">
+              <h3 class="lbl-1 flex h-14 items-center px-1 text-[28px]/[34px] font-semibold tracking-tight">Settings</h3>
+
+              <div class="flex flex-col gap-2">
+                <p class="lbl-2 px-1 text-[13px] font-medium">Appearance</p>
+                <div class="mat-content rounded-box flex items-center justify-between gap-3 p-4">
+                  <span class="lbl-1 text-[16px]">Theme</span>
+                  <span class="lbl-2 inline-flex items-center gap-1.5 text-sm"><studio-icon name="moon" class="size-4"></studio-icon><span>Dark</span></span>
+                </div>
+              </div>
+
+              <div class="flex flex-col gap-2">
+                <p class="lbl-2 px-1 text-[13px] font-medium">Cycling sync</p>
+
+                <!-- Desktop State: Disconnected -->
+                <div class="mat-content rounded-box flex flex-col gap-4 p-5" data-state-panel="disconnected" hidden>
+                  <div class="flex items-start gap-3">
+                    <span class="mt-0.5 grid size-10 shrink-0 place-items-center rounded-2xl bg-base-content/10 text-primary">
+                      <studio-icon name="bike" class="size-5"></studio-icon>
+                    </span>
+                    <div class="min-w-0 flex-1">
+                      <p class="lbl-1 text-[16px] font-semibold leading-[22px]">Sync indoor rides with Auuki</p>
+                      <p class="lbl-2 mt-1 text-[14px] leading-[20px]">Connect your free Intervals.icu account. It bridges AI Trainer and Auuki so completed rides arrive as drafts for you to confirm.</p>
+                    </div>
+                  </div>
+                  <ol class="flex flex-col gap-3">
+                    <li class="flex items-center justify-between gap-4 rounded-2xl bg-base-content/10 p-3.5">
+                      <div class="flex min-w-0 items-start gap-3">
+                        <span class="mt-0.5 grid size-6 shrink-0 place-items-center rounded-full bg-primary/20 text-[13px] font-semibold tabular-nums text-primary">1</span>
+                        <div class="min-w-0">
+                          <p class="lbl-1 text-[14px] font-medium">Connect Intervals.icu</p>
+                          <p class="lbl-2 text-[13px]">Sign in with one click. We only ask to read completed rides.</p>
+                        </div>
+                      </div>
+                      <button type="button" class="lg lg-tinted shrink-0">
+                        <studio-icon name="arrow-up-right" class="size-4"></studio-icon>
+                        <span>Connect Intervals.icu</span>
+                      </button>
+                    </li>
+                    <li class="flex items-center gap-3 px-3.5 opacity-60">
+                      <span class="grid size-6 shrink-0 place-items-center rounded-full bg-base-content/10 text-[13px] font-semibold tabular-nums">2</span>
+                      <p class="lbl-2 text-[14px]"><span class="lbl-1 font-medium">Link Auuki to Intervals.icu</span> — 3-step guide unlocks after connecting.</p>
+                    </li>
+                    <li class="flex items-center gap-3 px-3.5 opacity-60">
+                      <span class="grid size-6 shrink-0 place-items-center rounded-full bg-base-content/10 text-[13px] font-semibold tabular-nums">3</span>
+                      <p class="lbl-2 text-[14px]"><span class="lbl-1 font-medium">Sync rides on demand</span> — imported rides wait for your confirmation.</p>
+                    </li>
+                  </ol>
+                  <p class="lbl-3 flex items-center gap-1.5 text-[12px]">
+                    <studio-icon name="shield-check" class="size-3.5 shrink-0"></studio-icon>
+                    <span>Tokens are encrypted at rest and deleted if you disconnect or delete your account.</span>
+                  </p>
+                </div>
+
+                <!-- Desktop State: Connected -->
+                <div class="mat-content rounded-box flex flex-col gap-4 p-5" data-state-panel="connected">
+                  <div class="flex items-center justify-between gap-4">
+                    <div class="flex min-w-0 items-center gap-3">
+                      <span class="grid size-10 shrink-0 place-items-center rounded-2xl bg-base-content/10 text-primary">
+                        <studio-icon name="bike" class="size-5"></studio-icon>
+                      </span>
+                      <div class="min-w-0">
+                        <div class="flex items-center gap-2">
+                          <p class="lbl-1 text-[16px] font-semibold">Intervals.icu</p>
+                          <span class="badge badge-soft badge-success badge-sm">Connected</span>
+                        </div>
+                        <p class="lbl-2 text-[13px]">Athlete i48291 · Last synced 2 h ago</p>
+                      </div>
+                    </div>
+                    <div class="flex shrink-0 items-center gap-2">
+                      <button type="button" class="lg lg-tinted">
+                        <studio-icon name="refresh-cw" class="size-4"></studio-icon>
+                        <span>Sync rides</span>
+                      </button>
+                      <button type="button" class="lg lg-quiet">
+                        <span>Disconnect</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  <ol class="flex flex-col gap-3 border-t border-base-content/10 pt-4">
+                    <li class="flex items-center gap-2.5">
+                      <studio-icon name="circle-check" class="size-5 shrink-0 text-success"></studio-icon>
+                      <span class="lbl-2 text-[14px]">Step 1 complete — Intervals.icu account connected</span>
+                    </li>
+                    <li class="flex items-start gap-2.5">
+                      <span class="mt-0.5 grid size-5 shrink-0 place-items-center rounded-full bg-base-content/10 text-[12px] font-semibold tabular-nums">2</span>
+                      <details class="min-w-0 flex-1 group" open>
+                        <summary class="flex min-h-[44px] -my-2.5 cursor-pointer list-none items-center justify-between gap-2 text-[14px] font-medium">
+                          <span class="lbl-1">Link Auuki in 3 quick steps</span>
+                          <studio-icon name="chevron-down" class="size-4 shrink-0 lbl-2 transition-transform group-open:rotate-180"></studio-icon>
+                        </summary>
+                        <div class="mt-2 flex flex-col gap-2 rounded-2xl bg-base-content/10 p-4 text-[13px] leading-[20px]">
+                          <p class="lbl-2">Auuki doesn't connect to AI Trainer directly — it syncs your indoor rides through Intervals.icu automatically:</p>
+                          <ol class="flex flex-col gap-1.5 lbl-1">
+                            <li><b class="font-semibold">1.</b> Open <b class="font-semibold">Auuki</b> in your browser and open <b class="font-semibold">Settings → Connections</b>.</li>
+                            <li><b class="font-semibold">2.</b> Click <b class="font-semibold">Connect Intervals.icu</b> and sign in to the same Intervals.icu account.</li>
+                            <li><b class="font-semibold">3.</b> Ride in Auuki — finished rides upload to Intervals.icu automatically, then tap <b class="font-semibold">Sync rides</b> here.</li>
+                          </ol>
+                        </div>
+                      </details>
+                    </li>
+                  </ol>
+                </div>
+
+                <!-- Desktop State: Syncing / Success -->
+                <div class="mat-content rounded-box flex flex-col gap-4 p-5" data-state-panel="syncing" hidden>
+                  <div class="flex items-center justify-between gap-4">
+                    <div class="flex min-w-0 items-center gap-3">
+                      <span class="grid size-10 shrink-0 place-items-center rounded-2xl bg-base-content/10 text-primary">
+                        <studio-icon name="bike" class="size-5"></studio-icon>
+                      </span>
+                      <div class="min-w-0">
+                        <div class="flex items-center gap-2">
+                          <p class="lbl-1 text-[16px] font-semibold">Intervals.icu</p>
+                          <span class="badge badge-soft badge-info badge-sm">Syncing…</span>
+                        </div>
+                        <p class="lbl-2 text-[13px]">Checking recent rides from the last 14 days…</p>
+                      </div>
+                    </div>
+                    <div class="flex shrink-0 items-center gap-2">
+                      <button type="button" class="lg lg-tinted" disabled>
+                        <span class="loading loading-spinner loading-xs" aria-hidden="true"></span>
+                        <span>Syncing…</span>
+                      </button>
+                      <button type="button" class="lg lg-quiet" disabled>
+                        <span>Disconnect</span>
+                      </button>
+                    </div>
+                  </div>
+                  <div class="flex items-start gap-2.5 rounded-2xl bg-base-content/10 p-3.5" role="status">
+                    <studio-icon name="circle-check" class="mt-0.5 size-4 shrink-0 text-success"></studio-icon>
+                    <p class="lbl-2 text-[13px] leading-[19px]"><span class="lbl-1 font-medium">Imported 2 new rides as drafts.</span> Open Chat to review and confirm them. Already-imported rides were skipped.</p>
+                  </div>
+                </div>
+
+                <!-- Desktop State: Error (long) -->
+                <div class="mat-content rounded-box flex flex-col gap-4 p-5" data-state-panel="error" hidden>
+                  <div class="flex items-center justify-between gap-4">
+                    <div class="flex min-w-0 items-center gap-3">
+                      <span class="grid size-10 shrink-0 place-items-center rounded-2xl bg-base-content/10 text-primary">
+                        <studio-icon name="bike" class="size-5"></studio-icon>
+                      </span>
+                      <div class="min-w-0">
+                        <div class="flex items-center gap-2">
+                          <p class="lbl-1 text-[16px] font-semibold">Intervals.icu</p>
+                          <span class="badge badge-soft badge-error badge-sm">Action needed</span>
+                        </div>
+                        <p class="lbl-2 text-[13px]">Athlete i48291 · Last successful sync 3 days ago</p>
+                      </div>
+                    </div>
+                    <div class="flex shrink-0 items-center gap-2">
+                      <button type="button" class="lg lg-tinted">
+                        <studio-icon name="refresh-cw" class="size-4"></studio-icon>
+                        <span>Reconnect</span>
+                      </button>
+                      <button type="button" class="lg lg-quiet">
+                        <span>Disconnect</span>
+                      </button>
+                    </div>
+                  </div>
+                  <div class="flex items-start gap-2.5 rounded-2xl bg-error/10 p-3.5" role="alert">
+                    <studio-icon name="circle-alert" class="mt-0.5 size-4 shrink-0 text-error"></studio-icon>
+                    <div class="min-w-0 flex-1 text-[13px] leading-[19px]">
+                      <p class="lbl-1 font-medium break-words">Could not reach Intervals.icu with your saved permission.</p>
+                      <p class="lbl-2 mt-1 break-words">Intervals.icu rejected the authorization token (HTTP 401 — access was revoked in Intervals.icu Settings → Apps or expired after a password reset). Reconnect your account to resume importing rides from Auuki without losing any confirmed history.</p>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="flex flex-col gap-2">
+                <p class="px-1 text-[13px] font-medium text-error">Danger zone</p>
+                <div class="mat-content rounded-box p-4 opacity-70">
+                  <p class="text-[15px] leading-[22px]"><span class="lbl-1 font-medium">Delete account.</span> <span class="lbl-2">Removes your sessions, plans and messages for good.</span></p>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================================================ -->
+    <!-- OPTION B: Compact Status Card + Collapsible Auuki Guide      -->
+    <!-- ============================================================ -->
+    <section id="opt-b" class="flex flex-col gap-4">
+      <div class="flex flex-wrap items-end justify-between gap-4 px-1">
+        <div class="min-w-0">
+          <h2 class="lbl-1 text-lg font-semibold">Option B — Compact Status Card + Collapsible Auuki Guide</h2>
+          <p class="lbl-2 text-sm">Matches Settings' existing "Add to home screen" card density. Connection status and Sync rides stay front-and-center; the 3-step Auuki guide tucks into a clean disclosure below.</p>
+        </div>
+        <div class="flex flex-wrap gap-2" role="group" aria-label="Option B state">
+          <button type="button" class="lg lg-clear lg-chip relative" data-opt-state="b:disconnected" aria-pressed="false"><span>Disconnected</span><span aria-hidden="true" class="absolute -inset-x-1 -inset-y-1.5"></span></button>
+          <button type="button" class="lg lg-tinted lg-chip relative" data-opt-state="b:connected" aria-pressed="true"><span>Connected</span><span aria-hidden="true" class="absolute -inset-x-1 -inset-y-1.5"></span></button>
+          <button type="button" class="lg lg-clear lg-chip relative" data-opt-state="b:syncing" aria-pressed="false"><span>Syncing / Success</span><span aria-hidden="true" class="absolute -inset-x-1 -inset-y-1.5"></span></button>
+          <button type="button" class="lg lg-clear lg-chip relative" data-opt-state="b:error" aria-pressed="false"><span>Error (long)</span><span aria-hidden="true" class="absolute -inset-x-1 -inset-y-1.5"></span></button>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-start gap-8">
+        <!-- Option B · Mobile (390x844) -->
+        <div
+          data-screen-label="Option B — Mobile (390×844)"
+          data-option-group="b"
+          class="wallpaper relative flex h-[844px] w-[390px] shrink-0 flex-col overflow-hidden rounded-[40px] border border-base-content/10"
+        >
+          <div class="flex-1 overflow-y-auto px-4 pt-10 pb-24">
+            <div class="flex flex-col gap-5">
+              <h3 class="lbl-1 px-1 text-[34px]/[40px] font-semibold tracking-tight">Settings</h3>
+
+              <div class="flex flex-col gap-2">
+                <p class="lbl-2 px-1 text-[13px] font-medium">Cycling sync</p>
+
+                <!-- State: Disconnected -->
+                <div class="mat-content rounded-box flex flex-col gap-3.5 p-4" data-state-panel="disconnected" hidden>
+                  <div class="flex items-start gap-3">
+                    <studio-icon name="bike" class="mt-0.5 size-5 shrink-0 lbl-2"></studio-icon>
+                    <div class="min-w-0 flex-1">
+                      <p class="text-[15px] leading-[22px] break-words">
+                        <span class="lbl-1 font-medium">Import Auuki rides via Intervals.icu.</span>
+                        <span class="lbl-2"> Connect your free Intervals.icu account so finished indoor rides arrive here as drafts to confirm.</span>
+                      </p>
+                    </div>
+                  </div>
+                  <div class="pl-8 flex flex-col gap-2">
+                    <button type="button" class="lg lg-tinted self-start">
+                      <studio-icon name="arrow-up-right" class="size-4"></studio-icon>
+                      <span>Connect Intervals.icu</span>
+                    </button>
+                    <p class="lbl-3 text-[12px] leading-[17px]">Read-only access to completed rides. You can disconnect anytime.</p>
+                  </div>
+                </div>
+
+                <!-- State: Connected -->
+                <div class="mat-content rounded-box flex flex-col gap-3.5 p-4" data-state-panel="connected">
+                  <div class="flex items-start justify-between gap-2">
+                    <div class="flex min-w-0 items-start gap-3">
+                      <studio-icon name="circle-check" class="mt-0.5 size-5 shrink-0 text-success"></studio-icon>
+                      <div class="min-w-0">
+                        <p class="lbl-1 text-[15px] font-medium leading-[22px] break-words">Intervals.icu connected</p>
+                        <p class="lbl-2 text-[13px] leading-[18px] break-words">Athlete i48291 · Synced 2 h ago</p>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div class="flex flex-wrap items-center gap-2 pl-8">
+                    <button type="button" class="lg lg-tinted">
+                      <studio-icon name="refresh-cw" class="size-4"></studio-icon>
+                      <span>Sync rides</span>
+                    </button>
+                    <button type="button" class="lg lg-ghost">
+                      <span>Disconnect</span>
+                    </button>
+                  </div>
+
+                  <details class="border-t border-base-content/10 pt-2 group" open>
+                    <summary class="flex min-h-[44px] cursor-pointer list-none items-center justify-between gap-2 px-1 text-[14px] font-medium">
+                      <span class="lbl-1 inline-flex items-center gap-2">
+                        <studio-icon name="info" class="size-4 text-primary"></studio-icon>
+                        <span>How to link Auuki (3 steps)</span>
+                      </span>
+                      <studio-icon name="chevron-down" class="size-4 shrink-0 lbl-2 transition-transform group-open:rotate-180"></studio-icon>
+                    </summary>
+                    <ol class="mt-2 flex flex-col gap-2.5 pl-1 text-[14px] leading-[20px]">
+                      <li class="flex items-start gap-2.5">
+                        <span class="mt-0.5 grid size-6 shrink-0 place-items-center rounded-full bg-base-content/10 text-[12px] font-semibold tabular-nums">1</span>
+                        <span class="lbl-2 min-w-0 flex-1 break-words">Open <b class="lbl-1 font-medium">Auuki</b> and go to <b class="lbl-1 font-medium">Settings → Connections</b>.</span>
+                      </li>
+                      <li class="flex items-start gap-2.5">
+                        <span class="mt-0.5 grid size-6 shrink-0 place-items-center rounded-full bg-base-content/10 text-[12px] font-semibold tabular-nums">2</span>
+                        <span class="lbl-2 min-w-0 flex-1 break-words">Choose <b class="lbl-1 font-medium">Intervals.icu</b> and sign in with the same account you connected here.</span>
+                      </li>
+                      <li class="flex items-start gap-2.5">
+                        <span class="mt-0.5 grid size-6 shrink-0 place-items-center rounded-full bg-base-content/10 text-[12px] font-semibold tabular-nums">3</span>
+                        <span class="lbl-2 min-w-0 flex-1 break-words">After a ride, Auuki uploads it to Intervals.icu automatically — then tap <b class="lbl-1 font-medium">Sync rides</b> above.</span>
+                      </li>
+                    </ol>
+                  </details>
+                </div>
+
+                <!-- State: Syncing / Success -->
+                <div class="mat-content rounded-box flex flex-col gap-3.5 p-4" data-state-panel="syncing" hidden>
+                  <div class="flex items-start gap-3">
+                    <span class="loading loading-spinner loading-sm mt-0.5 shrink-0 text-primary" aria-hidden="true"></span>
+                    <div class="min-w-0 flex-1">
+                      <p class="lbl-1 text-[15px] font-medium leading-[22px]">Checking Intervals.icu…</p>
+                      <p class="lbl-2 text-[13px] leading-[18px]">Looking for new indoor rides since your last sync.</p>
+                    </div>
+                  </div>
+                  <div class="ml-8 flex items-start gap-2 rounded-2xl bg-base-content/10 p-3 text-[13px] leading-[19px]" role="status">
+                    <studio-icon name="circle-check" class="mt-0.5 size-4 shrink-0 text-success"></studio-icon>
+                    <p class="lbl-2 min-w-0 flex-1 break-words"><span class="lbl-1 font-medium">2 new rides added as drafts.</span> Review and confirm them in Chat.</p>
+                  </div>
+                </div>
+
+                <!-- State: Error (long) -->
+                <div class="mat-content rounded-box flex flex-col gap-3.5 p-4" data-state-panel="error" hidden>
+                  <div class="flex items-start gap-3">
+                    <studio-icon name="circle-alert" class="mt-0.5 size-5 shrink-0 text-error"></studio-icon>
+                    <div class="min-w-0 flex-1">
+                      <p class="lbl-1 text-[15px] font-medium leading-[22px] break-words">Intervals.icu needs to be reconnected</p>
+                      <p class="lbl-2 mt-1 text-[13px] leading-[19px] break-words">Intervals.icu rejected the saved OAuth token (HTTP 401 — permission was revoked in Intervals.icu Settings → Apps or expired after a password reset). Reconnect to keep importing rides from Auuki; your logged sessions are untouched.</p>
+                    </div>
+                  </div>
+                  <div class="flex flex-wrap items-center gap-2 pl-8">
+                    <button type="button" class="lg lg-tinted">
+                      <studio-icon name="refresh-cw" class="size-4"></studio-icon>
+                      <span>Reconnect</span>
+                    </button>
+                    <button type="button" class="lg lg-ghost">
+                      <span>Disconnect</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Option B · Desktop (1440x900) -->
+        <div
+          data-screen-label="Option B — Desktop (1440×900)"
+          data-option-group="b"
+          class="wallpaper relative flex h-[900px] w-[1440px] shrink-0 overflow-hidden rounded-3xl border border-base-content/10"
+        >
+          <aside class="mat-content m-4 flex w-72 shrink-0 flex-col justify-between rounded-3xl p-4">
+            <div class="flex flex-col gap-1">
+              <div class="mb-4 flex items-center gap-2.5 px-2 py-1">
+                <span class="lg lg-clear lg-mark flex items-center justify-center"><studio-icon name="trending-up" class="size-4 text-primary"></studio-icon></span>
+                <span class="lbl-1 text-[15px] font-semibold">AI Trainer</span>
+              </div>
+              <div class="lbl-2 flex h-11 items-center gap-3 rounded-full px-3 text-[14px]"><studio-icon name="message-circle" class="size-4"></studio-icon><span>Chat</span></div>
+              <div class="lbl-2 flex h-11 items-center gap-3 rounded-full px-3 text-[14px]"><studio-icon name="history" class="size-4"></studio-icon><span>History</span></div>
+              <div class="lbl-2 flex h-11 items-center gap-3 rounded-full px-3 text-[14px]"><studio-icon name="chart-no-axes-column" class="size-4"></studio-icon><span>Stats</span></div>
+              <div class="lg lg-clear lg-nav w-full justify-start" aria-current="page"><studio-icon name="settings" class="size-4"></studio-icon><span>Settings</span></div>
+            </div>
+            <div class="flex items-center gap-3 px-2 pt-3 border-t border-base-content/10">
+              <span class="grid size-9 place-items-center rounded-full bg-base-content/10 text-xs font-semibold">SK</span>
+              <div class="min-w-0 flex-1"><p class="lbl-1 truncate text-[13px] font-medium">Stanislaw</p><p class="lbl-3 truncate text-[12px]">Cycling · Gym</p></div>
+            </div>
+          </aside>
+
+          <div class="flex-1 overflow-y-auto px-8 py-6">
+            <div class="mx-auto flex w-[640px] flex-col gap-5">
+              <h3 class="lbl-1 flex h-14 items-center px-1 text-[28px]/[34px] font-semibold tracking-tight">Settings</h3>
+
+              <div class="flex flex-col gap-2">
+                <p class="lbl-2 px-1 text-[13px] font-medium">Cycling sync</p>
+
+                <!-- Desktop State: Disconnected -->
+                <div class="mat-content rounded-box flex items-center justify-between gap-4 p-4" data-state-panel="disconnected" hidden>
+                  <div class="flex min-w-0 items-start gap-3">
+                    <studio-icon name="bike" class="mt-0.5 size-5 shrink-0 lbl-2"></studio-icon>
+                    <p class="text-[15px] leading-[22px]"><span class="lbl-1 font-medium">Import Auuki rides via Intervals.icu.</span> <span class="lbl-2">Connect your free Intervals.icu account so finished indoor rides arrive as drafts to confirm.</span></p>
+                  </div>
+                  <button type="button" class="lg lg-tinted shrink-0">
+                    <studio-icon name="arrow-up-right" class="size-4"></studio-icon>
+                    <span>Connect Intervals.icu</span>
+                  </button>
+                </div>
+
+                <!-- Desktop State: Connected -->
+                <div class="mat-content rounded-box flex flex-col gap-3.5 p-4" data-state-panel="connected">
+                  <div class="flex items-center justify-between gap-4">
+                    <div class="flex min-w-0 items-start gap-3">
+                      <studio-icon name="circle-check" class="mt-0.5 size-5 shrink-0 text-success"></studio-icon>
+                      <div class="min-w-0">
+                        <p class="lbl-1 text-[15px] font-medium leading-[22px]">Intervals.icu connected</p>
+                        <p class="lbl-2 text-[13px] leading-[18px]">Athlete i48291 · Synced 2 h ago</p>
+                      </div>
+                    </div>
+                    <div class="flex shrink-0 items-center gap-2">
+                      <button type="button" class="lg lg-tinted">
+                        <studio-icon name="refresh-cw" class="size-4"></studio-icon>
+                        <span>Sync rides</span>
+                      </button>
+                      <button type="button" class="lg lg-ghost">
+                        <span>Disconnect</span>
+                      </button>
+                    </div>
+                  </div>
+                  <details class="border-t border-base-content/10 pt-2 group" open>
+                    <summary class="flex min-h-[44px] cursor-pointer list-none items-center justify-between gap-2 px-1 text-[14px] font-medium">
+                      <span class="lbl-1 inline-flex items-center gap-2"><studio-icon name="info" class="size-4 text-primary"></studio-icon><span>How to link Auuki (3 steps)</span></span>
+                      <studio-icon name="chevron-down" class="size-4 shrink-0 lbl-2 transition-transform group-open:rotate-180"></studio-icon>
+                    </summary>
+                    <ol class="mt-2 flex flex-col gap-2 pl-1 text-[14px] leading-[20px]">
+                      <li class="flex items-start gap-2.5"><span class="mt-0.5 grid size-6 shrink-0 place-items-center rounded-full bg-base-content/10 text-[12px] font-semibold tabular-nums">1</span><span class="lbl-2">Open <b class="lbl-1 font-medium">Auuki</b> and go to <b class="lbl-1 font-medium">Settings → Connections</b>.</span></li>
+                      <li class="flex items-start gap-2.5"><span class="mt-0.5 grid size-6 shrink-0 place-items-center rounded-full bg-base-content/10 text-[12px] font-semibold tabular-nums">2</span><span class="lbl-2">Choose <b class="lbl-1 font-medium">Intervals.icu</b> and sign in with the same account you connected here.</span></li>
+                      <li class="flex items-start gap-2.5"><span class="mt-0.5 grid size-6 shrink-0 place-items-center rounded-full bg-base-content/10 text-[12px] font-semibold tabular-nums">3</span><span class="lbl-2">After a ride, Auuki uploads it to Intervals.icu automatically — then click <b class="lbl-1 font-medium">Sync rides</b> above.</span></li>
+                    </ol>
+                  </details>
+                </div>
+
+                <!-- Desktop State: Syncing / Success -->
+                <div class="mat-content rounded-box flex flex-col gap-3 p-4" data-state-panel="syncing" hidden>
+                  <div class="flex items-center justify-between gap-4">
+                    <div class="flex min-w-0 items-center gap-3">
+                      <span class="loading loading-spinner loading-sm shrink-0 text-primary" aria-hidden="true"></span>
+                      <p class="lbl-1 text-[15px] font-medium">Checking Intervals.icu for new rides…</p>
+                    </div>
+                    <button type="button" class="lg lg-tinted" disabled>Syncing…</button>
+                  </div>
+                  <div class="ml-8 flex items-start gap-2 rounded-2xl bg-base-content/10 p-3 text-[13px]" role="status">
+                    <studio-icon name="circle-check" class="mt-0.5 size-4 shrink-0 text-success"></studio-icon>
+                    <p class="lbl-2"><span class="lbl-1 font-medium">2 new rides added as drafts.</span> Review and confirm them in Chat.</p>
+                  </div>
+                </div>
+
+                <!-- Desktop State: Error (long) -->
+                <div class="mat-content rounded-box flex flex-col gap-3 p-4" data-state-panel="error" hidden>
+                  <div class="flex items-start gap-3">
+                    <studio-icon name="circle-alert" class="mt-0.5 size-5 shrink-0 text-error"></studio-icon>
+                    <div class="min-w-0 flex-1">
+                      <p class="lbl-1 text-[15px] font-medium">Intervals.icu needs to be reconnected</p>
+                      <p class="lbl-2 mt-1 text-[13px] leading-[19px] break-words">Intervals.icu rejected the saved OAuth token (HTTP 401 — permission was revoked in Intervals.icu Settings → Apps or expired after a password reset). Reconnect to keep importing rides from Auuki; your logged sessions are untouched.</p>
+                    </div>
+                  </div>
+                  <div class="flex items-center gap-2 pl-8">
+                    <button type="button" class="lg lg-tinted"><studio-icon name="refresh-cw" class="size-4"></studio-icon><span>Reconnect</span></button>
+                    <button type="button" class="lg lg-ghost"><span>Disconnect</span></button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================================================ -->
+    <!-- OPTION C: Split Connection & Auuki Setup Cards               -->
+    <!-- ============================================================ -->
+    <section id="opt-c" class="flex flex-col gap-4">
+      <div class="flex flex-wrap items-end justify-between gap-4 px-1">
+        <div class="min-w-0">
+          <h2 class="lbl-1 text-lg font-semibold">Option C — Split Connection &amp; Auuki Setup Cards</h2>
+          <p class="lbl-2 text-sm">Separates daily actions (Intervals.icu connection, Sync rides, Disconnect) into a top <code class="font-mono text-xs">mat-content</code> card and places the beginner Auuki 3-step checklist in a dedicated second card that can be dismissed once set up.</p>
+        </div>
+        <div class="flex flex-wrap gap-2" role="group" aria-label="Option C state">
+          <button type="button" class="lg lg-clear lg-chip relative" data-opt-state="c:disconnected" aria-pressed="false"><span>Disconnected</span><span aria-hidden="true" class="absolute -inset-x-1 -inset-y-1.5"></span></button>
+          <button type="button" class="lg lg-tinted lg-chip relative" data-opt-state="c:connected" aria-pressed="true"><span>Connected</span><span aria-hidden="true" class="absolute -inset-x-1 -inset-y-1.5"></span></button>
+          <button type="button" class="lg lg-clear lg-chip relative" data-opt-state="c:syncing" aria-pressed="false"><span>Syncing / Success</span><span aria-hidden="true" class="absolute -inset-x-1 -inset-y-1.5"></span></button>
+          <button type="button" class="lg lg-clear lg-chip relative" data-opt-state="c:error" aria-pressed="false"><span>Error (long)</span><span aria-hidden="true" class="absolute -inset-x-1 -inset-y-1.5"></span></button>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-start gap-8">
+        <!-- Option C · Mobile (390x844) -->
+        <div
+          data-screen-label="Option C — Mobile (390×844)"
+          data-option-group="c"
+          class="wallpaper relative flex h-[844px] w-[390px] shrink-0 flex-col overflow-hidden rounded-[40px] border border-base-content/10"
+        >
+          <div class="flex-1 overflow-y-auto px-4 pt-10 pb-24">
+            <div class="flex flex-col gap-5">
+              <h3 class="lbl-1 px-1 text-[34px]/[40px] font-semibold tracking-tight">Settings</h3>
+
+              <div class="flex flex-col gap-2.5">
+                <p class="lbl-2 px-1 text-[13px] font-medium">Cycling sync</p>
+
+                <!-- State: Disconnected -->
+                <div class="flex flex-col gap-2.5" data-state-panel="disconnected" hidden>
+                  <div class="mat-content rounded-box flex flex-col gap-3 p-4">
+                    <div class="flex items-center justify-between gap-2">
+                      <div class="flex items-center gap-2.5">
+                        <studio-icon name="bike" class="size-5 text-primary"></studio-icon>
+                        <p class="lbl-1 text-[15px] font-semibold">Intervals.icu</p>
+                      </div>
+                      <span class="badge badge-outline badge-sm lbl-2">Not connected</span>
+                    </div>
+                    <p class="lbl-2 text-[14px] leading-[20px] break-words">Connect your free Intervals.icu account to pull completed Auuki indoor rides into AI Trainer as drafts you confirm.</p>
+                    <button type="button" class="lg lg-tinted w-full">
+                      <studio-icon name="arrow-up-right" class="size-4"></studio-icon>
+                      <span>Connect Intervals.icu</span>
+                    </button>
+                  </div>
+                  <div class="mat-content rounded-box flex items-start gap-3 p-4">
+                    <studio-icon name="info" class="mt-0.5 size-5 shrink-0 text-primary"></studio-icon>
+                    <p class="lbl-2 min-w-0 flex-1 text-[13px] leading-[19px] break-words"><span class="lbl-1 font-medium">Why Intervals.icu?</span> Auuki syncs rides natively with Intervals.icu, so connecting it once lets AI Trainer read your rides without copying files.</p>
+                  </div>
+                </div>
+
+                <!-- State: Connected -->
+                <div class="flex flex-col gap-2.5" data-state-panel="connected">
+                  <div class="mat-content rounded-box flex flex-col gap-3 p-4">
+                    <div class="flex items-center justify-between gap-2">
+                      <div class="flex items-center gap-2.5">
+                        <studio-icon name="bike" class="size-5 text-primary"></studio-icon>
+                        <p class="lbl-1 text-[15px] font-semibold">Intervals.icu</p>
+                      </div>
+                      <span class="badge badge-soft badge-success badge-sm">Connected</span>
+                    </div>
+                    <p class="lbl-2 text-[13px] leading-[18px] break-words">Athlete i48291 · Last synced 2 h ago</p>
+                    <div class="flex flex-wrap items-center gap-2">
+                      <button type="button" class="lg lg-tinted flex-1 min-w-[140px]">
+                        <studio-icon name="refresh-cw" class="size-4"></studio-icon>
+                        <span>Sync rides</span>
+                      </button>
+                      <button type="button" class="lg lg-quiet">
+                        <span>Disconnect</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  <div class="mat-content rounded-box flex flex-col gap-3 p-4">
+                    <div class="flex items-center justify-between gap-2">
+                      <p class="lbl-1 text-[14px] font-semibold">Link Auuki to Intervals.icu</p>
+                      <span class="lbl-3 text-[12px]">One-time setup</span>
+                    </div>
+                    <ol class="flex flex-col gap-2.5 text-[13px] leading-[19px]">
+                      <li class="flex items-start gap-2.5">
+                        <span class="mt-0.5 grid size-5 shrink-0 place-items-center rounded-full bg-base-content/10 text-[12px] font-semibold tabular-nums">1</span>
+                        <span class="lbl-2 min-w-0 flex-1 break-words">Open <b class="lbl-1 font-medium">Auuki</b> in your browser and open <b class="lbl-1 font-medium">Settings → Connections</b>.</span>
+                      </li>
+                      <li class="flex items-start gap-2.5">
+                        <span class="mt-0.5 grid size-5 shrink-0 place-items-center rounded-full bg-base-content/10 text-[12px] font-semibold tabular-nums">2</span>
+                        <span class="lbl-2 min-w-0 flex-1 break-words">Tap <b class="lbl-1 font-medium">Connect Intervals.icu</b> and sign in with this same account.</span>
+                      </li>
+                      <li class="flex items-start gap-2.5">
+                        <span class="mt-0.5 grid size-5 shrink-0 place-items-center rounded-full bg-base-content/10 text-[12px] font-semibold tabular-nums">3</span>
+                        <span class="lbl-2 min-w-0 flex-1 break-words">Ride as usual in Auuki — finished rides upload automatically, ready for <b class="lbl-1 font-medium">Sync rides</b> above.</span>
+                      </li>
+                    </ol>
+                  </div>
+                </div>
+
+                <!-- State: Syncing / Success -->
+                <div class="mat-content rounded-box flex flex-col gap-3 p-4" data-state-panel="syncing" hidden>
+                  <div class="flex items-center justify-between gap-2">
+                    <div class="flex items-center gap-2.5">
+                      <studio-icon name="bike" class="size-5 text-primary"></studio-icon>
+                      <p class="lbl-1 text-[15px] font-semibold">Intervals.icu</p>
+                    </div>
+                    <span class="badge badge-soft badge-info badge-sm">Syncing…</span>
+                  </div>
+                  <div class="flex items-start gap-2.5 rounded-2xl bg-base-content/10 p-3 text-[13px] leading-[19px]" role="status">
+                    <studio-icon name="circle-check" class="mt-0.5 size-4 shrink-0 text-success"></studio-icon>
+                    <p class="lbl-2 min-w-0 flex-1 break-words"><span class="lbl-1 font-medium">2 new rides imported as drafts.</span> Open Chat to confirm them.</p>
+                  </div>
+                  <button type="button" class="lg lg-tinted w-full" disabled>
+                    <span class="loading loading-spinner loading-xs" aria-hidden="true"></span>
+                    <span>Syncing rides…</span>
+                  </button>
+                </div>
+
+                <!-- State: Error (long) -->
+                <div class="mat-content rounded-box flex flex-col gap-3 p-4" data-state-panel="error" hidden>
+                  <div class="flex items-center justify-between gap-2">
+                    <div class="flex items-center gap-2.5">
+                      <studio-icon name="bike" class="size-5 text-primary"></studio-icon>
+                      <p class="lbl-1 text-[15px] font-semibold">Intervals.icu</p>
+                    </div>
+                    <span class="badge badge-soft badge-error badge-sm">Sync failed</span>
+                  </div>
+                  <div class="flex items-start gap-2.5 rounded-2xl bg-error/10 p-3 text-[13px] leading-[19px]" role="alert">
+                    <studio-icon name="circle-alert" class="mt-0.5 size-4 shrink-0 text-error"></studio-icon>
+                    <p class="lbl-2 min-w-0 flex-1 break-words"><span class="lbl-1 font-medium">Permission expired.</span> Intervals.icu returned HTTP 401 because the token was revoked in Intervals.icu Settings → Apps or expired after a password change. Reconnect below to resume syncing rides from Auuki.</p>
+                  </div>
+                  <div class="flex flex-wrap items-center gap-2">
+                    <button type="button" class="lg lg-tinted flex-1 min-w-[140px]">
+                      <studio-icon name="refresh-cw" class="size-4"></studio-icon>
+                      <span>Reconnect</span>
+                    </button>
+                    <button type="button" class="lg lg-quiet">
+                      <span>Disconnect</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Option C · Desktop (1440x900) -->
+        <div
+          data-screen-label="Option C — Desktop (1440×900)"
+          data-option-group="c"
+          class="wallpaper relative flex h-[900px] w-[1440px] shrink-0 overflow-hidden rounded-3xl border border-base-content/10"
+        >
+          <aside class="mat-content m-4 flex w-72 shrink-0 flex-col justify-between rounded-3xl p-4">
+            <div class="flex flex-col gap-1">
+              <div class="mb-4 flex items-center gap-2.5 px-2 py-1">
+                <span class="lg lg-clear lg-mark flex items-center justify-center"><studio-icon name="trending-up" class="size-4 text-primary"></studio-icon></span>
+                <span class="lbl-1 text-[15px] font-semibold">AI Trainer</span>
+              </div>
+              <div class="lbl-2 flex h-11 items-center gap-3 rounded-full px-3 text-[14px]"><studio-icon name="message-circle" class="size-4"></studio-icon><span>Chat</span></div>
+              <div class="lbl-2 flex h-11 items-center gap-3 rounded-full px-3 text-[14px]"><studio-icon name="history" class="size-4"></studio-icon><span>History</span></div>
+              <div class="lbl-2 flex h-11 items-center gap-3 rounded-full px-3 text-[14px]"><studio-icon name="chart-no-axes-column" class="size-4"></studio-icon><span>Stats</span></div>
+              <div class="lg lg-clear lg-nav w-full justify-start" aria-current="page"><studio-icon name="settings" class="size-4"></studio-icon><span>Settings</span></div>
+            </div>
+            <div class="flex items-center gap-3 px-2 pt-3 border-t border-base-content/10">
+              <span class="grid size-9 place-items-center rounded-full bg-base-content/10 text-xs font-semibold">SK</span>
+              <div class="min-w-0 flex-1"><p class="lbl-1 truncate text-[13px] font-medium">Stanislaw</p><p class="lbl-3 truncate text-[12px]">Cycling · Gym</p></div>
+            </div>
+          </aside>
+
+          <div class="flex-1 overflow-y-auto px-8 py-6">
+            <div class="mx-auto flex w-[640px] flex-col gap-5">
+              <h3 class="lbl-1 flex h-14 items-center px-1 text-[28px]/[34px] font-semibold tracking-tight">Settings</h3>
+
+              <div class="flex flex-col gap-2.5">
+                <p class="lbl-2 px-1 text-[13px] font-medium">Cycling sync</p>
+
+                <!-- Desktop State: Disconnected -->
+                <div class="flex flex-col gap-2.5" data-state-panel="disconnected" hidden>
+                  <div class="mat-content rounded-box flex items-center justify-between gap-4 p-4">
+                    <div class="min-w-0 flex-1">
+                      <div class="flex items-center gap-2.5">
+                        <studio-icon name="bike" class="size-5 text-primary"></studio-icon>
+                        <p class="lbl-1 text-[15px] font-semibold">Intervals.icu</p>
+                        <span class="badge badge-outline badge-sm lbl-2">Not connected</span>
+                      </div>
+                      <p class="lbl-2 mt-1 text-[14px]">Pull completed Auuki rides into AI Trainer as drafts you confirm.</p>
+                    </div>
+                    <button type="button" class="lg lg-tinted shrink-0">
+                      <studio-icon name="arrow-up-right" class="size-4"></studio-icon>
+                      <span>Connect Intervals.icu</span>
+                    </button>
+                  </div>
+                  <div class="mat-content rounded-box flex items-start gap-3 p-4">
+                    <studio-icon name="info" class="mt-0.5 size-5 shrink-0 text-primary"></studio-icon>
+                    <p class="lbl-2 text-[13px] leading-[19px]"><span class="lbl-1 font-medium">Why Intervals.icu?</span> Auuki syncs rides natively with Intervals.icu, so connecting it once lets AI Trainer read your indoor rides without manual exports.</p>
+                  </div>
+                </div>
+
+                <!-- Desktop State: Connected -->
+                <div class="flex flex-col gap-2.5" data-state-panel="connected">
+                  <div class="mat-content rounded-box flex items-center justify-between gap-4 p-4">
+                    <div class="min-w-0">
+                      <div class="flex items-center gap-2.5">
+                        <studio-icon name="bike" class="size-5 text-primary"></studio-icon>
+                        <p class="lbl-1 text-[15px] font-semibold">Intervals.icu</p>
+                        <span class="badge badge-soft badge-success badge-sm">Connected</span>
+                      </div>
+                      <p class="lbl-2 mt-1 text-[13px]">Athlete i48291 · Last synced 2 h ago</p>
+                    </div>
+                    <div class="flex shrink-0 items-center gap-2">
+                      <button type="button" class="lg lg-tinted"><studio-icon name="refresh-cw" class="size-4"></studio-icon><span>Sync rides</span></button>
+                      <button type="button" class="lg lg-quiet"><span>Disconnect</span></button>
+                    </div>
+                  </div>
+                  <div class="mat-content rounded-box flex flex-col gap-3 p-4">
+                    <div class="flex items-center justify-between gap-2">
+                      <p class="lbl-1 text-[14px] font-semibold">Link Auuki to Intervals.icu</p>
+                      <span class="lbl-3 text-[12px]">One-time setup</span>
+                    </div>
+                    <ol class="flex flex-col gap-2 text-[13px] leading-[19px]">
+                      <li class="flex items-start gap-2.5"><span class="mt-0.5 grid size-5 shrink-0 place-items-center rounded-full bg-base-content/10 text-[12px] font-semibold tabular-nums">1</span><span class="lbl-2">Open <b class="lbl-1 font-medium">Auuki</b> in your browser and go to <b class="lbl-1 font-medium">Settings → Connections</b>.</span></li>
+                      <li class="flex items-start gap-2.5"><span class="mt-0.5 grid size-5 shrink-0 place-items-center rounded-full bg-base-content/10 text-[12px] font-semibold tabular-nums">2</span><span class="lbl-2">Click <b class="lbl-1 font-medium">Connect Intervals.icu</b> and sign in with this same account.</span></li>
+                      <li class="flex items-start gap-2.5"><span class="mt-0.5 grid size-5 shrink-0 place-items-center rounded-full bg-base-content/10 text-[12px] font-semibold tabular-nums">3</span><span class="lbl-2">Ride as usual in Auuki — finished rides upload automatically, ready for <b class="lbl-1 font-medium">Sync rides</b> above.</span></li>
+                    </ol>
+                  </div>
+                </div>
+
+                <!-- Desktop State: Syncing / Success -->
+                <div class="mat-content rounded-box flex flex-col gap-3 p-4" data-state-panel="syncing" hidden>
+                  <div class="flex items-center justify-between gap-4">
+                    <div class="flex items-center gap-2.5">
+                      <studio-icon name="bike" class="size-5 text-primary"></studio-icon>
+                      <p class="lbl-1 text-[15px] font-semibold">Intervals.icu</p>
+                      <span class="badge badge-soft badge-info badge-sm">Syncing…</span>
+                    </div>
+                    <button type="button" class="lg lg-tinted" disabled><span class="loading loading-spinner loading-xs" aria-hidden="true"></span><span>Syncing…</span></button>
+                  </div>
+                  <div class="flex items-start gap-2.5 rounded-2xl bg-base-content/10 p-3 text-[13px]" role="status">
+                    <studio-icon name="circle-check" class="mt-0.5 size-4 shrink-0 text-success"></studio-icon>
+                    <p class="lbl-2"><span class="lbl-1 font-medium">2 new rides imported as drafts.</span> Open Chat to review and confirm them.</p>
+                  </div>
+                </div>
+
+                <!-- Desktop State: Error (long) -->
+                <div class="mat-content rounded-box flex flex-col gap-3 p-4" data-state-panel="error" hidden>
+                  <div class="flex items-center justify-between gap-4">
+                    <div class="flex items-center gap-2.5">
+                      <studio-icon name="bike" class="size-5 text-primary"></studio-icon>
+                      <p class="lbl-1 text-[15px] font-semibold">Intervals.icu</p>
+                      <span class="badge badge-soft badge-error badge-sm">Sync failed</span>
+                    </div>
+                    <div class="flex shrink-0 items-center gap-2">
+                      <button type="button" class="lg lg-tinted"><studio-icon name="refresh-cw" class="size-4"></studio-icon><span>Reconnect</span></button>
+                      <button type="button" class="lg lg-quiet"><span>Disconnect</span></button>
+                    </div>
+                  </div>
+                  <div class="flex items-start gap-2.5 rounded-2xl bg-error/10 p-3 text-[13px] leading-[19px]" role="alert">
+                    <studio-icon name="circle-alert" class="mt-0.5 size-4 shrink-0 text-error"></studio-icon>
+                    <p class="lbl-2 min-w-0 flex-1 break-words"><span class="lbl-1 font-medium">Permission expired.</span> Intervals.icu returned HTTP 401 because the token was revoked in Intervals.icu Settings → Apps or expired after a password change. Reconnect to resume syncing rides from Auuki.</p>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <script>
+    (() => {
+      document.querySelectorAll("[data-opt-state]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const [group, state] = btn.dataset.optState.split(":");
+          document.querySelectorAll(`[data-opt-state^="${group}:"]`).forEach((b) => {
+            const active = b === btn;
+            b.setAttribute("aria-pressed", active ? "true" : "false");
+            b.classList.toggle("lg-tinted", active);
+            b.classList.toggle("lg-clear", !active);
+          });
+          document.querySelectorAll(`[data-option-group="${group}"] [data-state-panel]`).forEach((panel) => {
+            panel.hidden = panel.dataset.statePanel !== state;
+          });
+        });
+      });
+    })();
+  </script>
+</body>
+</html>
