@@ -2,7 +2,7 @@
 
 Run after the owner leaves review comments on the PR. Operate in the ticket's worktree following [worktree setup](worktree-setup.md). Codex applies the [automatic round limits](codex-review.md#automatic-round-limits) to the feedback step before any reviewer launch.
 
-For Codex, follow the Review mode and Evidence and resume sections of [codex-lifecycle.md](codex-lifecycle.md) in addition to the steps below.
+For Codex, follow the Review mode and Evidence and resume sections of [codex-lifecycle.md](codex-lifecycle.md) in addition to the steps below. Apply the [pause checkpoint](codex-lifecycle.md#pause-checkpoint) to feedback interruptions too.
 
 1. Find the PR: `gh pr list --head <area>/<n>-<slug> --json number,url`. Read conversation comments (`gh pr view <pr> --comments`) and inline threads (`gh api repos/{owner}/{repo}/pulls/<pr>/comments`).
 2. List every comment with your planned action:

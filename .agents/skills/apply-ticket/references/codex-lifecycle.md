@@ -66,3 +66,22 @@ At phase entry group adjacent sandboxed reads of known paths with identical perm
 Keep individual red and green runs per AC. Group compatible affected nodes in one runner check before the static batch. Use fresh for mandatory suites, coverage and external state. On failure inspect the relevant log section and exact exit first. Distinguish environment failures from assertions, retain failed evidence and reproduce the check after correction within the three-attempt circuit breaker. Always run final fresh.
 
 Isolate only the operation requiring escalation. Return to sandboxed reads immediately. Never combine privileged writes with reads, broaden prefixes or retry unrelated reads with elevated permissions. Compare automatic review usage and tool volume independently on matched runs.
+
+## Pause checkpoint
+
+At a required owner decision, interrupted builder, exhausted review budget or completed milestone append one checkpoint to state.md. Aim for 250 words. Include phase, unfinished action, revision, proof and decision references, active builder and milestone, completed ACs, unresolved finding IDs, current reservation, pending owner decision, live resources and next permitted action. Link detailed proof and logs separately. Include every unresolved safety issue regardless of length.
+
+Read state and plan on resume. The checkpoint only helps locate evidence in the authoritative state history. Apply [Evidence and resume](#evidence-and-resume) first, checking branch, live agents and UI resources too. Missing or contradictory proof blocks dependent actions including publication. Combine applicable rows below, applying the earliest invalidation first. Never infer approval, reset the budget or launch duplicate work.
+
+| Interruption or change | Next action |
+|---|---|
+| failed AC | resume the same available builder on that milestone after reconciling live work |
+| reserved pair | wait for both verdicts under the existing reservation |
+| owner question | wait for an explicit answer applicable to the current inputs |
+| live UI | retain resources until release is authorized under the existing handoff rules |
+| missing checkpoint or legacy history | use the legacy state procedure below |
+| legacy state | reconstruct from state and plan and reconcile pending work before acting |
+| issue body | repeat Phase A and dependent gates |
+| cited requirements | repeat Phase A and dependent gates |
+| revision | repeat affected checks, reviews and acceptance before publication |
+| status-only | keep current evidence if routing and all other inputs match |

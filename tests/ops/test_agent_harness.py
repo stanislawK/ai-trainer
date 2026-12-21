@@ -1202,3 +1202,23 @@ def test_codex_bounded_reads() -> None:
         "individual red and green",
     ):
         assert phrase in lifecycle
+
+
+@pytest.mark.parametrize(
+    ("pause", "action"),
+    [
+        ("failed AC", "resume the same available builder"),
+        ("reserved pair", "wait for both verdicts"),
+        ("owner question", "wait for an explicit answer"),
+        ("live UI", "retain resources until release is authorized"),
+        ("legacy state", "reconstruct from state and plan"),
+        ("issue body", "repeat Phase A"),
+        ("cited requirements", "repeat Phase A"),
+        ("revision", "repeat affected checks"),
+        ("status-only", "keep current evidence"),
+    ],
+)
+def test_codex_pause_actions(pause: str, action: str) -> None:
+    lifecycle = (AGENTS_DIR / "skills/apply-ticket/references/codex-lifecycle.md").read_text()
+    assert f"| {pause} | {action}" in lifecycle
+    assert "Missing or contradictory proof blocks" in lifecycle

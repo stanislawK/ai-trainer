@@ -16,6 +16,7 @@ Apply to the requested issue number (and optional `--review`). Only run when exp
 - **`.acceptance/<n>/state.md`** stores progress across sessions/compaction. Append `phase=<A|B|C> done <UTC ISO>` per finished phase, reviewer provenance (`reviewer=... model=...`), and a `decision:` line for every owner answer or gotcha.
 - **Progress:** Track Plan / Build / Verify & PR and active work using the selected provider actions. Use the provider’s model routing and review lifecycle for every gate (ADR-0035).
 - **Resume:** After step 2, if `state.md` exists, read `state.md` + `plan.md` and resume at the phase after the last `done` line. Never re-plan an unchanged passed plan.
+  Codex applies the [pause checkpoint](references/codex-lifecycle.md#pause-checkpoint) before choosing the next action and at interruptions in steps 8–10.
 
 ## Phase A — Plan (main session)
 
