@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Proposed |
+| Status | Accepted |
 | Date | 2026-12-20 |
 | Related | PRD-0014 (G1, G6, G12), ADR-0005, ADR-0009, ADR-0021, ADR-0023, ADR-0024, ADR-0029, ADR-0030, ADR-0034, ADR-0036, [docs/research/agent-production-access.md](../research/agent-production-access.md) |
 
@@ -43,11 +43,11 @@ Permit agents read-only access to production solely through the three named chan
 
 ## Consequences
 
-- **Amended ADRs (dated proposed-amendment notes added, all remain `Accepted`):** [ADR-0005](0005-auth-and-tenancy.md) (invariants 1–2; invariant 3 already exempts `GET`), [ADR-0009](0009-prompt-evaluation-pipeline.md) (invariant 5), [ADR-0021](0021-conversations-and-retention.md) (retention/purge extension to future chat-text stores), [ADR-0023](0023-production-deployment-and-release.md) (invariant 1 and inline update at line 237), [ADR-0024](0024-production-data-and-migration-safety.md) (invariant 5), [ADR-0029](0029-request-and-model-call-limits.md) (per-token and failing-auth limits + response-size caps), [ADR-0030](0030-production-observability-on-grafana-cloud.md) (invariants 1 and 6), [ADR-0034](0034-lean-evaluation.md) (invariant 5), and [ADR-0036](0036-knowledge-ingestion-at-scale.md) (invariant 2 and inline update to invariant 8 at line 97).
-- **Harness and rules:** `CLAUDE.md`, `AGENTS.md`, `.claude/rules/operability.md`, `.agents/rules/operability.md`, `.claude/rules/python.md`, and `.agents/rules/python.md` cross-reference this proposed ADR.
+- **Amended ADRs (dated amendments applied, all remain `Accepted`):** [ADR-0005](0005-auth-and-tenancy.md) (invariants 1–2; invariant 3 already exempts `GET`), [ADR-0009](0009-prompt-evaluation-pipeline.md) (invariant 5), [ADR-0021](0021-conversations-and-retention.md) (retention/purge extension to future chat-text stores), [ADR-0023](0023-production-deployment-and-release.md) (invariant 1 and inline update at line 237), [ADR-0024](0024-production-data-and-migration-safety.md) (invariant 5), [ADR-0029](0029-request-and-model-call-limits.md) (per-token and failing-auth limits + response-size caps), [ADR-0030](0030-production-observability-on-grafana-cloud.md) (invariants 1 and 6), [ADR-0034](0034-lean-evaluation.md) (invariant 5), and [ADR-0036](0036-knowledge-ingestion-at-scale.md) (invariant 2 and inline update to invariant 8 at line 97).
+- **Harness and rules:** `CLAUDE.md`, `AGENTS.md`, `.claude/rules/operability.md`, `.agents/rules/operability.md`, `.claude/rules/python.md`, and `.agents/rules/python.md` cross-reference this ADR.
 - **Open items carried from #793:**
   - Confirm live `scripts/knowledge_client.py` reachability through Cloudflare using an owner-supplied production URL and token.
   - Confirm the Grafana Cloud alert-state endpoint and minimum read-only credential before provisioning `alerts:read` or `alert-state-history:read`.
   - Define exact query templates, application projections, lookback windows, result/response-size limits, and whether channels 1–2 sit behind a broker/proxy (or strip `user_id` in Alloy) in the follow-up implementation tickets.
   - Update `.claude/hooks/guard_release.py`, `tests/unit/test_guard_release_hook.py`, and `docs/adr/0023-production-deployment-and-release.md:88-95` under an owner-approved follow-up on acceptance so `GET` on `production` deployments/statuses is permitted without opening mutating calls or non-`production` reads (`.agents/rules/operability.md`, `.claude/rules/operability.md`).
-- **Activation gate:** this ADR remains `Proposed` until the owner accepts it. No implementation ticket provisions credentials, tokens, or read routes until acceptance.
+- **Activation gate:** accepted by the owner on 2026-12-22. Follow-up implementation tickets may proceed under the invariants above; alert-state scopes remain deferred until confirmed.
