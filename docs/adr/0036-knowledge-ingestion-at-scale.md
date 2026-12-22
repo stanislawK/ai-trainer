@@ -94,7 +94,7 @@ PMC sources carry "Source: NLM PMC" in their attribution.
 5. A paper whose JATS is available is ingested from JATS, never from its PDF.
 6. Ingestion runs outside the web process. A crash or a memory spike there never stops chat.
 7. Nothing about an athlete enters a staging request, a PMC fetch, a shortlist or a source (ADR-0011 invariant 2).
-8. Agents still never connect to the production host (ADR-0023). Knowledge staging uses these token routes with a token the owner placed in their environment; additional read-only production channels are proposed in [ADR-0038](0038-agent-production-read-access.md).
+8. Agents still never connect to the production host (ADR-0023). Knowledge staging uses these token routes with a token the owner placed in their environment; additional read-only production channels are authorized by [ADR-0038](0038-agent-production-read-access.md).
 
 ## Alternatives considered
 
@@ -367,4 +367,4 @@ PMC sources carry "Source: NLM PMC" in their attribution.
   - **Threshold & outcome:** `passage_relevance` asks one probability question, `answers_query`. Passages with `P(answers_query) >= PASSAGE_RELEVANCE_THRESHOLD` (`Settings.passage_relevance_threshold`, default `0.6`, moving later on feedback via `/tune-prompt passage_relevance`) are kept in RRF order; passages below it are dropped. If none remain, `KnowledgeSearch` returns `no_match`, so `search_knowledge` returns its existing `no_match` `ToolResult` and the answer model never sees an unrelated passage.
   - **Fallback (ADR-0020):** On Jev timeout, error, or `rate_limited` (or when no `PassageRelevancePort` is wired), the passage is kept, falling back to the answer template's own rules so a Jev outage never falsely tells an athlete there is no source.
   - **Latency & `llm_calls` impact (ADR-0026):** Adds one parallel Jev round-trip and up to `len(page)` (`<= limit`, default `<= 5`) Jev `llm_calls` rows under the acting user (and ADR-0029 budget) only on `search_knowledge` calls that return candidates; zero impact on history-only answers, log turns, or catalogue/picture searches.
-- Proposed amendment, 2026-12-20 ([ADR-0038](0038-agent-production-read-access.md)): refining invariants 2 and 8 once ADR-0038 is accepted. Knowledge staging tokens remain stage-and-list only; diagnostics and self-chat export use separate read-only bearer tokens under ADR-0038, which becomes the authority for agent read channels alongside these staging routes.
+- Amended, 2026-12-22 ([ADR-0038](0038-agent-production-read-access.md), `Accepted`): refining invariants 2 and 8. Knowledge staging tokens remain stage-and-list only; diagnostics and self-chat export use separate read-only bearer tokens under ADR-0038, which becomes the authority for agent read channels alongside these staging routes.
