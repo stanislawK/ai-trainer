@@ -592,6 +592,35 @@ Source: ADR-0030 *Dashboards and alerts are code*; PRD 0008 G12, G13, G14. Ticke
 | 2 | Data after a release | after the first deploy, a backup and a few log turns, last 24 h | a value or line in every panel; `backup: result=ok kind=nightly` at the top of *Scheduled job outcomes* |
 | 3 | Trace link | *App errors*: click a `trace_id`, then *Open trace* | Explore → Tempo opens that request's trace |
 
+### 11.11 Read-only telemetry token (agents, ADR-0038)
+
+[`scripts/prod/obs.py`](../scripts/prod/obs.py) queries Grafana Cloud with a **separate** read-only Access Policy token (never Alloy's write token from section 11.1).
+
+1. **Create the read-only policy** in the Grafana Cloud Portal → **Access Policies** → *Create access policy*:
+   - **Name:** `ai-trainer-read`.
+   - **Realm:** this stack only.
+   - **Scopes:** `logs:read`, `metrics:read`, and `traces:read` only. Do **not** grant any write scope and do **not** grant `alerts:read` or `alert-state-history:read` (ADR-0038 invariant 8). The `alerts` subcommand evaluates the committed expressions from `deploy/grafana/alerts.json` against Mimir (`GET <prefix>/api/v1/query`) and Loki (`GET /loki/api/v1/query_range`) directly.
+2. **Store the token in macOS Keychain** (never in `.env`, `alloy.env`, the repo, or CI):
+
+   ```sh
+   security add-generic-password -s ai-trainer-grafana-read -a obs -w
+   ```
+
+3. **Create `.env.obs`** (git-ignored by `.env.*`) with the stack's query URLs and numeric tenant users:
+
+   ```sh
+   GRAFANA_READ_LOGS_URL=https://logs-prod-<region>.grafana.net
+   GRAFANA_READ_LOGS_USER=<Loki user>
+   GRAFANA_READ_METRICS_URL=https://prometheus-prod-<region>.grafana.net/api/prom
+   GRAFANA_READ_METRICS_USER=<Prometheus user>
+   GRAFANA_READ_TEMPO_URL=https://tempo-prod-<region>.grafana.net
+   GRAFANA_READ_TEMPO_USER=<Tempo user>
+   ```
+
+   For local testing against the separate `grafana/otel-lgtm` container (`docker run` command in `README.md`), point `GRAFANA_READ_LOGS_URL=http://localhost:3100`, `GRAFANA_READ_METRICS_URL=http://localhost:9090` (no `/api/prom`), leave `GRAFANA_READ_TEMPO_URL` blank unless Tempo's query port is published, and leave `*_USER` values empty (plain `http://` is permitted only on `localhost`, `127.0.0.1`, and `::1`).
+
+4. **Invariant 4 caveat:** client-side `user_id` stripping in `obs.py` is an honest-mistake guard only while a raw `logs:read` token sits in the agent environment. Hard enforcement requires stripping `user_id` in Alloy or routing channel 2 through an out-of-agent proxy/broker (ADR-0038 invariant 4).
+
 ## 12. Reading logs and other compose commands
 
 Compose interpolates the whole of `compose.prod.yaml` before any command, so a bare `docker compose -f compose.prod.yaml logs caddy` fails with `required variable APP_IMAGE is missing a value` (#303). Run Compose through [`compose.sh`](compose.sh) instead, which [`install.sh`](install.sh) puts at `/opt/ai-trainer/compose.sh`. It reads `SITE_HOST` from `deploy.env`, `APP_IMAGE` from `app-image` and `RELEASE_TAG` from `app-version`, then runs `docker compose` on the production file with the arguments you give it. A value already set in the shell wins, so `APP_IMAGE=<digest> compose.sh …` still picks an image by hand. A host that has never been deployed has no `app-image`, and the wrapper stops instead of guessing. On the server:
