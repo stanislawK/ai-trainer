@@ -449,6 +449,7 @@ def _rows() -> dict[str, tuple[Row, ...]]:
                 "user_id": user,
                 "token_hash": ("c" if a else "d") * 64,
                 "display_prefix": "akt_3f9c" if a else "akt_  b71E",
+                "scopes": ["knowledge"] if a else ["ops:read"],
                 "created_at": _at(n, 17),
                 "expires_at": _at(n, 17) + timedelta(days=20 + n),
                 "revoked_at": None if a else _at(n, 18),

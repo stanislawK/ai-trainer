@@ -37,6 +37,7 @@ from ai_trainer.application.knowledge_staging import (
     Staged,
     Unavailable,
 )
+from ai_trainer.domain.admin_tokens import TokenScope
 from ai_trainer.domain.knowledge import (
     EvidenceTier,
     KnowledgeFileType,
@@ -266,7 +267,7 @@ def build_knowledge_api_router(
     files: FileStaging,
 ) -> APIRouter:
     # One callable, so FastAPI authenticates once per request where a route asks for the user.
-    current_admin = token_user(authenticator)
+    current_admin = token_user(authenticator, required_scope=TokenScope.KNOWLEDGE)
     # In this order: a token in the query is refused before the header is read.
     router = APIRouter(
         prefix=KNOWLEDGE_API_PREFIX,

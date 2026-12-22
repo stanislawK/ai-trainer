@@ -22,6 +22,7 @@ class MemoryAdminTokens:
             id=row.id,
             user_id=row.user_id,
             display_prefix=row.display_prefix,
+            scopes=row.scopes,
             created_at=row.created_at,
             expires_at=row.expires_at,
             revoked_at=self.revoked.get(row.id),

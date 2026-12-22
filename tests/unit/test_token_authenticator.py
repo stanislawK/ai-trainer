@@ -2,7 +2,7 @@
 repositories: the hash, expiry and revocation, then `active` and `ADMIN_EMAILS`, re-checked on
 every request; `last_used_at` set only when all of it holds."""
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
@@ -14,7 +14,9 @@ from ai_trainer.application.admin_tokens import (
     TokenAuthenticator,
     TokenNotAdmin,
     TokenRejected,
+    TokenScopeDenied,
 )
+from ai_trainer.domain.admin_tokens import DEFAULT_TOKEN_SCOPES, TokenScope
 from ai_trainer.domain.users import NewUser, User, UserStatus
 from tests.admin_tokens_support import MemoryAdminTokens
 
@@ -75,8 +77,13 @@ class World:
             tokens=self.tokens, users=self.users, clock=self.clock, admin_emails=admin_emails
         )
 
-    async def issue(self, user: User, days: int = 30) -> str:
-        return (await self.issuer.issue(user.id, days=days)).secret
+    async def issue(
+        self,
+        user: User,
+        days: int = 30,
+        scopes: Collection[TokenScope | str] = DEFAULT_TOKEN_SCOPES,
+    ) -> str:
+        return (await self.issuer.issue(user.id, days=days, scopes=scopes)).secret
 
 
 async def test_a_valid_token_of_an_active_admin_authenticates_and_is_touched() -> None:
@@ -85,7 +92,7 @@ async def test_a_valid_token_of_an_active_admin_authenticates_and_is_touched() -
     secret = await world.issue(user)
     world.clock.at = NOW + timedelta(hours=1)
 
-    outcome = await world.authenticator.authenticate(secret)
+    outcome = await world.authenticator.authenticate(secret, required_scope=TokenScope.KNOWLEDGE)
 
     [token_id] = world.tokens.rows
     assert outcome == TokenAuthenticated(user_id=user.id, token_id=token_id)
@@ -96,7 +103,9 @@ async def test_the_admin_email_matches_case_insensitively() -> None:
     world = World(admin_emails=["Admin@Example.COM"])
     user = world.users.add()
 
-    outcome = await world.authenticator.authenticate(await world.issue(user))
+    outcome = await world.authenticator.authenticate(
+        await world.issue(user), required_scope=TokenScope.KNOWLEDGE
+    )
 
     assert isinstance(outcome, TokenAuthenticated)
 
@@ -106,7 +115,10 @@ async def test_an_unknown_token_is_rejected() -> None:
     world.users.add()
     unknown = "atk_" + "A" * 43
 
-    assert await world.authenticator.authenticate(unknown) == TokenRejected()
+    assert (
+        await world.authenticator.authenticate(unknown, required_scope=TokenScope.KNOWLEDGE)
+        == TokenRejected()
+    )
 
 
 async def test_an_expired_token_is_rejected_and_not_touched() -> None:
@@ -114,7 +126,10 @@ async def test_an_expired_token_is_rejected_and_not_touched() -> None:
     secret = await world.issue(world.users.add(), days=1)
     world.clock.at = NOW + timedelta(days=1)
 
-    assert await world.authenticator.authenticate(secret) == TokenRejected()
+    assert (
+        await world.authenticator.authenticate(secret, required_scope=TokenScope.KNOWLEDGE)
+        == TokenRejected()
+    )
     assert world.tokens.used == {}
 
 
@@ -125,7 +140,10 @@ async def test_a_revoked_token_is_rejected_and_not_touched() -> None:
     [token_id] = world.tokens.rows
     await world.issuer.revoke(user.id, token_id)
 
-    assert await world.authenticator.authenticate(secret) == TokenRejected()
+    assert (
+        await world.authenticator.authenticate(secret, required_scope=TokenScope.KNOWLEDGE)
+        == TokenRejected()
+    )
     assert world.tokens.used == {}
 
 
@@ -137,7 +155,10 @@ async def test_a_revoked_token_is_rejected_and_not_touched() -> None:
 async def test_a_malformed_token_is_rejected_without_a_lookup(secret: str) -> None:
     world = World()
 
-    assert await world.authenticator.authenticate(secret) == TokenRejected()
+    assert (
+        await world.authenticator.authenticate(secret, required_scope=TokenScope.KNOWLEDGE)
+        == TokenRejected()
+    )
     assert world.tokens.lookups == []
 
 
@@ -148,7 +169,10 @@ async def test_a_token_whose_user_is_not_active_is_not_admin(status: UserStatus)
     secret = await world.issue(user)
     world.users.rows[user.id] = user.model_copy(update={"status": status})
 
-    assert await world.authenticator.authenticate(secret) == TokenNotAdmin()
+    assert (
+        await world.authenticator.authenticate(secret, required_scope=TokenScope.KNOWLEDGE)
+        == TokenNotAdmin()
+    )
     assert world.tokens.used == {}
 
 
@@ -157,7 +181,10 @@ async def test_a_token_whose_user_left_admin_emails_is_not_admin() -> None:
     user = world.users.add(email="former@example.com")
     secret = await world.issue(user)
 
-    assert await world.authenticator.authenticate(secret) == TokenNotAdmin()
+    assert (
+        await world.authenticator.authenticate(secret, required_scope=TokenScope.KNOWLEDGE)
+        == TokenNotAdmin()
+    )
     assert world.tokens.used == {}
 
 
@@ -168,7 +195,46 @@ async def test_a_token_whose_user_is_gone_is_rejected() -> None:
     secret = await world.issue(user)
     del world.users.rows[user.id]
 
-    assert await world.authenticator.authenticate(secret) == TokenRejected()
+    assert (
+        await world.authenticator.authenticate(secret, required_scope=TokenScope.KNOWLEDGE)
+        == TokenRejected()
+    )
+
+
+@pytest.mark.parametrize(
+    ("token_scope", "required_scope"),
+    [
+        (TokenScope.OPS_READ, TokenScope.KNOWLEDGE),
+        (TokenScope.FIELD_READ, TokenScope.KNOWLEDGE),
+        (TokenScope.KNOWLEDGE, TokenScope.OPS_READ),
+        (TokenScope.OPS_READ, TokenScope.FIELD_READ),
+    ],
+    ids=["ops-on-knowledge", "field-on-knowledge", "knowledge-on-ops", "ops-on-field"],
+)
+async def test_denies_token_missing_required_scope(
+    token_scope: TokenScope, required_scope: TokenScope
+) -> None:
+    world = World()
+    user = world.users.add()
+    secret = await world.issue(user, scopes=[token_scope])
+
+    outcome = await world.authenticator.authenticate(secret, required_scope=required_scope)
+
+    assert outcome == TokenScopeDenied()
+    assert world.tokens.used == {}
+    assert secret not in repr(outcome)
+
+
+async def test_accepts_token_matching_non_knowledge_scope() -> None:
+    world = World()
+    user = world.users.add()
+    secret = await world.issue(user, scopes=[TokenScope.OPS_READ])
+
+    outcome = await world.authenticator.authenticate(secret, required_scope=TokenScope.OPS_READ)
+
+    [token_id] = world.tokens.rows
+    assert outcome == TokenAuthenticated(user_id=user.id, token_id=token_id)
+    assert world.tokens.used[token_id] == NOW
 
 
 async def test_the_outcomes_repr_carries_no_secret() -> None:
@@ -176,7 +242,7 @@ async def test_the_outcomes_repr_carries_no_secret() -> None:
     user = world.users.add()
     secret = await world.issue(user)
 
-    outcome = await world.authenticator.authenticate(secret)
+    outcome = await world.authenticator.authenticate(secret, required_scope=TokenScope.KNOWLEDGE)
 
     assert secret not in repr(outcome)
     assert secret[4:] not in repr(world.tokens.rows)

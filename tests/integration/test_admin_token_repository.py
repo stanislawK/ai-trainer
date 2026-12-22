@@ -6,12 +6,19 @@ from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
+import pytest
 from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ai_trainer.adapters.admin_token_repository import SqlAlchemyAdminTokensRepository
 from ai_trainer.adapters.users_repository import SqlAlchemyUsersRepository
-from ai_trainer.domain.admin_tokens import NewAdminToken, TokenState
+from ai_trainer.domain.admin_tokens import (
+    DEFAULT_TOKEN_SCOPES,
+    NewAdminToken,
+    TokenScope,
+    TokenState,
+)
 from ai_trainer.domain.users import NewUser, User, UserStatus
 
 NOW = datetime(2026, 11, 3, 12, 0, tzinfo=UTC)
@@ -25,13 +32,20 @@ async def _admin(factory: Callable[[], AsyncSession], sub: str) -> User:
     )
 
 
-def _new(user: User, *, at: datetime = NOW, days: int = 7) -> NewAdminToken:
+def _new(
+    user: User,
+    *,
+    at: datetime = NOW,
+    days: int = 7,
+    scopes: frozenset[TokenScope] = DEFAULT_TOKEN_SCOPES,
+) -> NewAdminToken:
     marker = uuid4().hex
     return NewAdminToken(
         id=uuid4(),
         user_id=user.id,
         token_hash=hashlib.sha256(marker.encode()).hexdigest(),
         display_prefix=f"atk_{marker[:8]}",
+        scopes=scopes,
         created_at=at,
         expires_at=at + timedelta(days=days),
     )
@@ -173,3 +187,61 @@ async def test_touch_leaves_a_token_revoked_or_expired_meanwhile_unused(
     await repository.touch(admin.id, expiring.id, at=NOW + timedelta(days=1))
 
     assert all(t.last_used_at is None for t in await repository.list_for_user(admin.id))
+
+
+@pytest.mark.parametrize(
+    "scope",
+    [TokenScope.KNOWLEDGE, TokenScope.OPS_READ, TokenScope.FIELD_READ],
+    ids=["knowledge", "ops-read", "field-read"],
+)
+async def test_scopes_round_trip_through_postgres(
+    db_session_factory: Callable[[], AsyncSession],
+    scope: TokenScope,
+) -> None:
+    repository = SqlAlchemyAdminTokensRepository(db_session_factory)
+    admin = await _admin(db_session_factory, f"tokens-scope-{scope.value}")
+    new = _new(admin, scopes=frozenset({scope}))
+
+    stored = await repository.add(new)
+    found = await repository.get_by_hash(new.token_hash)
+
+    assert stored.scopes == frozenset({scope})
+    assert found is not None
+    assert found.scopes == frozenset({scope})
+
+
+@pytest.mark.parametrize(
+    "bad_scopes",
+    [[], ["unknown"], ["knowledge", "ops:read"], [["knowledge"]]],
+    ids=["empty", "unknown", "multiple", "nested-2d"],
+)
+async def test_postgres_check_constraints_reject_invalid_scopes(
+    db_session_factory: Callable[[], AsyncSession],
+    bad_scopes: list[object],
+) -> None:
+    admin = await _admin(db_session_factory, f"tokens-bad-scope-{uuid4().hex[:8]}")
+    marker = uuid4().hex
+    async with db_session_factory() as session:
+        with pytest.raises(IntegrityError):
+            await session.execute(
+                text(
+                    """
+                    INSERT INTO admin_tokens (
+                        id, user_id, token_hash, display_prefix, scopes, created_at, expires_at
+                    )
+                    VALUES (
+                        :id, :user_id, :token_hash, :display_prefix, :scopes, :created_at,
+                        :expires_at
+                    )
+                    """
+                ),
+                {
+                    "id": uuid4(),
+                    "user_id": admin.id,
+                    "token_hash": hashlib.sha256(marker.encode()).hexdigest(),
+                    "display_prefix": f"atk_{marker[:8]}",
+                    "scopes": bad_scopes,
+                    "created_at": NOW,
+                    "expires_at": NOW + timedelta(days=7),
+                },
+            )

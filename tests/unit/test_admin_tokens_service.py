@@ -9,10 +9,13 @@ import pytest
 
 from ai_trainer.application.admin_tokens import AdminTokens
 from ai_trainer.domain.admin_tokens import (
+    DEFAULT_TOKEN_SCOPES,
     MAX_TOKEN_DAYS,
     TOKEN_PREFIX,
     AdminToken,
     InvalidTokenLifetimeError,
+    InvalidTokenScopesError,
+    TokenScope,
     TokenState,
     token_hash,
 )
@@ -178,3 +181,35 @@ async def test_an_issued_tokens_repr_hides_the_secret() -> None:
 
     assert issued.secret not in repr(issued)
     assert "<hidden>" in repr(issued)
+
+
+async def test_issue_defaults_to_knowledge_scope_and_accepts_explicit_scope() -> None:
+    service, _, _ = _service()
+
+    default_issued = await service.issue(uuid4(), days=7)
+    ops_issued = await service.issue(uuid4(), days=7, scopes=[TokenScope.OPS_READ])
+    field_issued = await service.issue(uuid4(), days=7, scopes=["field:read"])
+
+    assert default_issued.token.scopes == DEFAULT_TOKEN_SCOPES
+    assert ops_issued.token.scopes == frozenset({TokenScope.OPS_READ})
+    assert field_issued.token.scopes == frozenset({TokenScope.FIELD_READ})
+
+
+@pytest.mark.parametrize(
+    "bad_scopes",
+    [
+        [],
+        ["unknown"],
+        [TokenScope.KNOWLEDGE, TokenScope.OPS_READ],
+        ["ops:read", "field:read"],
+        "knowledge",
+    ],
+    ids=["empty", "unknown", "multiple-enum", "multiple-str", "bare-string"],
+)
+async def test_rejects_unknown_empty_or_multiple_scopes(bad_scopes: list[str] | str) -> None:
+    service, repository, _ = _service()
+
+    with pytest.raises(InvalidTokenScopesError):
+        await service.issue(uuid4(), days=7, scopes=bad_scopes)
+
+    assert repository.rows == {}
