@@ -1,0 +1,670 @@
+<!doctype html>
+<html lang="en" data-theme="trainer-dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Admin: Scoped API Tokens · Final Mock · ai-trainer</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/studio.css">
+  <script src="/mocks/studio-shell.js" defer></script>
+</head>
+<body class="wallpaper min-h-screen p-6 text-base-content antialiased">
+  <header class="mx-auto mb-8 max-w-[1440px]">
+    <div class="mat-content rounded-3xl p-6">
+      <div class="flex flex-wrap items-center justify-between gap-4">
+        <div class="min-w-0">
+          <p class="lbl-3 text-xs font-medium uppercase tracking-wider">Final Design · #799 · Option B · ADR-0038 / PRD B7, G11</p>
+          <h1 class="lbl-1 mt-1 text-2xl font-semibold">Admin: Scoped API Tokens</h1>
+          <p class="lbl-2 mt-1 max-w-[70ch] text-sm">Unified cards with inline recent reads, descriptive scope toggles (<code>knowledge</code>, <code>ops:read</code>, <code>field:read</code>), and a Liquid Glass v4 expiry chip selector replacing the native <code>&lt;select&gt;</code>. Covers default, empty (no reads &amp; no tokens), loading, error, created dialog, and revoke dialog states.</p>
+        </div>
+        <nav class="flex flex-wrap gap-2" aria-label="Jump to state">
+          <a href="#state-default" class="lg lg-clear lg-sm relative"><span aria-hidden="true" class="absolute inset-x-0 -inset-y-1"></span>Default</a>
+          <a href="#state-empty" class="lg lg-clear lg-sm relative"><span aria-hidden="true" class="absolute inset-x-0 -inset-y-1"></span>No tokens</a>
+          <a href="#state-loading" class="lg lg-clear lg-sm relative"><span aria-hidden="true" class="absolute inset-x-0 -inset-y-1"></span>Loading</a>
+          <a href="#state-error" class="lg lg-clear lg-sm relative"><span aria-hidden="true" class="absolute inset-x-0 -inset-y-1"></span>Error</a>
+          <a href="#state-dialogs" class="lg lg-clear lg-sm relative"><span aria-hidden="true" class="absolute inset-x-0 -inset-y-1"></span>Dialogs</a>
+        </nav>
+      </div>
+    </div>
+  </header>
+
+  <main class="mx-auto flex max-w-[1900px] flex-col gap-14">
+
+    <!-- ============================================================ -->
+    <!-- STATE 1: Default (populated + 3 scopes + no-reads empty)     -->
+    <!-- ============================================================ -->
+    <section id="state-default" class="flex flex-col gap-4">
+      <div class="px-1">
+        <h2 class="lbl-1 text-lg font-semibold">Default — Populated list (3-scope token &amp; no-reads empty state)</h2>
+        <p class="lbl-2 text-sm">Expiry uses Liquid Glass v4 chip buttons (30 d, 14 d, 7 d, 1 d) — no native select or double arrow. Try clicking scopes, expiry chips, Create token, or Revoke.</p>
+      </div>
+
+      <div class="flex flex-wrap items-start gap-8">
+        <!-- Default · Mobile (390×844) -->
+        <div
+          data-screen-label="Default — Mobile (390×844)"
+          class="wallpaper relative flex h-[844px] w-[390px] shrink-0 flex-col overflow-hidden rounded-[40px] border border-base-content/10"
+        >
+          <div class="flex-1 overflow-y-auto px-4 pt-6 pb-8">
+            <div class="flex flex-col gap-4">
+              <div class="lgs relative inline-flex w-fit max-w-full gap-0.5 rounded-full p-1" role="group" aria-label="Admin pages">
+                <a href="#state-default" class="lg-seg-item relative px-3 text-sm"><span aria-hidden="true" class="absolute inset-x-0 -inset-y-0.5"></span>Users</a>
+                <a href="#state-default" class="lg-seg-item relative px-3 text-sm"><span aria-hidden="true" class="absolute inset-x-0 -inset-y-0.5"></span>Knowledge</a>
+                <a href="#state-default" class="lg lg-clear lg-seg-on relative px-3 text-sm" aria-current="page"><span aria-hidden="true" class="absolute inset-x-0 -inset-y-0.5"></span>Tokens</a>
+                <a href="#state-default" class="lg-seg-item relative px-3 text-sm"><span aria-hidden="true" class="absolute inset-x-0 -inset-y-0.5"></span>Media</a>
+              </div>
+
+              <div class="px-1">
+                <h3 class="lbl-1 text-[30px]/[36px] font-semibold tracking-tight">API tokens</h3>
+                <p class="lbl-2 mt-1 text-[13px]">Choose only the scopes each agent workflow needs. Stored hashed; every read is logged.</p>
+              </div>
+
+              <!-- Mint card -->
+              <form class="mat-content flex flex-col gap-3 rounded-box p-4" data-mint-form>
+                <div class="flex flex-col gap-2">
+                  <span class="lbl-3 text-[11px] font-medium uppercase tracking-wider">Scopes</span>
+                  <label class="flex min-h-11 cursor-pointer items-start gap-3 rounded-2xl bg-base-content/5 p-3">
+                    <input type="checkbox" class="checkbox checkbox-sm mt-0.5" checked>
+                    <div class="min-w-0">
+                      <span class="lbl-1 font-mono text-[13px] font-medium">knowledge</span>
+                      <p class="lbl-2 text-[12px]">Stage and list proposed knowledge sources</p>
+                    </div>
+                  </label>
+                  <label class="flex min-h-11 cursor-pointer items-start gap-3 rounded-2xl bg-base-content/5 p-3">
+                    <input type="checkbox" class="checkbox checkbox-sm mt-0.5">
+                    <div class="min-w-0">
+                      <span class="lbl-1 font-mono text-[13px] font-medium">ops:read</span>
+                      <p class="lbl-2 text-[12px]">Aggregate diagnostics, zero user IDs</p>
+                    </div>
+                  </label>
+                  <label class="flex min-h-11 cursor-pointer items-start gap-3 rounded-2xl bg-base-content/5 p-3">
+                    <input type="checkbox" class="checkbox checkbox-sm mt-0.5">
+                    <div class="min-w-0">
+                      <span class="lbl-1 font-mono text-[13px] font-medium">field:read</span>
+                      <p class="lbl-2 text-[12px]">Read only your own retained chats</p>
+                    </div>
+                  </label>
+                </div>
+
+                <!-- Expiry chips (replaces native select) -->
+                <div class="flex flex-col gap-2 pt-1">
+                  <span class="lbl-3 text-[11px] font-medium uppercase tracking-wider">Expires in</span>
+                  <div class="flex flex-wrap gap-2" role="radiogroup" aria-label="Token expiry" data-expiry-group>
+                    <button type="button" role="radio" aria-checked="true" data-expiry="30" class="lg lg-clear lg-chip relative"><span aria-hidden="true" class="absolute inset-x-0 -inset-y-1.5"></span><studio-icon name="calendar" class="size-3.5 text-primary"></studio-icon>30 days</button>
+                    <button type="button" role="radio" aria-checked="false" data-expiry="14" class="lg lg-ghost lg-chip relative"><span aria-hidden="true" class="absolute inset-x-0 -inset-y-1.5"></span>14 days</button>
+                    <button type="button" role="radio" aria-checked="false" data-expiry="7" class="lg lg-ghost lg-chip relative"><span aria-hidden="true" class="absolute inset-x-0 -inset-y-1.5"></span>7 days</button>
+                    <button type="button" role="radio" aria-checked="false" data-expiry="1" class="lg lg-ghost lg-chip relative"><span aria-hidden="true" class="absolute inset-x-0 -inset-y-1.5"></span>1 day</button>
+                  </div>
+                </div>
+
+                <button type="button" class="lg lg-tinted mt-1 w-full" data-open-dialog="mock-created-dialog"><studio-icon name="key-round" class="size-4"></studio-icon>Create token</button>
+              </form>
+
+              <!-- Token 1: all 3 scopes, inline reads -->
+              <article class="mat-content flex flex-col gap-3 rounded-box p-4">
+                <div class="flex items-start justify-between gap-2">
+                  <div class="min-w-0">
+                    <p class="lbl-1 truncate font-mono text-[14px] font-medium">atk_8f2c9a1e4b7d…</p>
+                    <p class="lbl-2 text-[12px]">Created 18 Dec · Expires 17 Jan</p>
+                  </div>
+                  <span class="badge badge-success shrink-0">Active</span>
+                </div>
+                <div class="flex flex-wrap gap-1.5">
+                  <span class="badge badge-soft font-mono text-[11px]">knowledge</span>
+                  <span class="badge badge-soft font-mono text-[11px]">ops:read</span>
+                  <span class="badge badge-soft font-mono text-[11px]">field:read</span>
+                </div>
+                <div class="border-t border-base-content/10 pt-2.5">
+                  <p class="lbl-3 mb-2 text-[11px] font-medium uppercase tracking-wider">Recent reads</p>
+                  <ul class="flex flex-col divide-y divide-base-content/10">
+                    <li class="flex flex-col gap-0.5 py-1.5">
+                      <span class="lbl-1 truncate font-mono text-[12px]">GET /ops/diagnostics/summary</span>
+                      <span class="lbl-2 text-[12px]">22 Dec, 14:22 · 1 row</span>
+                    </li>
+                    <li class="flex flex-col gap-0.5 py-1.5">
+                      <span class="lbl-1 truncate font-mono text-[12px]">GET /field/chats/export</span>
+                      <span class="lbl-2 text-[12px]">22 Dec, 14:10 · 14 rows</span>
+                    </li>
+                    <li class="flex flex-col gap-0.5 py-1.5">
+                      <span class="lbl-1 truncate font-mono text-[12px]">POST /knowledge/sources/stage</span>
+                      <span class="lbl-2 text-[12px]">21 Dec, 09:45 · 3 rows</span>
+                    </li>
+                  </ul>
+                </div>
+                <div class="flex justify-end border-t border-base-content/10 pt-2">
+                  <button type="button" class="lg lg-quiet lg-sm relative" data-open-dialog="mock-revoke-dialog"><span aria-hidden="true" class="absolute inset-x-0 -inset-y-1"></span><studio-icon name="ban" class="size-4"></studio-icon>Revoke</button>
+                </div>
+              </article>
+
+              <!-- Token 2: no reads empty state -->
+              <article class="mat-content flex flex-col gap-3 rounded-box p-4">
+                <div class="flex items-start justify-between gap-2">
+                  <div class="min-w-0">
+                    <p class="lbl-1 truncate font-mono text-[14px] font-medium">atk_3b7e0d9a2c1f…</p>
+                    <p class="lbl-2 text-[12px]">Created 22 Dec · Expires 21 Jan</p>
+                  </div>
+                  <span class="badge badge-success shrink-0">Active</span>
+                </div>
+                <div class="flex flex-wrap gap-1.5">
+                  <span class="badge badge-soft font-mono text-[11px]">knowledge</span>
+                </div>
+                <div class="flex items-center gap-2.5 rounded-xl bg-base-content/5 px-3 py-3">
+                  <studio-icon name="clock" class="size-4 shrink-0 lbl-3"></studio-icon>
+                  <div class="min-w-0">
+                    <p class="lbl-1 text-[13px] font-medium">No reads yet</p>
+                    <p class="lbl-2 text-[12px]">Calls using this token will appear here.</p>
+                  </div>
+                </div>
+                <div class="flex justify-end border-t border-base-content/10 pt-2">
+                  <button type="button" class="lg lg-quiet lg-sm relative" data-open-dialog="mock-revoke-dialog"><span aria-hidden="true" class="absolute inset-x-0 -inset-y-1"></span><studio-icon name="ban" class="size-4"></studio-icon>Revoke</button>
+                </div>
+              </article>
+            </div>
+          </div>
+        </div>
+
+        <!-- Default · Desktop (1440×900) -->
+        <div
+          data-screen-label="Default — Desktop (1440×900)"
+          class="wallpaper relative flex h-[900px] w-[1440px] shrink-0 overflow-hidden rounded-[32px] border border-base-content/10"
+        >
+          <aside class="mat-content m-4 flex w-60 shrink-0 flex-col gap-2 rounded-3xl p-4">
+            <div class="mb-3 flex items-center gap-2.5 px-2">
+              <span class="lg lg-clear lg-mark flex items-center justify-center"><studio-icon name="trending-up" class="size-4 text-primary"></studio-icon></span>
+              <span class="lbl-1 font-semibold">AI Trainer</span>
+            </div>
+            <a href="#state-default" class="lg lg-ghost lg-nav"><studio-icon name="message-circle" class="size-4"></studio-icon>Chat</a>
+            <a href="#state-default" class="lg lg-ghost lg-nav"><studio-icon name="history" class="size-4"></studio-icon>History</a>
+            <a href="#state-default" class="lg lg-ghost lg-nav"><studio-icon name="settings" class="size-4"></studio-icon>Settings</a>
+            <div class="my-2 border-t border-base-content/10"></div>
+            <a href="#state-default" class="lg lg-tinted lg-nav" aria-current="page"><studio-icon name="shield-check" class="size-4"></studio-icon>Admin</a>
+          </aside>
+
+          <div class="flex-1 overflow-y-auto px-8 py-6">
+            <div class="mx-auto flex w-[1040px] max-w-full flex-col gap-5">
+              <div class="lgs relative inline-flex w-fit gap-0.5 rounded-full p-1" role="group" aria-label="Admin pages">
+                <a href="#state-default" class="lg-seg-item relative"><span aria-hidden="true" class="absolute inset-x-0 -inset-y-0.5"></span>Users</a>
+                <a href="#state-default" class="lg-seg-item relative"><span aria-hidden="true" class="absolute inset-x-0 -inset-y-0.5"></span>Knowledge</a>
+                <a href="#state-default" class="lg lg-clear lg-seg-on relative" aria-current="page"><span aria-hidden="true" class="absolute inset-x-0 -inset-y-0.5"></span>Tokens</a>
+                <a href="#state-default" class="lg-seg-item relative"><span aria-hidden="true" class="absolute inset-x-0 -inset-y-0.5"></span>Media</a>
+              </div>
+
+              <div>
+                <h3 class="lbl-1 text-[28px]/[34px] font-semibold tracking-tight">API tokens</h3>
+                <p class="lbl-2 mt-1 max-w-[68ch] text-[14px]">Separate bearer tokens for knowledge staging and read-only production access. Stored hashed, expiring within 30 days, and logged on every read.</p>
+              </div>
+
+              <!-- Mint card: 3 scope rows + expiry chip group -->
+              <form class="mat-content flex flex-col gap-4 rounded-box p-5" data-mint-form>
+                <div class="grid grid-cols-3 gap-3">
+                  <label class="flex cursor-pointer items-start gap-3 rounded-2xl bg-base-content/5 p-3.5">
+                    <input type="checkbox" class="checkbox checkbox-sm mt-0.5" checked>
+                    <div>
+                      <span class="lbl-1 font-mono text-[13px] font-semibold">knowledge</span>
+                      <p class="lbl-2 mt-0.5 text-[12px]">Stage and list proposed knowledge sources</p>
+                    </div>
+                  </label>
+                  <label class="flex cursor-pointer items-start gap-3 rounded-2xl bg-base-content/5 p-3.5">
+                    <input type="checkbox" class="checkbox checkbox-sm mt-0.5">
+                    <div>
+                      <span class="lbl-1 font-mono text-[13px] font-semibold">ops:read</span>
+                      <p class="lbl-2 mt-0.5 text-[12px]">Aggregate diagnostics only, zero user IDs</p>
+                    </div>
+                  </label>
+                  <label class="flex cursor-pointer items-start gap-3 rounded-2xl bg-base-content/5 p-3.5">
+                    <input type="checkbox" class="checkbox checkbox-sm mt-0.5">
+                    <div>
+                      <span class="lbl-1 font-mono text-[13px] font-semibold">field:read</span>
+                      <p class="lbl-2 mt-0.5 text-[12px]">Export your own retained chats only</p>
+                    </div>
+                  </label>
+                </div>
+
+                <div class="flex flex-wrap items-center justify-between gap-3 border-t border-base-content/10 pt-3">
+                  <div class="flex flex-wrap items-center gap-2">
+                    <span class="lbl-3 mr-1 text-[11px] font-medium uppercase tracking-wider">Expires in</span>
+                    <div class="flex flex-wrap gap-2" role="radiogroup" aria-label="Token expiry" data-expiry-group>
+                      <button type="button" role="radio" aria-checked="true" data-expiry="30" class="lg lg-clear lg-chip relative"><span aria-hidden="true" class="absolute inset-x-0 -inset-y-1.5"></span><studio-icon name="calendar" class="size-3.5 text-primary"></studio-icon>30 days</button>
+                      <button type="button" role="radio" aria-checked="false" data-expiry="14" class="lg lg-ghost lg-chip relative"><span aria-hidden="true" class="absolute inset-x-0 -inset-y-1.5"></span>14 days</button>
+                      <button type="button" role="radio" aria-checked="false" data-expiry="7" class="lg lg-ghost lg-chip relative"><span aria-hidden="true" class="absolute inset-x-0 -inset-y-1.5"></span>7 days</button>
+                      <button type="button" role="radio" aria-checked="false" data-expiry="1" class="lg lg-ghost lg-chip relative"><span aria-hidden="true" class="absolute inset-x-0 -inset-y-1.5"></span>1 day</button>
+                    </div>
+                  </div>
+                  <button type="button" class="lg lg-tinted" data-open-dialog="mock-created-dialog"><studio-icon name="key-round" class="size-4"></studio-icon>Create token</button>
+                </div>
+              </form>
+
+              <!-- 2-col token cards grid -->
+              <div class="grid grid-cols-2 gap-4">
+                <article class="mat-content flex flex-col gap-3 rounded-box p-5">
+                  <div class="flex items-start justify-between gap-3">
+                    <div>
+                      <p class="lbl-1 font-mono text-[15px] font-semibold">atk_8f2c9a1e4b7d…</p>
+                      <p class="lbl-2 text-[12px]">Created 18 Dec · Expires 17 Jan</p>
+                    </div>
+                    <span class="badge badge-success">Active</span>
+                  </div>
+                  <div class="flex flex-wrap gap-1.5">
+                    <span class="badge badge-soft font-mono text-[11px]">knowledge</span>
+                    <span class="badge badge-soft font-mono text-[11px]">ops:read</span>
+                    <span class="badge badge-soft font-mono text-[11px]">field:read</span>
+                  </div>
+                  <div class="flex-1 border-t border-base-content/10 pt-3">
+                    <p class="lbl-3 mb-2 text-[11px] font-medium uppercase tracking-wider">Recent reads</p>
+                    <ul class="flex flex-col gap-2 text-[13px]">
+                      <li class="flex items-center justify-between gap-2">
+                        <span class="lbl-1 min-w-0 truncate font-mono">GET /ops/diagnostics/summary</span>
+                        <span class="lbl-2 shrink-0">22 Dec, 14:22 · 1 row</span>
+                      </li>
+                      <li class="flex items-center justify-between gap-2">
+                        <span class="lbl-1 min-w-0 truncate font-mono">GET /field/chats/export</span>
+                        <span class="lbl-2 shrink-0">22 Dec, 14:10 · 14 rows</span>
+                      </li>
+                      <li class="flex items-center justify-between gap-2">
+                        <span class="lbl-1 min-w-0 truncate font-mono">POST /knowledge/sources/stage</span>
+                        <span class="lbl-2 shrink-0">21 Dec, 09:45 · 3 rows</span>
+                      </li>
+                    </ul>
+                  </div>
+                  <div class="flex justify-end border-t border-base-content/10 pt-3">
+                    <button type="button" class="lg lg-quiet lg-sm relative" data-open-dialog="mock-revoke-dialog"><span aria-hidden="true" class="absolute inset-x-0 -inset-y-1"></span><studio-icon name="ban" class="size-4"></studio-icon>Revoke</button>
+                  </div>
+                </article>
+
+                <article class="mat-content flex flex-col gap-3 rounded-box p-5">
+                  <div class="flex items-start justify-between gap-3">
+                    <div>
+                      <p class="lbl-1 font-mono text-[15px] font-semibold">atk_3b7e0d9a2c1f…</p>
+                      <p class="lbl-2 text-[12px]">Created 22 Dec · Expires 21 Jan</p>
+                    </div>
+                    <span class="badge badge-success">Active</span>
+                  </div>
+                  <div class="flex flex-wrap gap-1.5">
+                    <span class="badge badge-soft font-mono text-[11px]">knowledge</span>
+                  </div>
+                  <div class="flex flex-1 flex-col items-center justify-center rounded-2xl bg-base-content/5 p-6 text-center">
+                    <studio-icon name="clock" class="mb-2 size-6 lbl-3"></studio-icon>
+                    <p class="lbl-1 text-[14px] font-medium">No reads yet</p>
+                    <p class="lbl-2 mt-0.5 max-w-[34ch] text-[12px]">Calls made with this token will show route, time, and row count here.</p>
+                  </div>
+                  <div class="flex justify-end border-t border-base-content/10 pt-3">
+                    <button type="button" class="lg lg-quiet lg-sm relative" data-open-dialog="mock-revoke-dialog"><span aria-hidden="true" class="absolute inset-x-0 -inset-y-1"></span><studio-icon name="ban" class="size-4"></studio-icon>Revoke</button>
+                  </div>
+                </article>
+
+                <article class="mat-content flex flex-col gap-3 rounded-box p-5">
+                  <div class="flex items-start justify-between gap-3">
+                    <div>
+                      <p class="lbl-1 font-mono text-[15px] font-semibold">atk_5d4a8c2e1b6f…</p>
+                      <p class="lbl-2 text-[12px]">Created 10 Dec · Expires 9 Jan</p>
+                    </div>
+                    <span class="badge badge-success">Active</span>
+                  </div>
+                  <div class="flex flex-wrap gap-1.5">
+                    <span class="badge badge-soft font-mono text-[11px]">ops:read</span>
+                  </div>
+                  <div class="flex-1 border-t border-base-content/10 pt-3">
+                    <p class="lbl-3 mb-2 text-[11px] font-medium uppercase tracking-wider">Recent reads</p>
+                    <ul class="flex flex-col gap-2 text-[13px]">
+                      <li class="flex items-center justify-between gap-2">
+                        <span class="lbl-1 min-w-0 truncate font-mono">GET /ops/diagnostics/health</span>
+                        <span class="lbl-2 shrink-0">20 Dec, 18:05 · 1 row</span>
+                      </li>
+                    </ul>
+                  </div>
+                  <div class="flex justify-end border-t border-base-content/10 pt-3">
+                    <button type="button" class="lg lg-quiet lg-sm relative" data-open-dialog="mock-revoke-dialog"><span aria-hidden="true" class="absolute inset-x-0 -inset-y-1"></span><studio-icon name="ban" class="size-4"></studio-icon>Revoke</button>
+                  </div>
+                </article>
+
+                <article class="mat-content flex flex-col gap-3 rounded-box p-5">
+                  <div class="flex items-start justify-between gap-3">
+                    <div>
+                      <p class="lbl-2 font-mono text-[15px] font-semibold">atk_9a1b3c5d7e2f…</p>
+                      <p class="lbl-2 text-[12px]">Created 1 Dec · Revoked 5 Dec</p>
+                    </div>
+                    <span class="badge badge-soft badge-error">Revoked</span>
+                  </div>
+                  <div class="flex flex-wrap gap-1.5 opacity-75">
+                    <span class="badge badge-outline font-mono text-[11px]">ops:read</span>
+                    <span class="badge badge-outline font-mono text-[11px]">field:read</span>
+                  </div>
+                  <div class="flex-1 border-t border-base-content/10 pt-3">
+                    <p class="lbl-3 mb-2 text-[11px] font-medium uppercase tracking-wider">Last reads before revoke</p>
+                    <p class="lbl-2 truncate font-mono text-[13px]">GET /ops/diagnostics/summary · 4 Dec, 11:02 · 1 row</p>
+                  </div>
+                </article>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================================================ -->
+    <!-- STATE 2: Empty (no tokens yet)                               -->
+    <!-- ============================================================ -->
+    <section id="state-empty" class="flex flex-col gap-4">
+      <div class="px-1">
+        <h2 class="lbl-1 text-lg font-semibold">Empty — No tokens yet</h2>
+        <p class="lbl-2 text-sm">When an admin has no tokens, the empty card contains the scope toggles, expiry chips, and Create token action.</p>
+      </div>
+
+      <div class="flex flex-wrap items-start gap-8">
+        <div
+          data-screen-label="Empty — Mobile (390×844)"
+          class="wallpaper relative flex h-[844px] w-[390px] shrink-0 flex-col overflow-hidden rounded-[40px] border border-base-content/10"
+        >
+          <div class="flex-1 overflow-y-auto px-4 pt-6 pb-8">
+            <div class="flex flex-col gap-4">
+              <div class="lgs relative inline-flex w-fit max-w-full gap-0.5 rounded-full p-1" role="group" aria-label="Admin pages">
+                <a href="#state-empty" class="lg-seg-item relative px-3 text-sm"><span aria-hidden="true" class="absolute inset-x-0 -inset-y-0.5"></span>Users</a>
+                <a href="#state-empty" class="lg-seg-item relative px-3 text-sm"><span aria-hidden="true" class="absolute inset-x-0 -inset-y-0.5"></span>Knowledge</a>
+                <a href="#state-empty" class="lg lg-clear lg-seg-on relative px-3 text-sm" aria-current="page"><span aria-hidden="true" class="absolute inset-x-0 -inset-y-0.5"></span>Tokens</a>
+                <a href="#state-empty" class="lg-seg-item relative px-3 text-sm"><span aria-hidden="true" class="absolute inset-x-0 -inset-y-0.5"></span>Media</a>
+              </div>
+              <div class="px-1">
+                <h3 class="lbl-1 text-[30px]/[36px] font-semibold tracking-tight">API tokens</h3>
+              </div>
+              <div class="mat-content flex flex-col gap-4 rounded-box p-5">
+                <div class="flex flex-col items-center text-center">
+                  <studio-icon name="key-round" class="mb-2 size-8 lbl-2"></studio-icon>
+                  <h4 class="lbl-1 text-[17px] font-semibold">No tokens yet</h4>
+                  <p class="lbl-2 mt-1 text-[13px]">Create a scoped token for knowledge staging or read-only production diagnostics. Every read is logged here.</p>
+                </div>
+                <div class="flex flex-col gap-2">
+                  <label class="flex min-h-11 cursor-pointer items-start gap-3 rounded-2xl bg-base-content/5 p-3">
+                    <input type="checkbox" class="checkbox checkbox-sm mt-0.5" checked>
+                    <div class="min-w-0">
+                      <span class="lbl-1 font-mono text-[13px] font-medium">knowledge</span>
+                      <p class="lbl-2 text-[12px]">Stage and list proposed knowledge sources</p>
+                    </div>
+                  </label>
+                  <label class="flex min-h-11 cursor-pointer items-start gap-3 rounded-2xl bg-base-content/5 p-3">
+                    <input type="checkbox" class="checkbox checkbox-sm mt-0.5">
+                    <div class="min-w-0">
+                      <span class="lbl-1 font-mono text-[13px] font-medium">ops:read</span>
+                      <p class="lbl-2 text-[12px]">Aggregate diagnostics, zero user IDs</p>
+                    </div>
+                  </label>
+                  <label class="flex min-h-11 cursor-pointer items-start gap-3 rounded-2xl bg-base-content/5 p-3">
+                    <input type="checkbox" class="checkbox checkbox-sm mt-0.5">
+                    <div class="min-w-0">
+                      <span class="lbl-1 font-mono text-[13px] font-medium">field:read</span>
+                      <p class="lbl-2 text-[12px]">Read only your own retained chats</p>
+                    </div>
+                  </label>
+                </div>
+                <div class="flex flex-wrap gap-2" role="radiogroup" aria-label="Token expiry" data-expiry-group>
+                  <button type="button" role="radio" aria-checked="true" data-expiry="30" class="lg lg-clear lg-chip relative"><span aria-hidden="true" class="absolute inset-x-0 -inset-y-1.5"></span>30 days</button>
+                  <button type="button" role="radio" aria-checked="false" data-expiry="14" class="lg lg-ghost lg-chip relative"><span aria-hidden="true" class="absolute inset-x-0 -inset-y-1.5"></span>14 days</button>
+                  <button type="button" role="radio" aria-checked="false" data-expiry="7" class="lg lg-ghost lg-chip relative"><span aria-hidden="true" class="absolute inset-x-0 -inset-y-1.5"></span>7 days</button>
+                  <button type="button" role="radio" aria-checked="false" data-expiry="1" class="lg lg-ghost lg-chip relative"><span aria-hidden="true" class="absolute inset-x-0 -inset-y-1.5"></span>1 day</button>
+                </div>
+                <button type="button" class="lg lg-tinted w-full"><studio-icon name="key-round" class="size-4"></studio-icon>Create token</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div
+          data-screen-label="Empty — Desktop (1440×900)"
+          class="wallpaper relative flex h-[900px] w-[1440px] shrink-0 overflow-hidden rounded-[32px] border border-base-content/10"
+        >
+          <aside class="mat-content m-4 flex w-60 shrink-0 flex-col gap-2 rounded-3xl p-4">
+            <div class="mb-3 flex items-center gap-2.5 px-2">
+              <span class="lg lg-clear lg-mark flex items-center justify-center"><studio-icon name="trending-up" class="size-4 text-primary"></studio-icon></span>
+              <span class="lbl-1 font-semibold">AI Trainer</span>
+            </div>
+            <a href="#state-empty" class="lg lg-ghost lg-nav"><studio-icon name="message-circle" class="size-4"></studio-icon>Chat</a>
+            <a href="#state-empty" class="lg lg-ghost lg-nav"><studio-icon name="history" class="size-4"></studio-icon>History</a>
+            <a href="#state-empty" class="lg lg-ghost lg-nav"><studio-icon name="settings" class="size-4"></studio-icon>Settings</a>
+            <div class="my-2 border-t border-base-content/10"></div>
+            <a href="#state-empty" class="lg lg-tinted lg-nav" aria-current="page"><studio-icon name="shield-check" class="size-4"></studio-icon>Admin</a>
+          </aside>
+
+          <div class="flex-1 overflow-y-auto px-8 py-6">
+            <div class="mx-auto flex w-[960px] max-w-full flex-col gap-5">
+              <div class="lgs relative inline-flex w-fit gap-0.5 rounded-full p-1" role="group" aria-label="Admin pages">
+                <a href="#state-empty" class="lg-seg-item relative"><span aria-hidden="true" class="absolute inset-x-0 -inset-y-0.5"></span>Users</a>
+                <a href="#state-empty" class="lg-seg-item relative"><span aria-hidden="true" class="absolute inset-x-0 -inset-y-0.5"></span>Knowledge</a>
+                <a href="#state-empty" class="lg lg-clear lg-seg-on relative" aria-current="page"><span aria-hidden="true" class="absolute inset-x-0 -inset-y-0.5"></span>Tokens</a>
+                <a href="#state-empty" class="lg-seg-item relative"><span aria-hidden="true" class="absolute inset-x-0 -inset-y-0.5"></span>Media</a>
+              </div>
+              <h3 class="lbl-1 text-[28px]/[34px] font-semibold tracking-tight">API tokens</h3>
+              <div class="mat-content flex flex-col gap-5 rounded-box p-8">
+                <div class="flex flex-col items-center text-center">
+                  <studio-icon name="key-round" class="mb-2 size-10 lbl-2"></studio-icon>
+                  <h4 class="lbl-1 text-[20px] font-semibold">No tokens yet</h4>
+                  <p class="lbl-2 mt-1 max-w-[52ch] text-[14px]">Create a scoped token for knowledge staging or read-only production access. Tokens are stored hashed, expire within 30 days, and record every read.</p>
+                </div>
+                <div class="grid grid-cols-3 gap-3">
+                  <label class="flex cursor-pointer items-start gap-3 rounded-2xl bg-base-content/5 p-3.5">
+                    <input type="checkbox" class="checkbox checkbox-sm mt-0.5" checked>
+                    <div>
+                      <span class="lbl-1 font-mono text-[13px] font-semibold">knowledge</span>
+                      <p class="lbl-2 mt-0.5 text-[12px]">Stage and list proposed knowledge sources</p>
+                    </div>
+                  </label>
+                  <label class="flex cursor-pointer items-start gap-3 rounded-2xl bg-base-content/5 p-3.5">
+                    <input type="checkbox" class="checkbox checkbox-sm mt-0.5">
+                    <div>
+                      <span class="lbl-1 font-mono text-[13px] font-semibold">ops:read</span>
+                      <p class="lbl-2 mt-0.5 text-[12px]">Aggregate diagnostics only, zero user IDs</p>
+                    </div>
+                  </label>
+                  <label class="flex cursor-pointer items-start gap-3 rounded-2xl bg-base-content/5 p-3.5">
+                    <input type="checkbox" class="checkbox checkbox-sm mt-0.5">
+                    <div>
+                      <span class="lbl-1 font-mono text-[13px] font-semibold">field:read</span>
+                      <p class="lbl-2 mt-0.5 text-[12px]">Export your own retained chats only</p>
+                    </div>
+                  </label>
+                </div>
+                <div class="flex flex-wrap items-center justify-center gap-3">
+                  <div class="flex flex-wrap gap-2" role="radiogroup" aria-label="Token expiry" data-expiry-group>
+                    <button type="button" role="radio" aria-checked="true" data-expiry="30" class="lg lg-clear lg-chip relative"><span aria-hidden="true" class="absolute inset-x-0 -inset-y-1.5"></span>30 days</button>
+                    <button type="button" role="radio" aria-checked="false" data-expiry="14" class="lg lg-ghost lg-chip relative"><span aria-hidden="true" class="absolute inset-x-0 -inset-y-1.5"></span>14 days</button>
+                    <button type="button" role="radio" aria-checked="false" data-expiry="7" class="lg lg-ghost lg-chip relative"><span aria-hidden="true" class="absolute inset-x-0 -inset-y-1.5"></span>7 days</button>
+                    <button type="button" role="radio" aria-checked="false" data-expiry="1" class="lg lg-ghost lg-chip relative"><span aria-hidden="true" class="absolute inset-x-0 -inset-y-1.5"></span>1 day</button>
+                  </div>
+                  <button type="button" class="lg lg-tinted"><studio-icon name="key-round" class="size-4"></studio-icon>Create token</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================================================ -->
+    <!-- STATE 3: Loading skeleton                                    -->
+    <!-- ============================================================ -->
+    <section id="state-loading" class="flex flex-col gap-4">
+      <div class="px-1">
+        <h2 class="lbl-1 text-lg font-semibold">Loading — Skeleton cards</h2>
+        <p class="lbl-2 text-sm">Matches the card geometry so layout never jumps when tokens and recent reads load.</p>
+      </div>
+      <div class="flex flex-wrap items-start gap-8">
+        <div
+          data-screen-label="Loading — Mobile (390×844)"
+          class="wallpaper relative flex h-[844px] w-[390px] shrink-0 flex-col overflow-hidden rounded-[40px] border border-base-content/10"
+        >
+          <div class="flex-1 overflow-y-auto px-4 pt-6 pb-8">
+            <div class="flex flex-col gap-4">
+              <div class="skeleton h-12 w-full rounded-full"></div>
+              <div class="skeleton h-9 w-40 rounded-xl"></div>
+              <div class="mat-content flex flex-col gap-3 rounded-box p-4" role="status" aria-label="Loading tokens">
+                <div class="skeleton h-14 w-full rounded-2xl"></div>
+                <div class="skeleton h-14 w-full rounded-2xl"></div>
+                <div class="skeleton h-14 w-full rounded-2xl"></div>
+                <div class="skeleton h-11 w-full rounded-full"></div>
+              </div>
+              <div class="mat-content flex flex-col gap-3 rounded-box p-4">
+                <div class="flex justify-between gap-2"><div class="skeleton h-5 w-44 rounded-lg"></div><div class="skeleton h-5 w-14 rounded-full"></div></div>
+                <div class="flex gap-2"><div class="skeleton h-5 w-20 rounded-full"></div><div class="skeleton h-5 w-20 rounded-full"></div></div>
+                <div class="skeleton h-4 w-full rounded-lg"></div>
+                <div class="skeleton h-4 w-3/4 rounded-lg"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================================================ -->
+    <!-- STATE 4: Error (no scope selected / refused expiry)          -->
+    <!-- ============================================================ -->
+    <section id="state-error" class="flex flex-col gap-4">
+      <div class="px-1">
+        <h2 class="lbl-1 text-lg font-semibold">Error — Validation feedback</h2>
+        <p class="lbl-2 text-sm">Inline alert inside the mint card when no scope is selected or the server rejects the request.</p>
+      </div>
+      <div class="flex flex-wrap items-start gap-8">
+        <div
+          data-screen-label="Error — Mobile (390×844)"
+          class="wallpaper relative flex h-[844px] w-[390px] shrink-0 flex-col overflow-hidden rounded-[40px] border border-base-content/10"
+        >
+          <div class="flex-1 overflow-y-auto px-4 pt-6 pb-8">
+            <div class="flex flex-col gap-4">
+              <div class="lgs relative inline-flex w-fit max-w-full gap-0.5 rounded-full p-1" role="group" aria-label="Admin pages">
+                <a href="#state-error" class="lg-seg-item relative px-3 text-sm"><span aria-hidden="true" class="absolute inset-x-0 -inset-y-0.5"></span>Users</a>
+                <a href="#state-error" class="lg-seg-item relative px-3 text-sm"><span aria-hidden="true" class="absolute inset-x-0 -inset-y-0.5"></span>Knowledge</a>
+                <a href="#state-error" class="lg lg-clear lg-seg-on relative px-3 text-sm" aria-current="page"><span aria-hidden="true" class="absolute inset-x-0 -inset-y-0.5"></span>Tokens</a>
+                <a href="#state-error" class="lg-seg-item relative px-3 text-sm"><span aria-hidden="true" class="absolute inset-x-0 -inset-y-0.5"></span>Media</a>
+              </div>
+              <form class="mat-content flex flex-col gap-3 rounded-box p-4">
+                <div role="alert" class="flex items-start gap-2.5 rounded-2xl border border-error/40 bg-error/10 p-3 text-[13px] text-error">
+                  <studio-icon name="circle-alert" class="mt-0.5 size-4 shrink-0"></studio-icon>
+                  <span>Select at least one scope before creating a token.</span>
+                </div>
+                <div class="flex flex-col gap-2">
+                  <label class="flex min-h-11 cursor-pointer items-start gap-3 rounded-2xl bg-base-content/5 p-3">
+                    <input type="checkbox" class="checkbox checkbox-sm mt-0.5">
+                    <div class="min-w-0">
+                      <span class="lbl-1 font-mono text-[13px] font-medium">knowledge</span>
+                      <p class="lbl-2 text-[12px]">Stage and list proposed knowledge sources</p>
+                    </div>
+                  </label>
+                  <label class="flex min-h-11 cursor-pointer items-start gap-3 rounded-2xl bg-base-content/5 p-3">
+                    <input type="checkbox" class="checkbox checkbox-sm mt-0.5">
+                    <div class="min-w-0">
+                      <span class="lbl-1 font-mono text-[13px] font-medium">ops:read</span>
+                      <p class="lbl-2 text-[12px]">Aggregate diagnostics, zero user IDs</p>
+                    </div>
+                  </label>
+                  <label class="flex min-h-11 cursor-pointer items-start gap-3 rounded-2xl bg-base-content/5 p-3">
+                    <input type="checkbox" class="checkbox checkbox-sm mt-0.5">
+                    <div class="min-w-0">
+                      <span class="lbl-1 font-mono text-[13px] font-medium">field:read</span>
+                      <p class="lbl-2 text-[12px]">Read only your own retained chats</p>
+                    </div>
+                  </label>
+                </div>
+                <button type="button" class="lg lg-tinted w-full"><studio-icon name="key-round" class="size-4"></studio-icon>Create token</button>
+              </form>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================================================ -->
+    <!-- STATE 5: Created & Revoke Dialogs                            -->
+    <!-- ============================================================ -->
+    <section id="state-dialogs" class="flex flex-col gap-4">
+      <div class="px-1">
+        <h2 class="lbl-1 text-lg font-semibold">Dialogs — Token created (shown once) &amp; Revoke confirmation</h2>
+        <p class="lbl-2 text-sm">Floating <code>lgs lgs-thick</code> dialogs matching existing #455 copy, updated to list the minted token's granted scopes.</p>
+      </div>
+      <div class="flex flex-wrap items-start gap-8">
+        <div
+          data-screen-label="Dialogs — Desktop (1440×900)"
+          class="wallpaper relative flex h-[900px] w-[1440px] shrink-0 items-center justify-center gap-8 overflow-hidden rounded-[32px] border border-base-content/10 p-10"
+        >
+          <!-- Created dialog preview -->
+          <div class="lgs lgs-thick relative flex w-[480px] max-w-full flex-col gap-3 rounded-3xl p-6">
+            <h3 class="lbl-1 text-[18px] font-semibold">Copy your new token</h3>
+            <p class="lbl-2 text-[14px]">This is the only time it's shown. After closing, the list shows only its prefix, <code class="font-mono">atk_8f2c9a1e4b7d</code>.</p>
+            <div class="flex flex-wrap gap-1.5">
+              <span class="badge badge-soft font-mono text-[11px]">knowledge</span>
+              <span class="badge badge-soft font-mono text-[11px]">ops:read</span>
+              <span class="badge badge-soft font-mono text-[11px]">field:read</span>
+            </div>
+            <div class="flex items-center gap-2 pt-1">
+              <input class="lg-field min-w-0 flex-1 font-mono text-[13px]" value="atk_8f2c9a1e4b7d39f01a2b3c4d5e6f7890" readonly aria-label="New token">
+              <button type="button" class="lg lg-clear shrink-0"><studio-icon name="copy" class="size-4"></studio-icon>Copy</button>
+            </div>
+            <div class="flex justify-end pt-2">
+              <button type="button" class="lg lg-tinted">Done</button>
+            </div>
+          </div>
+
+          <!-- Revoke dialog preview -->
+          <div class="lgs lgs-thick relative flex w-[480px] max-w-full flex-col gap-3 rounded-3xl p-6">
+            <h3 class="lbl-1 text-[18px] font-semibold">Revoke atk_8f2c9a1e4b7d…?</h3>
+            <p class="lbl-2 text-[14px]">Anything using this token stops working at once. Sources it already staged stay as they are. Read history remains visible. This can't be undone.</p>
+            <div class="flex justify-end gap-2 pt-2">
+              <button type="button" class="lg lg-ghost">Cancel</button>
+              <button type="button" class="lg lg-danger">Revoke token</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Interactive dialogs wired to Default state buttons -->
+  <dialog id="mock-created-dialog" class="modal bg-base-300/60" aria-label="Copy your new token">
+    <div class="modal-box lgs lgs-thick relative flex w-[92%] max-w-[480px] flex-col gap-3 rounded-3xl p-5">
+      <h3 class="lbl-1 text-[17px] font-semibold">Copy your new token</h3>
+      <p class="lbl-2 text-[14px]">This is the only time it's shown. After you close this, the list shows only its prefix, <code class="font-mono">atk_8f2c9a1e4b7d</code>.</p>
+      <div class="flex items-center gap-2">
+        <input class="lg-field min-w-0 flex-1 font-mono text-[13px]" value="atk_8f2c9a1e4b7d39f01a2b3c4d5e6f7890" readonly aria-label="New token">
+        <button type="button" class="lg lg-clear shrink-0"><studio-icon name="copy" class="size-4"></studio-icon>Copy</button>
+      </div>
+      <div class="flex justify-end gap-2">
+        <form method="dialog"><button class="lg lg-tinted">Done</button></form>
+      </div>
+    </div>
+    <form method="dialog" class="modal-backdrop"><button>close</button></form>
+  </dialog>
+
+  <dialog id="mock-revoke-dialog" class="modal bg-base-300/60" aria-label="Revoke token?">
+    <div class="modal-box lgs lgs-thick relative flex w-[92%] max-w-[480px] flex-col gap-3 rounded-3xl p-5">
+      <h3 class="lbl-1 text-[17px] font-semibold">Revoke atk_8f2c9a1e4b7d…?</h3>
+      <p class="lbl-2 text-[14px]">Anything using this token stops working at once. Sources it already staged stay as they are. Read history remains visible. This can't be undone.</p>
+      <div class="flex justify-end gap-2">
+        <form method="dialog"><button class="lg lg-ghost">Cancel</button></form>
+        <form method="dialog"><button class="lg lg-danger">Revoke token</button></form>
+      </div>
+    </div>
+    <form method="dialog" class="modal-backdrop"><button>close</button></form>
+  </dialog>
+
+  <script>
+    // Interactive Liquid Glass expiry chip groups
+    document.querySelectorAll("[data-expiry-group]").forEach((group) => {
+      const buttons = group.querySelectorAll("[data-expiry]");
+      buttons.forEach((btn) => {
+        btn.addEventListener("click", () => {
+          buttons.forEach((b) => {
+            const active = b === btn;
+            b.setAttribute("aria-checked", String(active));
+            b.classList.toggle("lg-clear", active);
+            b.classList.toggle("lg-ghost", !active);
+          });
+        });
+      });
+    });
+
+    // Open interactive preview dialogs
+    document.querySelectorAll("[data-open-dialog]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const dlg = document.getElementById(btn.dataset.openDialog);
+        if (dlg && typeof dlg.showModal === "function") dlg.showModal();
+      });
+    });
+  </script>
+</body>
+</html>

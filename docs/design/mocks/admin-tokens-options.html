@@ -1,0 +1,895 @@
+<!doctype html>
+<html lang="en" data-theme="trainer-dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Admin Tokens Options · ai-trainer</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/studio.css">
+  <script src="/mocks/studio-shell.js" defer></script>
+</head>
+<body class="wallpaper min-h-screen p-6 text-base-content antialiased">
+  <header class="mx-auto mb-8 max-w-[1440px]">
+    <div class="mat-content rounded-3xl p-6">
+      <div class="flex flex-wrap items-center justify-between gap-4">
+        <div class="min-w-0">
+          <p class="lbl-3 text-xs font-medium uppercase tracking-wider">Design Options · #799 · ADR-0038 / PRD B7, G11</p>
+          <h1 class="lbl-1 mt-1 text-2xl font-semibold">Admin: Scoped API Tokens — Layout Options</h1>
+          <p class="lbl-2 mt-1 max-w-[68ch] text-sm">Three Liquid Glass v4 options adding scope selection (<code>knowledge</code>, <code>ops:read</code>, <code>field:read</code>), per-token scopes, and recent read history (route, time, row count) at 390×844 and 1440×900. Switch themes with the floating toggle.</p>
+        </div>
+        <nav class="flex flex-wrap gap-2" aria-label="Jump to option">
+          <a href="#opt-a" class="lg lg-clear lg-sm relative"><span aria-hidden="true" class="absolute inset-x-0 -inset-y-1"></span>Option A · Expandable Table</a>
+          <a href="#opt-b" class="lg lg-clear lg-sm relative"><span aria-hidden="true" class="absolute inset-x-0 -inset-y-1"></span>Option B · Cards + Inline Reads</a>
+          <a href="#opt-c" class="lg lg-clear lg-sm relative"><span aria-hidden="true" class="absolute inset-x-0 -inset-y-1"></span>Option C · Split Detail</a>
+        </nav>
+      </div>
+    </div>
+  </header>
+
+  <main class="mx-auto flex max-w-[1900px] flex-col gap-14">
+
+    <!-- ============================================================ -->
+    <!-- OPTION A: Compact Table + Expandable Read Rows               -->
+    <!-- ============================================================ -->
+    <section id="opt-a" class="flex flex-col gap-4">
+      <div class="px-1">
+        <h2 class="lbl-1 text-lg font-semibold">Option A — Compact Table + Expandable Read Rows</h2>
+        <p class="lbl-2 text-sm">Keeps the existing compact table/cards rhythm. Scope chips sit inline in the mint bar and token list; each token expands inline to reveal its recent reads (route, time, row count) or empty state.</p>
+      </div>
+
+      <div class="flex flex-wrap items-start gap-8">
+        <!-- Option A · Mobile (390×844) -->
+        <div
+          data-screen-label="Option A — Mobile (390×844)"
+          class="wallpaper relative flex h-[844px] w-[390px] shrink-0 flex-col overflow-hidden rounded-[40px] border border-base-content/10"
+        >
+          <div class="flex-1 overflow-y-auto px-4 pt-6 pb-8">
+            <div class="flex flex-col gap-4">
+              <!-- Admin Tabs -->
+              <div class="lgs relative inline-flex w-fit max-w-full gap-0.5 rounded-full p-1" role="group" aria-label="Admin pages">
+                <a href="#opt-a" class="lg-seg-item relative px-3 text-sm"><span aria-hidden="true" class="absolute inset-x-0 -inset-y-0.5"></span>Users</a>
+                <a href="#opt-a" class="lg-seg-item relative px-3 text-sm"><span aria-hidden="true" class="absolute inset-x-0 -inset-y-0.5"></span>Knowledge</a>
+                <a href="#opt-a" class="lg lg-clear lg-seg-on relative px-3 text-sm" aria-current="page"><span aria-hidden="true" class="absolute inset-x-0 -inset-y-0.5"></span>Tokens</a>
+                <a href="#opt-a" class="lg-seg-item relative px-3 text-sm"><span aria-hidden="true" class="absolute inset-x-0 -inset-y-0.5"></span>Media</a>
+              </div>
+
+              <div class="px-1">
+                <h3 class="lbl-1 text-[30px]/[36px] font-semibold tracking-tight">API tokens</h3>
+                <p class="lbl-2 mt-1 text-[13px]">Scoped read and staging tokens, expiring within 30 days. Every read is logged.</p>
+              </div>
+
+              <!-- Mint form (compact) -->
+              <form class="mat-content flex flex-col gap-3 rounded-box p-4" data-mint-form>
+                <div class="flex flex-col gap-2">
+                  <span class="lbl-2 text-xs font-medium uppercase tracking-wide">Scopes</span>
+                  <div class="flex flex-wrap gap-2" role="group" aria-label="Token scopes">
+                    <label class="lg lg-clear lg-chip relative cursor-pointer">
+                      <input type="checkbox" class="sr-only" checked>
+                      <studio-icon name="book-open" class="size-3.5"></studio-icon>
+                      <span class="font-mono text-xs">knowledge</span>
+                      <span aria-hidden="true" class="absolute inset-x-0 -inset-y-1.5"></span>
+                    </label>
+                    <label class="lg lg-clear lg-chip relative cursor-pointer">
+                      <input type="checkbox" class="sr-only" checked>
+                      <studio-icon name="gauge" class="size-3.5"></studio-icon>
+                      <span class="font-mono text-xs">ops:read</span>
+                      <span aria-hidden="true" class="absolute inset-x-0 -inset-y-1.5"></span>
+                    </label>
+                    <label class="lg lg-clear lg-chip relative cursor-pointer">
+                      <input type="checkbox" class="sr-only">
+                      <studio-icon name="message-circle" class="size-3.5"></studio-icon>
+                      <span class="font-mono text-xs">field:read</span>
+                      <span aria-hidden="true" class="absolute inset-x-0 -inset-y-1.5"></span>
+                    </label>
+                  </div>
+                </div>
+                <div class="flex flex-wrap items-center gap-2">
+                  <select class="lg-field lg-select min-w-0 flex-1" aria-label="Expires in">
+                    <option>Expires in 30 days</option>
+                    <option>Expires in 14 days</option>
+                    <option>Expires in 7 days</option>
+                    <option>Expires in 1 day</option>
+                  </select>
+                  <button type="button" class="lg lg-tinted relative shrink-0"><studio-icon name="key-round" class="size-4"></studio-icon>Create</button>
+                </div>
+              </form>
+
+              <!-- Token cards list -->
+              <ul class="flex flex-col gap-3" aria-label="Tokens">
+                <!-- Token 1: Active, all 3 scopes, expanded reads -->
+                <li class="mat-content flex flex-col gap-2.5 rounded-box p-4">
+                  <div class="flex items-center gap-2">
+                    <span class="lbl-1 min-w-0 flex-1 truncate font-mono text-[14px]">atk_8f2c9a1e4b7d…</span>
+                    <span class="badge badge-success shrink-0">Active</span>
+                  </div>
+                  <div class="flex flex-wrap gap-1.5">
+                    <span class="badge badge-soft font-mono text-[11px]">knowledge</span>
+                    <span class="badge badge-soft font-mono text-[11px]">ops:read</span>
+                    <span class="badge badge-soft font-mono text-[11px]">field:read</span>
+                  </div>
+                  <span class="lbl-2 text-[12px]">Created 18 Dec · Expires 17 Jan · last used 22 Dec</span>
+
+                  <details open class="border-t border-base-content/10 pt-2">
+                    <summary class="lbl-1 relative flex min-h-11 cursor-pointer list-none items-center justify-between text-[13px] font-medium">
+                      <span class="flex items-center gap-1.5"><studio-icon name="history" class="size-3.5 lbl-2"></studio-icon>Recent reads (3)</span>
+                      <studio-icon name="chevron-down" class="size-4 lbl-2"></studio-icon>
+                    </summary>
+                    <ul class="mt-1 flex flex-col divide-y divide-base-content/10">
+                      <li class="flex flex-col gap-0.5 py-2">
+                        <span class="lbl-1 truncate font-mono text-[12px]">GET /ops/diagnostics/summary</span>
+                        <span class="lbl-2 text-[12px]">22 Dec, 14:22 · 1 row</span>
+                      </li>
+                      <li class="flex flex-col gap-0.5 py-2">
+                        <span class="lbl-1 truncate font-mono text-[12px]">GET /field/chats/export</span>
+                        <span class="lbl-2 text-[12px]">22 Dec, 14:10 · 14 rows</span>
+                      </li>
+                      <li class="flex flex-col gap-0.5 py-2">
+                        <span class="lbl-1 truncate font-mono text-[12px]">POST /knowledge/sources/stage</span>
+                        <span class="lbl-2 text-[12px]">21 Dec, 09:45 · 3 rows</span>
+                      </li>
+                    </ul>
+                  </details>
+
+                  <div class="flex justify-end">
+                    <button type="button" class="lg lg-quiet lg-sm relative"><span aria-hidden="true" class="absolute inset-x-0 -inset-y-1"></span><studio-icon name="ban" class="size-4"></studio-icon>Revoke</button>
+                  </div>
+                </li>
+
+                <!-- Token 2: Active, no reads (designed empty state) -->
+                <li class="mat-content flex flex-col gap-2.5 rounded-box p-4">
+                  <div class="flex items-center gap-2">
+                    <span class="lbl-1 min-w-0 flex-1 truncate font-mono text-[14px]">atk_3b7e0d9a2c1f…</span>
+                    <span class="badge badge-success shrink-0">Active</span>
+                  </div>
+                  <div class="flex flex-wrap gap-1.5">
+                    <span class="badge badge-soft font-mono text-[11px]">knowledge</span>
+                  </div>
+                  <span class="lbl-2 text-[12px]">Created 22 Dec · Expires 21 Jan · last used never</span>
+
+                  <details open class="border-t border-base-content/10 pt-2">
+                    <summary class="lbl-1 relative flex min-h-11 cursor-pointer list-none items-center justify-between text-[13px] font-medium">
+                      <span class="flex items-center gap-1.5"><studio-icon name="history" class="size-3.5 lbl-2"></studio-icon>Recent reads (0)</span>
+                      <studio-icon name="chevron-down" class="size-4 lbl-2"></studio-icon>
+                    </summary>
+                    <div class="mt-1 flex items-center gap-2.5 rounded-xl bg-base-content/5 px-3 py-3">
+                      <studio-icon name="clock" class="size-4 shrink-0 lbl-3"></studio-icon>
+                      <div class="min-w-0">
+                        <p class="lbl-1 text-[13px] font-medium">No reads yet</p>
+                        <p class="lbl-2 text-[12px]">Calls using this token will appear here.</p>
+                      </div>
+                    </div>
+                  </details>
+
+                  <div class="flex justify-end">
+                    <button type="button" class="lg lg-quiet lg-sm relative"><span aria-hidden="true" class="absolute inset-x-0 -inset-y-1"></span><studio-icon name="ban" class="size-4"></studio-icon>Revoke</button>
+                  </div>
+                </li>
+              </ul>
+            </div>
+          </div>
+        </div>
+
+        <!-- Option A · Desktop (1440×900) -->
+        <div
+          data-screen-label="Option A — Desktop (1440×900)"
+          class="wallpaper relative flex h-[900px] w-[1440px] shrink-0 overflow-hidden rounded-[32px] border border-base-content/10"
+        >
+          <!-- App sidebar context -->
+          <aside class="mat-content m-4 flex w-60 shrink-0 flex-col gap-2 rounded-3xl p-4">
+            <div class="mb-3 flex items-center gap-2.5 px-2">
+              <span class="lg lg-clear lg-mark flex items-center justify-center"><studio-icon name="trending-up" class="size-4 text-primary"></studio-icon></span>
+              <span class="lbl-1 font-semibold">AI Trainer</span>
+            </div>
+            <a href="#opt-a" class="lg lg-ghost lg-nav"><studio-icon name="message-circle" class="size-4"></studio-icon>Chat</a>
+            <a href="#opt-a" class="lg lg-ghost lg-nav"><studio-icon name="history" class="size-4"></studio-icon>History</a>
+            <a href="#opt-a" class="lg lg-ghost lg-nav"><studio-icon name="settings" class="size-4"></studio-icon>Settings</a>
+            <div class="my-2 border-t border-base-content/10"></div>
+            <a href="#opt-a" class="lg lg-tinted lg-nav" aria-current="page"><studio-icon name="shield-check" class="size-4"></studio-icon>Admin</a>
+          </aside>
+
+          <div class="flex-1 overflow-y-auto px-8 py-6">
+            <div class="mx-auto flex w-[980px] max-w-full flex-col gap-5">
+              <div class="lgs relative inline-flex w-fit gap-0.5 rounded-full p-1" role="group" aria-label="Admin pages">
+                <a href="#opt-a" class="lg-seg-item relative"><span aria-hidden="true" class="absolute inset-x-0 -inset-y-0.5"></span>Users</a>
+                <a href="#opt-a" class="lg-seg-item relative"><span aria-hidden="true" class="absolute inset-x-0 -inset-y-0.5"></span>Knowledge</a>
+                <a href="#opt-a" class="lg lg-clear lg-seg-on relative" aria-current="page"><span aria-hidden="true" class="absolute inset-x-0 -inset-y-0.5"></span>Tokens</a>
+                <a href="#opt-a" class="lg-seg-item relative"><span aria-hidden="true" class="absolute inset-x-0 -inset-y-0.5"></span>Media</a>
+              </div>
+
+              <div>
+                <h3 class="lbl-1 text-[28px]/[34px] font-semibold tracking-tight">API tokens</h3>
+                <p class="lbl-2 mt-1 max-w-[65ch] text-[14px]">Separate bearer tokens for knowledge staging and read-only production diagnostics. Stored hashed, expiring within 30 days, and logged on every read.</p>
+              </div>
+
+              <!-- Mint form bar -->
+              <form class="mat-content flex flex-wrap items-center justify-between gap-4 rounded-box p-4" data-mint-form>
+                <div class="flex flex-wrap items-center gap-2" role="group" aria-label="Token scopes">
+                  <span class="lbl-2 mr-1 text-xs font-medium uppercase tracking-wide">Scopes</span>
+                  <label class="lg lg-clear lg-chip relative cursor-pointer">
+                    <input type="checkbox" class="sr-only" checked>
+                    <studio-icon name="book-open" class="size-3.5"></studio-icon>
+                    <span class="font-mono text-xs">knowledge</span>
+                    <span aria-hidden="true" class="absolute inset-x-0 -inset-y-1.5"></span>
+                  </label>
+                  <label class="lg lg-clear lg-chip relative cursor-pointer">
+                    <input type="checkbox" class="sr-only" checked>
+                    <studio-icon name="gauge" class="size-3.5"></studio-icon>
+                    <span class="font-mono text-xs">ops:read</span>
+                    <span aria-hidden="true" class="absolute inset-x-0 -inset-y-1.5"></span>
+                  </label>
+                  <label class="lg lg-clear lg-chip relative cursor-pointer">
+                    <input type="checkbox" class="sr-only">
+                    <studio-icon name="message-circle" class="size-3.5"></studio-icon>
+                    <span class="font-mono text-xs">field:read</span>
+                    <span aria-hidden="true" class="absolute inset-x-0 -inset-y-1.5"></span>
+                  </label>
+                </div>
+                <div class="flex items-center gap-2">
+                  <select class="lg-field lg-select w-auto" aria-label="Expires in">
+                    <option>Expires in 30 days</option>
+                    <option>Expires in 14 days</option>
+                    <option>Expires in 7 days</option>
+                    <option>Expires in 1 day</option>
+                  </select>
+                  <button type="button" class="lg lg-tinted"><studio-icon name="key-round" class="size-4"></studio-icon>Create token</button>
+                </div>
+              </form>
+
+              <!-- Table with expandable rows -->
+              <div class="mat-content overflow-hidden rounded-box">
+                <table class="table text-[14px]">
+                  <thead class="lbl-2 text-[12px]">
+                    <tr class="border-base-content/10">
+                      <th>Token</th>
+                      <th>Scopes</th>
+                      <th>Status</th>
+                      <th>Created</th>
+                      <th>Expires</th>
+                      <th>Last used</th>
+                      <th class="text-right">Reads</th>
+                      <th><span class="sr-only">Actions</span></th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr class="border-base-content/10">
+                      <td class="font-mono">atk_8f2c9a1e4b7d…</td>
+                      <td>
+                        <div class="flex flex-wrap gap-1">
+                          <span class="badge badge-soft font-mono text-[11px]">knowledge</span>
+                          <span class="badge badge-soft font-mono text-[11px]">ops:read</span>
+                          <span class="badge badge-soft font-mono text-[11px]">field:read</span>
+                        </div>
+                      </td>
+                      <td><span class="badge badge-success">Active</span></td>
+                      <td>18 Dec</td>
+                      <td>17 Jan</td>
+                      <td>22 Dec</td>
+                      <td class="text-right">
+                        <button type="button" class="lg lg-ghost lg-sm relative" data-toggle-reads="a-row-1" aria-expanded="true"><span aria-hidden="true" class="absolute inset-x-0 -inset-y-1"></span>3 reads <studio-icon name="chevron-down" class="size-3.5"></studio-icon></button>
+                      </td>
+                      <td class="text-right">
+                        <button type="button" class="lg lg-quiet lg-sm relative"><span aria-hidden="true" class="absolute inset-x-0 -inset-y-1"></span>Revoke</button>
+                      </td>
+                    </tr>
+                    <tr id="a-row-1" class="border-base-content/10 bg-base-content/5">
+                      <td colspan="8" class="px-6 py-3">
+                        <p class="lbl-3 mb-2 text-[11px] font-medium uppercase tracking-wider">Recent reads</p>
+                        <div class="grid grid-cols-[1fr_160px_80px] gap-x-4 gap-y-1.5 text-[13px]">
+                          <span class="lbl-1 font-mono">GET /ops/diagnostics/summary</span><span class="lbl-2">22 Dec, 14:22</span><span class="lbl-2 text-right">1 row</span>
+                          <span class="lbl-1 font-mono">GET /field/chats/export</span><span class="lbl-2">22 Dec, 14:10</span><span class="lbl-2 text-right">14 rows</span>
+                          <span class="lbl-1 font-mono">POST /knowledge/sources/stage</span><span class="lbl-2">21 Dec, 09:45</span><span class="lbl-2 text-right">3 rows</span>
+                        </div>
+                      </td>
+                    </tr>
+                    <tr class="border-base-content/10">
+                      <td class="font-mono">atk_3b7e0d9a2c1f…</td>
+                      <td><span class="badge badge-soft font-mono text-[11px]">knowledge</span></td>
+                      <td><span class="badge badge-success">Active</span></td>
+                      <td>22 Dec</td>
+                      <td>21 Jan</td>
+                      <td class="lbl-2">never</td>
+                      <td class="text-right">
+                        <button type="button" class="lg lg-ghost lg-sm relative" data-toggle-reads="a-row-2" aria-expanded="true"><span aria-hidden="true" class="absolute inset-x-0 -inset-y-1"></span>0 reads <studio-icon name="chevron-down" class="size-3.5"></studio-icon></button>
+                      </td>
+                      <td class="text-right">
+                        <button type="button" class="lg lg-quiet lg-sm relative"><span aria-hidden="true" class="absolute inset-x-0 -inset-y-1"></span>Revoke</button>
+                      </td>
+                    </tr>
+                    <tr id="a-row-2" class="border-base-content/10 bg-base-content/5">
+                      <td colspan="8" class="px-6 py-3">
+                        <div class="flex items-center gap-2 lbl-2 text-[13px]">
+                          <studio-icon name="clock" class="size-4 lbl-3"></studio-icon>
+                          <span>No reads yet. Calls using this token will appear here with route, time, and row count.</span>
+                        </div>
+                      </td>
+                    </tr>
+                    <tr class="border-base-content/10">
+                      <td class="lbl-2 font-mono">atk_9a1b3c5d7e2f…</td>
+                      <td>
+                        <div class="flex flex-wrap gap-1 opacity-75">
+                          <span class="badge badge-outline font-mono text-[11px]">ops:read</span>
+                          <span class="badge badge-outline font-mono text-[11px]">field:read</span>
+                        </div>
+                      </td>
+                      <td><span class="badge badge-soft badge-error">Revoked</span></td>
+                      <td class="lbl-2">1 Dec</td>
+                      <td class="lbl-2">Revoked 5 Dec</td>
+                      <td class="lbl-2">4 Dec</td>
+                      <td class="text-right lbl-2 text-[13px]">2 reads</td>
+                      <td></td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================================================ -->
+    <!-- OPTION B: Unified Cards + Inline Read Preview                -->
+    <!-- ============================================================ -->
+    <section id="opt-b" class="flex flex-col gap-4">
+      <div class="px-1">
+        <h2 class="lbl-1 text-lg font-semibold">Option B — Unified Cards + Inline Read Preview</h2>
+        <p class="lbl-2 text-sm">Mint card explains each scope with a clear permission line. Every token card (mobile and desktop grid) shows its latest reads immediately without clicking, with a compact empty-state bar when unused.</p>
+      </div>
+
+      <div class="flex flex-wrap items-start gap-8">
+        <!-- Option B · Mobile (390×844) -->
+        <div
+          data-screen-label="Option B — Mobile (390×844)"
+          class="wallpaper relative flex h-[844px] w-[390px] shrink-0 flex-col overflow-hidden rounded-[40px] border border-base-content/10"
+        >
+          <div class="flex-1 overflow-y-auto px-4 pt-6 pb-8">
+            <div class="flex flex-col gap-4">
+              <div class="lgs relative inline-flex w-fit max-w-full gap-0.5 rounded-full p-1" role="group" aria-label="Admin pages">
+                <a href="#opt-b" class="lg-seg-item relative px-3 text-sm"><span aria-hidden="true" class="absolute inset-x-0 -inset-y-0.5"></span>Users</a>
+                <a href="#opt-b" class="lg-seg-item relative px-3 text-sm"><span aria-hidden="true" class="absolute inset-x-0 -inset-y-0.5"></span>Knowledge</a>
+                <a href="#opt-b" class="lg lg-clear lg-seg-on relative px-3 text-sm" aria-current="page"><span aria-hidden="true" class="absolute inset-x-0 -inset-y-0.5"></span>Tokens</a>
+                <a href="#opt-b" class="lg-seg-item relative px-3 text-sm"><span aria-hidden="true" class="absolute inset-x-0 -inset-y-0.5"></span>Media</a>
+              </div>
+
+              <div class="px-1">
+                <h3 class="lbl-1 text-[30px]/[36px] font-semibold tracking-tight">API tokens</h3>
+                <p class="lbl-2 mt-1 text-[13px]">Choose only the scopes each agent workflow needs.</p>
+              </div>
+
+              <!-- Mint card with descriptive scope toggles -->
+              <form class="mat-content flex flex-col gap-3 rounded-box p-4" data-mint-form>
+                <div class="flex flex-col gap-2">
+                  <label class="flex min-h-11 cursor-pointer items-start gap-3 rounded-2xl bg-base-content/5 p-3">
+                    <input type="checkbox" class="checkbox checkbox-sm mt-0.5" checked>
+                    <div class="min-w-0">
+                      <span class="lbl-1 font-mono text-[13px] font-medium">knowledge</span>
+                      <p class="lbl-2 text-[12px]">Stage and list proposed knowledge sources</p>
+                    </div>
+                  </label>
+                  <label class="flex min-h-11 cursor-pointer items-start gap-3 rounded-2xl bg-base-content/5 p-3">
+                    <input type="checkbox" class="checkbox checkbox-sm mt-0.5">
+                    <div class="min-w-0">
+                      <span class="lbl-1 font-mono text-[13px] font-medium">ops:read</span>
+                      <p class="lbl-2 text-[12px]">Aggregate diagnostics, zero user IDs</p>
+                    </div>
+                  </label>
+                  <label class="flex min-h-11 cursor-pointer items-start gap-3 rounded-2xl bg-base-content/5 p-3">
+                    <input type="checkbox" class="checkbox checkbox-sm mt-0.5">
+                    <div class="min-w-0">
+                      <span class="lbl-1 font-mono text-[13px] font-medium">field:read</span>
+                      <p class="lbl-2 text-[12px]">Read only your own retained chats</p>
+                    </div>
+                  </label>
+                </div>
+                <div class="flex flex-wrap items-center gap-2 pt-1">
+                  <select class="lg-field lg-select min-w-0 flex-1" aria-label="Expires in">
+                    <option>30 days</option>
+                    <option>14 days</option>
+                    <option>7 days</option>
+                    <option>1 day</option>
+                  </select>
+                  <button type="button" class="lg lg-tinted shrink-0"><studio-icon name="key-round" class="size-4"></studio-icon>Create</button>
+                </div>
+              </form>
+
+              <!-- Unified card: 3 scopes, inline reads -->
+              <article class="mat-content flex flex-col gap-3 rounded-box p-4">
+                <div class="flex items-start justify-between gap-2">
+                  <div class="min-w-0">
+                    <p class="lbl-1 truncate font-mono text-[14px] font-medium">atk_8f2c9a1e4b7d…</p>
+                    <p class="lbl-2 text-[12px]">Expires 17 Jan · created 18 Dec</p>
+                  </div>
+                  <span class="badge badge-success shrink-0">Active</span>
+                </div>
+                <div class="flex flex-wrap gap-1.5">
+                  <span class="badge badge-soft font-mono text-[11px]">knowledge</span>
+                  <span class="badge badge-soft font-mono text-[11px]">ops:read</span>
+                  <span class="badge badge-soft font-mono text-[11px]">field:read</span>
+                </div>
+                <div class="border-t border-base-content/10 pt-2.5">
+                  <p class="lbl-3 mb-2 text-[11px] font-medium uppercase tracking-wider">Recent reads</p>
+                  <ul class="flex flex-col gap-2">
+                    <li class="flex items-baseline justify-between gap-2 text-[12px]">
+                      <span class="lbl-1 min-w-0 truncate font-mono">GET /ops/diagnostics/summary</span>
+                      <span class="lbl-2 shrink-0">1 row</span>
+                    </li>
+                    <li class="flex items-baseline justify-between gap-2 text-[12px]">
+                      <span class="lbl-1 min-w-0 truncate font-mono">GET /field/chats/export</span>
+                      <span class="lbl-2 shrink-0">14 rows</span>
+                    </li>
+                  </ul>
+                  <p class="lbl-3 mt-1.5 text-[11px]">Latest: 22 Dec, 14:22</p>
+                </div>
+                <div class="flex justify-end">
+                  <button type="button" class="lg lg-quiet lg-sm relative"><span aria-hidden="true" class="absolute inset-x-0 -inset-y-1"></span>Revoke</button>
+                </div>
+              </article>
+
+              <!-- Unified card: empty reads -->
+              <article class="mat-content flex flex-col gap-3 rounded-box p-4">
+                <div class="flex items-start justify-between gap-2">
+                  <div class="min-w-0">
+                    <p class="lbl-1 truncate font-mono text-[14px] font-medium">atk_3b7e0d9a2c1f…</p>
+                    <p class="lbl-2 text-[12px]">Expires 21 Jan · created 22 Dec</p>
+                  </div>
+                  <span class="badge badge-success shrink-0">Active</span>
+                </div>
+                <div class="flex flex-wrap gap-1.5">
+                  <span class="badge badge-soft font-mono text-[11px]">knowledge</span>
+                </div>
+                <div class="flex items-center gap-2 rounded-xl bg-base-content/5 px-3 py-2.5">
+                  <studio-icon name="clock" class="size-4 shrink-0 lbl-3"></studio-icon>
+                  <span class="lbl-2 text-[12px]">No reads recorded yet</span>
+                </div>
+              </article>
+            </div>
+          </div>
+        </div>
+
+        <!-- Option B · Desktop (1440×900) -->
+        <div
+          data-screen-label="Option B — Desktop (1440×900)"
+          class="wallpaper relative flex h-[900px] w-[1440px] shrink-0 overflow-hidden rounded-[32px] border border-base-content/10"
+        >
+          <aside class="mat-content m-4 flex w-60 shrink-0 flex-col gap-2 rounded-3xl p-4">
+            <div class="mb-3 flex items-center gap-2.5 px-2">
+              <span class="lg lg-clear lg-mark flex items-center justify-center"><studio-icon name="trending-up" class="size-4 text-primary"></studio-icon></span>
+              <span class="lbl-1 font-semibold">AI Trainer</span>
+            </div>
+            <a href="#opt-b" class="lg lg-ghost lg-nav"><studio-icon name="message-circle" class="size-4"></studio-icon>Chat</a>
+            <a href="#opt-b" class="lg lg-ghost lg-nav"><studio-icon name="history" class="size-4"></studio-icon>History</a>
+            <a href="#opt-b" class="lg lg-ghost lg-nav"><studio-icon name="settings" class="size-4"></studio-icon>Settings</a>
+            <div class="my-2 border-t border-base-content/10"></div>
+            <a href="#opt-b" class="lg lg-tinted lg-nav" aria-current="page"><studio-icon name="shield-check" class="size-4"></studio-icon>Admin</a>
+          </aside>
+
+          <div class="flex-1 overflow-y-auto px-8 py-6">
+            <div class="mx-auto flex w-[1040px] max-w-full flex-col gap-5">
+              <div class="lgs relative inline-flex w-fit gap-0.5 rounded-full p-1" role="group" aria-label="Admin pages">
+                <a href="#opt-b" class="lg-seg-item relative"><span aria-hidden="true" class="absolute inset-x-0 -inset-y-0.5"></span>Users</a>
+                <a href="#opt-b" class="lg-seg-item relative"><span aria-hidden="true" class="absolute inset-x-0 -inset-y-0.5"></span>Knowledge</a>
+                <a href="#opt-b" class="lg lg-clear lg-seg-on relative" aria-current="page"><span aria-hidden="true" class="absolute inset-x-0 -inset-y-0.5"></span>Tokens</a>
+                <a href="#opt-b" class="lg-seg-item relative"><span aria-hidden="true" class="absolute inset-x-0 -inset-y-0.5"></span>Media</a>
+              </div>
+
+              <div>
+                <h3 class="lbl-1 text-[28px]/[34px] font-semibold tracking-tight">API tokens</h3>
+                <p class="lbl-2 mt-1 text-[14px]">Every token card shows its scopes and most recent reads directly on the page.</p>
+              </div>
+
+              <!-- Mint card: 3 scope rows side by side -->
+              <form class="mat-content flex flex-col gap-4 rounded-box p-5" data-mint-form>
+                <div class="grid grid-cols-3 gap-3">
+                  <label class="flex cursor-pointer items-start gap-3 rounded-2xl bg-base-content/5 p-3.5">
+                    <input type="checkbox" class="checkbox checkbox-sm mt-0.5" checked>
+                    <div>
+                      <span class="lbl-1 font-mono text-[13px] font-semibold">knowledge</span>
+                      <p class="lbl-2 mt-0.5 text-[12px]">Stage and list proposed knowledge sources</p>
+                    </div>
+                  </label>
+                  <label class="flex cursor-pointer items-start gap-3 rounded-2xl bg-base-content/5 p-3.5">
+                    <input type="checkbox" class="checkbox checkbox-sm mt-0.5">
+                    <div>
+                      <span class="lbl-1 font-mono text-[13px] font-semibold">ops:read</span>
+                      <p class="lbl-2 mt-0.5 text-[12px]">Aggregate diagnostics only, zero user IDs</p>
+                    </div>
+                  </label>
+                  <label class="flex cursor-pointer items-start gap-3 rounded-2xl bg-base-content/5 p-3.5">
+                    <input type="checkbox" class="checkbox checkbox-sm mt-0.5">
+                    <div>
+                      <span class="lbl-1 font-mono text-[13px] font-semibold">field:read</span>
+                      <p class="lbl-2 mt-0.5 text-[12px]">Export your own retained chats only</p>
+                    </div>
+                  </label>
+                </div>
+                <div class="flex items-center justify-end gap-2">
+                  <select class="lg-field lg-select w-auto" aria-label="Expires in">
+                    <option>Expires in 30 days</option>
+                    <option>Expires in 14 days</option>
+                    <option>Expires in 7 days</option>
+                    <option>Expires in 1 day</option>
+                  </select>
+                  <button type="button" class="lg lg-tinted"><studio-icon name="key-round" class="size-4"></studio-icon>Create token</button>
+                </div>
+              </form>
+
+              <!-- 2-column token cards grid -->
+              <div class="grid grid-cols-2 gap-4">
+                <article class="mat-content flex flex-col gap-3 rounded-box p-5">
+                  <div class="flex items-start justify-between gap-3">
+                    <div>
+                      <p class="lbl-1 font-mono text-[15px] font-semibold">atk_8f2c9a1e4b7d…</p>
+                      <p class="lbl-2 text-[12px]">Created 18 Dec · Expires 17 Jan</p>
+                    </div>
+                    <span class="badge badge-success">Active</span>
+                  </div>
+                  <div class="flex flex-wrap gap-1.5">
+                    <span class="badge badge-soft font-mono text-[11px]">knowledge</span>
+                    <span class="badge badge-soft font-mono text-[11px]">ops:read</span>
+                    <span class="badge badge-soft font-mono text-[11px]">field:read</span>
+                  </div>
+                  <div class="flex-1 border-t border-base-content/10 pt-3">
+                    <p class="lbl-3 mb-2 text-[11px] font-medium uppercase tracking-wider">Recent reads</p>
+                    <ul class="flex flex-col gap-2 text-[13px]">
+                      <li class="flex items-center justify-between gap-2">
+                        <span class="lbl-1 truncate font-mono">GET /ops/diagnostics/summary</span>
+                        <span class="lbl-2 shrink-0">22 Dec, 14:22 · 1 row</span>
+                      </li>
+                      <li class="flex items-center justify-between gap-2">
+                        <span class="lbl-1 truncate font-mono">GET /field/chats/export</span>
+                        <span class="lbl-2 shrink-0">22 Dec, 14:10 · 14 rows</span>
+                      </li>
+                      <li class="flex items-center justify-between gap-2">
+                        <span class="lbl-1 truncate font-mono">POST /knowledge/sources/stage</span>
+                        <span class="lbl-2 shrink-0">21 Dec, 09:45 · 3 rows</span>
+                      </li>
+                    </ul>
+                  </div>
+                  <div class="flex justify-end border-t border-base-content/10 pt-3">
+                    <button type="button" class="lg lg-quiet lg-sm relative"><span aria-hidden="true" class="absolute inset-x-0 -inset-y-1"></span>Revoke</button>
+                  </div>
+                </article>
+
+                <article class="mat-content flex flex-col gap-3 rounded-box p-5">
+                  <div class="flex items-start justify-between gap-3">
+                    <div>
+                      <p class="lbl-1 font-mono text-[15px] font-semibold">atk_3b7e0d9a2c1f…</p>
+                      <p class="lbl-2 text-[12px]">Created 22 Dec · Expires 21 Jan</p>
+                    </div>
+                    <span class="badge badge-success">Active</span>
+                  </div>
+                  <div class="flex flex-wrap gap-1.5">
+                    <span class="badge badge-soft font-mono text-[11px]">knowledge</span>
+                  </div>
+                  <div class="flex flex-1 flex-col items-center justify-center rounded-2xl bg-base-content/5 p-6 text-center">
+                    <studio-icon name="clock" class="mb-2 size-6 lbl-3"></studio-icon>
+                    <p class="lbl-1 text-[14px] font-medium">No reads yet</p>
+                    <p class="lbl-2 mt-0.5 text-[12px]">Calls made with this token will show route, time, and row count here.</p>
+                  </div>
+                  <div class="flex justify-end border-t border-base-content/10 pt-3">
+                    <button type="button" class="lg lg-quiet lg-sm relative"><span aria-hidden="true" class="absolute inset-x-0 -inset-y-1"></span>Revoke</button>
+                  </div>
+                </article>
+
+                <article class="mat-content flex flex-col gap-3 rounded-box p-5">
+                  <div class="flex items-start justify-between gap-3">
+                    <div>
+                      <p class="lbl-1 font-mono text-[15px] font-semibold">atk_5d4a8c2e1b6f…</p>
+                      <p class="lbl-2 text-[12px]">Created 10 Dec · Expires 9 Jan</p>
+                    </div>
+                    <span class="badge badge-success">Active</span>
+                  </div>
+                  <div class="flex flex-wrap gap-1.5">
+                    <span class="badge badge-soft font-mono text-[11px]">ops:read</span>
+                  </div>
+                  <div class="flex-1 border-t border-base-content/10 pt-3">
+                    <p class="lbl-3 mb-2 text-[11px] font-medium uppercase tracking-wider">Recent reads</p>
+                    <ul class="flex flex-col gap-2 text-[13px]">
+                      <li class="flex items-center justify-between gap-2">
+                        <span class="lbl-1 truncate font-mono">GET /ops/diagnostics/health</span>
+                        <span class="lbl-2 shrink-0">20 Dec, 18:05 · 1 row</span>
+                      </li>
+                    </ul>
+                  </div>
+                  <div class="flex justify-end border-t border-base-content/10 pt-3">
+                    <button type="button" class="lg lg-quiet lg-sm relative"><span aria-hidden="true" class="absolute inset-x-0 -inset-y-1"></span>Revoke</button>
+                  </div>
+                </article>
+
+                <article class="mat-content flex flex-col gap-3 rounded-box p-5">
+                  <div class="flex items-start justify-between gap-3">
+                    <div>
+                      <p class="lbl-2 font-mono text-[15px] font-semibold">atk_9a1b3c5d7e2f…</p>
+                      <p class="lbl-2 text-[12px]">Created 1 Dec · Revoked 5 Dec</p>
+                    </div>
+                    <span class="badge badge-soft badge-error">Revoked</span>
+                  </div>
+                  <div class="flex flex-wrap gap-1.5 opacity-75">
+                    <span class="badge badge-outline font-mono text-[11px]">ops:read</span>
+                    <span class="badge badge-outline font-mono text-[11px]">field:read</span>
+                  </div>
+                  <div class="flex-1 border-t border-base-content/10 pt-3">
+                    <p class="lbl-3 mb-2 text-[11px] font-medium uppercase tracking-wider">Last reads before revoke</p>
+                    <p class="lbl-2 font-mono text-[13px]">GET /ops/diagnostics/summary · 4 Dec, 11:02 · 1 row</p>
+                  </div>
+                </article>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================================================ -->
+    <!-- OPTION C: Split Workspace (Master–Detail)                    -->
+    <!-- ============================================================ -->
+    <section id="opt-c" class="flex flex-col gap-4">
+      <div class="px-1">
+        <h2 class="lbl-1 text-lg font-semibold">Option C — Split Workspace (Master–Detail)</h2>
+        <p class="lbl-2 text-sm">Desktop puts the token list beside a dedicated read-history panel for scanning longer audit logs without cluttering the list. Mobile uses compact list rows with a bottom detail sheet trigger.</p>
+      </div>
+
+      <div class="flex flex-wrap items-start gap-8">
+        <!-- Option C · Mobile (390×844) -->
+        <div
+          data-screen-label="Option C — Mobile (390×844)"
+          class="wallpaper relative flex h-[844px] w-[390px] shrink-0 flex-col overflow-hidden rounded-[40px] border border-base-content/10"
+        >
+          <div class="flex-1 overflow-y-auto px-4 pt-6 pb-8">
+            <div class="flex flex-col gap-4">
+              <div class="lgs relative inline-flex w-fit max-w-full gap-0.5 rounded-full p-1" role="group" aria-label="Admin pages">
+                <a href="#opt-c" class="lg-seg-item relative px-3 text-sm"><span aria-hidden="true" class="absolute inset-x-0 -inset-y-0.5"></span>Users</a>
+                <a href="#opt-c" class="lg-seg-item relative px-3 text-sm"><span aria-hidden="true" class="absolute inset-x-0 -inset-y-0.5"></span>Knowledge</a>
+                <a href="#opt-c" class="lg lg-clear lg-seg-on relative px-3 text-sm" aria-current="page"><span aria-hidden="true" class="absolute inset-x-0 -inset-y-0.5"></span>Tokens</a>
+                <a href="#opt-c" class="lg-seg-item relative px-3 text-sm"><span aria-hidden="true" class="absolute inset-x-0 -inset-y-0.5"></span>Media</a>
+              </div>
+
+              <div class="flex items-center justify-between gap-2 px-1">
+                <h3 class="lbl-1 text-[28px]/[34px] font-semibold tracking-tight">API tokens</h3>
+                <button type="button" class="lg lg-tinted lg-sm relative shrink-0"><span aria-hidden="true" class="absolute inset-x-0 -inset-y-1"></span><studio-icon name="plus" class="size-4"></studio-icon>New</button>
+              </div>
+
+              <!-- Master list on mobile -->
+              <ul class="mat-content flex flex-col divide-y divide-base-content/10 overflow-hidden rounded-box" aria-label="Tokens">
+                <li class="p-4">
+                  <button type="button" class="flex w-full items-center justify-between gap-2 text-left">
+                    <div class="min-w-0 flex-1">
+                      <div class="flex items-center gap-2">
+                        <span class="lbl-1 truncate font-mono text-[14px] font-medium">atk_8f2c9a1e4b7d…</span>
+                        <span class="badge badge-success badge-sm shrink-0">Active</span>
+                      </div>
+                      <div class="mt-1.5 flex flex-wrap gap-1">
+                        <span class="badge badge-soft font-mono text-[11px]">knowledge</span>
+                        <span class="badge badge-soft font-mono text-[11px]">ops:read</span>
+                        <span class="badge badge-soft font-mono text-[11px]">field:read</span>
+                      </div>
+                      <p class="lbl-2 mt-1 text-[12px]">3 reads · last 22 Dec</p>
+                    </div>
+                    <studio-icon name="chevron-right" class="size-4 shrink-0 lbl-3"></studio-icon>
+                  </button>
+                </li>
+                <li class="p-4">
+                  <button type="button" class="flex w-full items-center justify-between gap-2 text-left">
+                    <div class="min-w-0 flex-1">
+                      <div class="flex items-center gap-2">
+                        <span class="lbl-1 truncate font-mono text-[14px] font-medium">atk_3b7e0d9a2c1f…</span>
+                        <span class="badge badge-success badge-sm shrink-0">Active</span>
+                      </div>
+                      <div class="mt-1.5 flex flex-wrap gap-1">
+                        <span class="badge badge-soft font-mono text-[11px]">knowledge</span>
+                      </div>
+                      <p class="lbl-2 mt-1 text-[12px]">No reads yet</p>
+                    </div>
+                    <studio-icon name="chevron-right" class="size-4 shrink-0 lbl-3"></studio-icon>
+                  </button>
+                </li>
+              </ul>
+
+              <!-- Selected token detail sheet preview -->
+              <div class="mat-content flex flex-col gap-3 rounded-box p-4">
+                <div class="flex items-center justify-between gap-2 border-b border-base-content/10 pb-2.5">
+                  <div class="min-w-0">
+                    <p class="lbl-3 text-[11px] font-medium uppercase tracking-wider">Selected token</p>
+                    <p class="lbl-1 truncate font-mono text-[15px] font-semibold">atk_8f2c9a1e4b7d…</p>
+                  </div>
+                  <button type="button" class="lg lg-quiet lg-sm relative shrink-0"><span aria-hidden="true" class="absolute inset-x-0 -inset-y-1"></span>Revoke</button>
+                </div>
+                <div class="flex flex-col divide-y divide-base-content/10">
+                  <div class="py-2">
+                    <p class="lbl-1 truncate font-mono text-[12px]">GET /ops/diagnostics/summary</p>
+                    <p class="lbl-2 text-[12px]">22 Dec, 14:22 · 1 row</p>
+                  </div>
+                  <div class="py-2">
+                    <p class="lbl-1 truncate font-mono text-[12px]">GET /field/chats/export</p>
+                    <p class="lbl-2 text-[12px]">22 Dec, 14:10 · 14 rows</p>
+                  </div>
+                  <div class="py-2">
+                    <p class="lbl-1 truncate font-mono text-[12px]">POST /knowledge/sources/stage</p>
+                    <p class="lbl-2 text-[12px]">21 Dec, 09:45 · 3 rows</p>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Option C · Desktop (1440×900) -->
+        <div
+          data-screen-label="Option C — Desktop (1440×900)"
+          class="wallpaper relative flex h-[900px] w-[1440px] shrink-0 overflow-hidden rounded-[32px] border border-base-content/10"
+        >
+          <aside class="mat-content m-4 flex w-60 shrink-0 flex-col gap-2 rounded-3xl p-4">
+            <div class="mb-3 flex items-center gap-2.5 px-2">
+              <span class="lg lg-clear lg-mark flex items-center justify-center"><studio-icon name="trending-up" class="size-4 text-primary"></studio-icon></span>
+              <span class="lbl-1 font-semibold">AI Trainer</span>
+            </div>
+            <a href="#opt-c" class="lg lg-ghost lg-nav"><studio-icon name="message-circle" class="size-4"></studio-icon>Chat</a>
+            <a href="#opt-c" class="lg lg-ghost lg-nav"><studio-icon name="history" class="size-4"></studio-icon>History</a>
+            <a href="#opt-c" class="lg lg-ghost lg-nav"><studio-icon name="settings" class="size-4"></studio-icon>Settings</a>
+            <div class="my-2 border-t border-base-content/10"></div>
+            <a href="#opt-c" class="lg lg-tinted lg-nav" aria-current="page"><studio-icon name="shield-check" class="size-4"></studio-icon>Admin</a>
+          </aside>
+
+          <div class="flex-1 overflow-y-auto px-8 py-6">
+            <div class="mx-auto flex w-[1080px] max-w-full flex-col gap-5">
+              <div class="flex flex-wrap items-center justify-between gap-4">
+                <div class="lgs relative inline-flex w-fit gap-0.5 rounded-full p-1" role="group" aria-label="Admin pages">
+                  <a href="#opt-c" class="lg-seg-item relative"><span aria-hidden="true" class="absolute inset-x-0 -inset-y-0.5"></span>Users</a>
+                  <a href="#opt-c" class="lg-seg-item relative"><span aria-hidden="true" class="absolute inset-x-0 -inset-y-0.5"></span>Knowledge</a>
+                  <a href="#opt-c" class="lg lg-clear lg-seg-on relative" aria-current="page"><span aria-hidden="true" class="absolute inset-x-0 -inset-y-0.5"></span>Tokens</a>
+                  <a href="#opt-c" class="lg-seg-item relative"><span aria-hidden="true" class="absolute inset-x-0 -inset-y-0.5"></span>Media</a>
+                </div>
+                <button type="button" class="lg lg-tinted"><studio-icon name="key-round" class="size-4"></studio-icon>New token</button>
+              </div>
+
+              <div>
+                <h3 class="lbl-1 text-[28px]/[34px] font-semibold tracking-tight">API tokens</h3>
+                <p class="lbl-2 mt-1 text-[14px]">Select a token on the left to inspect its scopes and full recent read history.</p>
+              </div>
+
+              <!-- Split master-detail workspace -->
+              <div class="grid grid-cols-[360px_1fr] items-start gap-5">
+                <!-- Master list -->
+                <div class="mat-content flex flex-col gap-2 rounded-box p-3">
+                  <button type="button" class="lg lg-clear lg-row flex-col items-start gap-1.5 text-left" data-master-pick="c-detail-1" aria-pressed="true">
+                    <div class="flex w-full items-center justify-between gap-2">
+                      <span class="lbl-1 font-mono text-[14px] font-semibold">atk_8f2c9a1e4b7d…</span>
+                      <span class="badge badge-success badge-sm">Active</span>
+                    </div>
+                    <div class="flex flex-wrap gap-1">
+                      <span class="badge badge-soft font-mono text-[11px]">knowledge</span>
+                      <span class="badge badge-soft font-mono text-[11px]">ops:read</span>
+                      <span class="badge badge-soft font-mono text-[11px]">field:read</span>
+                    </div>
+                    <span class="lbl-2 text-[12px]">3 reads · expires 17 Jan</span>
+                  </button>
+
+                  <button type="button" class="lg lg-ghost lg-row flex-col items-start gap-1.5 text-left" data-master-pick="c-detail-2" aria-pressed="false">
+                    <div class="flex w-full items-center justify-between gap-2">
+                      <span class="lbl-1 font-mono text-[14px] font-semibold">atk_3b7e0d9a2c1f…</span>
+                      <span class="badge badge-success badge-sm">Active</span>
+                    </div>
+                    <div class="flex flex-wrap gap-1">
+                      <span class="badge badge-soft font-mono text-[11px]">knowledge</span>
+                    </div>
+                    <span class="lbl-2 text-[12px]">No reads yet · expires 21 Jan</span>
+                  </button>
+
+                  <button type="button" class="lg lg-ghost lg-row flex-col items-start gap-1.5 text-left" data-master-pick="c-detail-1" aria-pressed="false">
+                    <div class="flex w-full items-center justify-between gap-2">
+                      <span class="lbl-2 font-mono text-[14px]">atk_9a1b3c5d7e2f…</span>
+                      <span class="badge badge-soft badge-error badge-sm">Revoked</span>
+                    </div>
+                    <div class="flex flex-wrap gap-1 opacity-75">
+                      <span class="badge badge-outline font-mono text-[11px]">ops:read</span>
+                      <span class="badge badge-outline font-mono text-[11px]">field:read</span>
+                    </div>
+                    <span class="lbl-2 text-[12px]">Revoked 5 Dec · 2 reads</span>
+                  </button>
+                </div>
+
+                <!-- Detail panel 1 (with reads) -->
+                <div id="c-detail-1" class="mat-content flex flex-col gap-5 rounded-box p-6" data-detail-panel>
+                  <div class="flex items-start justify-between gap-4 border-b border-base-content/10 pb-4">
+                    <div>
+                      <div class="flex items-center gap-2.5">
+                        <h4 class="lbl-1 font-mono text-[18px] font-semibold">atk_8f2c9a1e4b7d…</h4>
+                        <span class="badge badge-success">Active</span>
+                      </div>
+                      <p class="lbl-2 mt-1 text-[13px]">Created 18 Dec · Expires 17 Jan · Last used 22 Dec, 14:22</p>
+                      <div class="mt-2.5 flex flex-wrap gap-1.5">
+                        <span class="badge badge-soft font-mono text-xs">knowledge</span>
+                        <span class="badge badge-soft font-mono text-xs">ops:read</span>
+                        <span class="badge badge-soft font-mono text-xs">field:read</span>
+                      </div>
+                    </div>
+                    <button type="button" class="lg lg-quiet"><studio-icon name="ban" class="size-4"></studio-icon>Revoke token</button>
+                  </div>
+
+                  <div>
+                    <h5 class="lbl-1 mb-3 text-[15px] font-semibold">Recent reads</h5>
+                    <table class="table text-[14px]">
+                      <thead class="lbl-2 text-[12px]">
+                        <tr class="border-base-content/10"><th>Route</th><th>Time</th><th class="text-right">Rows</th></tr>
+                      </thead>
+                      <tbody>
+                        <tr class="border-base-content/10">
+                          <td class="font-mono">GET /ops/diagnostics/summary</td>
+                          <td class="lbl-2">22 Dec, 14:22</td>
+                          <td class="lbl-2 text-right">1</td>
+                        </tr>
+                        <tr class="border-base-content/10">
+                          <td class="font-mono">GET /field/chats/export</td>
+                          <td class="lbl-2">22 Dec, 14:10</td>
+                          <td class="lbl-2 text-right">14</td>
+                        </tr>
+                        <tr class="border-base-content/10">
+                          <td class="font-mono">POST /knowledge/sources/stage</td>
+                          <td class="lbl-2">21 Dec, 09:45</td>
+                          <td class="lbl-2 text-right">3</td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+
+                <!-- Detail panel 2 (empty reads state) -->
+                <div id="c-detail-2" class="mat-content hidden flex-col gap-5 rounded-box p-6" data-detail-panel>
+                  <div class="flex items-start justify-between gap-4 border-b border-base-content/10 pb-4">
+                    <div>
+                      <div class="flex items-center gap-2.5">
+                        <h4 class="lbl-1 font-mono text-[18px] font-semibold">atk_3b7e0d9a2c1f…</h4>
+                        <span class="badge badge-success">Active</span>
+                      </div>
+                      <p class="lbl-2 mt-1 text-[13px]">Created 22 Dec · Expires 21 Jan · Last used never</p>
+                      <div class="mt-2.5 flex flex-wrap gap-1.5">
+                        <span class="badge badge-soft font-mono text-xs">knowledge</span>
+                      </div>
+                    </div>
+                    <button type="button" class="lg lg-quiet"><studio-icon name="ban" class="size-4"></studio-icon>Revoke token</button>
+                  </div>
+
+                  <div class="flex flex-col items-center justify-center rounded-2xl bg-base-content/5 p-10 text-center">
+                    <studio-icon name="clock" class="mb-2 size-8 lbl-3"></studio-icon>
+                    <h5 class="lbl-1 text-[16px] font-semibold">No reads yet</h5>
+                    <p class="lbl-2 mt-1 max-w-[40ch] text-[13px]">As soon as this token calls an authorized route, its route, timestamp, and row count will appear here.</p>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    // Interactive toggles for Option A expandable table rows and Option C master-detail
+    document.querySelectorAll("[data-toggle-reads]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const target = document.getElementById(btn.dataset.toggleReads);
+        if (!target) return;
+        const hidden = target.classList.toggle("hidden");
+        btn.setAttribute("aria-expanded", String(!hidden));
+      });
+    });
+
+    document.querySelectorAll("[data-master-pick]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const targetId = btn.dataset.masterPick;
+        document.querySelectorAll("[data-master-pick]").forEach((b) => {
+          const active = b === btn;
+          b.setAttribute("aria-pressed", String(active));
+          b.classList.toggle("lg-clear", active);
+          b.classList.toggle("lg-ghost", !active);
+        });
+        document.querySelectorAll("[data-detail-panel]").forEach((panel) => {
+          const show = panel.id === targetId;
+          panel.classList.toggle("hidden", !show);
+          panel.classList.toggle("flex", show);
+        });
+      });
+    });
+  </script>
+</body>
+</html>
