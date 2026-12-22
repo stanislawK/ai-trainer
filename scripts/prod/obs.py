@@ -86,7 +86,8 @@ _SENSITIVE_KEY_ALTERNATION = "|".join(
     re.escape(k) for k in sorted(SENSITIVE_KEYS, key=len, reverse=True)
 )
 _LOGFMT_SENSITIVE_PATTERN = re.compile(
-    rf"(?i)(?<![\w.-])({_SENSITIVE_KEY_ALTERNATION})=(\"[^\"]*\"|'[^']*'|[^\s,;]+)"
+    rf"(?i)(?<![\w.-])({_SENSITIVE_KEY_ALTERNATION})="
+    r'("[^"]*"|\'[^\']*\'|(?:(?:Bearer|Basic)\s+)?[^\s,;]+)'
 )
 
 ERRORS_QUERY = '{service="app"} | json | level=~"ERROR|CRITICAL" or status >= 500'
@@ -271,7 +272,7 @@ def check_metric_name(name: str) -> str:
 
 def check_base_url(url: str) -> None:
     parts = urlsplit(url)
-    if parts.query or parts.fragment or parts.username or parts.password:
+    if "@" in parts.netloc or "?" in url or "#" in url:
         raise ObsError("Telemetry URL must not contain credentials, query, or fragment.")
     if parts.scheme == "https" and parts.hostname:
         return
@@ -472,12 +473,12 @@ def _redact_log_line(line: str, secrets: Sequence[str]) -> str:
         redacted = _try_redact_json_text(stripped, secrets)
         if redacted is not None:
             return redacted
-    brace_idx = stripped.find("{")
-    if brace_idx > 0:
-        redacted = _try_redact_json_text(stripped[brace_idx:], secrets)
-        if redacted is not None:
-            prefix = _redact_string(stripped[:brace_idx], secrets)
-            return f"{prefix}{redacted}"
+    for idx, ch in enumerate(stripped):
+        if idx > 0 and ch in "{[":
+            redacted = _try_redact_json_text(stripped[idx:], secrets)
+            if redacted is not None:
+                prefix = _redact_string(stripped[:idx], secrets)
+                return f"{prefix}{redacted}"
     return _redact_string(line, secrets)
 
 

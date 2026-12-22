@@ -933,3 +933,31 @@ def test_edge_cases_for_parsing_config_redaction_and_responses(
     monkeypatch.setattr(obs, "urlopen", lambda req, timeout: _FakeResp(b"[]"))
     with pytest.raises(obs.ObsError, match="unexpected JSON shape"):
         obs._get_json("http://127.0.0.1:3100", auth_header=None, secrets=(), noun="Loki")
+
+
+def test_r2_low_redaction_and_url_edge_cases() -> None:
+    # Prefixed JSON array is redacted rather than falling back to unredacted raw string.
+    prefixed_array = obs._redact_log_line('prefix: [{"user_id": "usr_123", "name": "Anna"}]', ())
+    assert "usr_123" not in prefixed_array
+    assert "Anna" not in prefixed_array
+    assert "[REDACTED]" in prefixed_array
+
+    # Unquoted Bearer/Basic authorization values are fully redacted.
+    bearer_line = obs._redact_log_line("authorization=Bearer other-secret-token done", ())
+    assert "other-secret-token" not in bearer_line
+    assert "authorization=[REDACTED]" in bearer_line
+
+    basic_line = obs._redact_log_line(
+        "http.request.header.authorization=Basic b3RoZXI6c2VjcmV0 ok", ()
+    )
+    assert "b3RoZXI6c2VjcmV0" not in basic_line
+    assert "http.request.header.authorization=[REDACTED]" in basic_line
+
+    # Empty URL delimiters (?, #, @) are refused.
+    for bad_url in (
+        "https://@logs.example.net",
+        "https://logs.example.net?",
+        "https://logs.example.net#",
+    ):
+        with pytest.raises(obs.ObsError, match="credentials, query, or fragment"):
+            obs.check_base_url(bad_url)
