@@ -8,6 +8,16 @@ from pydantic import JsonValue, ValidationError
 from ai_trainer.domain.sports.cycling.edit import apply_cycling_edit
 from ai_trainer.domain.sports.cycling.payload import CyclingPayload, Distance, Elevation, ZoneTime
 
+_V2_DEFAULTS: dict[str, JsonValue] = {
+    "avg_watts": None,
+    "weighted_watts": None,
+    "avg_hr": None,
+    "training_load": None,
+    "intensity": None,
+    "external_provider": None,
+    "external_activity_id": None,
+}
+
 _PAYLOAD: dict[str, JsonValue] = {
     "sport": "cycling",
     "activities": [
@@ -16,8 +26,9 @@ _PAYLOAD: dict[str, JsonValue] = {
             "moving_time_min": 105,
             "elevation": {"original": "2000 ft", "value": 2000, "unit": "ft", "m": 610},
             "zones": [{"zone": 2, "minutes": None}],
+            **_V2_DEFAULTS,
         },
-        {"distance": None, "moving_time_min": 30, "elevation": None, "zones": []},
+        {"distance": None, "moving_time_min": 30, "elevation": None, "zones": [], **_V2_DEFAULTS},
     ],
 }
 
@@ -108,3 +119,35 @@ def test_a_rejected_value_is_located_where_the_form_names_it(
     assert {".".join(str(part) for part in error["loc"]) for error in raised.value.errors()} == {
         field
     }
+
+
+def test_editing_a_ride_preserves_v2_optional_metrics_and_external_source() -> None:
+    payload: dict[str, JsonValue] = {
+        "sport": "cycling",
+        "activities": [
+            {
+                "distance": {"original": "80 km", "value": 80.0, "unit": "km", "km": 80.0},
+                "moving_time_min": 160,
+                "elevation": {"original": "950 m", "value": 950.0, "unit": "m", "m": 950},
+                "zones": [{"zone": 3, "minutes": 45}],
+                "avg_watts": 215,
+                "weighted_watts": 232,
+                "avg_hr": 152,
+                "training_load": 118.5,
+                "intensity": 0.845,
+                "external_provider": "intervals_icu",
+                "external_activity_id": "i123456",
+            }
+        ],
+    }
+
+    edited = apply_cycling_edit(payload, _rides({"distance": "82.5"}))
+    (ride,) = edited.activities
+    assert ride.distance == Distance(original="82.5 km", value=82.5, unit="km", km=82.5)
+    assert ride.avg_watts == 215
+    assert ride.weighted_watts == 232
+    assert ride.avg_hr == 152
+    assert ride.training_load == 118.5
+    assert ride.intensity == 0.845
+    assert ride.external_provider == "intervals_icu"
+    assert ride.external_activity_id == "i123456"

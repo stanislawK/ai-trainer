@@ -381,6 +381,28 @@ def _rows() -> dict[str, tuple[Row, ...]]:
                 "band_label": "red" if a else None,
             }
         )
+        rows.setdefault("cycling_rides", []).append(
+            {
+                "id": _id(user, 24),
+                "user_id": user,
+                "training_session_id": training,
+                "source_id": _id(user, 6) if a else None,
+                "position": n,
+                "distance_km": Decimal("62.50") if a else None,
+                "distance_original": "62.5 km" if a else None,
+                "moving_time_min": 135 if a else None,
+                "elevation_m": 800 if a else None,
+                "elevation_original": "800 m" if a else None,
+                "avg_watts": 215 if a else None,
+                "weighted_watts": 230 if a else None,
+                "avg_hr": 152 if a else None,
+                "training_load": Decimal("118.5") if a else None,
+                "intensity": Decimal("0.845") if a else None,
+                "zones": Jsonb([{"zone": 2, "minutes": 90}]) if a else Jsonb([]),
+                "external_provider": "intervals_icu" if a else None,
+                "external_activity_id": "i-seed-1" if a else None,
+            }
+        )
         # Shared reference data, but its uploader column reaches `users` (#422).
         rows.setdefault("knowledge_sources", []).append(
             {

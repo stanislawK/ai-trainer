@@ -160,7 +160,7 @@ async def test_62_km_with_800_m_this_morning_ends_with_a_cycling_card_dated_toda
     assert "62 km Distance" in _text(ride)
     assert "800 m Climbing" in _text(ride)
     (stored,) = drafts.all_of(user_id)
-    assert (stored.sport_id, stored.payload_version) == ("cycling", 1)
+    assert (stored.sport_id, stored.payload_version) == ("cycling", 2)
 
 
 async def test_two_hours_easy_shows_two_hours_of_moving_time() -> None:
