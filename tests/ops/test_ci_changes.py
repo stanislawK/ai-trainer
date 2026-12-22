@@ -146,7 +146,7 @@ def test_ops_only_paths_skip_e2e(path: str) -> None:
 def test_docs_outside_the_skip_list_are_not_skipped() -> None:
     """Only `docs/**` is skippable, not any `*.md`: a nested README under `src/` runs."""
     assert cc.flags(["src/ai_trainer/README.md"])["test"]
-    assert cc.flags([".claude/settings.json"]) == ALL
+    assert cc.flags([".claude/unknown.json"]) == ALL
 
 
 def test_empty_diff_runs_every_job() -> None:

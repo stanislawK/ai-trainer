@@ -210,6 +210,7 @@ make alerts-import && make smoke-probe       # import deploy/grafana/alerts.json
 git tag v0.1.0 && git push origin v0.1.0     # release, owner only: starts release.yml (agents never tag)
 gh run watch                                 # release, owner only: approve in Actions → Review deployments → production
 gh api repos/stanislawK/ai-trainer/deployments  # release, owner only: approved deployment status
+uv run python scripts/prod/deploy_status.py  # read-only GET via gh: latest production deploy status, no user IDs (ADR-0038)
 ```
 
 ### Codex design parity
