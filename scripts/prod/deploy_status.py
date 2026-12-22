@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import subprocess
 import sys
 from collections.abc import Sequence
@@ -27,6 +28,22 @@ _AUTH_ERROR_MARKERS = (
     "bad credentials",
 )
 _AUTH_FIX_MESSAGE = "GitHub CLI is not signed in. Run `gh auth login` and try again."
+_REPO_PATTERN = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
+
+
+def _validate_repo(repo: str) -> str:
+    if not _REPO_PATTERN.fullmatch(repo):
+        raise DeployStatusError(f"Invalid repository {repo!r}; expected owner/name format.")
+    owner, name = repo.split("/", 1)
+    if owner in {".", ".."} or name in {".", ".."}:
+        raise DeployStatusError(f"Invalid repository {repo!r}; expected owner/name format.")
+    return repo
+
+
+def _validate_deployment_id(value: object) -> int:
+    if not isinstance(value, int) or isinstance(value, bool) or value <= 0:
+        raise DeployStatusError("GitHub deployments API returned an invalid deployment ID.")
+    return value
 
 
 class DeployStatusError(Exception):
@@ -77,6 +94,8 @@ def _run_gh_get(path: str, *, runner: GhRunner) -> list[dict[str, object]]:
         )
     except FileNotFoundError as exc:
         raise GhAuthError(_AUTH_FIX_MESSAGE) from exc
+    except subprocess.TimeoutExpired as exc:
+        raise DeployStatusError("Timed out querying GitHub deployments API.") from exc
 
     if result.returncode != 0:
         stderr = result.stderr.strip()
@@ -127,8 +146,9 @@ def fetch_latest_production_deploy(
     runner: GhRunner | None = None,
 ) -> DeployStatus | None:
     active_runner = subprocess.run if runner is None else runner
+    safe_repo = _validate_repo(repo)
     deployments = _run_gh_get(
-        f"repos/{repo}/deployments?environment={PRODUCTION_ENV}&per_page=100",
+        f"repos/{safe_repo}/deployments?environment={PRODUCTION_ENV}&per_page=100",
         runner=active_runner,
     )
     # ADR-0038 channel 1: verify environment in code before requesting statuses.
@@ -137,9 +157,9 @@ def fetch_latest_production_deploy(
         return None
 
     deployment = prod_deployments[0]
-    deployment_id = deployment.get("id")
+    deployment_id = _validate_deployment_id(deployment.get("id"))
     statuses = _run_gh_get(
-        f"repos/{repo}/deployments/{deployment_id}/statuses?per_page=1",
+        f"repos/{safe_repo}/deployments/{deployment_id}/statuses?per_page=1",
         runner=active_runner,
     )
     return _build_status(deployment, statuses)
@@ -177,5 +197,5 @@ def main(argv: Sequence[str] | None = None) -> int:
     return 0
 
 
-if __name__ == "__main__":  # pragma: no cover
+if __name__ == "__main__":  # pragma: no cover -- CLI entry point, not imported
     raise SystemExit(main())

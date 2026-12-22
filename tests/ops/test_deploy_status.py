@@ -3,10 +3,9 @@
 from __future__ import annotations
 
 import ast
-import importlib.util
 import json
+import os
 import subprocess
-import sys
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -18,8 +17,9 @@ from scripts.prod import deploy_status
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 _SCRIPT_PATH = _REPO_ROOT / "scripts" / "prod" / "deploy_status.py"
-_CLAUDE_GUARD_PATH = _REPO_ROOT / ".claude" / "hooks" / "guard_release.py"
-_AGENTS_GUARD_PATH = _REPO_ROOT / ".agents" / "hooks" / "guard_release.py"
+_CLAUDE_SETTINGS_PATH = _REPO_ROOT / ".claude" / "settings.json"
+_AGENTS_HOOKS_PATH = _REPO_ROOT / ".agents" / "hooks.json"
+_CODEX_HOOKS_PATH = _REPO_ROOT / ".codex" / "hooks.json"
 
 _WRITE_FLAGS = frozenset({"-f", "-F", "--field", "--raw-field", "--input"})
 _WRITE_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
@@ -333,14 +333,53 @@ def test_source_has_no_gh_write_flags() -> None:
     assert not found, f"Forbidden gh write token(s): {found}"
 
 
-def _load_claude_guard() -> Any:
-    spec = importlib.util.spec_from_file_location("_test_claude_guard_release", _CLAUDE_GUARD_PATH)
-    assert spec is not None
-    assert spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module
-    spec.loader.exec_module(module)
-    return module
+def _hook_command_from(path: Path, harness: str) -> str:
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if harness == "agents":
+        return str(data["guard-release"]["PreToolUse"][0]["hooks"][0]["command"])
+    return str(data["hooks"]["PreToolUse"][0]["hooks"][0]["command"])
+
+
+@pytest.mark.parametrize(
+    "bad_repo",
+    [
+        pytest.param("owner/repo/deployments?environment=staging&ignored=", id="path-injection"),
+        pytest.param("../other", id="dotdot-owner"),
+        pytest.param("owner/..", id="dotdot-name"),
+        pytest.param("onlyone", id="missing-slash"),
+        pytest.param("owner/repo with space", id="whitespace"),
+    ],
+)
+def test_rejects_invalid_repo(bad_repo: str) -> None:
+    runner = _StubRunner([])
+    with pytest.raises(deploy_status.DeployStatusError, match="Invalid repository"):
+        deploy_status.fetch_latest_production_deploy(repo=bad_repo, runner=runner)
+    assert runner.calls == []
+
+
+@pytest.mark.parametrize(
+    "bad_id",
+    [
+        pytest.param(None, id="none"),
+        pytest.param(0, id="zero"),
+        pytest.param(-1, id="negative"),
+        pytest.param(True, id="bool"),
+        pytest.param("../environments", id="traversal-string"),
+    ],
+)
+def test_rejects_invalid_deployment_id(bad_id: object) -> None:
+    runner = _StubRunner([_ok([{"id": bad_id, "environment": "production", "ref": "v0.1.0"}])])
+    with pytest.raises(deploy_status.DeployStatusError, match="invalid deployment ID"):
+        deploy_status.fetch_latest_production_deploy(runner=runner)
+    assert len(runner.calls) == 1
+
+
+def test_timeout_raises_deploy_status_error() -> None:
+    def _timeout_runner(*args: object, **kwargs: object) -> subprocess.CompletedProcess[str]:
+        raise subprocess.TimeoutExpired(cmd=["gh", "api"], timeout=30)
+
+    with pytest.raises(deploy_status.DeployStatusError, match="Timed out"):
+        deploy_status.fetch_latest_production_deploy(runner=_timeout_runner)
 
 
 @pytest.mark.parametrize(
@@ -360,28 +399,61 @@ def _load_claude_guard() -> Any:
         ),
     ],
 )
-def test_guard_hook_denies_direct_gh_api_deployments_in_all_harnesses(command: str) -> None:
-    claude_guard = _load_claude_guard()
-    reason = claude_guard.denial_reason(command, str(_REPO_ROOT))
-    assert reason, f"Claude guard should deny: {command}"
+@pytest.mark.parametrize("harness", ["claude", "codex", "agents"])
+def test_guard_hook_denies_direct_gh_api_deployments_in_all_harnesses(
+    command: str, harness: str
+) -> None:
+    env = dict(os.environ)
+    if harness == "claude":
+        hook_cmd = _hook_command_from(_CLAUDE_SETTINGS_PATH, harness)
+        cwd = _REPO_ROOT
+        env["CLAUDE_PROJECT_DIR"] = str(_REPO_ROOT)
+        payload = json.dumps(
+            {
+                "tool_name": "Bash",
+                "tool_input": {"command": command},
+                "cwd": str(_REPO_ROOT),
+            }
+        )
+    elif harness == "codex":
+        hook_cmd = _hook_command_from(_CODEX_HOOKS_PATH, harness)
+        cwd = _REPO_ROOT
+        payload = json.dumps(
+            {
+                "tool_name": "Bash",
+                "tool_input": {"command": command},
+                "cwd": str(_REPO_ROOT),
+            }
+        )
+    else:
+        hook_cmd = _hook_command_from(_AGENTS_HOOKS_PATH, harness)
+        cwd = _REPO_ROOT / ".agents"
+        payload = json.dumps(
+            {
+                "toolCall": {
+                    "name": "run_command",
+                    "args": {"CommandLine": command},
+                },
+                "cwd": str(_REPO_ROOT),
+            }
+        )
 
-    payload = json.dumps(
-        {
-            "toolCall": {
-                "name": "run_command",
-                "args": {"CommandLine": command},
-            },
-            "cwd": str(_REPO_ROOT),
-        }
-    )
     proc = subprocess.run(
-        [sys.executable, str(_AGENTS_GUARD_PATH)],
+        ["sh", "-c", hook_cmd],
         input=payload,
         capture_output=True,
         text=True,
         check=False,
         timeout=10,
+        cwd=cwd,
+        env=env,
     )
-    assert proc.returncode == 0
+    assert proc.returncode == 0, f"{harness} hook failed: {proc.stderr}"
     decision = json.loads(proc.stdout)
-    assert decision.get("decision") == "deny", f"Agents guard should deny: {command}"
+    if harness == "agents":
+        assert decision.get("decision") == "deny", f"agents guard should deny: {command}"
+    else:
+        hook_out = decision.get("hookSpecificOutput", {})
+        assert hook_out.get("permissionDecision") == "deny", (
+            f"{harness} guard should deny: {command}"
+        )
