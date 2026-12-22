@@ -726,40 +726,58 @@ def _dispatch(args: argparse.Namespace, ctx: QueryContext) -> str:
     return _cmd_metric(ctx, args.name)
 
 
+def _add_common_flags(target: argparse.ArgumentParser, *, use_suppress: bool) -> None:
+    def _default(value: object) -> object:
+        return argparse.SUPPRESS if use_suppress else value
+
+    target.add_argument(
+        "--config",
+        type=Path,
+        default=_default(DEFAULT_CONFIG_PATH),
+        help="Path to .env.obs config file (default: .env.obs).",
+    )
+    target.add_argument(
+        "--since",
+        default=_default(DEFAULT_SINCE),
+        help="Lookback window (Ns, Nm, Nh, Nd; default: 1h).",
+    )
+    target.add_argument(
+        "--wide",
+        action="store_true",
+        default=_default(False),
+        help="Allow lookback windows wider than 24h.",
+    )
+    target.add_argument(
+        "--limit",
+        type=int,
+        default=_default(DEFAULT_LIMIT),
+        help=f"Maximum log lines returned (1..{MAX_LIMIT}; default: {DEFAULT_LIMIT}).",
+    )
+
+
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description="Query production telemetry with a read-only token (ADR-0038)."
     )
-    parser.add_argument(
-        "--config",
-        type=Path,
-        default=DEFAULT_CONFIG_PATH,
-        help="Path to .env.obs config file (default: .env.obs).",
-    )
-    parser.add_argument(
-        "--since",
-        default=DEFAULT_SINCE,
-        help="Lookback window (Ns, Nm, Nh, Nd; default: 1h).",
-    )
-    parser.add_argument(
-        "--wide",
-        action="store_true",
-        help="Allow lookback windows wider than 24h.",
-    )
-    parser.add_argument(
-        "--limit",
-        type=int,
-        default=DEFAULT_LIMIT,
-        help=f"Maximum log lines returned (1..{MAX_LIMIT}; default: {DEFAULT_LIMIT}).",
-    )
+    _add_common_flags(parser, use_suppress=False)
+    common = argparse.ArgumentParser(add_help=False)
+    _add_common_flags(common, use_suppress=True)
     subparsers = parser.add_subparsers(dest="command", required=True)
-    subparsers.add_parser("errors", help="Recent app ERROR/CRITICAL and 5xx lines.")
-    subparsers.add_parser("jobs", help="Scheduled backup/purge/deploy outcome lines.")
-    subparsers.add_parser("deploys", help="Deploy outcome lines.")
-    subparsers.add_parser("alerts", help="Evaluate committed alert rules.")
-    req_parser = subparsers.add_parser("request", help="Inspect one request_id or trace_id.")
+    subparsers.add_parser(
+        "errors", parents=[common], help="Recent app ERROR/CRITICAL and 5xx lines."
+    )
+    subparsers.add_parser(
+        "jobs", parents=[common], help="Scheduled backup/purge/deploy outcome lines."
+    )
+    subparsers.add_parser("deploys", parents=[common], help="Deploy outcome lines.")
+    subparsers.add_parser("alerts", parents=[common], help="Evaluate committed alert rules.")
+    req_parser = subparsers.add_parser(
+        "request", parents=[common], help="Inspect one request_id or trace_id."
+    )
     req_parser.add_argument("id", help="Request ID or 32-hex trace ID.")
-    metric_parser = subparsers.add_parser("metric", help="Query one allowlisted dashboard metric.")
+    metric_parser = subparsers.add_parser(
+        "metric", parents=[common], help="Query one allowlisted dashboard metric."
+    )
     metric_parser.add_argument("name", help="Allowlisted metric name.")
     return parser
 

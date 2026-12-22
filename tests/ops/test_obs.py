@@ -961,3 +961,14 @@ def test_r2_low_redaction_and_url_edge_cases() -> None:
     ):
         with pytest.raises(obs.ObsError, match="credentials, query, or fragment"):
             obs.check_base_url(bad_url)
+
+
+def test_common_flags_accepted_before_or_after_subcommand() -> None:
+    parser = obs._build_parser()
+    before = parser.parse_args(["--since", "2h", "--wide", "--limit", "10", "errors"])
+    after = parser.parse_args(["errors", "--since", "2h", "--wide", "--limit", "10"])
+    for parsed in (before, after):
+        assert parsed.command == "errors"
+        assert parsed.since == "2h"
+        assert parsed.wide is True
+        assert parsed.limit == 10
