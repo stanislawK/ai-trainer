@@ -212,12 +212,12 @@ async def test_scopes_round_trip_through_postgres(
 
 @pytest.mark.parametrize(
     "bad_scopes",
-    [[], ["unknown"], ["knowledge", "ops:read"]],
-    ids=["empty", "unknown", "multiple"],
+    [[], ["unknown"], ["knowledge", "ops:read"], [["knowledge"]]],
+    ids=["empty", "unknown", "multiple", "nested-2d"],
 )
 async def test_postgres_check_constraints_reject_invalid_scopes(
     db_session_factory: Callable[[], AsyncSession],
-    bad_scopes: list[str],
+    bad_scopes: list[object],
 ) -> None:
     admin = await _admin(db_session_factory, f"tokens-bad-scope-{uuid4().hex[:8]}")
     marker = uuid4().hex

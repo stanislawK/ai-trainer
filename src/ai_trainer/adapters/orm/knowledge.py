@@ -221,7 +221,10 @@ class AdminTokenOrm(Base):
             "expires_at > created_at AND expires_at <= created_at + interval '30 days'",
             name="admin_tokens_expires_at",
         ),
-        CheckConstraint("cardinality(scopes) = 1", name="admin_tokens_scopes_single"),
+        CheckConstraint(
+            "cardinality(scopes) = 1 AND array_ndims(scopes) = 1",
+            name="admin_tokens_scopes_single",
+        ),
         CheckConstraint(
             "scopes <@ ARRAY['knowledge', 'ops:read', 'field:read']::text[]",
             name="admin_tokens_scopes_valid",

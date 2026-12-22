@@ -8,10 +8,10 @@ Expand only (ADR-0024), first of two for #800 (ADR-0038): adds `scopes text[]` t
 with a constant default `'{knowledge}'::text[]` so pre-migration tokens immediately read
 `['knowledge']` with no table rewrite or backfill. Adds two CHECK constraints NOT VALID
 (enforced on all new writes immediately):
-- `admin_tokens_scopes_single`: `cardinality(scopes) = 1` (one purpose per token)
+- `admin_tokens_scopes_single`: `cardinality(scopes) = 1 AND array_ndims(scopes) = 1` (one 1D scope)
 - `admin_tokens_scopes_valid`: `scopes <@ ARRAY['knowledge', 'ops:read', 'field:read']::text[]`
 
-`c4d8b2e5a179` validates both constraints in a separate transaction. Release N-1's code does not
+`c4d8b2e5a179` validates both constraints in a revision of its own. Release N-1's code does not
 read `scopes` and writes through existing columns (receiving the default), so app rollback stays
 safe (ADR-0024 invariant 4).
 """
@@ -45,7 +45,7 @@ def upgrade() -> None:
     )
     op.execute(
         f"ALTER TABLE {_TABLE} ADD CONSTRAINT {_CHECK_SINGLE} "
-        "CHECK (cardinality(scopes) = 1) NOT VALID"
+        "CHECK (cardinality(scopes) = 1 AND array_ndims(scopes) = 1) NOT VALID"
     )
     op.execute(
         f"ALTER TABLE {_TABLE} ADD CONSTRAINT {_CHECK_VALID} "

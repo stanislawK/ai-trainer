@@ -5,7 +5,10 @@ Revises: a9f3e1c2b408
 Create Date: 2026-12-22 19:51:00.000000
 
 Expand only (ADR-0024), second of two for #800: validates the two CHECK constraints added NOT VALID
-by `a9f3e1c2b408` in a separate transaction. Reads only: no row is written.
+by `a9f3e1c2b408` in a revision of its own. `migrations/env.py` runs one `upgrade head` in a single
+transaction, so this shares the ADD COLUMN's lock; on `admin_tokens` (a few rows, every existing
+row reading `['knowledge']`, which both CHECKs allow) the scan takes milliseconds. Reads only: no
+row is written.
 """
 
 from collections.abc import Sequence
