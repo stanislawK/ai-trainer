@@ -127,10 +127,10 @@ To compare options objectively without real LLM spend (ADR-0007 invariant 5), us
 
 This document informs and decides nothing; any architecture decision belongs in a future ADR reviewed by a human.
 
-- **Start with Option 1 (plain async functions + app-owned Alembic tables) as the baseline for the M4 measurement slice.** It adds **0 packages** to `uv.lock`, passes ADR-0004, ADR-0007 inv. 2, ADR-0021, ADR-0024, and ADR-0008 without exceptions, preserves `OpenRouterGateway.stream`'s producer-task / cancel-scope pattern untouched, and cleanly handles human-in-the-loop waits across restarts by storing draft/proposal rows in PostgreSQL.
-- **Keep Option 2 (`pydantic-graph` 2.66.0) only as a thin in-memory helper if the slice shows plain async control flow gets hard to follow.** It adds 0 packages, but because `pydantic_graph.persistence` was removed in V2 it does not solve crash/restart durability on its own.
-- **Do not adopt Option 3 (LangGraph + `langgraph-checkpoint-postgres`) without a strong measured need and an `/update-docs` ADR amendment.** It adds 20 packages (including unused `langchain-core` and `langsmith`), introduces runtime DDL outside Alembic (`setup()`), lacks `user_id` FK cascades and `purge-conversations` integration, and complicates `OpenRouterGateway.stream` replay/accounting.
-- **Defer Option 4 (`DBOSDurability`, `TemporalDurability`, `PrefectDurability`) unless the app needs durable mid-step recovery for long-running background workflows.** DBOS has the smallest footprint (+3 packages, Postgres-only) compared with Temporal (separate server) and Prefect (+45 packages, downgrades `fastapi`, requires `asyncpg` + `pg_trgm`). Even DBOS requires an `/update-docs` amendment for ADR-0004 (schema outside Alembic), ADR-0021 (data retention/deletion in `dbos` schema), ADR-0024 (migrations outside `squawk`/upgrade-with-data), and ADR-0007 (streaming `event_stream_handler` integration with `llm_calls`).
+- **Recommendation: Option 1 (plain async functions over `typing.Protocol` ports + app-owned Alembic tables).** Across all three measured implementations of the M4 planning slice, Option 1 is the only one that adds **0 packages**, passes `mypy --strict` with **0 errors** (vs 40 in `pydantic-graph` and 7 in LangGraph with untyped `config` dicts), keeps Ruff `C901` complexity low (max **5** vs **9** in `pydantic-graph` and **25** in LangGraph's nested builder), loads **no** extra runtime memory or cold-import cost (vs `+14.34 MiB` / `41.95 ms` for `pydantic-graph` and `+76.19 MiB` / `306.30 ms` for LangGraph), keeps `OpenRouterGateway.stream`'s producer-task / cancel-scope pattern untouched, and satisfies ADR-0004, ADR-0007 inv. 2, ADR-0008, ADR-0021, and ADR-0024 without amendments. Both `pydantic-graph` (V2 removed persistence) and LangGraph (`InMemorySaver` is process-local; `PostgresSaver` uses runtime DDL outside Alembic with no `user_id` FK `ON DELETE CASCADE` or `purge-conversations` hook, and allows concurrent `Command(resume=...)` races on a paused thread without app locking) still require app-owned persistence and concurrency control for production.
+- **Evidence that would change this recommendation:**
+  - Switch to **`pydantic-graph`** if M4 planning grows past ~10 branches/loops where plain async `if`/`while` functions exceed `C901` complexity 10 in review *and* `pydantic-graph` fixes its `mypy --strict` generic errors (`40 → 0`).
+  - Re-evaluate **LangGraph** (or **DBOSDurability**) only if a real production M4 requirement demands durable **mid-step** replay across worker crashes for long-running multi-minute workflows that cannot be modeled as idempotent step rows in PostgreSQL — **and** only after an `/update-docs` ADR amendment approves managing non-Alembic checkpointer/system schemas, `user_id` deletion cascades, and `purge-conversations` retention, plus an app-level row lock preventing concurrent resume races.
 
 ## Open questions
 
@@ -1234,6 +1234,725 @@ async def answer_proposal(
     return await PLANNING_GRAPH.run(state=state, deps=deps, inputs=None)
 ```
 
+## LangGraph
+
+Measured evaluation of Option 3a (`langgraph==1.3.6`, `StateGraph` + `interrupt()` + single process-lifetime `InMemorySaver`) implementing the M4 slice from section 6 (measured 2026-12-22). The throwaway venv and spike scripts stay outside this repository in the session scratchpad (`pyproject.toml`, `uv.lock`, and `.venv` in the repo are unchanged; no `.py` spike files committed); the flow module source is appended below. All model calls route through Pydantic AI (`Agent` + `FunctionModel`) with zero real LLM calls.
+
+### Stability label & package resolution
+
+**Stable (`langgraph==1.3.6`, `langgraph-checkpoint==4.4.2`).** Running `uv add --directory <scratch>/langgraph_829 langgraph --no-install-project` against a copy of this repo's `pyproject.toml` and `uv.lock` resolved **159 packages** (baseline **141**, **+18 added**, **0 removed**, **0 changed/bumped**). Note minor patch drift vs the 2026-12-20 lockfile measurement (`langgraph` `1.3.5 → 1.3.6`, `langchain-core` `1.9.5 → 1.9.6`, `langgraph-checkpoint` `4.4.1 → 4.4.2`, `langsmith` `0.18.0 → 0.18.2`):
+
+`distro==1.9.0`, `httpcore==1.0.9`, `httpx==0.29.0`, `jsonpatch==1.49`, `jsonpointer==3.12`, `langchain-core==1.9.6`, `langchain-protocol==0.0.22`, `langgraph==1.3.6`, `langgraph-checkpoint==4.4.2`, `langgraph-prebuilt==1.2.0`, `langgraph-sdk==0.4.17`, `langsmith==0.18.2`, `meteorjson==3.13.0`, `ormsgpack==1.13.1`, `requests-toolbelt==1.0.0`, `uuid-utils==1.3.0`, `xxhash==4.1.0`, `zstandard==0.26.0`.
+
+In LangGraph `1.3.6`, graph nodes receive runtime dependencies via `runtime: Runtime[GraphContext]` (`from langgraph.runtime import Runtime`), not a `context` keyword argument.
+
+### Measured figures
+
+| Metric | Value | Command | Result |
+|---|---:|---|---|
+| Flow module lines | 629 | `wc -l <scratch>/planning_slice_langgraph.py` | `629` lines (+184 vs House style `445`; +90 vs `pydantic-graph` `539`) |
+| Test module lines | 687 | `wc -l <scratch>/test_planning_slice_langgraph.py` | `687` lines (`1316` total; +95 vs House style `592`, +53 vs `pydantic-graph` `634`) |
+| Files touched for a load-conflict check | 2 (baseline) | manual inspection of `planning_slice_langgraph.py` + `test_planning_slice_langgraph.py` | Same as House style & `pydantic-graph`: add rule in `check_plan` + test; graph topology unchanged |
+| Ruff `C901` McCabe complexity | max 25 | `<scratch>/.venv/bin/ruff check --select C901 --config "lint.mccabe.max-complexity=0" --output-format concise <scratch>/planning_slice_langgraph.py` | Exit `1` (`37` errors against cap `0`). Max **`25`**: `build_planning_graph` (counts all nested node & router closures); `stream_proposal_explanation` (`5`), `check_plan` (`3`), `_pump_stream` (`3`), `_finish_stream` (`3`), `stream_deltas` (`3`), `route_after_check` (`3`), `propose_node` (`3`), `route_after_propose` (`3`); remaining functions `1–2` each |
+| Mypy strict check | 7 errors | `<scratch>/.venv/bin/mypy --strict <scratch>/planning_slice_langgraph.py` | Exit `1`: `Found 7 errors in 1 file (checked 1 source file)` (`mypy 2.4.1`, `langgraph 1.3.6`). `3` `call-overload` on `config: dict[str, object]` passed to `ainvoke` (expects `RunnableConfig`), `3` `unused-ignore`, `1` `arg-type` in unused `make_noop_function_model` helper |
+| Scratchpad pytest run | 17 passed | `<scratch>/.venv/bin/pytest -v -n0 -s -W default <scratch>/test_planning_slice_langgraph.py` | `17 passed in 1.13s` (exit `0`, zero real LLM calls; **0 pytest warnings** emitted under `-W default`) |
+| Cold import time | 306.30 ms | `<scratch>/.venv/bin/python -c "import time; t0=time.perf_counter(); from langgraph.graph import StateGraph; from langgraph.checkpoint.memory import InMemorySaver; print(f'{(time.perf_counter()-t0)*1000:.2f} ms')"` | `306.30 ms` (exit `0`; **7.3×** slower than `pydantic-graph` `41.95 ms`) |
+| Resident memory (RSS) delta | +76.19 MiB | `<scratch>/.venv/bin/python -c "import resource; before=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss; from langgraph.graph import StateGraph; from langgraph.checkpoint.memory import InMemorySaver; after=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss; print(f'before={before} B ({before/1048576:.2f} MiB) after={after} B ({after/1048576:.2f} MiB) delta={(after-before)/1048576:.2f} MiB')"` | `before=14778368 B (14.09 MiB) after=94666752 B (90.28 MiB) delta=76.19 MiB` (exit `0`; **5.3×** larger than `pydantic-graph` `+14.34 MiB`) |
+
+### Eight numbered tests + edge cases
+
+Fake gateway counts distinguish `phases`, `week`, `revise`, `tweak`, and `stream` calls (`total` is their sum). Zero real LLM calls were made. Durability modes (`"sync"`, `"async"`, `"exit"`) are named explicitly for each test.
+
+| # | Test | Durability | Status | Model calls (`phases` / `week` / `revise` / `tweak` / `stream` = **total**) | Notes / gap with `InMemorySaver` |
+|---|---|---|---|---|---|
+| 1 | `test_01_happy_path` | `sync`, `async`, `exit` | Passed (all 3 modes) | `1 / 1 / 0 / 0 / 0` = **2** | Valid v1 skips `revise`; `propose` calls `interrupt()` with zero writes to `plans`; `Command(resume=...)` confirms and saves `PlanVersion` with no `conversation_id`. |
+| 2 | `test_02_revise_loop_on_failed_check` | `sync` | Passed | `1 / 1 / 1 / 0 / 0` = **3** | Over-booked v1 fails `check_node`; conditional edge routes to `revise` once, produces valid v2, stops before cap. |
+| 3 | `test_03_max_revision_cap_and_fallback` | `sync` | Passed | `1 / 1 / 2 / 0 / 0` = **4** | Always-invalid drafts stop at `MAX_REVISIONS = 2`; `interrupt()` payload surfaces `unresolved:` issues. |
+| 4 | `test_04_live_token_streaming_and_cancel_safety` | n/a (direct gateway stream) | Passed | `0 / 0 / 0 / 0 / 1` = **1** | Producer task + `asyncio.Queue` with `asyncio.shield` in `finally` over Pydantic AI `FunctionModel` stream; mid-stream cancel records 1 `llm_calls` row (`outcome="cancelled"`, `debounce_by=None`). Same caveat as House style: per-wait timeout and retry accounting not exercised here. |
+| 5 | `test_05_in_process_resume_after_mid_run_failure` | `sync`, `async`, `exit` | Passed (in-process only); **Failed** on real OS `SIGKILL` (`test_05b`) | `sync`/`async`: `1 / 1 / 2 / 0 / 0` = **4**; `exit`: `phases=1`, `week=1` | In-process `RuntimeError` inside `revise_node` resumes via `ainvoke(None)` without re-running `draft_phases` or `draft_week`. **`test_05b_real_sigkill_loses_in_memory_checkpoint` proves real OS `SIGKILL` loses 100% of state** (`fresh_saver.get(...) is None`). Cross-process crash durability requires `PostgresSaver` (outside Alembic, no `user_id` FK). |
+| 6 | `test_06_human_answer_tweak_and_confirm_in_process` | `sync` | Passed (in-process only); **Failed** across restart | `1 / 1 / 0 / 1 / 0` = **3** | In-process `interrupt()` + `Command(resume=...)` supports `tweak -> check -> propose -> confirm`. A fresh `InMemorySaver` (simulating process restart) cannot locate the paused thread (`PermissionError`). |
+| 7 | `test_07_tenancy_isolation_and_delete_cascade_simulated` | `sync` | Passed (manual guard only) | `2 / 2 / 0 / 0 / 0` = **4** | `user_b` is blocked only by our hand-written `owner_user_id` check in `answer_proposal` and `propose_node`; `InMemorySaver.adelete_thread` removes `user_a` while keeping `user_b`. LangGraph has **no** built-in `user_id` column or FK `ON DELETE CASCADE`. |
+| 8 | `test_08_conversation_purge_independence_simulated` | `sync` | Passed (simulated only) | `1 / 1 / 0 / 0 / 0` = **2** | Domain `PlanVersion` has no FK to conversations; simulated purge leaves saved plan intact. **Gap:** LangGraph checkpoints hold state outside `ai-trainer purge-conversations` unless explicitly deleted/pruned. |
+| Edge | `test_edge_week_draft_retry_skips_phases_call` | `sync` | Passed | `1 / 2 / 0 / 0 / 0` = **3** | Injected `RuntimeError` in `draft_week_node`; `resume_planning_run` restores `phases` from `InMemorySaver` and skips `draft_phases`. |
+| Edge | `test_edge_concurrent_answers_to_paused_run` | `sync`, `async`, `exit` | Passed (race observed in all 3 modes!) | `1 / 1 / 0 / 1 / 0` = **3** | See concurrent-answer note below: **both** `confirm` and `tweak` succeeded concurrently with **no lock or error** (`saved_versions=1` AND `tweak=1` executed). |
+
+**Concurrent-answer edge case (`test_edge_concurrent_answers_to_paused_run`):**
+Two concurrent `Command(resume=...)` calls (`confirm` and `tweak`) ran via `asyncio.gather(..., return_exceptions=True)` against one paused thread on the single `InMemorySaver`:
+- `CONCURRENT(sync): outcomes=['OK:confirmed', 'OK:drafting'] saved_versions=1 counts={'phases': 1, 'week': 1, 'revise': 0, 'tweak': 1, 'stream': 0}`
+- `CONCURRENT(async): outcomes=['OK:confirmed', 'OK:drafting'] saved_versions=1 counts={'phases': 1, 'week': 1, 'revise': 0, 'tweak': 1, 'stream': 0}`
+- `CONCURRENT(exit): outcomes=['OK:confirmed', 'OK:drafting'] saved_versions=1 counts={'phases': 1, 'week': 1, 'revise': 0, 'tweak': 1, 'stream': 0}`
+
+**No locking or conflict detection occurred in any durability mode.** Both callers received `OK`, `confirm_node` appended a saved `PlanVersion`, and `tweak_node` simultaneously made an extra LLM gateway call (`tweak=1`) and re-entered `check -> propose`. App-level concurrency control (e.g. `SELECT ... FOR UPDATE` or conditional `WHERE status = 'awaiting_choice'`) is still required.
+
+### Import audit (ADR-0007 invariant 2)
+
+```text
+AST banned imports: []
+Runtime sys.modules banned chat-model modules: ['langchain_core.language_models', 'langchain_core.language_models._compat_bridge', 'langchain_core.language_models._finish_reason', 'langchain_core.language_models._utils', 'langchain_core.language_models.chat_model_stream']
+Total langchain/langsmith modules loaded: 334
+```
+
+- **Zero** LangChain chat models are imported or called by `planning_slice_langgraph.py` (`AST banned imports: []`). Every model call goes through Pydantic AI `Agent` + `FunctionModel`.
+- However, simply importing `langgraph.graph.StateGraph` and `langgraph.checkpoint.memory.InMemorySaver` transitively loads **334** `langchain*`/`langsmith*` modules into `sys.modules`, including `langchain_core.language_models` helpers (`_compat_bridge`, `_finish_reason`, `_utils`, `chat_model_stream`) and `langchain_core.messages.block_translators.{anthropic,openai}`. No concrete chat-model client (`ChatOpenAI`, `init_chat_model`) is imported or instantiated.
+
+### Pause / state-saving support and what had to be hand-written
+
+**What LangGraph provides:**
+- Graph-level `interrupt(payload)` + `Command(resume=answer)` pause/resume semantics inside `InMemorySaver` (in-process only).
+- Automatic per-node state checkpointing and `ainvoke(None)` replay from the last completed node (under `durability="sync"` and `"async"`).
+- Declarative conditional routing edges (`add_conditional_edges`).
+
+**What still had to be hand-written:**
+- `owner_user_id` tenancy guard in both `answer_proposal` and `propose_node` (LangGraph keys checkpoints only by `thread_id`).
+- Manual `adelete_thread(...)` cleanup (no `user_id` FK `ON DELETE CASCADE`).
+- Concurrency protection against simultaneous `Command(resume=...)` calls on a paused thread.
+- `stream_proposal_explanation` producer-task / `asyncio.Queue` / `asyncio.shield` wrapper (identical to House style and `pydantic-graph`).
+- Real cross-process persistence (would require `PostgresSaver`, which runs runtime DDL outside Alembic per ADR-0004/ADR-0024).
+
+### Load-conflict check footprint vs House style
+
+Adding a deterministic load-conflict rule touches **2 files** — identical to House style and `pydantic-graph`:
+- `planning_slice_langgraph.py`: add the rule check inside `check_plan`.
+- `test_planning_slice_langgraph.py`: add a test covering the new conflict.
+
+### Verbatim flow source (`planning_slice_langgraph.py`)
+
+```python
+"""M4 planning slice measured in LangGraph 1.3.6 (StateGraph + InMemorySaver).
+
+Scratchpad measurement script for issue #829. Never committed to the repo.
+Matches the domain models, Protocol ports, deterministic check_plan, MAX_REVISIONS,
+and producer-task streaming pattern from the House style and pydantic-graph baselines.
+All model calls go through Pydantic AI (Agent + FunctionModel); zero LangChain chat models.
+"""
+
+from __future__ import annotations
+
+import asyncio
+from collections.abc import AsyncGenerator, AsyncIterator
+from dataclasses import dataclass
+from datetime import date, datetime
+from typing import Final, Literal, Protocol, TypedDict, cast
+from uuid import UUID
+
+from langgraph.checkpoint.memory import InMemorySaver
+from langgraph.graph import END, START, StateGraph
+from langgraph.graph.state import CompiledStateGraph
+from langgraph.runtime import Runtime
+from langgraph.types import Command, Durability, interrupt
+from pydantic import BaseModel, ConfigDict
+from pydantic_ai import Agent
+from pydantic_ai.models.function import AgentInfo, FunctionModel
+
+MAX_REVISIONS: Final[int] = 2
+
+UnitSystem = Literal["metric"]
+ChoiceOption = Literal["confirm", "tweak", "discard"]
+RunStatus = Literal["drafting", "awaiting_choice", "confirmed", "discarded"]
+CallOutcome = Literal["success", "cancelled", "timeout", "error"]
+DraftRoute = Literal["draft_week", "check"]
+CheckRoute = Literal["revise", "propose"]
+ChoiceRoute = Literal["confirm", "tweak", "discard"]
+
+
+class _Done:
+    pass
+
+
+_DONE: Final[_Done] = _Done()
+
+
+class Goal(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    sport: str
+    description: str
+    target_date: date
+
+
+class Availability(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    sessions_per_week: int
+    max_finger_load_units: int
+
+
+class AthleteProfile(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    user_id: UUID
+    unit_system: UnitSystem
+    goal: Goal
+    availability: Availability
+    recent_load_units: int
+
+
+class PlannedSession(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    day: str
+    focus: str
+    finger_load_units: int
+
+
+class PhasesDraft(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    phases: tuple[str, ...]
+
+
+class WeekDraft(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    sessions: tuple[PlannedSession, ...]
+
+
+class PlanDraft(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    version: int
+    phases: PhasesDraft
+    week: WeekDraft
+
+
+class CheckReport(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    ok: bool
+    issues: tuple[str, ...]
+
+
+class PlanProposal(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    run_id: UUID
+    draft: PlanDraft
+    check: CheckReport
+    explanation: str
+    options: tuple[ChoiceOption, ...] = ("confirm", "tweak", "discard")
+
+
+class PlanningRun(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    run_id: UUID
+    user_id: UUID
+    status: RunStatus
+    phases: PhasesDraft | None = None
+    draft: PlanDraft | None = None
+    check: CheckReport | None = None
+    revisions_used: int = 0
+    proposal: PlanProposal | None = None
+    updated_at: datetime
+
+
+class PlanVersion(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    plan_id: UUID
+    user_id: UUID
+    version: int
+    draft: PlanDraft
+    created_at: datetime
+
+
+class LlmCallRecord(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    user_id: UUID
+    step: str
+    outcome: CallOutcome
+    debounce_by: None = None
+    recorded_at: datetime
+
+
+class HumanAnswer(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    user_id: UUID
+    choice: ChoiceOption
+    note: str = ""
+
+
+class ClockPort(Protocol):
+    def now(self) -> datetime: ...
+
+
+class PlanningGatewayPort(Protocol):
+    async def draft_phases(self, *, user_id: UUID, profile: AthleteProfile) -> PhasesDraft: ...
+
+    async def draft_week(
+        self, *, user_id: UUID, profile: AthleteProfile, phases: PhasesDraft
+    ) -> WeekDraft: ...
+
+    async def revise_plan(
+        self,
+        *,
+        user_id: UUID,
+        profile: AthleteProfile,
+        draft: PlanDraft,
+        issues: tuple[str, ...],
+    ) -> PlanDraft: ...
+
+    async def tweak_plan(
+        self, *, user_id: UUID, profile: AthleteProfile, draft: PlanDraft, note: str
+    ) -> PlanDraft: ...
+
+    def stream_explanation_deltas(
+        self, *, user_id: UUID, draft: PlanDraft, check: CheckReport
+    ) -> AsyncIterator[str]: ...
+
+
+class PlanRepositoryPort(Protocol):
+    async def list_versions(self, *, user_id: UUID) -> list[PlanVersion]: ...
+
+    async def append_version(
+        self, *, user_id: UUID, draft: PlanDraft, created_at: datetime
+    ) -> PlanVersion: ...
+
+
+class LlmCallLogPort(Protocol):
+    async def record(self, entry: LlmCallRecord) -> None: ...
+
+
+class PydanticAiPlanningAgent:
+    """Thin Pydantic AI FunctionModel helper proving ADR-0007 invariant 2 compliance."""
+
+    def __init__(self, model: FunctionModel) -> None:
+        self._agent: Agent[None, str] = Agent(model=model, output_type=str)
+
+    async def invoke(self, step_tag: str) -> str:
+        result = await self._agent.run(step_tag)
+        return result.output
+
+    def stream_deltas(self, step_tag: str) -> AsyncIterator[str]:
+        async def _iter() -> AsyncIterator[str]:
+            async with self._agent.run_stream(step_tag) as response:
+                async for chunk in response.stream_text(delta=True, debounce_by=None):
+                    yield chunk
+
+        return _iter()
+
+
+def check_plan(draft: PlanDraft, profile: AthleteProfile) -> CheckReport:
+    """Deterministic checks against availability and finger-load limits."""
+    issues: list[str] = []
+    session_count = len(draft.week.sessions)
+    if session_count > profile.availability.sessions_per_week:
+        issues.append(f"sessions_exceeded:{session_count}>{profile.availability.sessions_per_week}")
+    finger_load = sum(s.finger_load_units for s in draft.week.sessions)
+    if finger_load > profile.availability.max_finger_load_units:
+        issues.append(
+            f"finger_load_exceeded:{finger_load}>{profile.availability.max_finger_load_units}"
+        )
+    return CheckReport(ok=not issues, issues=tuple(issues))
+
+
+async def _pump_stream(
+    queue: asyncio.Queue[str | Exception | _Done],
+    source: AsyncIterator[str],
+) -> None:
+    try:
+        async for delta in source:
+            await queue.put(delta)
+    except Exception as exc:
+        await queue.put(exc)
+        return
+    await queue.put(_DONE)
+
+
+async def _finish_stream(
+    producer: asyncio.Task[None],
+    log: LlmCallLogPort,
+    *,
+    user_id: UUID,
+    outcome: CallOutcome,
+    recorded_at: datetime,
+) -> None:
+    if not producer.done():
+        producer.cancel()
+        try:
+            await producer
+        except asyncio.CancelledError, Exception:
+            pass
+    await log.record(
+        LlmCallRecord(
+            user_id=user_id,
+            step="propose_explanation",
+            outcome=outcome,
+            debounce_by=None,
+            recorded_at=recorded_at,
+        )
+    )
+
+
+async def stream_proposal_explanation(
+    *,
+    user_id: UUID,
+    draft: PlanDraft,
+    check: CheckReport,
+    gateway: PlanningGatewayPort,
+    llm_calls: LlmCallLogPort,
+    clock: ClockPort,
+    wait_seconds: float = 5.0,
+) -> AsyncGenerator[str]:
+    """Stream explanation deltas using OpenRouterGateway.stream's producer-task pattern."""
+    queue: asyncio.Queue[str | Exception | _Done] = asyncio.Queue()
+    source = gateway.stream_explanation_deltas(user_id=user_id, draft=draft, check=check)
+    producer = asyncio.create_task(_pump_stream(queue, source))
+    outcome: CallOutcome = "cancelled"
+
+    try:
+        while True:
+            try:
+                item = await asyncio.wait_for(queue.get(), timeout=wait_seconds)
+            except TimeoutError:
+                outcome = "timeout"
+                break
+            if isinstance(item, Exception):
+                outcome = "error"
+                break
+            if isinstance(item, _Done):
+                outcome = "success"
+                break
+            yield item
+    finally:
+        await asyncio.shield(
+            _finish_stream(
+                producer,
+                llm_calls,
+                user_id=user_id,
+                outcome=outcome,
+                recorded_at=clock.now(),
+            )
+        )
+
+
+def _format_explanation(draft: PlanDraft, check: CheckReport) -> str:
+    base = f"Draft v{draft.version}: {len(draft.week.sessions)} sessions"
+    if check.ok:
+        return base
+    return f"{base}; unresolved: {', '.join(check.issues)}"
+
+
+class GraphState(TypedDict, total=False):
+    run: PlanningRun
+    owner_user_id: str
+    max_revisions: int
+    choice: ChoiceOption
+    tweak_note: str
+    saved_plan_version: PlanVersion | None
+
+
+@dataclass(frozen=True)
+class GraphContext:
+    profile: AthleteProfile
+    gateway: PlanningGatewayPort
+    plans: PlanRepositoryPort
+    clock: ClockPort
+
+
+def thread_id_for(run_id: UUID) -> str:
+    return str(run_id)
+
+
+def _assert_state_run(state: GraphState) -> PlanningRun:
+    run = state.get("run")
+    if run is None:
+        raise ValueError("graph_state_missing_run")
+    return run
+
+
+def build_planning_graph(
+    *,
+    checkpointer: InMemorySaver,
+) -> CompiledStateGraph[GraphState, GraphContext, GraphState, GraphState]:
+    """Construct and compile the M4 planning slice as a LangGraph StateGraph."""
+
+    async def draft_phases_node(state: GraphState, runtime: Runtime[GraphContext]) -> GraphState:
+        context = runtime.context
+        run = _assert_state_run(state)
+        if run.phases is not None:
+            return {"run": run}
+        phases = await context.gateway.draft_phases(user_id=run.user_id, profile=context.profile)
+        updated = run.model_copy(update={"phases": phases, "updated_at": context.clock.now()})
+        return {"run": updated}
+
+    def route_after_phases(state: GraphState) -> DraftRoute:
+        run = _assert_state_run(state)
+        if run.draft is None:
+            return "draft_week"
+        return "check"
+
+    async def draft_week_node(state: GraphState, runtime: Runtime[GraphContext]) -> GraphState:
+        context = runtime.context
+        run = _assert_state_run(state)
+        if run.phases is None:
+            raise ValueError("draft_week_missing_phases")
+        week = await context.gateway.draft_week(
+            user_id=run.user_id, profile=context.profile, phases=run.phases
+        )
+        draft = PlanDraft(version=1, phases=run.phases, week=week)
+        updated = run.model_copy(update={"draft": draft, "updated_at": context.clock.now()})
+        return {"run": updated}
+
+    def check_node(state: GraphState, runtime: Runtime[GraphContext]) -> GraphState:
+        context = runtime.context
+        run = _assert_state_run(state)
+        if run.draft is None:
+            raise ValueError("check_missing_draft")
+        report = check_plan(run.draft, context.profile)
+        updated = run.model_copy(update={"check": report, "updated_at": context.clock.now()})
+        return {"run": updated}
+
+    def route_after_check(state: GraphState) -> CheckRoute:
+        run = _assert_state_run(state)
+        if run.check is None:
+            raise ValueError("route_after_check_missing_report")
+        max_revisions = state.get("max_revisions", MAX_REVISIONS)
+        if not run.check.ok and run.revisions_used < max_revisions:
+            return "revise"
+        return "propose"
+
+    async def revise_node(state: GraphState, runtime: Runtime[GraphContext]) -> GraphState:
+        context = runtime.context
+        run = _assert_state_run(state)
+        if run.draft is None or run.check is None:
+            raise ValueError("revise_missing_draft_or_check")
+        revised = await context.gateway.revise_plan(
+            user_id=run.user_id,
+            profile=context.profile,
+            draft=run.draft,
+            issues=run.check.issues,
+        )
+        report = check_plan(revised, context.profile)
+        updated = run.model_copy(
+            update={
+                "draft": revised,
+                "check": report,
+                "revisions_used": run.revisions_used + 1,
+                "updated_at": context.clock.now(),
+            }
+        )
+        return {"run": updated}
+
+    def propose_node(state: GraphState, runtime: Runtime[GraphContext]) -> GraphState:
+        context = runtime.context
+        run = _assert_state_run(state)
+        if run.draft is None or run.check is None:
+            raise ValueError("propose_missing_draft_or_check")
+        proposal = PlanProposal(
+            run_id=run.run_id,
+            draft=run.draft,
+            check=run.check,
+            explanation=_format_explanation(run.draft, run.check),
+        )
+        awaiting = run.model_copy(
+            update={
+                "status": "awaiting_choice",
+                "proposal": proposal,
+                "updated_at": context.clock.now(),
+            }
+        )
+        raw_answer = interrupt(proposal.model_dump(mode="json"))
+        answer = HumanAnswer.model_validate(raw_answer)
+        if answer.user_id != awaiting.user_id:
+            raise PermissionError(f"tenancy_violation:{answer.user_id}!={awaiting.user_id}")
+        return {
+            "run": awaiting,
+            "choice": answer.choice,
+            "tweak_note": answer.note,
+        }
+
+    def route_after_propose(state: GraphState) -> ChoiceRoute:
+        choice = state.get("choice")
+        if choice == "confirm":
+            return "confirm"
+        if choice == "tweak":
+            return "tweak"
+        return "discard"
+
+    async def tweak_node(state: GraphState, runtime: Runtime[GraphContext]) -> GraphState:
+        context = runtime.context
+        run = _assert_state_run(state)
+        if run.draft is None:
+            raise ValueError("tweak_missing_draft")
+        note = state.get("tweak_note", "")
+        tweaked = await context.gateway.tweak_plan(
+            user_id=run.user_id,
+            profile=context.profile,
+            draft=run.draft,
+            note=note,
+        )
+        reset_run = run.model_copy(
+            update={
+                "status": "drafting",
+                "draft": tweaked,
+                "check": None,
+                "revisions_used": 0,
+                "proposal": None,
+                "updated_at": context.clock.now(),
+            }
+        )
+        return {"run": reset_run, "choice": "discard", "tweak_note": ""}
+
+    async def confirm_node(state: GraphState, runtime: Runtime[GraphContext]) -> GraphState:
+        context = runtime.context
+        run = _assert_state_run(state)
+        if run.draft is None:
+            raise ValueError("confirm_missing_draft")
+        saved = await context.plans.append_version(
+            user_id=run.user_id,
+            draft=run.draft,
+            created_at=context.clock.now(),
+        )
+        confirmed = run.model_copy(
+            update={"status": "confirmed", "updated_at": context.clock.now()}
+        )
+        return {"run": confirmed, "saved_plan_version": saved}
+
+    def discard_node(state: GraphState, runtime: Runtime[GraphContext]) -> GraphState:
+        context = runtime.context
+        run = _assert_state_run(state)
+        discarded = run.model_copy(
+            update={"status": "discarded", "updated_at": context.clock.now()}
+        )
+        return {"run": discarded, "saved_plan_version": None}
+
+    builder: StateGraph[GraphState, GraphContext, GraphState, GraphState] = StateGraph(
+        GraphState,
+        context_schema=GraphContext,
+    )
+    builder.add_node("draft_phases", draft_phases_node)
+    builder.add_node("draft_week", draft_week_node)
+    builder.add_node("check", check_node)
+    builder.add_node("revise", revise_node)
+    builder.add_node("propose", propose_node)
+    builder.add_node("tweak", tweak_node)
+    builder.add_node("confirm", confirm_node)
+    builder.add_node("discard", discard_node)
+
+    builder.add_edge(START, "draft_phases")
+    builder.add_conditional_edges(
+        "draft_phases",
+        route_after_phases,
+        {"draft_week": "draft_week", "check": "check"},
+    )
+    builder.add_edge("draft_week", "check")
+    builder.add_conditional_edges(
+        "check",
+        route_after_check,
+        {"revise": "revise", "propose": "propose"},
+    )
+    builder.add_edge("revise", "check")
+    builder.add_conditional_edges(
+        "propose",
+        route_after_propose,
+        {"confirm": "confirm", "tweak": "tweak", "discard": "discard"},
+    )
+    builder.add_edge("tweak", "check")
+    builder.add_edge("confirm", END)
+    builder.add_edge("discard", END)
+
+    return builder.compile(checkpointer=checkpointer)
+
+
+async def start_planning_run(
+    *,
+    graph: CompiledStateGraph[GraphState, GraphContext, GraphState, GraphState],
+    user_id: UUID,
+    run_id: UUID,
+    profile: AthleteProfile,
+    gateway: PlanningGatewayPort,
+    plans: PlanRepositoryPort,
+    clock: ClockPort,
+    durability: Durability = "sync",
+    max_revisions: int = MAX_REVISIONS,
+) -> GraphState:
+    """Start (or resume) a planning slice run up to the propose interrupt."""
+    initial_run = PlanningRun(
+        run_id=run_id,
+        user_id=user_id,
+        status="drafting",
+        updated_at=clock.now(),
+    )
+    config = {"configurable": {"thread_id": thread_id_for(run_id)}}
+    context = GraphContext(profile=profile, gateway=gateway, plans=plans, clock=clock)
+    result = await graph.ainvoke(
+        {
+            "run": initial_run,
+            "owner_user_id": str(user_id),
+            "max_revisions": max_revisions,
+            "saved_plan_version": None,
+        },
+        config=cast(dict[str, object], config),  # type: ignore[arg-type]
+        context=context,
+        durability=durability,
+    )
+    return cast(GraphState, result)
+
+
+async def resume_planning_run(
+    *,
+    graph: CompiledStateGraph[GraphState, GraphContext, GraphState, GraphState],
+    run_id: UUID,
+    profile: AthleteProfile,
+    gateway: PlanningGatewayPort,
+    plans: PlanRepositoryPort,
+    clock: ClockPort,
+    durability: Durability = "sync",
+) -> GraphState:
+    """Resume an interrupted or failed run from its latest checkpointer snapshot."""
+    config = {"configurable": {"thread_id": thread_id_for(run_id)}}
+    context = GraphContext(profile=profile, gateway=gateway, plans=plans, clock=clock)
+    result = await graph.ainvoke(
+        None,
+        config=cast(dict[str, object], config),  # type: ignore[arg-type]
+        context=context,
+        durability=durability,
+    )
+    return cast(GraphState, result)
+
+
+async def answer_proposal(
+    *,
+    graph: CompiledStateGraph[GraphState, GraphContext, GraphState, GraphState],
+    user_id: UUID,
+    run_id: UUID,
+    profile: AthleteProfile,
+    choice: ChoiceOption,
+    note: str = "",
+    gateway: PlanningGatewayPort,
+    plans: PlanRepositoryPort,
+    clock: ClockPort,
+    durability: Durability = "sync",
+) -> GraphState:
+    """Send a human answer to a run paused at propose's interrupt()."""
+    config = {"configurable": {"thread_id": thread_id_for(run_id)}}
+    snapshot = await graph.aget_state(cast(dict[str, object], config))  # type: ignore[arg-type]
+    owner_user_id = snapshot.values.get("owner_user_id")
+    if owner_user_id != str(user_id):
+        raise PermissionError(f"tenancy_violation:{user_id}!={owner_user_id}")
+    context = GraphContext(profile=profile, gateway=gateway, plans=plans, clock=clock)
+    answer = HumanAnswer(user_id=user_id, choice=choice, note=note)
+    result = await graph.ainvoke(
+        Command(resume=answer.model_dump(mode="json")),
+        config=cast(dict[str, object], config),  # type: ignore[arg-type]
+        context=context,
+        durability=durability,
+    )
+    return cast(GraphState, result)
+
+
+def make_noop_function_model() -> FunctionModel:
+    """Helper for constructing a deterministic zero-spend Pydantic AI FunctionModel."""
+
+    def _fn(messages: object, info: AgentInfo) -> object:
+        raise NotImplementedError("Use scripted gateway FunctionModel in tests.")
+
+    return FunctionModel(_fn)
+```
+
 ## Sources
 
 | Source | Kind | Version or date read |
@@ -1272,3 +1991,5 @@ async def answer_proposal(
 | `src/ai_trainer/llm/gateway.py` (`OpenRouterGateway.stream`) | Repo code | read 2026-12-20 |
 | `docs/adr/0004-persistence.md`, `0007-llm-integration.md`, `0008-conversation-routing-and-prompt-templates.md`, `0021-conversations-and-retention.md`, `0024-production-data-and-migration-safety.md` | Repo ADRs | read 2026-12-20 |
 | `docs/prd/0014-ai-training-companion.md` (B9–B11, F4) | Repo PRD | read 2026-12-20 |
+| Throwaway `uv add langgraph --no-install-project` venv + `uv.lock` diff | Local measurement | `langgraph 1.3.6`, `langgraph-checkpoint 4.4.2`, `langchain-core 1.9.6`, measured 2026-12-22 |
+| `langgraph.runtime.Runtime` / `langgraph.pregel.Pregel` / `InMemorySaver` (installed wheel inspection) | Upstream code | `langgraph 1.3.6`, read 2026-12-22 |
