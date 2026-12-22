@@ -11,12 +11,14 @@ from contextlib import nullcontext
 from pathlib import Path
 from subprocess import DEVNULL
 from types import SimpleNamespace
-from typing import Any, Protocol
+from typing import Any, Protocol, cast
 
 import pytest
+from PIL import Image
+from playwright.sync_api import Browser
 
 from scripts import codex_review_browser as review
-from scripts import worktree
+from scripts import design_studio, worktree
 
 
 def test_review_redacts_cookie_from_failure_output(
@@ -207,7 +209,14 @@ class LocalStack:
         if self.problem == "setup-failure":
             raise RuntimeError
         self.events.append("history")
-        return SimpleNamespace(bring_to_front=lambda: self.events.append("focus"))
+        return self.page()
+
+    def page(self) -> SimpleNamespace:
+        return SimpleNamespace(
+            bring_to_front=lambda: self.events.append("focus"),
+            url=review.HISTORY + "/synthetic",
+            screenshot=lambda path, **_: Image.new("RGB", (5, 5)).save(path),
+        )
 
     def read(self) -> str:
         if self.problem in {"oneoff", "new-service"}:
@@ -252,6 +261,9 @@ def stack(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> LocalStack:
         raising=False,
     )
     monkeypatch.setattr(review, "open_history", fake.history)
+    monkeypatch.setattr(review, "open_scenario", lambda *_: fake.page())
+    monkeypatch.setattr(review, "revision", lambda _: "revision")
+    monkeypatch.setattr(review, "exercise_history", lambda *_: [])
     monkeypatch.setattr("builtins.input", fake.read)
     return fake
 
@@ -311,7 +323,12 @@ def test_teardown_failure_keeps_reservation(stack: LocalStack, problem: str) -> 
 
 def test_refresh_rechecks_baseline(stack: LocalStack, monkeypatch: pytest.MonkeyPatch) -> None:
     stack.endings = ["refresh", "approve"]
-    monkeypatch.setattr(review, "open_scenario", lambda _, name: stack.events.append(name))
+
+    def scenario(_: object, name: str) -> SimpleNamespace:
+        stack.events.append(name)
+        return stack.page()
+
+    monkeypatch.setattr(review, "open_scenario", scenario)
     monkeypatch.setattr(review, "verify_history", lambda _: stack.events.append("verify"))
     monkeypatch.setattr(review, "verify_scenario", lambda *_: None, raising=False)
     assert review.main(["pending"]) == 0
@@ -644,3 +661,278 @@ def test_review_startup_verifies_each_service_before_start_and_watch(
     monkeypatch.setenv("AI_TRAINER_REVIEW_ID", "")
     with pytest.raises(RuntimeError, match="Invalid review reservation"):
         review.check_start("empty")
+
+
+def test_review_rejects_missing_evidence(
+    stack: LocalStack, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = []
+
+    def read() -> str:
+        calls.append("request")
+        if len(calls) == 1:
+            for path in stack.path.rglob("first-decision.png"):
+                path.unlink()
+            return "approve"
+        return "cancel"
+
+    monkeypatch.setattr("builtins.input", read)
+    assert review.main([]) == 0
+    assert len(calls) == 2
+    assert not list(stack.path.rglob("approval.json"))
+
+
+def test_mock_review_requires_four_labeled_comparisons(
+    stack: LocalStack, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # The mock CLI option must be recognized and fail closed when no mock exists.
+    monkeypatch.setattr(sys, "argv", ["codex_review_browser.py", "--mock", "missing-screen"])
+    with pytest.raises(SystemExit) as result:
+        runpy.run_path(review.__file__, run_name="__main__")
+    assert result.value.code == 1
+    assert "review failed" in capsys.readouterr().err
+    references = {device: ("native", "/mocks/example.html") for device in ("phone", "desktop")}
+    monkeypatch.setattr(design_studio, "resolve_design", lambda *_: references)
+
+    missing = False
+
+    def screenshot(
+        *args: object, size: tuple[int, int], path: Path, **kwargs: object
+    ) -> dict[str, object]:
+        if missing and size == (1440, 900) and kwargs["theme"] == "trainer-light":
+            return {"ready": False}
+        Image.new("RGB", size).save(path)
+        return {
+            "ready": True,
+            "viewport": f"{size[0]}x{size[1]}",
+            "theme": kwargs["theme"],
+            "source": kwargs.get("source", "app"),
+        }
+
+    monkeypatch.setattr(design_studio, "_capture_page", screenshot)
+    monkeypatch.setattr(review, "capture_app", screenshot)
+    options = review.ReviewOptions(mock="Example", frame=".frame-{device_short}-{theme}")
+    request = worktree.ReviewRequest(str(stack.path), "review", 8010)
+    paths = review.capture_comparisons(
+        cast(Browser, SimpleNamespace()), request, options, review.HISTORY, "777"
+    )
+    expected = {
+        f"example-compare-{size}-{theme}.png"
+        for size in ("390x844", "1440x900")
+        for theme in ("trainer-dark", "trainer-light")
+    }
+    assert {path.name for path in paths if "-compare-" in path.name} == expected
+    assert len(paths) == 12
+    html = design_studio.render_compare_page(stack.path, "777")
+    assert html is not None
+    assert "Curtain slider" in html
+    for size in ("390x844", "1440x900"):
+        for theme in ("trainer-dark", "trainer-light"):
+            assert f"example · {size} · {theme}" in html
+    missing = True
+    with pytest.raises(RuntimeError, match="incomplete"):
+        review.capture_comparisons(
+            cast(Browser, SimpleNamespace()), request, options, review.HISTORY, "777"
+        )
+    assert not (
+        stack.path / ".acceptance/777/parity/example-compare-1440x900-trainer-light.png"
+    ).exists()
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "reason"),
+    [
+        ({"route": "https://example.com"}, "local app route"),
+        ({"criteria": ("bad/id",)}, "Invalid criterion"),
+        ({"criteria": ("a", "a")}, "Duplicate criterion"),
+        ({"route": "/settings"}, "Supply the criteria"),
+    ],
+)
+def test_review_options_require_local_route_and_distinct_criteria(
+    kwargs: dict[str, Any], reason: str
+) -> None:
+    with pytest.raises(ValueError, match=reason):
+        review.ReviewOptions(**kwargs)
+
+
+def test_revision_includes_untracked_and_staged_changes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    content = tmp_path / "file.py"
+    content.write_text("original")
+    symlink = tmp_path / "link"
+    symlink.symlink_to(content)
+    staged = [b"staged"]
+
+    def git(args: list[str], cwd: Path) -> bytes:
+        assert cwd == tmp_path
+        if "ls-files" in args:
+            return b"file.py\0link\0"
+        if "--cached" in args:
+            return staged[0]
+        return b"revision"
+
+    monkeypatch.setattr(review, "check_output", git)
+    first = review.revision(tmp_path)
+    content.write_text("changed")
+    second = review.revision(tmp_path)
+    assert first != second
+    staged[0] = b"other"
+    assert second != review.revision(tmp_path)
+
+
+def test_review_approval_requires_current_revision_manifest_and_images(
+    stack: LocalStack, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert review.main([]) == 0
+    (path,) = stack.path.rglob("approval.json")
+    assert stack.events[-1] == "release"
+    assert review.verify_approval(path) == 0
+    evidence = path.with_name("evidence.json")
+    sealed = evidence.read_text()
+    evidence.unlink()
+    assert review.verify_approval(path) == 1
+    evidence.write_text(sealed)
+    original = path.read_text()
+    path.write_text("[]")
+    assert review.verify_approval(path) == 1
+    path.write_text(original)
+    assert review.verify_approval(path.with_name("evidence.json")) == 1
+    monkeypatch.setattr(review, "revision", lambda _: "new")
+    assert review.verify_approval(path) == 1
+    monkeypatch.setattr(review, "revision", lambda _: "revision")
+    (path.parent / "first-decision.png").write_bytes(b"not an image")
+    assert review.verify_approval(path) == 1
+
+
+def test_review_does_not_record_approval_after_revision_changes_on_release(
+    stack: LocalStack, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        review, "revision", lambda _: "new" if "release" in stack.events else "original"
+    )
+    assert review.main([]) == 1
+    assert not list(stack.path.rglob("approval.json"))
+
+
+def test_revision_changed_during_capture_never_announces_ready(
+    stack: LocalStack, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    revisions = iter(["old", "new"])
+    monkeypatch.setattr(review, "revision", lambda _: next(revisions))
+    assert review.main([]) == 1
+    assert "Evidence ready" not in capsys.readouterr().out
+    assert stack.events[-1] == "release"
+
+
+@pytest.mark.parametrize("problem", ["", "occupied", "unavailable", "stuck"])
+def test_mock_reserves_studio_with_app_and_releases_owned_processes(
+    stack: LocalStack, monkeypatch: pytest.MonkeyPatch, problem: str
+) -> None:
+    monkeypatch.setattr(design_studio, "resolve_design", lambda *_: {})
+    monkeypatch.setattr(review, "preview", lambda *args: None)
+    requests = []
+    original_queue = worktree.ReviewQueue.acquire
+
+    def acquire(queue: worktree.ReviewQueue, request: worktree.ReviewRequest) -> None:
+        requests.append(request)
+        original_queue(queue, request)
+
+    monkeypatch.setattr(worktree.ReviewQueue, "acquire", acquire)
+    started = False
+    stopped = False
+
+    def studio_free(port: int) -> bool:
+        assert port == 8010
+        return not (problem == "occupied" or (started and not stopped and problem == "stuck"))
+
+    def popen(args: list[str], **kwargs: Any) -> SimpleNamespace:
+        nonlocal started
+        if args == ["make", "start"]:
+            return stack.start(args, **kwargs)
+        assert args == ["make", "design-studio", "port=8010"]
+        started = True
+        stack.events.append("studio-start")
+        return SimpleNamespace(
+            pid=456, wait=lambda **kw: 0, poll=lambda: 1 if problem == "unavailable" else None
+        )
+
+    def kill(pid: int, sig: int) -> None:
+        nonlocal stopped
+        if pid == 456:
+            stopped = problem != "stuck"
+            stack.events.append("studio-stop")
+        else:
+            stack.events.append("watch-stop")
+
+    attempts = 0
+
+    def healthy(url: str, timeout: int) -> object:
+        nonlocal attempts
+        assert url == f"{review.STUDIO}/health"
+        attempts += 1
+        if attempts == 1:
+            raise ConnectionRefusedError
+        return nullcontext(SimpleNamespace(status=200))
+
+    monkeypatch.setattr(review, "Popen", popen)
+    monkeypatch.setattr(os, "killpg", kill)
+    monkeypatch.setattr(worktree, "review_port_free", studio_free)
+    monkeypatch.setattr(time, "sleep", lambda _: None)
+    monkeypatch.setattr(review, "urlopen", healthy)
+    assert review.main([], review.ReviewOptions(mock="Example")) == int(bool(problem))
+    assert requests[0].studio_port == 8010
+    if problem == "occupied":
+        assert "studio-start" not in stack.events
+    else:
+        assert "studio-start" in stack.events
+        assert "studio-stop" in stack.events
+    assert "stop" in stack.events
+    assert ("release" in stack.events) == (problem != "stuck")
+
+
+def test_verify_approval_cli_fails_closed(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["codex_review_browser.py", "--verify-approval", str(tmp_path / "approval.json")],
+    )
+    with pytest.raises(SystemExit) as result:
+        runpy.run_path(review.__file__, run_name="__main__")
+    assert result.value.code == 1
+
+
+def test_app_parity_capture_refuses_external_network(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    aborted = []
+
+    def install_route(pattern: str, callback: Any) -> None:
+        assert pattern == "**/*"
+        callback(
+            SimpleNamespace(
+                request=SimpleNamespace(url="https://example.test/asset"),
+                abort=lambda: aborted.append(True),
+            )
+        )
+
+    page = SimpleNamespace(
+        route=install_route,
+        url=review.HISTORY,
+        add_init_script=lambda _: None,
+        on=lambda *_: None,
+        goto=lambda _: SimpleNamespace(status=200),
+        evaluate=lambda _: None,
+        locator=lambda _: SimpleNamespace(
+            evaluate=lambda _: {"ready": True, "actual_theme": "trainer-dark"}
+        ),
+        screenshot=lambda path, **_: Image.new("RGB", (390, 844)).save(path),
+    )
+    context = SimpleNamespace(new_page=lambda: page, close=lambda: None)
+    browser = cast(Browser, SimpleNamespace(new_context=lambda **_: context))
+    monkeypatch.setattr(review, "authenticate", lambda _: None)
+    row = review.capture_app(
+        browser, review.HISTORY, size=(390, 844), theme="trainer-dark", path=tmp_path / "app.png"
+    )
+    assert aborted == [True]
+    assert row["external"] == ["example.test"]

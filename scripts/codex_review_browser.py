@@ -2,6 +2,7 @@
 
 import argparse
 import asyncio
+import hashlib
 import io
 import json
 import os
@@ -15,14 +16,15 @@ from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from datetime import timedelta
 from pathlib import Path
-from subprocess import DEVNULL, Popen
+from subprocess import DEVNULL, Popen, check_output
 from typing import cast
 from urllib.parse import urlsplit
 from urllib.request import urlopen
 from uuid import uuid4
 
+from PIL import Image
 from playwright._impl._api_structures import SetCookieParam
-from playwright.sync_api import Browser, Page, expect, sync_playwright
+from playwright.sync_api import Browser, Page, Route, expect, sync_playwright
 
 from ai_trainer.adapters.clock import UtcClock
 from ai_trainer.adapters.db import build_engine, build_session_factory
@@ -30,7 +32,7 @@ from ai_trainer.adapters.sessions_repository import SqlAlchemySessionsRepository
 from ai_trainer.adapters.users_repository import SqlAlchemyUsersRepository
 from ai_trainer.domain.sessions import NewSession
 from ai_trainer.domain.users import NewUser, UserAlreadyExistsError, UserStatus
-from scripts import dev_session, worktree
+from scripts import design_studio, dev_session, worktree
 from scripts import seed_acceptance_history as seed
 
 BASE = "http://localhost:8000"
@@ -41,6 +43,133 @@ SCENARIOS = ("empty", "pending", "signed-out")
 PROJECT = "ai-trainer"
 REVIEW_SERVICES = {"app", "ingest", "migrate", "storage", "storage-init"}
 SERVICE_NAMES = {f"{PROJECT}-{name}-1" for name in REVIEW_SERVICES}
+STUDIO = "http://127.0.0.1:8010"
+
+
+@dataclass(frozen=True)
+class ReviewOptions:
+    route: str = "/history"
+    mock: str | None = None
+    frame: str | None = None
+    criteria: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        route = urlsplit(self.route)
+        if not self.route.startswith("/") or route.netloc or route.scheme:
+            raise ValueError("Review requires a local app route")
+        if not all(re.fullmatch(r"[a-zA-Z0-9_-]+", label) for label in self.criteria):
+            raise ValueError("Invalid criterion ID")
+        if len(set(self.criteria)) != len(self.criteria):
+            raise ValueError("Duplicate criterion ID")
+        if self.route != "/history" and not self.criteria:
+            raise ValueError("Supply the criteria for this route")
+
+
+DEFAULT_OPTIONS = ReviewOptions()
+
+
+def revision(checkout: Path) -> str:
+    """The reviewed HEAD and all local source changes, including untracked files."""
+
+    def git(*args: str) -> bytes:
+        return check_output(["git", *args], cwd=checkout)
+
+    digest = hashlib.sha256(git("rev-parse", "HEAD"))
+    digest.update(git("diff", "--binary", "HEAD"))
+    digest.update(git("diff", "--cached", "--binary"))
+    for name in git("ls-files", "--others", "--exclude-standard", "-z").split(b"\0")[:-1]:
+        path = checkout / os.fsdecode(name)
+        digest.update(name + b"\0")
+        if path.is_symlink():
+            digest.update(os.fsencode(os.readlink(path)))
+        else:
+            digest.update(path.read_bytes())
+    return digest.hexdigest()
+
+
+def image_digest(path: Path) -> str:
+    data = path.read_bytes()
+    with Image.open(io.BytesIO(data)) as image:
+        image.load()
+    return hashlib.sha256(data).hexdigest()
+
+
+@dataclass(frozen=True)
+class ReviewEvidence:
+    directory: Path
+    checkout: Path
+    revision: str
+    files: dict[str, str]
+    return_link: str
+    compare_link: str | None
+
+    def valid(self) -> bool:
+        try:
+            return self.revision == revision(self.checkout) and all(
+                image_digest(Path(path)) == digest for path, digest in self.files.items()
+            )
+        except OSError, ValueError:
+            return False
+
+    def payload(self) -> str:
+        return (
+            json.dumps(
+                {
+                    "revision": self.revision,
+                    "files": self.files,
+                    "return_link": self.return_link,
+                    "compare_link": self.compare_link,
+                },
+                indent=2,
+            )
+            + "\n"
+        )
+
+    def record(self, filename: str) -> None:
+        (self.directory / filename).write_text(self.payload())
+
+    def sealed(self) -> bool:
+        try:
+            return (self.directory / "evidence.json").read_text() == self.payload() and self.valid()
+        except OSError:
+            return False
+
+
+def verify_approval(path: Path) -> int:
+    """Recheck a recorded approval immediately before publishing the current checkout."""
+    try:
+        checkout = worktree.current_checkout(worktree.subprocess_run).resolve()
+        path = path.resolve()
+        if path.name != "approval.json" or not path.is_relative_to(checkout / ".acceptance"):
+            raise ValueError("Invalid approval path")
+        data = json.loads(path.read_text())
+        if not isinstance(data, dict) or not isinstance(data.get("files"), dict):
+            raise ValueError("Invalid approval evidence")
+        evidence = ReviewEvidence(
+            path.parent,
+            checkout,
+            data["revision"],
+            data["files"],
+            data["return_link"],
+            data["compare_link"],
+        )
+        if not evidence.files or not evidence.sealed():
+            raise ValueError("Missing or stale approval evidence")
+    except OSError, ValueError, TypeError, KeyError:
+        print("Approval verification failed. Repeat the live review.", file=sys.stderr)
+        return 1
+    print("Current review approval verified.", flush=True)
+    return 0
+
+
+def capture(page: Page, path: Path) -> Path:
+    page.screenshot(path=path, animations="disabled")
+    return path
+
+
+def review_issue() -> str:
+    database = urlsplit(str(ticket_settings().database_url)).path
+    return database.removeprefix("/ai_trainer_wt")
 
 
 def ticket_settings() -> seed.SeedSettings:
@@ -448,21 +577,296 @@ def managed_browser(*, headless: bool = False) -> Iterator[Browser]:
                 raise PreviewCloseError from None
 
 
-def preview(scenarios: list[str], request: worktree.ReviewRequest) -> None:
+def exercise_history(page: Page, directory: Path) -> list[Path]:
+    page.get_by_role("link", name="Close", exact=True).click()
+    expect(page).to_have_url(HISTORY)
+    listing = capture(page, directory / "history-list.png")
+    page.get_by_role("link", name=re.compile(r"Tue\s*3\s*Nov")).click()
+    detail = page.get_by_role("region", name="Saved session")
+    expect(detail).to_contain_text("Back squat")
+    expect(detail).to_contain_text("80 kg")
+    other = capture(page, directory / "other-session.png")
+    verify_history(page)
+    return [listing, other]
+
+
+def first_decision(page: Page, options: ReviewOptions) -> None:
+    verify_history(page)
+    if options.route != "/history":
+        response = page.goto(f"{BASE}{options.route}")
+        if response is None or response.status != 200 or page.url != f"{BASE}{options.route}":
+            raise RuntimeError("Cannot open first decision")
+
+
+def capture_app(
+    browser: Browser, url: str, *, size: tuple[int, int], theme: str, path: Path
+) -> dict[str, object]:
+    width, height = size
+    context = browser.new_context(
+        viewport={"width": width, "height": height}, device_scale_factor=1
+    )
+    try:
+        page = context.new_page()
+        authenticate(page)
+        page.add_init_script(f"localStorage.setItem('theme', {json.dumps(theme)});")
+        external: set[str] = set()
+        errors: list[str] = []
+        network: list[str] = []
+        origin = urlsplit(url)
+
+        def route_request(route: Route) -> None:
+            request_url = urlsplit(route.request.url)
+            if request_url.scheme in {"http", "https"} and request_url.netloc != origin.netloc:
+                external.add(request_url.netloc)
+                route.abort()
+            else:
+                route.continue_()
+
+        page.route("**/*", route_request)
+        page.on(
+            "console",
+            lambda message: errors.append(message.type) if message.type == "error" else None,
+        )
+        page.on("pageerror", lambda _: errors.append("pageerror"))
+        page.on("requestfailed", lambda request: network.append(urlsplit(request.url).path))
+        page.on(
+            "response",
+            lambda response: (
+                network.append(str(response.status)) if response.status >= 400 else None
+            ),
+        )
+        response = page.goto(url)
+        page.evaluate("document.fonts.ready")
+        target = page.locator("html")
+        result: dict[str, object] = target.evaluate(design_studio._PROBE_JS)
+        result["ready"] = (
+            response is not None
+            and response.status == 200
+            and page.url == url
+            and result.get("actual_theme") == theme
+            and bool(result.get("ready"))
+        )
+        capture(page, path)
+        return {
+            "source": "app",
+            "viewport": f"{width}x{height}",
+            "theme": theme,
+            **result,
+            "external": sorted(external),
+            "console": len(errors),
+            "network": len(network),
+        }
+    finally:
+        context.close()
+
+
+def capture_comparisons(
+    browser: Browser, request: worktree.ReviewRequest, options: ReviewOptions, url: str, issue: str
+) -> list[Path]:
+    assert options.mock is not None
+    root = Path(request.checkout)
+    references = design_studio.resolve_design(root, options.mock)
+    parity = root / ".acceptance" / issue / "parity"
+    parity.mkdir(parents=True, exist_ok=True)
+    prefix = re.sub(r"[^a-z0-9]+", "-", options.mock.lower()).strip("-")
+    design_studio._clear_capture(parity, prefix)
+    rows = []
+    paths = []
+    for width, height, device in design_studio._VIEWPORTS:
+        source, reference = references[device]
+        for theme in design_studio._THEMES:
+            suffix = f"{width}x{height}-{theme}.png"
+            mock = parity / f"{prefix}-mock-{suffix}"
+            app = parity / f"{prefix}-app-{suffix}"
+            selector = (
+                options.frame.format(
+                    device=device,
+                    device_short={"phone": "mob", "desktop": "desk"}[device],
+                    theme=theme.removeprefix("trainer-"),
+                )
+                if options.frame
+                else None
+            )
+            rows.append(
+                design_studio._capture_page(
+                    browser,
+                    f"{STUDIO}{reference}?theme={theme}",
+                    source=source,
+                    size=(width, height),
+                    theme=theme,
+                    selector=selector,
+                    path=mock,
+                )
+            )
+            rows.append(capture_app(browser, url, size=(width, height), theme=theme, path=app))
+            if any(
+                not row.get("ready")
+                or (
+                    row.get("source") != "archive"
+                    and (row.get("external") or row.get("console") or row.get("network"))
+                )
+                for row in rows[-2:]
+            ):
+                raise RuntimeError("Comparison capture is incomplete")
+            pair = design_studio.ParityPair(prefix, f"{width}x{height}", theme, mock, app)
+            stitched = design_studio.stitch_pair(pair, output_dir=parity)
+            paths.extend([mock, app, stitched])
+    design_studio._write_capture_probes(parity, options.mock, url, rows)
+    return paths
+
+
+def seal_evidence(
+    directory: Path,
+    request: worktree.ReviewRequest,
+    current_revision: str,
+    paths: list[Path],
+    *,
+    return_link: str,
+    compare_link: str | None,
+) -> ReviewEvidence:
+    evidence = ReviewEvidence(
+        directory,
+        Path(request.checkout),
+        current_revision,
+        {str(path): image_digest(path) for path in paths},
+        return_link,
+        compare_link,
+    )
+    if not evidence.valid():
+        raise RuntimeError("Review revision changed during capture")
+    evidence.record("evidence.json")
+    print(f"Evidence ready: {directory / 'evidence.json'}", flush=True)
+    print(f"Return link: {return_link}", flush=True)
+    if compare_link:
+        print(f"Design left / App right, curtain slider: {compare_link}", flush=True)
+    return evidence
+
+
+@dataclass
+class LiveReview:
+    browser: Browser
+    request: worktree.ReviewRequest
+    options: ReviewOptions
+    baseline: Page
+    companions: list[tuple[str, Page]]
+    issue: str
+    round: int = 0
+    evidence: ReviewEvidence | None = None
+    comparison: Page | None = None
+
+    def refresh(self, *, initial: bool = False) -> None:
+        self.evidence = None
+        self.round += 1
+        self.directory = (
+            Path(self.request.checkout)
+            / ".acceptance"
+            / self.issue
+            / "live"
+            / self.request.session
+            / str(self.round)
+        )
+        self.directory.mkdir(parents=True)
+        self.current_revision = revision(Path(self.request.checkout))
+        verify_app(self.request)
+        if not initial or self.options.route != "/history":
+            first_decision(self.baseline, self.options)
+        exercised = (
+            exercise_history(self.baseline, self.directory)
+            if self.options.route == "/history"
+            else []
+        )
+        self.paths = [capture(self.baseline, self.directory / "first-decision.png"), *exercised]
+        for name, page in self.companions:
+            if not initial:
+                verify_scenario(page, name)
+            self.paths.append(capture(page, self.directory / f"edge-{name}.png"))
+        self.compare_link: str | None = None
+        if self.options.mock:
+            comparisons = capture_comparisons(
+                self.browser, self.request, self.options, self.baseline.url, self.issue
+            )
+            for path in comparisons:
+                saved = self.directory / path.name
+                saved.write_bytes(path.read_bytes())
+                self.paths.extend([path, saved])
+            self.compare_link = f"{STUDIO}/compare/{self.issue}"
+            if self.comparison is None:
+                self.comparison = self.baseline.context.new_page()
+            self.comparison.goto(self.compare_link)
+            expect(self.comparison.locator("#curtain-range")).to_be_attached()
+        self.baseline.bring_to_front()
+        self.captured: dict[str, Path] = {}
+        if not self.options.criteria:
+            self.ready()
+            if self.options.route == "/history":
+                print("History ready." if initial else "History refreshed.", flush=True)
+        else:
+            print("Exercise and capture every criterion, then enter ready.", flush=True)
+
+    def capture_criterion(self, command: str) -> None:
+        label, _, scenario = command.partition(" ")
+        if label not in self.options.criteria:
+            print("Unknown criterion ID", flush=True)
+            return
+        page = dict(self.companions).get(scenario) if scenario else self.baseline
+        if page is None:
+            print("Unknown edge scenario", flush=True)
+            return
+        self.evidence = None
+        self.captured[label] = capture(page, self.directory / f"criterion-{label}.png")
+
+    def ready(self) -> None:
+        if self.options.criteria and set(self.captured) != set(self.options.criteria):
+            print("Review evidence is incomplete", flush=True)
+            return
+        if self.options.criteria:
+            first_decision(self.baseline, self.options)
+            capture(self.baseline, self.paths[0])
+            self.baseline.bring_to_front()
+        self.evidence = seal_evidence(
+            self.directory,
+            self.request,
+            self.current_revision,
+            self.paths + list(self.captured.values()),
+            return_link=self.baseline.url,
+            compare_link=self.compare_link,
+        )
+
+    def approve(self) -> ReviewEvidence | None:
+        verify_app(self.request)
+        if self.evidence is not None and self.evidence.sealed():
+            return self.evidence
+        print("Approval blocked: missing or stale evidence. Refresh and repeat review.", flush=True)
+        self.evidence = None
+        return None
+
+
+def preview(
+    scenarios: list[str], request: worktree.ReviewRequest, options: ReviewOptions = DEFAULT_OPTIONS
+) -> ReviewEvidence | None:
     with managed_browser() as browser:
         baseline = open_history(browser)
-        companions = [(name, open_scenario(browser, name)) for name in scenarios]
-        verify_app(request)
-        baseline.bring_to_front()
-        print("History ready. Enter approve, cancel, rebuild or refresh.", flush=True)
-        while (action := input().strip()) not in {"approve", "cancel", "rebuild"}:
-            if action == "refresh":
-                verify_app(request)
-                verify_history(baseline)
-                for name, page in companions:
-                    verify_scenario(page, name)
-                baseline.bring_to_front()
-                print("History refreshed.", flush=True)
+        companions = [(name, open_scenario(browser, name)) for name in (scenarios or ["empty"])]
+        live = LiveReview(browser, request, options, baseline, companions, review_issue())
+        live.refresh(initial=True)
+        print(
+            "Enter approve, cancel, rebuild, refresh, "
+            "capture <criterion> [<edge scenario>] or ready.",
+            flush=True,
+        )
+        while True:
+            action = input().strip()
+            if action in {"cancel", "rebuild"}:
+                return None
+            if action == "approve":
+                if approved := live.approve():
+                    return approved
+            elif action == "refresh":
+                live.refresh()
+            elif action.startswith("capture "):
+                live.capture_criterion(action.removeprefix("capture "))
+            elif action == "ready":
+                live.ready()
 
 
 @contextmanager
@@ -487,7 +891,7 @@ def defer_cancellation() -> Iterator[None]:
         raise KeyboardInterrupt
 
 
-def run_review(scenarios: list[str]) -> None:
+def run_review(scenarios: list[str], options: ReviewOptions = DEFAULT_OPTIONS) -> None:
     ticket_settings()
     run = worktree.subprocess_run
     checkout = worktree.current_checkout(run).resolve()
@@ -495,10 +899,16 @@ def run_review(scenarios: list[str]) -> None:
         run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"]).strip()
     )
     queue = worktree.ReviewQueue(directory / "review-queue", available)
-    request = worktree.ReviewRequest(str(checkout), uuid4().hex, None, os.getpid())
+    if options.mock:
+        design_studio.resolve_design(checkout, options.mock)
+    request = worktree.ReviewRequest(
+        str(checkout), uuid4().hex, 8010 if options.mock else None, os.getpid()
+    )
     print(f"Review reservation {request.session}", flush=True)
     queue.acquire(request)
     watch = None
+    studio = None
+    approved = None
     can_release = True
     try:
         queue.check(request)
@@ -506,27 +916,81 @@ def run_review(scenarios: list[str]) -> None:
         with defer_cancellation():
             watch = start(request)
         wait_ready(watch, request)
-        preview(scenarios, request)
+        if options.mock:
+            with defer_cancellation():
+                studio = start_studio()
+            wait_studio(studio)
+        approved = preview(scenarios, request, options)
     except PreviewCloseError:
         can_release = False
         raise
     finally:
         if can_release:
             with defer_cancellation():
-                if watch is not None:
-                    stop(watch, request)
+                try:
+                    if studio is not None:
+                        stop_studio(studio)
+                finally:
+                    if watch is not None:
+                        stop(watch, request)
                 queue.release(request)
+    if approved is not None:
+        if not approved.sealed():
+            raise RuntimeError("Review revision changed before approval was recorded")
+        approved.record("approval.json")
+        print(f"Approval recorded: {approved.directory / 'approval.json'}", flush=True)
+
+
+def start_studio() -> Popen[bytes]:
+    if not worktree.review_port_free(8010):
+        raise RuntimeError("Studio port is in use")
+    return Popen(
+        ["make", "design-studio", "port=8010"],
+        start_new_session=True,
+        env={
+            key: value
+            for key, value in os.environ.items()
+            if key not in {"MAKEFLAGS", "MAKEFILES", "GNUMAKEFLAGS", "MFLAGS", "MAKEOVERRIDES"}
+        },
+        stdout=DEVNULL,
+        stderr=DEVNULL,
+        stdin=DEVNULL,
+    )
+
+
+def wait_studio(process: Popen[bytes]) -> None:
+    deadline = time.monotonic() + 120
+    while process.poll() is None and time.monotonic() < deadline:
+        try:
+            with urlopen(f"{STUDIO}/health", timeout=5) as response:
+                if response.status == 200:
+                    return
+        except OSError:
+            pass
+        time.sleep(1)
+    raise RuntimeError("Studio unavailable")
+
+
+def stop_studio(process: Popen[bytes]) -> None:
+    with suppress(ProcessLookupError):
+        os.killpg(process.pid, signal.SIGTERM)
+    process.wait(timeout=30)
+    if not worktree.review_port_free(8010):
+        raise RuntimeError("Studio port still in use")
 
 
 def interrupt(signum: int, frame: object) -> None:
     raise KeyboardInterrupt
 
 
-def main(scenarios: list[str]) -> int:
+def main(scenarios: list[str], options: ReviewOptions | None = None) -> int:
     quiet_transport()
     old_term = signal.signal(signal.SIGTERM, interrupt)
     try:
-        run_review(scenarios)
+        if options is None:
+            run_review(scenarios)
+        else:
+            run_review(scenarios, options)
     except Exception, KeyboardInterrupt:
         # Playwright, child processes and DB exceptions may contain credentials.
         print("Codex review failed. Check ticket setup and service ownership.", file=sys.stderr)
@@ -539,4 +1003,14 @@ def main(scenarios: list[str]) -> int:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--also", action="append", choices=SCENARIOS, default=[])
-    raise SystemExit(main(parser.parse_args().also))
+    parser.add_argument("--route", default="/history")
+    parser.add_argument("--mock")
+    parser.add_argument("--frame")
+    parser.add_argument("--criterion", action="append", default=[])
+    parser.add_argument("--verify-approval", type=Path)
+    args = parser.parse_args()
+    if args.verify_approval is not None:
+        raise SystemExit(verify_approval(args.verify_approval))
+    raise SystemExit(
+        main(args.also, ReviewOptions(args.route, args.mock, args.frame, tuple(args.criterion)))
+    )

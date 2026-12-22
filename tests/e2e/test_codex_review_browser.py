@@ -4,6 +4,7 @@ import os
 import re
 from collections.abc import Iterator
 from contextlib import nullcontext
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -154,7 +155,7 @@ def test_expiry_during_detail_retries_the_whole_handoff(
 
 
 def test_refresh_repairs_each_companion_without_signing_in_signed_out(
-    browser: Browser, baseline: Page, monkeypatch: pytest.MonkeyPatch
+    browser: Browser, baseline: Page, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     pages = {name: review.open_scenario(browser, name) for name in review.SCENARIOS}
     # Borrow the fixture browser. The preview must refresh these same windows.
@@ -177,7 +178,9 @@ def test_refresh_repairs_each_companion_without_signing_in_signed_out(
         return action
 
     monkeypatch.setattr("builtins.input", read)
-    review.preview(list(pages), worktree.ReviewRequest("/checkout", "test", None))
+    monkeypatch.setattr(review, "revision", lambda _: "revision")
+    monkeypatch.setattr(review, "review_issue", lambda: "775")
+    review.preview(list(pages), worktree.ReviewRequest(str(tmp_path), "test", None))
     for name, text in zip(
         review.SCENARIOS, ("No sessions yet", "You're on the list", "Please sign in"), strict=True
     ):
@@ -266,3 +269,137 @@ def test_transport_errors_do_not_surface_cookie_details(
     with pytest.raises(RuntimeError, match="Failed to install review session") as failure:
         review.authenticate(page)
     assert failure.value.__suppress_context__
+
+
+def test_visible_review_prepares_populated_first_decision(
+    browser: Browser,
+    baseline: Page,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    empty = review.open_scenario(browser, "empty")
+    borrowed = SimpleNamespace(close=lambda: None)
+    chromium = SimpleNamespace(launch=lambda **opts: borrowed)
+    monkeypatch.setattr(
+        review, "sync_playwright", lambda: nullcontext(SimpleNamespace(chromium=chromium))
+    )
+    monkeypatch.setattr(review, "open_history", lambda _: baseline)
+    monkeypatch.setattr(review, "open_scenario", lambda *_: empty)
+    monkeypatch.setattr(review, "verify_app", lambda _: None)
+    monkeypatch.setattr(review, "revision", lambda _: "revision")
+    monkeypatch.setattr(review, "review_issue", lambda: "775")
+    monkeypatch.setattr("builtins.input", lambda: "cancel")
+    review.preview(["empty"], worktree.ReviewRequest(str(tmp_path), "test", None))
+    expect(baseline.get_by_role("region", name="Saved session")).to_contain_text("Bench press")
+    expect(empty.get_by_text("No sessions yet", exact=True)).to_be_visible()
+    assert list(tmp_path.rglob("first-decision.png"))
+    assert list(tmp_path.rglob("edge-empty.png"))
+    assert "Evidence ready" in capsys.readouterr().out
+
+
+def test_review_refresh_invalidates_revision_evidence(
+    browser: Browser,
+    baseline: Page,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    empty = review.open_scenario(browser, "empty")
+    borrowed = SimpleNamespace(close=lambda: None)
+    chromium = SimpleNamespace(launch=lambda **opts: borrowed)
+    monkeypatch.setattr(
+        review, "sync_playwright", lambda: nullcontext(SimpleNamespace(chromium=chromium))
+    )
+    monkeypatch.setattr(review, "open_history", lambda _: baseline)
+    monkeypatch.setattr(review, "open_scenario", lambda *_: empty)
+    monkeypatch.setattr(review, "verify_app", lambda _: None)
+    monkeypatch.setattr(review, "review_issue", lambda: "775")
+    revision = ["old"]
+    monkeypatch.setattr(review, "revision", lambda _: revision[0], raising=False)
+    actions = iter(["approve", "refresh", "cancel"])
+    seen = []
+
+    def read() -> str:
+        action = next(actions)
+        seen.append(action)
+        if len(seen) == 1:
+            revision[0] = "new"
+            baseline.context.clear_cookies()
+        return action
+
+    monkeypatch.setattr("builtins.input", read)
+    assert review.preview(["empty"], worktree.ReviewRequest(str(tmp_path), "test", None)) is None
+    assert seen == ["approve", "refresh", "cancel"]
+    assert "Evidence ready" in capsys.readouterr().out
+    expect(baseline.get_by_role("region", name="Saved session")).to_contain_text("Bench press")
+    assert not list(tmp_path.rglob("approval.json"))
+
+
+def test_generic_mock_review_captures_each_criterion_and_reopens_live_decision(
+    browser: Browser,
+    baseline: Page,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    empty = review.open_scenario(browser, "empty")
+    borrowed = SimpleNamespace(close=lambda: None)
+    chromium = SimpleNamespace(launch=lambda **opts: borrowed)
+    monkeypatch.setattr(
+        review, "sync_playwright", lambda: nullcontext(SimpleNamespace(chromium=chromium))
+    )
+    monkeypatch.setattr(review, "open_history", lambda _: baseline)
+    monkeypatch.setattr(review, "open_scenario", lambda *_: empty)
+    monkeypatch.setattr(review, "verify_app", lambda _: None)
+    monkeypatch.setattr(review, "revision", lambda _: "revision")
+    monkeypatch.setattr(review, "review_issue", lambda: "775")
+    baseline.context.route(
+        f"{review.STUDIO}/compare/775",
+        lambda route: route.fulfill(
+            body='<input id="curtain-range" type="range">', content_type="text/html"
+        ),
+    )
+
+    def comparisons(*args: object) -> list[Path]:
+        files = []
+        for size in [(390, 844), (1440, 900)]:
+            for theme in ("trainer-dark", "trainer-light"):
+                path = tmp_path / f"compare-{size[0]}-{theme}.png"
+                row = review.capture_app(
+                    browser, f"{BASE_URL}/settings", size=size, theme=theme, path=path
+                )
+                assert row["ready"]
+                assert row["console"] == 0
+                assert row["network"] == 0
+                files.append(path)
+        return files
+
+    monkeypatch.setattr(review, "capture_comparisons", comparisons)
+    choices = iter(
+        [
+            "approve",
+            "ready",
+            "capture unknown",
+            "capture edge missing",
+            "capture view",
+            "capture edge empty",
+            "ready",
+            "approve",
+        ]
+    )
+    monkeypatch.setattr("builtins.input", lambda: next(choices))
+    options = review.ReviewOptions(route="/settings", mock="Example", criteria=("view", "edge"))
+    result = review.preview(["empty"], worktree.ReviewRequest(str(tmp_path), "test", 8010), options)
+    assert result is not None
+    assert result.sealed()
+    assert result.return_link == f"{BASE_URL}/settings"
+    assert result.compare_link == f"{review.STUDIO}/compare/775"
+    assert result.directory.joinpath("criterion-view.png").is_file()
+    assert result.directory.joinpath("criterion-edge.png").is_file()
+    assert "Approval blocked" in capsys.readouterr().out
+    expect(baseline).to_have_url(f"{BASE_URL}/settings")
+    with pytest.raises(RuntimeError, match="Cannot open first decision"):
+        review.first_decision(
+            baseline, review.ReviewOptions(route="/not-a-route", criteria=("view",))
+        )

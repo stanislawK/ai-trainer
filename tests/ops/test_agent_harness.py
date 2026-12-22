@@ -1232,3 +1232,18 @@ def test_codex_pause_actions(pause: str, action: str) -> None:
     for missing in required:
         assert _run_lifecycle([pause], ready | {missing: "UNKNOWN"}) == []
     assert "Missing or contradictory proof blocks" in lifecycle
+
+
+def test_review_gate_preserves_commit_and_publication_order() -> None:
+    ticket = (AGENTS_SKILLS / "apply-ticket/SKILL.md").read_text()
+    acceptance = (AGENTS_SKILLS / "apply-ticket/references/ui-acceptance.md").read_text()
+    standalone = (AGENTS_SKILLS / "implement-design/SKILL.md").read_text()
+    for workflow in (ticket, standalone):
+        assert "approval.json" in workflow
+    assert ticket.index("approval.json") < ticket.index("git push -u origin")
+    assert standalone.index("approval.json") < standalone.index("**Do not commit**")
+    assert "Evidence ready" in acceptance
+    assert "Approve" in acceptance
+    assert "Request changes" in acceptance
+    assert "release" in acceptance
+    assert "revision" in acceptance
