@@ -355,11 +355,15 @@ def _configure_security_lib(lib: Any) -> tuple[Any, Any]:  # noqa: ANN401 -- cty
     return find_fn, free_fn
 
 
+def _current_platform() -> str:
+    return sys.platform
+
+
 def read_keychain_token(
     service: str = KEYCHAIN_SERVICE,
     account: str = KEYCHAIN_ACCOUNT,
 ) -> str:
-    if sys.platform != "darwin":
+    if _current_platform() != "darwin":
         raise MissingTokenError(
             f"Keychain lookup is only supported on macOS; see {RUNBOOK_SECTION}."
         )
