@@ -221,6 +221,11 @@ class AdminTokenOrm(Base):
             "expires_at > created_at AND expires_at <= created_at + interval '30 days'",
             name="admin_tokens_expires_at",
         ),
+        CheckConstraint("cardinality(scopes) = 1", name="admin_tokens_scopes_single"),
+        CheckConstraint(
+            "scopes <@ ARRAY['knowledge', 'ops:read', 'field:read']::text[]",
+            name="admin_tokens_scopes_valid",
+        ),
         UniqueConstraint("token_hash", name="admin_tokens_token_hash_key"),
         Index("ix_admin_tokens_user_id", "user_id"),
     )
@@ -231,6 +236,9 @@ class AdminTokenOrm(Base):
     )
     token_hash: Mapped[str] = mapped_column(Text, nullable=False)
     display_prefix: Mapped[str] = mapped_column(Text, nullable=False)
+    scopes: Mapped[list[str]] = mapped_column(
+        ARRAY(Text), nullable=False, server_default=text("'{knowledge}'::text[]")
+    )
     # timestamptz, UTC (ADR-0004 invariant 5).
     created_at: Mapped[datetime] = mapped_column(TIMESTAMP(timezone=True), nullable=False)
     expires_at: Mapped[datetime] = mapped_column(TIMESTAMP(timezone=True), nullable=False)

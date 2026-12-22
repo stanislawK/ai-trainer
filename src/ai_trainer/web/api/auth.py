@@ -6,7 +6,7 @@ echoes it. Every failure of the token itself is one 401, so no answer says which
 """
 
 from collections.abc import Awaitable, Callable
-from typing import Annotated
+from typing import Annotated, assert_never
 from uuid import UUID
 
 from fastapi import Depends, HTTPException, Request, status
@@ -18,8 +18,9 @@ from ai_trainer.application.admin_tokens import (
     TokenAuthenticator,
     TokenNotAdmin,
     TokenRejected,
+    TokenScopeDenied,
 )
-from ai_trainer.domain.admin_tokens import TOKEN_PREFIX
+from ai_trainer.domain.admin_tokens import TOKEN_PREFIX, TokenScope
 
 # `auto_error=False`: a missing or non-bearer header comes back as None, and the 401 is ours.
 _bearer = HTTPBearer(
@@ -49,7 +50,9 @@ def _not_authenticated() -> HTTPException:
     )
 
 
-def token_user(authenticator: TokenAuthenticator) -> Callable[..., Awaitable[UUID]]:
+def token_user(
+    authenticator: TokenAuthenticator, *, required_scope: TokenScope
+) -> Callable[..., Awaitable[UUID]]:
     """The dependency that yields the token's user, the only `user_id` on these routes."""
 
     async def authenticated(
@@ -57,7 +60,9 @@ def token_user(authenticator: TokenAuthenticator) -> Callable[..., Awaitable[UUI
     ) -> UUID:
         if credentials is None:
             raise _not_authenticated()
-        outcome = await authenticator.authenticate(credentials.credentials)
+        outcome = await authenticator.authenticate(
+            credentials.credentials, required_scope=required_scope
+        )
         match outcome:
             case TokenAuthenticated(user_id=user_id):
                 bind_user_id(user_id)
@@ -68,5 +73,11 @@ def token_user(authenticator: TokenAuthenticator) -> Callable[..., Awaitable[UUI
                 raise HTTPException(
                     status.HTTP_403_FORBIDDEN, detail="This token's account can't use the API."
                 )
+            case TokenScopeDenied():
+                raise HTTPException(
+                    status.HTTP_403_FORBIDDEN, detail="This token is not allowed on this route."
+                )
+            case _:  # pragma: no cover -- exhaustive over TokenAuthentication
+                assert_never(outcome)
 
     return authenticated

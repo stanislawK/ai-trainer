@@ -6,7 +6,7 @@ from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ai_trainer.adapters.orm import AdminTokenOrm
-from ai_trainer.domain.admin_tokens import AdminToken, NewAdminToken
+from ai_trainer.domain.admin_tokens import AdminToken, NewAdminToken, TokenScope
 
 
 def _to_domain(row: AdminTokenOrm) -> AdminToken:
@@ -15,6 +15,7 @@ def _to_domain(row: AdminTokenOrm) -> AdminToken:
         id=row.id,
         user_id=row.user_id,
         display_prefix=row.display_prefix,
+        scopes=frozenset(TokenScope(scope) for scope in row.scopes),
         created_at=row.created_at,
         expires_at=row.expires_at,
         revoked_at=row.revoked_at,
@@ -29,7 +30,9 @@ class SqlAlchemyAdminTokensRepository:
         self._session_factory = session_factory
 
     async def add(self, token: NewAdminToken) -> AdminToken:
-        row = AdminTokenOrm(**token.model_dump(mode="python"))
+        data = token.model_dump(mode="python")
+        data["scopes"] = sorted(scope.value for scope in token.scopes)
+        row = AdminTokenOrm(**data)
         async with self._session_factory() as session:
             session.add(row)
             await session.flush()

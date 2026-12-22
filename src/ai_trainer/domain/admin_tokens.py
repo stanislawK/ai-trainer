@@ -7,11 +7,12 @@ once; only its SHA-256 and a display prefix are stored, and it expires within 30
 
 import hashlib
 import re
+from collections.abc import Collection
 from datetime import datetime
 from enum import StrEnum
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 TOKEN_PREFIX = "atk_"
 TOKEN_BYTES = 32
@@ -29,8 +30,38 @@ class TokenState(StrEnum):
     REVOKED = "revoked"
 
 
+class TokenScope(StrEnum):
+    """Purpose scope for an admin token (ADR-0036, ADR-0038): one purpose per token."""
+
+    KNOWLEDGE = "knowledge"
+    OPS_READ = "ops:read"
+    FIELD_READ = "field:read"
+
+
+DEFAULT_TOKEN_SCOPES: frozenset[TokenScope] = frozenset({TokenScope.KNOWLEDGE})
+
+
 class InvalidTokenLifetimeError(ValueError):
     """A lifetime outside 1 to `MAX_TOKEN_DAYS` days."""
+
+
+class InvalidTokenScopesError(ValueError):
+    """Scopes must contain exactly one known `TokenScope`."""
+
+
+def parse_token_scopes(scopes: Collection[TokenScope | str]) -> frozenset[TokenScope]:
+    """Validate and normalize a token's scope set: exactly one known `TokenScope`."""
+    if isinstance(scopes, str):
+        raise InvalidTokenScopesError("Scopes must be a collection of scope values, not a string.")
+    parsed: set[TokenScope] = set()
+    for item in scopes:
+        try:
+            parsed.add(TokenScope(item))
+        except ValueError as exc:
+            raise InvalidTokenScopesError(f"Unknown token scope: {item!r}") from exc
+    if len(parsed) != 1:
+        raise InvalidTokenScopesError(f"A token must have exactly one scope, got {len(parsed)}.")
+    return frozenset(parsed)
 
 
 class AdminToken(BaseModel):
@@ -39,6 +70,7 @@ class AdminToken(BaseModel):
     id: UUID
     user_id: UUID
     display_prefix: str
+    scopes: frozenset[TokenScope] = Field(default=DEFAULT_TOKEN_SCOPES, min_length=1, max_length=1)
     created_at: datetime
     expires_at: datetime
     revoked_at: datetime | None = None
@@ -51,6 +83,9 @@ class AdminToken(BaseModel):
             return TokenState.EXPIRED
         return TokenState.ACTIVE
 
+    def has_scope(self, scope: TokenScope) -> bool:
+        return scope in self.scopes
+
 
 class NewAdminToken(BaseModel):
     model_config = ConfigDict(frozen=True)
@@ -59,6 +94,7 @@ class NewAdminToken(BaseModel):
     user_id: UUID
     token_hash: str
     display_prefix: str
+    scopes: frozenset[TokenScope] = Field(default=DEFAULT_TOKEN_SCOPES, min_length=1, max_length=1)
     created_at: datetime
     expires_at: datetime
 
