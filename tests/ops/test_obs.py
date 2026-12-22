@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import ctypes
 import http.server
 import json
@@ -25,6 +26,7 @@ _ALERTS_PATH = _REPO_ROOT / "deploy" / "grafana" / "alerts.json"
 _RUNBOOK_PATH = _REPO_ROOT / "deploy" / "RUNBOOK.md"
 
 _FAKE_TOKEN = "glc_super_secret_test_token_123456"
+_FAKE_BASIC_LOGS = base64.b64encode(f"1001:{_FAKE_TOKEN}".encode()).decode("ascii")
 _RUNBOOK_MARKER = "deploy/RUNBOOK.md#1111-read-only-telemetry-token-agents-adr-0038"
 _TRACE_ID = "0123456789abcdef0123456789abcdef"
 
@@ -41,7 +43,9 @@ class _RecordedRequest:
 class _FakeServerState:
     requests: list[_RecordedRequest] = field(default_factory=list)
     status_code: int = 200
+    tempo_status_code: int = 200
     redirect_location: str | None = None
+    raw_override: bytes | None = None
     loki_body: dict[str, Any] = field(
         default_factory=lambda: {
             "status": "success",
@@ -57,7 +61,10 @@ class _FakeServerState:
                                     {
                                         "level": "ERROR",
                                         "status": 500,
-                                        "message": "boom contact user@example.com",
+                                        "message": (
+                                            f"boom contact user@example.com "
+                                            f"{_FAKE_TOKEN} {_FAKE_BASIC_LOGS}"
+                                        ),
                                         "request_id": "req-1234",
                                         "trace_id": _TRACE_ID,
                                         "user_id": "usr_secret_99",
@@ -108,6 +115,7 @@ class _FakeServerState:
                                     "attributes": [
                                         {"key": "http.status_code", "value": {"intValue": "200"}},
                                         {"key": "user_id", "value": {"stringValue": "usr_42"}},
+                                        {"key": "user.id", "value": {"stringValue": "usr_otel"}},
                                         {
                                             "key": "email",
                                             "value": {"stringValue": "a@example.com"},
@@ -115,6 +123,10 @@ class _FakeServerState:
                                         {
                                             "key": "client_ip",
                                             "value": {"stringValue": "198.51.100.1"},
+                                        },
+                                        {
+                                            "key": "client.address",
+                                            "value": {"stringValue": "198.51.100.2"},
                                         },
                                     ],
                                 }
@@ -152,6 +164,17 @@ def _make_handler(state: _FakeServerState) -> type[http.server.BaseHTTPRequestHa
                 self.send_header("Content-Length", str(len(payload)))
                 self.end_headers()
                 self.wfile.write(payload)
+                return
+            if parsed.path.startswith("/api/traces/") and state.tempo_status_code != 200:
+                self.send_response(state.tempo_status_code)
+                self.end_headers()
+                return
+            if state.raw_override is not None:
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(state.raw_override)))
+                self.end_headers()
+                self.wfile.write(state.raw_override)
                 return
 
             if parsed.path.endswith("/loki/api/v1/query_range"):
@@ -302,13 +325,23 @@ def test_deploys_sends_deploy_job_outcomes_query(
     assert req.query["query"] == ['{job="deploy"} |= "result="']
 
 
-def test_alerts_evaluates_committed_alert_rules(
+def test_alerts_evaluates_committed_alert_rules_and_formats_multi_series(
     fake_server: tuple[str, _FakeServerState],
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     base_url, state = fake_server
+    state.loki_matrix_body = {
+        "status": "success",
+        "data": {
+            "resultType": "matrix",
+            "result": [
+                {"metric": {"job": "backup"}, "values": [[1700000000, "1"]]},
+                {"metric": {"job": "deploy"}, "values": [[1700000000, "2"]]},
+            ],
+        },
+    }
     cfg = _write_config(tmp_path, base_url)
     monkeypatch.setattr(obs, "read_keychain_token", lambda *a, **kw: _FAKE_TOKEN)
 
@@ -331,6 +364,8 @@ def test_alerts_evaluates_committed_alert_rules(
         assert req.query["query"] == [expr]
     assert "ai-trainer-site-down" in out
     assert "ai-trainer-job-failed" in out
+    assert "job=backup: 1" in out
+    assert "job=deploy: 2" in out
 
 
 def test_request_queries_loki_and_optional_tempo(
@@ -343,7 +378,8 @@ def test_request_queries_loki_and_optional_tempo(
     cfg = _write_config(tmp_path, base_url, with_tempo=True)
     monkeypatch.setattr(obs, "read_keychain_token", lambda *a, **kw: _FAKE_TOKEN)
 
-    code = obs.main(["--config", str(cfg), "request", _TRACE_ID])
+    # Uppercase 32-hex trace_id normalized to lowercase and queries both fields
+    code = obs.main(["--config", str(cfg), "request", _TRACE_ID.upper()])
     out = capsys.readouterr().out
 
     assert code == 0
@@ -351,9 +387,27 @@ def test_request_queries_loki_and_optional_tempo(
         "/loki/api/v1/query_range",
         f"/api/traces/{_TRACE_ID}",
     ]
-    assert f'trace_id="{_TRACE_ID}"' in state.requests[0].query["query"][0]
-    assert "GET /health" in out
+    assert (
+        state.requests[0].query["query"][0]
+        == f'{{service="app"}} | json | trace_id="{_TRACE_ID}" or request_id="{_TRACE_ID}"'
+    )
+    assert '"http.status_code"' in out
+    assert '"name": "[REDACTED]"' in out
 
+    # 32-hex request_id where Tempo returns 404 still succeeds with Loki output
+    state.requests.clear()
+    state.tempo_status_code = 404
+    code_404 = obs.main(["--config", str(cfg), "request", _TRACE_ID])
+    out_404 = capsys.readouterr().out
+    assert code_404 == 0
+    assert [r.path for r in state.requests] == [
+        "/loki/api/v1/query_range",
+        f"/api/traces/{_TRACE_ID}",
+    ]
+    assert "boom" in out_404
+    assert "tempo trace not found" in out_404
+
+    # Non-hex request_id queries only Loki
     state.requests.clear()
     cfg_no_tempo = _write_config(tmp_path, base_url, with_tempo=False)
     code_req = obs.main(["--config", str(cfg_no_tempo), "request", "req-9988"])
@@ -439,22 +493,34 @@ def test_token_never_leaks_in_output_or_errors(
     cfg = _write_config(tmp_path, base_url)
     monkeypatch.setattr(obs, "read_keychain_token", lambda *a, **kw: _FAKE_TOKEN)
 
-    # 1. Success path with token inside log line payload
+    # 1. Success path with raw token and Base64 Basic auth in non-sensitive JSON message field
     assert obs.main(["--config", str(cfg), "errors"]) == 0
     cap = capsys.readouterr()
     assert _FAKE_TOKEN not in cap.out
+    assert _FAKE_BASIC_LOGS not in cap.out
     assert _FAKE_TOKEN not in cap.err
 
-    # 2. HTTP 500 error whose body echoes the token
-    state.status_code = 500
-    state.error_body = f"upstream leaked {_FAKE_TOKEN}"
+    # 2. Invalid JSON body containing raw token and Base64 Basic credential
+    state.raw_override = f"bad-json {_FAKE_TOKEN} {_FAKE_BASIC_LOGS}".encode()
     assert obs.main(["--config", str(cfg), "errors"]) == 1
     cap = capsys.readouterr()
     assert _FAKE_TOKEN not in cap.out
     assert _FAKE_TOKEN not in cap.err
+    assert _FAKE_BASIC_LOGS not in cap.err
+    assert "invalid JSON" in cap.err
+    state.raw_override = None
+
+    # 3. HTTP 500 error whose body echoes the token
+    state.status_code = 500
+    state.error_body = f"upstream leaked {_FAKE_TOKEN} {_FAKE_BASIC_LOGS}"
+    assert obs.main(["--config", str(cfg), "errors"]) == 1
+    cap = capsys.readouterr()
+    assert _FAKE_TOKEN not in cap.out
+    assert _FAKE_TOKEN not in cap.err
+    assert _FAKE_BASIC_LOGS not in cap.err
     assert "HTTP 500" in cap.err
 
-    # 3. Redirect blocked (302) so Authorization header is never followed
+    # 4. Redirect blocked (302) so Authorization header is never followed
     state.status_code = 200
     state.redirect_location = f"{base_url}/other"
     assert obs.main(["--config", str(cfg), "errors"]) == 1
@@ -464,15 +530,16 @@ def test_token_never_leaks_in_output_or_errors(
     assert "HTTP 302" in cap.err
     assert all(r.path != "/other" for r in state.requests)
 
-    # 4. Connection / URLError containing token text
+    # 5. Connection / URLError containing token text
     def _boom_urlopen(request: Request, timeout: float) -> Any:
-        raise URLError(f"boom {_FAKE_TOKEN}")
+        raise URLError(f"boom {_FAKE_TOKEN} {_FAKE_BASIC_LOGS}")
 
     monkeypatch.setattr(obs, "urlopen", _boom_urlopen)
     assert obs.main(["--config", str(cfg), "errors"]) == 1
     cap = capsys.readouterr()
     assert _FAKE_TOKEN not in cap.out
     assert _FAKE_TOKEN not in cap.err
+    assert _FAKE_BASIC_LOGS not in cap.err
     assert "URLError" in cap.err
 
 
@@ -493,6 +560,24 @@ def test_http_429_stops_without_retry(
     assert code == 1
     assert "429" in err
     assert len(state.requests) == 1
+
+
+def test_oversized_response_rejected(
+    fake_server: tuple[str, _FakeServerState],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    base_url, state = fake_server
+    state.raw_override = b"x" * (obs.MAX_RESPONSE_BYTES + 1)
+    cfg = _write_config(tmp_path, base_url)
+    monkeypatch.setattr(obs, "read_keychain_token", lambda *a, **kw: _FAKE_TOKEN)
+
+    code = obs.main(["--config", str(cfg), "errors"])
+    err = capsys.readouterr().err
+
+    assert code == 1
+    assert "exceeded" in err
 
 
 def test_missing_token_names_runbook_section(
@@ -560,20 +645,35 @@ def test_all_requests_are_get_with_timeout_and_no_redirects(
     assert handler.redirect_request(Request(base_url), None, 302, "Found", {}, base_url) is None
 
 
-def test_limit_defaults_to_50_and_caps_at_500(
+def test_limit_defaults_to_50_and_caps_at_500_and_client_side(
     fake_server: tuple[str, _FakeServerState],
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     base_url, state = fake_server
+    state.loki_body = {
+        "status": "success",
+        "data": {
+            "resultType": "streams",
+            "result": [
+                {
+                    "stream": {"service": "app"},
+                    "values": [[str(1700000000 + i), f"line-{i}"] for i in range(60)],
+                }
+            ],
+        },
+    }
     cfg = _write_config(tmp_path, base_url)
     monkeypatch.setattr(obs, "read_keychain_token", lambda *a, **kw: _FAKE_TOKEN)
 
     assert obs.main(["--config", str(cfg), "errors"]) == 0
+    out = capsys.readouterr().out
     assert state.requests[-1].query["limit"] == ["50"]
+    assert len(out.strip().splitlines()) == 50
 
     assert obs.main(["--config", str(cfg), "--limit", "500", "errors"]) == 0
+    capsys.readouterr()
     assert state.requests[-1].query["limit"] == ["500"]
 
     assert obs.main(["--config", str(cfg), "--limit", "501", "errors"]) == 1
@@ -583,9 +683,15 @@ def test_limit_defaults_to_50_and_caps_at_500(
     assert "1..500" in capsys.readouterr().err
 
 
-def test_non_local_http_url_refused(tmp_path: Path) -> None:
+def test_non_local_http_url_and_bad_urls_refused(tmp_path: Path) -> None:
     with pytest.raises(obs.ObsError, match="https"):
         obs.check_base_url("http://example.grafana.net")
+    with pytest.raises(obs.ObsError, match="credentials, query, or fragment"):
+        obs.check_base_url("https://user:pass@example.grafana.net")
+    with pytest.raises(obs.ObsError, match="credentials, query, or fragment"):
+        obs.check_base_url("https://example.grafana.net?foo=bar")
+    with pytest.raises(obs.ObsError, match="credentials, query, or fragment"):
+        obs.check_base_url("https://example.grafana.net#frag")
 
     obs.check_base_url("https://example.grafana.net")
     obs.check_base_url("http://127.0.0.1:3100")
@@ -600,9 +706,8 @@ def test_non_local_http_url_refused(tmp_path: Path) -> None:
         "GRAFANA_READ_METRICS_USER=2002\n",
         encoding="utf-8",
     )
-    config = obs.load_config(cfg)
-    with pytest.raises(obs.ObsError, match="GRAFANA_READ_LOGS_USER"):
-        obs._auth_header(config.logs_url, config.logs_user, _FAKE_TOKEN, "GRAFANA_READ_LOGS_USER")
+    with pytest.raises(obs.MissingConfigError, match="GRAFANA_READ_LOGS_USER"):
+        obs.load_config(cfg)
 
 
 @pytest.mark.parametrize(
@@ -610,7 +715,7 @@ def test_non_local_http_url_refused(tmp_path: Path) -> None:
     [
         pytest.param('abc" or "1"="1', id="quote-injection"),
         pytest.param("req} | json", id="brace-injection"),
-        pytest.param("ab", id="too-short"),
+        pytest.param("", id="empty"),
         pytest.param("a" * 65, id="too-long"),
     ],
 )
@@ -639,21 +744,41 @@ def test_redacts_user_id_and_sensitive_fields_from_logs_and_traces(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    base_url, _ = fake_server
+    base_url, state = fake_server
+    state.loki_body["data"]["result"][0]["values"].extend(
+        [
+            ["1700000001", "contact józef.nowak@poczta.pl user_id=usr_txt ip=192.0.2.9"],
+            ["1700000002", 'prefix: {"email": "a@b.pl", "full_name": "Jan"}'],
+            ["1700000003", '[{"name": "Anna", "token": "tok123"}]'],
+        ]
+    )
     cfg = _write_config(tmp_path, base_url)
     monkeypatch.setattr(obs, "read_keychain_token", lambda *a, **kw: _FAKE_TOKEN)
 
     assert obs.main(["--config", str(cfg), "request", _TRACE_ID]) == 0
     out = capsys.readouterr().out
 
-    assert "usr_secret_99" not in out
-    assert "usr_42" not in out
-    assert "athlete@example.com" not in out
-    assert "user@example.com" not in out
-    assert "a@example.com" not in out
-    assert "203.0.113.7" not in out
-    assert "198.51.100.1" not in out
-    assert _FAKE_TOKEN not in out
+    for forbidden in (
+        "usr_secret_99",
+        "usr_42",
+        "usr_otel",
+        "usr_txt",
+        "athlete@example.com",
+        "user@example.com",
+        "a@example.com",
+        "józef.nowak@poczta.pl",
+        "a@b.pl",
+        "Jan",
+        "Anna",
+        "tok123",
+        "203.0.113.7",
+        "198.51.100.1",
+        "198.51.100.2",
+        "192.0.2.9",
+        _FAKE_TOKEN,
+        _FAKE_BASIC_LOGS,
+    ):
+        assert forbidden not in out
     assert "[REDACTED]" in out
     assert "[EMAIL]" in out
 
@@ -665,7 +790,9 @@ def test_keychain_reader_uses_security_framework_in_process(
     with pytest.raises(obs.MissingTokenError, match=_RUNBOOK_MARKER):
         obs.read_keychain_token()
 
-    freed: list[object] = []
+    freed: list[int | None] = []
+    seen_args: list[tuple[bytes, int, bytes, int]] = []
+    last_addr: list[int] = []
 
     class _FakeSecurityLib:
         def __init__(self, status: int, secret: bytes) -> None:
@@ -677,32 +804,64 @@ def test_keychain_reader_uses_security_framework_in_process(
         def _find(
             self,
             keychain: object,
-            service_len: int,
+            service_len: ctypes.c_uint32,
             service: bytes,
-            account_len: int,
+            account_len: ctypes.c_uint32,
             account: bytes,
             pw_len_ptr: Any,
             pw_data_ptr: Any,
             item_ref: object,
         ) -> int:
+            seen_args.append((service, service_len.value, account, account_len.value))
             if self._status != 0:
                 return self._status
-            buf = ctypes.create_string_buffer(self._secret, len(self._secret))
+            buf = ctypes.create_string_buffer(self._secret, max(len(self._secret), 1))
+            addr = ctypes.addressof(buf)
+            last_addr.append(addr)
             pw_len_ptr._obj.value = len(self._secret)
-            pw_data_ptr._obj.value = ctypes.addressof(buf)
+            pw_data_ptr._obj.value = addr
             self._keepalive = buf
             return 0
 
-        def _free(self, attr_list: object, data: object) -> int:
-            freed.append(data)
+        def _free(self, attr_list: object, data: ctypes.c_void_p) -> int:
+            freed.append(data.value)
             return 0
 
     monkeypatch.setattr(sys, "platform", "darwin")
+
+    # 1. Happy path verifies service/account bytes & lengths and freed address
     monkeypatch.setattr(ctypes, "CDLL", lambda path: _FakeSecurityLib(0, _FAKE_TOKEN.encode()))
     assert obs.read_keychain_token() == _FAKE_TOKEN
-    assert len(freed) == 1
+    assert seen_args[-1] == (
+        obs.KEYCHAIN_SERVICE.encode("utf-8"),
+        len(obs.KEYCHAIN_SERVICE),
+        obs.KEYCHAIN_ACCOUNT.encode("utf-8"),
+        len(obs.KEYCHAIN_ACCOUNT),
+    )
+    assert freed[-1] == last_addr[-1]
 
+    # 2. Empty password still frees buffer before raising MissingTokenError
+    freed.clear()
+    monkeypatch.setattr(ctypes, "CDLL", lambda path: _FakeSecurityLib(0, b""))
+    with pytest.raises(obs.MissingTokenError, match=_RUNBOOK_MARKER):
+        obs.read_keychain_token()
+    assert freed == [last_addr[-1]]
+
+    # 3. Non-UTF-8 secret raises MissingTokenError naming runbook
+    monkeypatch.setattr(ctypes, "CDLL", lambda path: _FakeSecurityLib(0, b"\xff\xfe"))
+    with pytest.raises(obs.MissingTokenError, match=_RUNBOOK_MARKER):
+        obs.read_keychain_token()
+
+    # 4. Not found status raises MissingTokenError naming runbook
     monkeypatch.setattr(ctypes, "CDLL", lambda path: _FakeSecurityLib(-25300, b""))
+    with pytest.raises(obs.MissingTokenError, match=_RUNBOOK_MARKER):
+        obs.read_keychain_token()
+
+    # 5. CDLL OSError raises MissingTokenError naming runbook
+    def _fail_cdll(path: str) -> Any:
+        raise OSError("missing framework")
+
+    monkeypatch.setattr(ctypes, "CDLL", _fail_cdll)
     with pytest.raises(obs.MissingTokenError, match=_RUNBOOK_MARKER):
         obs.read_keychain_token()
 
@@ -718,6 +877,9 @@ def test_runbook_documents_token_and_config_steps() -> None:
     assert "traces:read" in text
     assert "alerts:read" in text
     assert "honest-mistake guard" in text
+    assert "http://localhost:3100" in text
+    assert "http://localhost:9090" in text
+    assert "README.md" in text
 
 
 def test_edge_cases_for_parsing_config_redaction_and_responses(
@@ -732,20 +894,34 @@ def test_edge_cases_for_parsing_config_redaction_and_responses(
     with pytest.raises(obs.MissingConfigError, match=_RUNBOOK_MARKER):
         obs.load_config(incomplete)
 
-    assert obs._auth_header("http://127.0.0.1:3100", "", _FAKE_TOKEN, "U") is None
-    assert obs._redact_log_line("plain user@example.com", _FAKE_TOKEN) == "plain [EMAIL]"
-    assert obs._redact_log_line("{bad json user@example.com", _FAKE_TOKEN) == "{bad json [EMAIL]"
+    bad_encoding = tmp_path / "bad.env"
+    bad_encoding.write_bytes(b"\xff\xfe")
+    with pytest.raises(obs.MissingConfigError, match=_RUNBOOK_MARKER):
+        obs.load_config(bad_encoding)
 
-    assert obs._latest_sample_summary({"data": {"result": []}}, _FAKE_TOKEN) == "no_data"
+    assert obs._secret_values("") == ()
+    assert obs._auth_header("http://127.0.0.1:3100", "", _FAKE_TOKEN, "U") is None
     assert (
-        obs._latest_sample_summary({"data": {"result": [{"values": []}]}}, _FAKE_TOKEN) == "no_data"
+        obs._auth_header("https://logs.example.net", "1001", _FAKE_TOKEN, "U")
+        == f"Basic {_FAKE_BASIC_LOGS}"
+    )
+    with pytest.raises(obs.ObsError, match="must be set"):
+        obs._auth_header("https://logs.example.net", "", _FAKE_TOKEN, "GRAFANA_READ_LOGS_USER")
+
+    assert obs._redact_log_line("plain user@example.com", (_FAKE_TOKEN,)) == "plain [EMAIL]"
+    assert obs._redact_log_line("{bad json user@example.com", (_FAKE_TOKEN,)) == "{bad json [EMAIL]"
+    assert obs._try_redact_json_text("42", (_FAKE_TOKEN,)) is None
+    assert obs._latest_sample_summary({"data": {"result": []}}, (_FAKE_TOKEN,)) == "no_data"
+    assert (
+        obs._latest_sample_summary({"data": {"result": [{"values": []}]}}, (_FAKE_TOKEN,))
+        == "no_data"
     )
 
     class _FakeResp:
         def __init__(self, body: bytes) -> None:
             self._body = body
 
-        def read(self) -> bytes:
+        def read(self, size: int = -1) -> bytes:
             return self._body
 
         def __enter__(self) -> _FakeResp:
@@ -754,10 +930,6 @@ def test_edge_cases_for_parsing_config_redaction_and_responses(
         def __exit__(self, *args: object) -> None:
             return None
 
-    monkeypatch.setattr(obs, "urlopen", lambda req, timeout: _FakeResp(b"not-json"))
-    with pytest.raises(obs.ObsError, match="invalid JSON"):
-        obs._get_json("http://127.0.0.1:3100", auth_header=None, token=_FAKE_TOKEN, noun="Loki")
-
     monkeypatch.setattr(obs, "urlopen", lambda req, timeout: _FakeResp(b"[]"))
     with pytest.raises(obs.ObsError, match="unexpected JSON shape"):
-        obs._get_json("http://127.0.0.1:3100", auth_header=None, token=_FAKE_TOKEN, noun="Loki")
+        obs._get_json("http://127.0.0.1:3100", auth_header=None, secrets=(), noun="Loki")

@@ -39,6 +39,7 @@ DEFAULT_SINCE = "1h"
 MAX_WINDOW_SECONDS = 86400
 DEFAULT_LIMIT = 50
 MAX_LIMIT = 500
+MAX_RESPONSE_BYTES = 4 * 1024 * 1024
 TIMEOUT_SECONDS = 10
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -48,23 +49,44 @@ _SECURITY_FRAMEWORK_PATH = "/System/Library/Frameworks/Security.framework/Securi
 LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
 _DURATION_UNITS = {"s": 1, "m": 60, "h": 3600, "d": 86400}
 _DURATION_PATTERN = re.compile(r"^([1-9][0-9]*)([smhd])$")
-_REQUEST_ID_PATTERN = re.compile(r"^[A-Za-z0-9_-]{4,64}$")
+_REQUEST_ID_PATTERN = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 _TRACE_ID_PATTERN = re.compile(r"^[0-9a-fA-F]{32}$")
-_EMAIL_PATTERN = re.compile(r"[A-Za-z0-9._%+-]+(?:@|%40)[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
+_EMAIL_PATTERN = re.compile(r"[\w.%+-]+(?:@|%40)(?:[^\W_]|-|\.)+\.[^\W\d_]{2,}")
 
 SENSITIVE_KEYS = frozenset(
     {
         "user_id",
+        "user.id",
+        "enduser.id",
         "email",
+        "name",
+        "full_name",
         "ip",
         "client_ip",
+        "client.address",
+        "net.peer.ip",
+        "http.client_ip",
+        "remote_addr",
+        "remote_ip",
+        "x-forwarded-for",
+        "cf-connecting-ip",
         "authorization",
+        "http.request.header.authorization",
         "token",
         "cookie",
+        "http.request.header.cookie",
         "set-cookie",
+        "http.response.header.set-cookie",
         "password",
         "secret",
     }
+)
+
+_SENSITIVE_KEY_ALTERNATION = "|".join(
+    re.escape(k) for k in sorted(SENSITIVE_KEYS, key=len, reverse=True)
+)
+_LOGFMT_SENSITIVE_PATTERN = re.compile(
+    rf"(?i)(?<![\w.-])({_SENSITIVE_KEY_ALTERNATION})=(\"[^\"]*\"|'[^']*'|[^\s,;]+)"
 )
 
 ERRORS_QUERY = '{service="app"} | json | level=~"ERROR|CRITICAL" or status >= 500'
@@ -160,6 +182,10 @@ class RateLimitedError(ObsError):
     """Raised immediately on HTTP 429 with zero retries."""
 
 
+class NotFoundError(ObsError):
+    """Raised on HTTP 404 (used for optional Tempo trace lookups)."""
+
+
 @dataclass(frozen=True)
 class ObsConfig:
     logs_url: str
@@ -176,6 +202,7 @@ class QueryContext:
     token: str
     since_seconds: int
     limit: int
+    secrets: tuple[str, ...] = ()
 
 
 class _NoRedirect(HTTPRedirectHandler):
@@ -190,6 +217,19 @@ _OPENER = build_opener(_NoRedirect)
 
 def urlopen(request: Request, timeout: float) -> Any:  # noqa: ANN401 -- stdlib response object
     return _OPENER.open(request, timeout=timeout)
+
+
+def _secret_values(token: str, config: ObsConfig | None = None) -> tuple[str, ...]:
+    if not token:
+        return ()
+    values = [token]
+    if config is not None:
+        seen_users: set[str] = set()
+        for user in (config.logs_user, config.metrics_user, config.tempo_user):
+            if user and user not in seen_users:
+                seen_users.add(user)
+                values.append(base64.b64encode(f"{user}:{token}".encode()).decode("ascii"))
+    return tuple(values)
 
 
 def parse_duration(value: str) -> int:
@@ -217,7 +257,7 @@ def check_limit(limit: int) -> int:
 def check_request_id(request_id: str) -> str:
     if not _REQUEST_ID_PATTERN.fullmatch(request_id):
         raise ObsError(
-            "Invalid request/trace ID; expected 4..64 characters matching [A-Za-z0-9_-]."
+            "Invalid request/trace ID; expected 1..64 characters matching [A-Za-z0-9._-]."
         )
     return request_id
 
@@ -231,6 +271,8 @@ def check_metric_name(name: str) -> str:
 
 def check_base_url(url: str) -> None:
     parts = urlsplit(url)
+    if parts.query or parts.fragment or parts.username or parts.password:
+        raise ObsError("Telemetry URL must not contain credentials, query, or fragment.")
     if parts.scheme == "https" and parts.hostname:
         return
     if parts.scheme == "http" and parts.hostname in LOCAL_HOSTS:
@@ -238,11 +280,27 @@ def check_base_url(url: str) -> None:
     raise ObsError("Telemetry URL must be https (http is allowed only for localhost).")
 
 
+def _validate_config_endpoint(url: str, user: str, user_env_name: str) -> None:
+    check_base_url(url)
+    if urlsplit(url).scheme == "https" and not user:
+        raise MissingConfigError(
+            f"{user_env_name} must be set for remote https telemetry endpoints; "
+            f"see {RUNBOOK_SECTION}."
+        )
+
+
 def load_config(path: Path) -> ObsConfig:
     if not path.is_file():
         raise MissingConfigError(f"Missing config file {path}; see {RUNBOOK_SECTION}.")
+    try:
+        raw_text = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as error:
+        raise MissingConfigError(
+            f"Could not read config file {path} ({type(error).__name__}); see {RUNBOOK_SECTION}."
+        ) from None
+
     values: dict[str, str] = {}
-    for raw_line in path.read_text(encoding="utf-8").splitlines():
+    for raw_line in raw_text.splitlines():
         line = raw_line.strip()
         if not line or line.startswith("#") or "=" not in line:
             continue
@@ -256,20 +314,44 @@ def load_config(path: Path) -> ObsConfig:
             f"Config {path} must define GRAFANA_READ_LOGS_URL and GRAFANA_READ_METRICS_URL; "
             f"see {RUNBOOK_SECTION}."
         )
-    check_base_url(logs_url)
-    check_base_url(metrics_url)
+    logs_user = values.get("GRAFANA_READ_LOGS_USER", "")
+    metrics_user = values.get("GRAFANA_READ_METRICS_USER", "")
     tempo_url = values.get("GRAFANA_READ_TEMPO_URL", "")
+    tempo_user = values.get("GRAFANA_READ_TEMPO_USER", "")
+
+    _validate_config_endpoint(logs_url, logs_user, "GRAFANA_READ_LOGS_USER")
+    _validate_config_endpoint(metrics_url, metrics_user, "GRAFANA_READ_METRICS_USER")
     if tempo_url:
-        check_base_url(tempo_url)
+        _validate_config_endpoint(tempo_url, tempo_user, "GRAFANA_READ_TEMPO_USER")
 
     return ObsConfig(
         logs_url=logs_url.rstrip("/"),
-        logs_user=values.get("GRAFANA_READ_LOGS_USER", ""),
+        logs_user=logs_user,
         metrics_url=metrics_url.rstrip("/"),
-        metrics_user=values.get("GRAFANA_READ_METRICS_USER", ""),
+        metrics_user=metrics_user,
         tempo_url=tempo_url.rstrip("/"),
-        tempo_user=values.get("GRAFANA_READ_TEMPO_USER", ""),
+        tempo_user=tempo_user,
     )
+
+
+def _configure_security_lib(lib: Any) -> tuple[Any, Any]:  # noqa: ANN401 -- ctypes CDLL or test stub
+    find_fn = lib.SecKeychainFindGenericPassword
+    free_fn = lib.SecKeychainItemFreeContent
+    if hasattr(find_fn, "argtypes"):  # pragma: no cover -- only true on real macOS lib
+        find_fn.argtypes = [
+            ctypes.c_void_p,
+            ctypes.c_uint32,
+            ctypes.c_char_p,
+            ctypes.c_uint32,
+            ctypes.c_char_p,
+            ctypes.POINTER(ctypes.c_uint32),
+            ctypes.POINTER(ctypes.c_void_p),
+            ctypes.c_void_p,
+        ]
+        find_fn.restype = ctypes.c_int32
+        free_fn.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+        free_fn.restype = ctypes.c_int32
+    return find_fn, free_fn
 
 
 def read_keychain_token(
@@ -280,9 +362,13 @@ def read_keychain_token(
         raise MissingTokenError(
             f"Keychain lookup is only supported on macOS; see {RUNBOOK_SECTION}."
         )
-    lib = ctypes.CDLL(_SECURITY_FRAMEWORK_PATH)
-    find_fn = lib.SecKeychainFindGenericPassword
-    free_fn = lib.SecKeychainItemFreeContent
+    try:
+        lib = ctypes.CDLL(_SECURITY_FRAMEWORK_PATH)
+    except OSError as error:
+        raise MissingTokenError(
+            f"Failed to load Security.framework ({type(error).__name__}); see {RUNBOOK_SECTION}."
+        ) from None
+    find_fn, free_fn = _configure_security_lib(lib)
 
     service_bytes = service.encode("utf-8")
     account_bytes = account.encode("utf-8")
@@ -299,15 +385,25 @@ def read_keychain_token(
         ctypes.byref(pw_data),
         None,
     )
-    if status != 0 or not pw_data.value or pw_len.value == 0:
+    if status != 0:
         raise MissingTokenError(
             f"Missing Keychain token for service {service!r}; see {RUNBOOK_SECTION}."
         )
     try:
+        if not pw_data.value or pw_len.value == 0:
+            raise MissingTokenError(
+                f"Empty Keychain token for service {service!r}; see {RUNBOOK_SECTION}."
+            )
         raw = ctypes.string_at(pw_data.value, pw_len.value)
     finally:
-        free_fn(None, pw_data)
-    return raw.decode("utf-8")
+        if pw_data.value:
+            free_fn(None, pw_data)
+    try:
+        return raw.decode("utf-8")
+    except UnicodeDecodeError as error:
+        raise MissingTokenError(
+            f"Keychain token is not valid UTF-8 ({type(error).__name__}); see {RUNBOOK_SECTION}."
+        ) from None
 
 
 def _auth_header(base_url: str, user: str, token: str, user_env_name: str) -> str | None:
@@ -321,57 +417,75 @@ def _auth_header(base_url: str, user: str, token: str, user_env_name: str) -> st
     return f"Basic {encoded}"
 
 
-def _scrub_token(text: str, token: str) -> str:
-    return text.replace(token, "[REDACTED]") if token else text
+def _scrub_secrets(text: str, secrets: Sequence[str]) -> str:
+    result = text
+    for secret in secrets:
+        if secret:
+            result = result.replace(secret, "[REDACTED]")
+    return result
 
 
-def _redact_string(value: str, token: str) -> str:
-    scrubbed = _scrub_token(value, token)
-    return _EMAIL_PATTERN.sub("[EMAIL]", scrubbed)
+def _redact_string(value: str, secrets: Sequence[str]) -> str:
+    scrubbed = _scrub_secrets(value, secrets)
+    masked = _EMAIL_PATTERN.sub("[EMAIL]", scrubbed)
+    return _LOGFMT_SENSITIVE_PATTERN.sub(r"\1=[REDACTED]", masked)
 
 
-def _redact_attribute_entry(entry: dict[str, Any], token: str) -> dict[str, Any]:
+def _redact_attribute_entry(entry: dict[str, Any], secrets: Sequence[str]) -> dict[str, Any]:
     key = entry.get("key")
     if isinstance(key, str) and key.lower() in SENSITIVE_KEYS:
         return {"key": key, "value": {"stringValue": "[REDACTED]"}}
-    return {k: redact_value(v, token) for k, v in entry.items()}
+    return {k: redact_value(v, secrets) for k, v in entry.items()}
 
 
-def redact_value(value: Any, token: str) -> Any:  # noqa: ANN401 -- arbitrary JSON telemetry payload
+def redact_value(value: Any, secrets: Sequence[str]) -> Any:  # noqa: ANN401 -- arbitrary JSON payload
     if isinstance(value, str):
-        return _redact_string(value, token)
+        return _redact_string(value, secrets)
     if isinstance(value, list):
         return [
-            _redact_attribute_entry(item, token)
+            _redact_attribute_entry(item, secrets)
             if isinstance(item, dict) and "key" in item and "value" in item
-            else redact_value(item, token)
+            else redact_value(item, secrets)
             for item in value
         ]
     if isinstance(value, dict):
         return {
-            k: "[REDACTED]" if k.lower() in SENSITIVE_KEYS else redact_value(v, token)
+            k: "[REDACTED]" if k.lower() in SENSITIVE_KEYS else redact_value(v, secrets)
             for k, v in value.items()
         }
     return value
 
 
-def _redact_log_line(line: str, token: str) -> str:
+def _try_redact_json_text(text: str, secrets: Sequence[str]) -> str | None:
+    try:
+        parsed: object = json.loads(text)
+    except ValueError:
+        return None
+    if isinstance(parsed, (dict, list)):
+        return json.dumps(redact_value(parsed, secrets), sort_keys=True)
+    return None
+
+
+def _redact_log_line(line: str, secrets: Sequence[str]) -> str:
     stripped = line.strip()
-    if stripped.startswith("{"):
-        try:
-            parsed = json.loads(stripped)
-        except ValueError:
-            return _redact_string(line, token)
-        if isinstance(parsed, dict):
-            return json.dumps(redact_value(parsed, token), sort_keys=True)
-    return _redact_string(line, token)
+    if stripped.startswith(("{", "[")):
+        redacted = _try_redact_json_text(stripped, secrets)
+        if redacted is not None:
+            return redacted
+    brace_idx = stripped.find("{")
+    if brace_idx > 0:
+        redacted = _try_redact_json_text(stripped[brace_idx:], secrets)
+        if redacted is not None:
+            prefix = _redact_string(stripped[:brace_idx], secrets)
+            return f"{prefix}{redacted}"
+    return _redact_string(line, secrets)
 
 
 def _get_json(
     url: str,
     *,
     auth_header: str | None,
-    token: str,
+    secrets: Sequence[str],
     noun: str,
 ) -> dict[str, Any]:
     headers = {"Accept": "application/json"}
@@ -380,20 +494,24 @@ def _get_json(
     request = Request(url, headers=headers, method="GET")
     try:
         with urlopen(request, timeout=TIMEOUT_SECONDS) as response:
-            raw: bytes = response.read()
+            raw: bytes = response.read(MAX_RESPONSE_BYTES + 1)
     except HTTPError as error:
         code = error.code
         error.close()
         if code == 429:
             raise RateLimitedError("Rate limited (HTTP 429); stopping with no retry.") from None
+        if code == 404:
+            raise NotFoundError(f"{noun} answered HTTP 404.") from None
         raise ObsError(f"{noun} answered HTTP {code}.") from None
     except (URLError, OSError, ValueError, HTTPException) as error:
         raise ObsError(f"{noun} request failed ({type(error).__name__}).") from None
 
+    if len(raw) > MAX_RESPONSE_BYTES:
+        raise ObsError(f"{noun} response exceeded {MAX_RESPONSE_BYTES} bytes.")
     try:
         payload: object = json.loads(raw.decode("utf-8"))
     except ValueError:
-        raise ObsError(_scrub_token(f"{noun} returned invalid JSON.", token)) from None
+        raise ObsError(_scrub_secrets(f"{noun} returned invalid JSON.", secrets)) from None
     if not isinstance(payload, dict):
         raise ObsError(f"{noun} returned unexpected JSON shape.")
     return payload
@@ -418,7 +536,7 @@ def _loki_query_range(ctx: QueryContext, expr: str) -> dict[str, Any]:
         ctx.token,
         "GRAFANA_READ_LOGS_USER",
     )
-    return _get_json(url, auth_header=auth, token=ctx.token, noun="Loki")
+    return _get_json(url, auth_header=auth, secrets=ctx.secrets, noun="Loki")
 
 
 def _loki_instant_via_range(ctx: QueryContext, expr: str) -> dict[str, Any]:
@@ -441,7 +559,7 @@ def _loki_instant_via_range(ctx: QueryContext, expr: str) -> dict[str, Any]:
         ctx.token,
         "GRAFANA_READ_LOGS_USER",
     )
-    return _get_json(url, auth_header=auth, token=ctx.token, noun="Loki")
+    return _get_json(url, auth_header=auth, secrets=ctx.secrets, noun="Loki")
 
 
 def _prom_query(ctx: QueryContext, expr: str) -> dict[str, Any]:
@@ -454,7 +572,7 @@ def _prom_query(ctx: QueryContext, expr: str) -> dict[str, Any]:
         ctx.token,
         "GRAFANA_READ_METRICS_USER",
     )
-    return _get_json(url, auth_header=auth, token=ctx.token, noun="Metrics")
+    return _get_json(url, auth_header=auth, secrets=ctx.secrets, noun="Metrics")
 
 
 def _prom_query_range(ctx: QueryContext, expr: str) -> dict[str, Any]:
@@ -476,7 +594,7 @@ def _prom_query_range(ctx: QueryContext, expr: str) -> dict[str, Any]:
         ctx.token,
         "GRAFANA_READ_METRICS_USER",
     )
-    return _get_json(url, auth_header=auth, token=ctx.token, noun="Metrics")
+    return _get_json(url, auth_header=auth, secrets=ctx.secrets, noun="Metrics")
 
 
 def _tempo_get_trace(ctx: QueryContext, trace_id: str) -> dict[str, Any]:
@@ -487,39 +605,54 @@ def _tempo_get_trace(ctx: QueryContext, trace_id: str) -> dict[str, Any]:
         ctx.token,
         "GRAFANA_READ_TEMPO_USER",
     )
-    return _get_json(url, auth_header=auth, token=ctx.token, noun="Tempo")
+    return _get_json(url, auth_header=auth, secrets=ctx.secrets, noun="Tempo")
 
 
-def _format_loki_streams(payload: dict[str, Any], token: str) -> str:
+def _format_loki_streams(payload: dict[str, Any], secrets: Sequence[str], *, limit: int) -> str:
     data = payload.get("data", {})
     streams = data.get("result", []) if isinstance(data, dict) else []
     lines: list[str] = []
     for stream in streams:
         values = stream.get("values", []) if isinstance(stream, dict) else []
         for entry in values:
+            if len(lines) >= limit:
+                return "\n".join(lines)
             if isinstance(entry, list) and len(entry) >= 2:
                 ts, msg = str(entry[0]), str(entry[1])
-                lines.append(f"{ts} {_redact_log_line(msg, token)}")
+                lines.append(f"{ts} {_redact_log_line(msg, secrets)}")
     return "\n".join(lines) if lines else "(no matching log lines)"
 
 
-def _latest_sample_summary(payload: dict[str, Any], token: str) -> str:
+def _format_series_sample(series: dict[str, Any], secrets: Sequence[str]) -> str | None:
+    sample: object = None
+    if "value" in series:
+        sample = series["value"]
+    else:
+        values = series.get("values", [])
+        if values:
+            sample = values[-1]
+    if not isinstance(sample, list) or len(sample) < 2:
+        return None
+    val_text = _redact_string(str(sample[1]), secrets)
+    metric = series.get("metric", {})
+    if isinstance(metric, dict) and metric:
+        labels = ",".join(
+            f"{k}={_redact_string(str(v), secrets)}" for k, v in sorted(metric.items())
+        )
+        return f"{labels}: {val_text}"
+    return val_text
+
+
+def _latest_sample_summary(payload: dict[str, Any], secrets: Sequence[str]) -> str:
     data = payload.get("data", {})
     result = data.get("result", []) if isinstance(data, dict) else []
-    if not result:
-        return "no_data"
-    series = result[0]
-    if "value" in series:
-        val = series["value"]
-        return _redact_string(str(val[1]) if isinstance(val, list) and len(val) >= 2 else "", token)
-    values = series.get("values", [])
-    if values:
-        last = values[-1]
-        return _redact_string(
-            str(last[1]) if isinstance(last, list) and len(last) >= 2 else "",
-            token,
-        )
-    return "no_data"
+    parts = [
+        formatted
+        for series in result
+        if isinstance(series, dict)
+        and (formatted := _format_series_sample(series, secrets)) is not None
+    ]
+    return ", ".join(parts) if parts else "no_data"
 
 
 def _cmd_alerts(ctx: QueryContext) -> str:
@@ -537,21 +670,30 @@ def _cmd_alerts(ctx: QueryContext) -> str:
                 payload = _loki_instant_via_range(ctx, expr)
             else:
                 payload = _prom_query(ctx, expr)
-            summary = _latest_sample_summary(payload, ctx.token)
+            summary = _latest_sample_summary(payload, ctx.secrets)
             lines.append(f"{uid} ({title}): {summary}")
     return "\n".join(lines)
 
 
 def _cmd_request(ctx: QueryContext, req_id: str) -> str:
-    is_trace = _TRACE_ID_PATTERN.fullmatch(req_id) is not None
-    field_name = "trace_id" if is_trace else "request_id"
-    expr = f'{{service="app"}} | json | {field_name}="{req_id}"'
+    is_hex32 = _TRACE_ID_PATTERN.fullmatch(req_id) is not None
+    if is_hex32:
+        normalized = req_id.lower()
+        expr = f'{{service="app"}} | json | trace_id="{normalized}" or request_id="{normalized}"'
+    else:
+        normalized = req_id
+        expr = f'{{service="app"}} | json | request_id="{normalized}"'
+
     logs_payload = _loki_query_range(ctx, expr)
-    parts = [_format_loki_streams(logs_payload, ctx.token)]
-    if is_trace and ctx.config.tempo_url:
-        trace_payload = _tempo_get_trace(ctx, req_id)
-        redacted_trace = redact_value(trace_payload, ctx.token)
-        parts.append(json.dumps(redacted_trace, indent=2, sort_keys=True))
+    parts = [_format_loki_streams(logs_payload, ctx.secrets, limit=ctx.limit)]
+    if is_hex32 and ctx.config.tempo_url:
+        try:
+            trace_payload = _tempo_get_trace(ctx, normalized)
+        except NotFoundError:
+            parts.append("(tempo trace not found)")
+        else:
+            redacted_trace = redact_value(trace_payload, ctx.secrets)
+            parts.append(json.dumps(redacted_trace, indent=2, sort_keys=True))
     return "\n".join(parts)
 
 
@@ -559,17 +701,23 @@ def _cmd_metric(ctx: QueryContext, metric_name: str) -> str:
     rate_interval = "5m" if ctx.since_seconds <= MAX_WINDOW_SECONDS else "1h"
     expr = METRICS[metric_name].replace("$__rate_interval", rate_interval)
     payload = _prom_query_range(ctx, expr)
-    return json.dumps(redact_value(payload, ctx.token), indent=2, sort_keys=True)
+    return json.dumps(redact_value(payload, ctx.secrets), indent=2, sort_keys=True)
 
 
 def _dispatch(args: argparse.Namespace, ctx: QueryContext) -> str:
     cmd = args.command
     if cmd == "errors":
-        return _format_loki_streams(_loki_query_range(ctx, ERRORS_QUERY), ctx.token)
+        return _format_loki_streams(
+            _loki_query_range(ctx, ERRORS_QUERY), ctx.secrets, limit=ctx.limit
+        )
     if cmd == "jobs":
-        return _format_loki_streams(_loki_query_range(ctx, JOBS_QUERY), ctx.token)
+        return _format_loki_streams(
+            _loki_query_range(ctx, JOBS_QUERY), ctx.secrets, limit=ctx.limit
+        )
     if cmd == "deploys":
-        return _format_loki_streams(_loki_query_range(ctx, DEPLOYS_QUERY), ctx.token)
+        return _format_loki_streams(
+            _loki_query_range(ctx, DEPLOYS_QUERY), ctx.secrets, limit=ctx.limit
+        )
     if cmd == "alerts":
         return _cmd_alerts(ctx)
     if cmd == "request":
@@ -618,7 +766,8 @@ def _build_parser() -> argparse.ArgumentParser:
 def main(argv: Sequence[str] | None = None) -> int:
     parser = _build_parser()
     args = parser.parse_args(argv)
-    token = ""
+    config: ObsConfig | None = None
+    secrets: tuple[str, ...] = ()
     try:
         since_seconds = parse_duration(args.since)
         check_window(since_seconds, wide=args.wide)
@@ -629,12 +778,19 @@ def main(argv: Sequence[str] | None = None) -> int:
             check_metric_name(args.name)
         config = load_config(args.config)
         token = read_keychain_token()
-        ctx = QueryContext(config=config, token=token, since_seconds=since_seconds, limit=limit)
+        secrets = _secret_values(token, config)
+        ctx = QueryContext(
+            config=config,
+            token=token,
+            since_seconds=since_seconds,
+            limit=limit,
+            secrets=secrets,
+        )
         output = _dispatch(args, ctx)
     except ObsError as exc:
-        print(_scrub_token(str(exc), token), file=sys.stderr)
+        print(_scrub_secrets(str(exc), secrets), file=sys.stderr)
         return 1
-    print(_scrub_token(output, token))
+    print(_scrub_secrets(output, secrets))
     return 0
 
 

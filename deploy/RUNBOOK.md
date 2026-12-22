@@ -617,7 +617,7 @@ Source: ADR-0030 *Dashboards and alerts are code*; PRD 0008 G12, G13, G14. Ticke
    GRAFANA_READ_TEMPO_USER=<Tempo user>
    ```
 
-   For local testing against `make smoke-up`'s `otel-lgtm` container, point all three URLs at `http://localhost:<port>` and leave the `*_USER` values empty (plain `http://` is permitted only on `localhost`, `127.0.0.1`, and `::1`).
+   For local testing against the separate `grafana/otel-lgtm` container (`docker run` command in `README.md`), point `GRAFANA_READ_LOGS_URL=http://localhost:3100`, `GRAFANA_READ_METRICS_URL=http://localhost:9090` (no `/api/prom`), leave `GRAFANA_READ_TEMPO_URL` blank unless Tempo's query port is published, and leave `*_USER` values empty (plain `http://` is permitted only on `localhost`, `127.0.0.1`, and `::1`).
 
 4. **Invariant 4 caveat:** client-side `user_id` stripping in `obs.py` is an honest-mistake guard only while a raw `logs:read` token sits in the agent environment. Hard enforcement requires stripping `user_id` in Alloy or routing channel 2 through an out-of-agent proxy/broker (ADR-0038 invariant 4).
 
