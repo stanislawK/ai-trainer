@@ -17,9 +17,9 @@ from scripts.prod import deploy_status
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 _SCRIPT_PATH = _REPO_ROOT / "scripts" / "prod" / "deploy_status.py"
-_CLAUDE_SETTINGS_PATH = _REPO_ROOT / ".claude" / "settings.json"
-_AGENTS_HOOKS_PATH = _REPO_ROOT / ".agents" / "hooks.json"
-_CODEX_HOOKS_PATH = _REPO_ROOT / ".codex" / "hooks.json"
+_CLAUDE_SETTINGS_PATH = _REPO_ROOT / ".claude/settings.json"
+_AGENTS_HOOKS_PATH = _REPO_ROOT / ".agents/hooks.json"
+_CODEX_HOOKS_PATH = _REPO_ROOT / ".codex/hooks.json"
 
 _WRITE_FLAGS = frozenset({"-f", "-F", "--field", "--raw-field", "--input"})
 _WRITE_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})

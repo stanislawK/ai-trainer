@@ -45,6 +45,7 @@ _OPS = (
     # Codex invokes the shared policy and harness tests check .codex/skills.
     ".codex/**",
     ".claude/hooks/guard_release.py",
+    ".claude/settings.json",
     # Read or imported by tests in tests/ops; the guard in test_ci_changes.py keeps this current.
     ".env.example",
     "src/ai_trainer/cli.py",
