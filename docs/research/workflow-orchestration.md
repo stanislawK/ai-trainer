@@ -1806,13 +1806,17 @@ def build_planning_graph(
             draft=run.draft,
             created_at=context.clock.now(),
         )
-        confirmed = run.model_copy(update={"status": "confirmed", "updated_at": context.clock.now()})
+        confirmed = run.model_copy(
+            update={"status": "confirmed", "updated_at": context.clock.now()}
+        )
         return {"run": confirmed, "saved_plan_version": saved}
 
     def discard_node(state: GraphState, runtime: Runtime[GraphContext]) -> GraphState:
         context = runtime.context
         run = _assert_state_run(state)
-        discarded = run.model_copy(update={"status": "discarded", "updated_at": context.clock.now()})
+        discarded = run.model_copy(
+            update={"status": "discarded", "updated_at": context.clock.now()}
+        )
         return {"run": discarded, "saved_plan_version": None}
 
     builder: StateGraph[GraphState, GraphContext, GraphState, GraphState] = StateGraph(
