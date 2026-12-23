@@ -98,7 +98,7 @@ The files under `references/` hold the parts only some runs need. Read one when 
       - the AC → evidence table, with the run for each `NEEDS RUN` AC;
       - the plan critic's verdict (and the human plan answer, if asked);
       - the skeptic's challenges and their fixes;
-      - the `/code-review` findings with their outcomes;
+      - the `/code-review` findings with their outcomes, and any `not-re-reviewed=` paths in `state.md`;
       - the real run's command, commit and output, if the plan names one;
       - an **Acceptance** section: the script, the answer and any failed rounds for a UI ticket, or the commands and their output otherwise;
       - the data-safety paragraph with the squawk and upgrade-with-data results when `migrations/` changed (ADR-0024);

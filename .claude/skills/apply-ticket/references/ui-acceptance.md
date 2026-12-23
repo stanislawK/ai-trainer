@@ -33,5 +33,5 @@ Read at step 12 of a UI ticket, once `/code-review` and its fixes are done. A UI
 - **After Pass.** If code changed since `reviewed=` in `state.md` (`git diff --name-only <reviewed>..HEAD`) and there is no `re-reviewed=` line yet, run `/code-review medium` once more, on the changed paths only. Never pass `--comment`.
   - Fix what holds, commit each fix, and append `re-reviewed=<commit>` (the current `HEAD`) to `state.md`.
   - A fix from that review returns to this gate, through the same three steps as a failed round.
-  - This happens once per ticket. Code the owner asks for after it is named in the PR as not re-reviewed.
+  - This happens once per ticket. Code changed after it is named in the PR as not re-reviewed: append `not-re-reviewed=<paths>` to `state.md`.
 - Keep `.acceptance/<n>/` after the gate, and never commit it.

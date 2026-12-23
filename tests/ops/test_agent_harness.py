@@ -1595,7 +1595,7 @@ def test_a_ticket_without_ui_or_real_run_gains_no_step(skills: Path) -> None:
     if skills == CLAUDE_SKILLS:
         # Only the gate reads the reviewed commit, so only a UI ticket records it.
         assert "For a UI ticket only, once the fixes are committed, append `reviewed=" in text
-        assert text.count("reviewed=") == 1
+        assert text.count("`reviewed=") == 1
         # The second review hangs on the gate, and is described only in the file a UI ticket reads.
         assert "`/code-review medium` once more" not in text
         assert text.count("After Pass") == 1
@@ -1650,6 +1650,14 @@ def test_review_mode_repeats_a_real_run_whose_paths_changed(skills: Path) -> Non
         "real-run.md",
         "**one** summary comment",
         "the real run's new commit and output, if it was repeated",
+    )
+
+
+def test_code_left_without_a_second_review_reaches_the_pr() -> None:
+    passed = _bullet(CLAUDE_SKILLS / "apply-ticket/references/ui-acceptance.md", "After Pass")
+    _assert_in_order(passed, "once per ticket", "`not-re-reviewed=<paths>`", "`state.md`")
+    _assert_in_order(
+        _ticket_step(CLAUDE_SKILLS, 13), "gh pr create", "`not-re-reviewed=`", "`Closes #<n>`"
     )
 
 
