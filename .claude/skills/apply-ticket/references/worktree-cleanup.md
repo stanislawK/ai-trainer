@@ -5,6 +5,6 @@
 3. Back in the main checkout:
    - `git pull --ff-only` on `main`;
    - `make worktree-prune`, which removes this worktree, `ai_trainer_wt<n>`, `ai_trainer_wt<n>_test` and the branch.
-4. Report what was removed. Prune manages only folders named `ai-trainer-<n>`, beside the repo or in `.worktrees/`. For a worktree not named `ai-trainer-<n>` (Antigravity's), it prints no line and removes nothing: tell the owner that the folder, `ai_trainer_wt<n>`, `ai_trainer_wt<n>_test` and the branch are still there, with their exact names, and leave them.
+4. Report what was removed. Prune finds `ai-trainer-<n>` folders beside the repo or in `.worktrees/`, and any other worktree (Antigravity's) by its `<area>/<n>-<slug>` branch. For a worktree elsewhere on a branch without a ticket number, it prints no line and removes nothing: tell the owner that the folder, `ai_trainer_wt<n>`, `ai_trainer_wt<n>_test` and the branch are still there, with their exact names, and leave them.
 
 A tab closed before this step loses nothing. The next `/apply-ticket` run prunes merged worktrees first (step 2).

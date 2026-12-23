@@ -1607,7 +1607,7 @@ def test_claude_reports_a_worktree_prune_does_not_manage() -> None:
     _assert_in_order(
         " ".join(cleanup.read_text().split()),
         "`make worktree-prune`",
-        "not named `ai-trainer-<n>`",
+        "without a ticket number",
         "prints no line",
         "the folder, `ai_trainer_wt<n>`, `ai_trainer_wt<n>_test` and the branch",
     )
