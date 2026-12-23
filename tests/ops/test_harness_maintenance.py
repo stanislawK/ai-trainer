@@ -311,6 +311,8 @@ def test_linked_worktree_design_archive(
 ) -> None:
     monkeypatch.setenv("GIT_CONFIG_GLOBAL", "/dev/null")
     monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "no-config"))
+    ignore_rules = (Path(__file__).resolve().parents[2] / ".gitignore").read_text()
     root = tmp_path / "main checkout"
     checkout = tmp_path / "linked checkout"
     root.mkdir()
@@ -319,19 +321,14 @@ def test_linked_worktree_design_archive(
     def git(*args: str) -> None:
         subprocess.run(["git", *args], check=True)
 
+    def commit(message: str) -> None:
+        identity = ("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid")
+        git(*identity, "-c", "commit.gpgsign=false", "commit", "-qm", message)
+
     git("init", "-q")
-    git(
-        "-c",
-        "user.name=Fixture",
-        "-c",
-        "user.email=fixture@example.invalid",
-        "-c",
-        "commit.gpgsign=false",
-        "commit",
-        "--allow-empty",
-        "-qm",
-        "base",
-    )
+    Path(".gitignore").write_text(ignore_rules)
+    git("add", ".gitignore")
+    commit("base")
     git("update-ref", "refs/remotes/origin/main", "HEAD")
     git("worktree", "add", "--detach", str(checkout))
     archive = root / ".designs"
@@ -345,18 +342,18 @@ def test_linked_worktree_design_archive(
     assert main(args) == 0
     assert main(["--provider", provider, "--max-tier", tier]) == 1  # empty scope
 
-    # The same name cannot hide a different destination, including a dangling link.
+    # The name is ignored whatever it points to, including a dangling link.
     link.unlink()
     link.symlink_to(tmp_path)
-    assert main(args) == 1
+    assert main(args) == 0
     link.unlink()
     link.symlink_to(tmp_path / "missing")
-    assert main(args) == 1
+    assert main(args) == 0
     link.unlink()
     link.symlink_to(archive)
     (archive / "mock.html").unlink()
     archive.rmdir()
-    assert main(args) == 1
+    assert main(args) == 0
     archive.mkdir()
 
     # Arbitrary symlinks and tracked archive links still fail closed.
@@ -364,5 +361,7 @@ def test_linked_worktree_design_archive(
     stray.symlink_to(archive)
     assert main(args) == 1
     stray.unlink()
-    git("add", ".designs")
+    git("add", "-f", ".designs")
+    assert main(args) == 1
+    commit("link")
     assert main(args) == 1

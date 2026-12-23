@@ -1042,6 +1042,62 @@ def test_create_and_init_unlink_designs_symlink_on_rollback(root: Path, tmp_path
     assert not (here / ".designs").exists()
 
 
+@pytest.fixture
+def linked_designs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, Path]:
+    """A real repo with the real `.gitignore`, and a worktree holding only the archive link."""
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", "/dev/null")
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "no-config"))
+    main = tmp_path / "main"
+    target = tmp_path / "linked"
+    main.mkdir()
+    (main / ".gitignore").write_text((ROOT / ".gitignore").read_text())
+    _git(main, "init", "-q")
+    _git(main, "add", ".gitignore")
+    identity = ("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid")
+    _git(main, *identity, "-c", "commit.gpgsign=false", "commit", "-qm", "base")
+    _git(main, "worktree", "add", "-q", "--detach", str(target))
+    (main / ".designs").mkdir()
+    (main / ".designs" / "mock.html").write_text("mock")
+    wt._link_designs(main, target, [])
+    assert (target / ".designs").is_symlink()
+    return main, target
+
+
+def _git(cwd: Path, *args: str) -> str:
+    return subprocess.run(
+        ["git", *args], cwd=cwd, check=True, capture_output=True, text=True
+    ).stdout
+
+
+def test_designs_link_leaves_a_worktree_clean(linked_designs: tuple[Path, Path]) -> None:
+    _, target = linked_designs
+
+    assert _git(target, "status", "--porcelain") == ""
+
+
+def test_designs_link_does_not_block_worktree_removal(
+    linked_designs: tuple[Path, Path],
+) -> None:
+    main, target = linked_designs
+
+    _git(main, "worktree", "remove", str(target))
+
+    assert not target.exists()
+    assert (main / ".designs" / "mock.html").read_text() == "mock"
+
+
+@pytest.mark.parametrize("stray", ["stray.txt", "nested/.designs"])
+def test_other_untracked_files_still_show_beside_the_designs_link(
+    linked_designs: tuple[Path, Path], stray: str
+) -> None:
+    _, target = linked_designs
+    (target / stray).parent.mkdir(exist_ok=True)
+    (target / stray).write_text("unsaved")
+
+    assert _git(target, "status", "--porcelain", "-uall") == f"?? {stray}\n"
+
+
 def _race_review_queue(directory: Path, session: str, results: Any) -> None:
     queue = wt.ReviewQueue(directory, lambda _: True)
     results.put(queue.request(wt.ReviewRequest("/checkout", session, None)))
