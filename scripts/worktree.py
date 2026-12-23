@@ -15,7 +15,10 @@ Antigravity's New Worktree mode): it switches that worktree onto `<area>/<n>-<sl
 Every check runs before anything is made; a step that fails afterwards undoes the earlier ones.
 `remove` removes the worktree (git refuses while it has uncommitted changes) and then drops its
 database and the test suite's `<db>_test` beside it; the branch stays for its PR. `prune` does the
-same for every ticket worktree whose PR is merged, and also deletes its branch. `stack-owner` says
+same for every ticket worktree whose PR is merged, and also deletes its branch. Both find a
+ticket's worktree wherever `git worktree list` shows it: an `ai-trainer-<n>` folder beside the
+repo or in `.worktrees/`, or anywhere else by its `<area>/<n>-<slug>` branch (#880). Neither takes
+the main checkout, and `prune` leaves a branch without a ticket number alone. `stack-owner` says
 which checkout `make start` serves.
 """
 
@@ -47,6 +50,7 @@ from ai_trainer.settings import Settings
 # `start-stack-with-docker-compose`, leaves out only the articles.
 _ARTICLES = frozenset({"a", "an", "the"})
 _SLUG_WORDS = 5
+_TICKET_BRANCH = re.compile(r"[^/]+/(\d+)-.+")
 
 _SUITE_SUFFIX = "_test"
 _LOOPBACK = frozenset({"localhost", "127.0.0.1", "::1"})
@@ -444,9 +448,46 @@ def _drop_databases(number: int, *, databases: Databases, base_url: str) -> str:
     return f"{database} and {suite}"
 
 
+@dataclass(frozen=True)
+class _Checkout:
+    number: int
+    path: Path
+    branch: str  # empty on a detached HEAD
+    gone: bool  # git marks it prunable: the folder is no longer there
+
+
+def _ticket_checkouts(root: Path, listing: str) -> list[_Checkout]:
+    """Every linked worktree that belongs to a ticket: by its folder's name where `make worktree`
+    puts them, anywhere else by its branch. Never the main checkout."""
+    pattern = re.compile(rf"{re.escape(root.name)}-(\d+)")
+    found = []
+    for block in listing.split("\n\n"):
+        fields = dict(line.partition(" ")[::2] for line in block.splitlines())
+        path = Path(fields.get("worktree", ""))
+        if "worktree" not in fields or path.resolve() == root.resolve():
+            continue
+        branch = fields.get("branch", "").removeprefix("refs/heads/")
+        managed = path.parent in (root.parent, root / ".worktrees")
+        match = (pattern.fullmatch(path.name) if managed else None) or _TICKET_BRANCH.fullmatch(
+            branch
+        )
+        if not match:
+            continue
+        number = int(match[1])
+        if match.re is pattern:
+            _ticket_path(root, number, listing)
+        found.append(_Checkout(number, path, branch, "prunable" in fields))
+    return found
+
+
 def remove(number: int, *, root: Path, run: Run, databases: Databases, base_url: str) -> int:
     try:
-        path = _ticket_path(root, number, run(["git", "worktree", "list", "--porcelain"]))
+        listing = run(["git", "worktree", "list", "--porcelain"])
+        path = _ticket_path(root, number, listing)
+        claims = [c.path for c in _ticket_checkouts(root, listing) if c.number == number]
+        if len(claims) > 1:
+            raise WorktreeError(f"conflicting worktrees for #{number}")
+        path = claims[0] if claims else path
         run(["git", "worktree", "remove", str(path)])
         dropped = _drop_databases(number, databases=databases, base_url=base_url)
     except WorktreeError as error:
@@ -454,21 +495,6 @@ def remove(number: int, *, root: Path, run: Run, databases: Databases, base_url:
         return 1
     print(f"worktree: removed {path} and dropped {dropped}; the branch stays")
     return 0
-
-
-def _ticket_worktrees(root: Path, run: Run) -> list[tuple[int, Path, str]]:
-    """`(n, path, branch)` for each managed worktree on a branch."""
-    pattern = re.compile(rf"{re.escape(root.name)}-(\d+)")
-    found = []
-    listing = run(["git", "worktree", "list", "--porcelain"])
-    for block in listing.split("\n\n"):
-        fields = dict(line.partition(" ")[::2] for line in block.splitlines())
-        path = Path(fields.get("worktree", ""))
-        match = pattern.fullmatch(path.name)
-        if match and path.parent in (root.parent, root / ".worktrees") and "branch" in fields:
-            _ticket_path(root, int(match[1]), listing)
-            found.append((int(match[1]), path, fields["branch"].removeprefix("refs/heads/")))
-    return found
 
 
 _PR_FIELDS = "number,state,headRefName,headRefOid"
@@ -513,12 +539,32 @@ def _keep_reason(
     return None
 
 
+def _remove_merged(
+    checkout: _Checkout, holder: Path | None, *, run: Run, databases: Databases, base_url: str
+) -> str:
+    """Removes a merged worktree and its branch, and its databases unless `holder`, another
+    worktree of the ticket, still uses them; returns the closing line."""
+    database = make_url(worktree_database_url(base_url, checkout.number)).database or ""
+    databases.exists(database)  # fails fast while Postgres is down, before git changes
+    run(["git", "worktree", "remove", str(checkout.path)])
+    dropped = ""
+    if holder is None:
+        dropped = _drop_databases(checkout.number, databases=databases, base_url=base_url)
+    run(["git", "branch", "-D", checkout.branch])
+    if holder is None:
+        return f"removed {checkout.path}, {dropped}, {checkout.branch}"
+    return (
+        f"removed {checkout.path}, {checkout.branch}; "
+        f"kept {database} and its test database: {holder} holds them"
+    )
+
+
 def prune(*, root: Path, run: Run, databases: Databases, base_url: str) -> int:
     """Removes every ticket worktree whose PR is merged, with its databases and branch."""
     try:
-        tickets = _ticket_worktrees(root, run)
+        claims = _ticket_checkouts(root, run(["git", "worktree", "list", "--porcelain"]))
         listed = json.loads(
-            run(["gh", "pr", "list", "--state", "all", "--limit", "500", "--json", _PR_FIELDS])
+            run(["gh", "pr", "list", "--state", "all", "--limit", "5000", "--json", _PR_FIELDS])
         )
     except WorktreeError as error:
         print(
@@ -531,23 +577,25 @@ def prune(*, root: Path, run: Run, databases: Databases, base_url: str) -> int:
         prs_by_branch.setdefault(pr["headRefName"], []).append(pr)
     served = _served_checkout(run)
     failed = False
-    for number, path, branch in tickets:
-        prs = prs_by_branch.get(branch, [])
-        reason = _keep_reason(path, branch, prs, served, run)
-        if reason is not None:
-            print(f"worktree: #{number}: {reason}, kept")
-            continue
-        database = make_url(worktree_database_url(base_url, number)).database or ""
+    for checkout in [c for c in claims if _TICKET_BRANCH.fullmatch(c.branch)]:
+        number, path = checkout.number, checkout.path
         try:
-            databases.exists(database)  # fails fast while Postgres is down, before git changes
-            run(["git", "worktree", "remove", str(path)])
-            dropped = _drop_databases(number, databases=databases, base_url=base_url)
-            run(["git", "branch", "-D", branch])
-        except WorktreeError as error:
+            if checkout.gone:
+                reason: str | None = "its folder is gone (git marks it prunable)"
+            else:
+                prs = prs_by_branch.get(checkout.branch, [])
+                reason = _keep_reason(path, checkout.branch, prs, served, run)
+            if reason is not None:
+                print(f"worktree: #{number}: {reason}, kept")
+                continue
+            holder = next((c.path for c in claims if c.number == number and c.path != path), None)
+            done = _remove_merged(checkout, holder, run=run, databases=databases, base_url=base_url)
+        except (WorktreeError, OSError) as error:
             print(f"worktree: #{number}: {error}", file=sys.stderr)
             failed = True
             continue
-        print(f"worktree: #{number}: PR merged; removed {path}, {dropped}, {branch}")
+        claims.remove(checkout)
+        print(f"worktree: #{number}: PR merged; {done}")
     return 1 if failed else 0
 
 
