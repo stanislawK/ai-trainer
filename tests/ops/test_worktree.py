@@ -941,6 +941,17 @@ def test_remove_reports_postgres_down(root: Path, capsys: pytest.CaptureFixture[
     assert "connection refused" in capsys.readouterr().err
 
 
+def test_prune_drops_databases_when_only_a_stale_entry_shares_the_ticket(root: Path) -> None:
+    run, databases = FakeRun(), FakeDatabases(["ai_trainer_wt351", "ai_trainer_wt351_test"])
+    _merged_antigravity(root, run)
+    stale = _worktree_block(_antigravity(root, "gone"), "docs/351-follow-up").rstrip("\n")
+    run.worktrees += stale + "\nprunable gitdir file points to non-existent location\n\n"
+
+    assert _prune(root, run, databases) == 0
+
+    assert databases.names == set()
+
+
 def test_remove_finds_an_antigravity_worktree_by_its_branch(root: Path) -> None:
     run = FakeRun()
     databases = FakeDatabases(["ai_trainer", "ai_trainer_wt351", "ai_trainer_wt351_test"])

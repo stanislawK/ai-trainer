@@ -632,7 +632,10 @@ def prune(*, root: Path, run: Run, databases: Databases, base_url: str) -> int:
             if reason is not None:
                 print(f"worktree: #{number}: {reason}, kept")
                 continue
-            holder = next((c.path for c in claims if c.number == number and c.path != path), None)
+            holder = next(
+                (c.path for c in claims if c.number == number and c.path != path and not c.gone),
+                None,
+            )
             done = _remove_merged(
                 checkout, holder, root=root, run=run, databases=databases, base_url=base_url
             )
