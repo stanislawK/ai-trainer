@@ -50,15 +50,17 @@ The owner works in the Claude Code VS Code extension. A tab can move its session
    - every AC maps to a named test;
    - the cited ADRs and the `CLAUDE.md` non-negotiables hold;
    - a data-safety paragraph is present when `migrations/` is touched;
-   - the size is at most M;
+   - the size is at most M, and the plan has a `Cost:` line within budget (item 6);
    - no undocumented decision is made.
-3. One re-check is allowed after a fix.
+3. One re-check is allowed after a fix. A plan whose only failure is the budget goes straight to the human plan gate.
 4. The human plan gate (ADR-0001) remains for:
    - `risk:high`;
    - a second failed check;
+   - a plan over budget, shown with its smaller version;
    - a doc conflict;
    - any migration contract step (ADR-0024).
 5. Every full-delivery plan carries a `Real run:` line: a command, its expected result and the paths it exercises, or `none` with a reason. A command is required when the ticket changes tooling that, when run, drives a browser, Docker, ports, the network or a non-test database. A run that needs production, a release or paid model calls is `none` and keeps its own owner gate (amended 2026-12-23, see Consequences).
+6. Every full-delivery plan carries a `Cost:` line: size (the issue's `size:` label), new code lines, new test lines, live runs with their length, owner pauses and agent minutes. Budget: S 300 new code lines, M 800; at most one live run over 2 minutes. Helpers under `tests/` count as code; `test_*.py`, `conftest.py` and generated files don't. A plan over budget adds a `Smaller version:` paragraph saying what it leaves out, with its own `Cost:` line within budget (amended 2026-12-23, see Consequences).
 
 **Phases (amended 2026-11-07, see Consequences).** `/apply-ticket` runs a ticket in three phases. `.acceptance/<n>/state.md` records each finished phase, plus every answer the owner gave and every decision made in chat, so a `/clear` or a closed tab loses nothing and `/apply-ticket <n>` resumes from the next phase.
 - **A, plan:** fetch, worktree, ground, plan, critic and plan gate, in the ticket's tab. Grounding reads by section: the PRD requirements the ticket cites, and the cited ADRs' Decision and Consequences. A whole ADR is read only when the ticket amends it.
@@ -213,6 +215,11 @@ After the first push:
 - **Evidence reuse.** The 2026-12-10 rule stays: PR evidence comes from a command run after the last code change. The real run is its only exception. Its output stays valid, with its commit named, while `git diff <that commit>..HEAD -- <its paths>` is empty, because such a run is slow and holds shared resources.
 - **Cost.** A ticket with no UI and no real run gains only the plan line and the fix commits.
 - **Every gate and invariant stays.** `plan-critic`'s checklist is unchanged.
+
+**Amended 2026-12-23 at the owner's direction (#890): a plan states its cost and keeps to a budget.**
+- **Why.** #776's plan was approved without a cost, then took 2,653 lines and six live runs.
+- **What changed.** The *Plan step*'s `Cost:` line, budget and smaller version (item 6), checked under `plan-critic`'s existing size item. A plan that fails only on budget skips the re-check, because only the owner can accept the cost: they approve the full plan, or request changes to get the smaller one. The ACs it leaves out come off the issue, and it returns to the gate after its own critic check.
+- **Every gate and invariant stays.** The critic keeps five items and the plan gate its four choices. `lightweight` and `hybrid` maintenance post no plan, so they gain no step.
 
 ### Codex repair evidence (2026-12-21)
 

@@ -27,6 +27,7 @@ _NOT_SKIPPABLE = (
     "docs/api/openapi.json",
     "docs/COMMANDS.md",
     "docs/adr/0013-testing-and-quality.md",
+    "docs/adr/0035-parallel-agent-delivery.md",
     "docs/prd/**",
 )
 
@@ -56,6 +57,7 @@ _OPS = (
     # Read or imported by tests in tests/ops; the guard in test_ci_changes.py keeps this current.
     ".env.example",
     "docs/COMMANDS.md",
+    "docs/adr/0035-parallel-agent-delivery.md",
     "src/ai_trainer/cli.py",
     "src/ai_trainer/settings.py",
     "src/ai_trainer/adapters/log_records.py",

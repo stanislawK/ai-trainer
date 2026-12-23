@@ -4,7 +4,7 @@ Use this reference after shared fetch, worktree setup and maintenance classifica
 
 ## Gate contract and local dry run
 
-Evaluate each action in order. Every comma-separated prerequisite must have a current PASS; missing, stale, failed or unknown evidence blocks the action. Record the outcome only after the actual operation succeeds. Approval means an explicit owner answer when the shared gate requires one; otherwise record the reason it is inapplicable. For the documented human resolution after the second failed critic, record the owner decision explicitly as the plan gate resolution. In a local dry run, use fixture values and simulate observable outcomes rather than invoke GitHub. For the invalidation rows compare saved and current input values, including missing values, and invalidate the named outcomes whenever any value differs. No remote writes in the dry run.
+Evaluate each action in order. Every comma-separated prerequisite must have a current PASS; missing, stale, failed or unknown evidence blocks the action. Record the outcome only after the actual operation succeeds. Approval means an explicit owner answer when the shared gate requires one; otherwise record the reason it is inapplicable. For the documented human resolution after the second failed critic or a budget-only failure, record the owner decision explicitly as the plan gate resolution. In a local dry run, use fixture values and simulate observable outcomes rather than invoke GitHub. For the invalidation rows compare saved and current input values, including missing values, and invalidate the named outcomes whenever any value differs. No remote writes in the dry run.
 
 | Action | Required evidence or compared inputs | Outcome |
 | --- | --- | --- |
@@ -37,7 +37,7 @@ On resume refresh issue/labels, worktree, base and evidence inputs. A changed pl
 
 ## Phase A
 
-Use shared steps 3–7 and [review routing](codex-review.md). Post the plan, obtain a current plan-critic PASS (or the documented human resolution after the second failure), and collect any required human plan approval. Record inputs and verdict, then transition to `status:in-progress` and append phase A done. Missing approval or stale verdict blocks Phase B.
+Use shared steps 3–7 and [review routing](codex-review.md). Post the plan, obtain a current plan-critic PASS (or the documented human resolution after the second failure or a budget-only failure), and collect any required human plan approval. Record inputs and verdict, then transition to `status:in-progress` and append phase A done. Missing approval or stale verdict blocks Phase B.
 
 ## Phase B
 
