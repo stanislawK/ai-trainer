@@ -1,0 +1,532 @@
+"""The self-chat export route (ADR-0038, #805). Every name, address and number is invented."""
+
+import io
+import json
+import logging
+from collections.abc import AsyncIterator, Callable, Iterator, Sequence
+from contextlib import contextmanager
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from uuid import UUID, uuid4
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from opentelemetry.sdk.metrics.export import InMemoryMetricReader
+from opentelemetry.sdk.trace import ReadableSpan
+from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+from sqlalchemy import Engine, event, text
+from sqlalchemy.exc import DBAPIError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from ai_trainer.adapters.admin_api_read_repository import SqlAlchemyAdminApiReadsRepository
+from ai_trainer.adapters.admin_token_repository import SqlAlchemyAdminTokensRepository
+from ai_trainer.adapters.clock import UtcClock
+from ai_trainer.adapters.db import build_engine, build_session_factory
+from ai_trainer.adapters.field_chat_repository import SqlAlchemyFieldChatRepository
+from ai_trainer.adapters.log_records import configure_logging
+from ai_trainer.adapters.orm import ChatMessageOrm, ConversationOrm
+from ai_trainer.adapters.sessions_repository import SqlAlchemySessionsRepository
+from ai_trainer.adapters.users_repository import SqlAlchemyUsersRepository
+from ai_trainer.application.admin_api_reads import AdminApiReadRecorder
+from ai_trainer.application.admin_tokens import AdminTokens, TokenAuthenticator
+from ai_trainer.application.chat import format_photo_message
+from ai_trainer.application.field_export import FieldExport
+from ai_trainer.domain.admin_tokens import TokenScope
+from ai_trainer.domain.field_export import FIELD_MAX_CONVERSATIONS, FIELD_MAX_TURNS
+from ai_trainer.domain.sessions import NewSession
+from ai_trainer.domain.users import NewUser, User, UserStatus
+from ai_trainer.main import create_app
+from ai_trainer.settings import Settings
+from ai_trainer.web.active_user_gate import ActiveUserGateMiddleware
+from ai_trainer.web.api.field import build_field_api_router
+from ai_trainer.web.auth import SESSION_COOKIE_NAME
+from ai_trainer.web.templating import build_templates
+from tests.integration.test_request_logs import log_lines
+from tests.integration.test_request_tracing import UNREACHABLE_ENDPOINT, _finished
+
+__all__ = ["log_lines"]
+
+NOW = datetime(2026, 12, 23, 12, 0, tzinfo=UTC)
+CHATS = "/api/admin/field/chats"
+SINCE = {"since": "2026-12-20"}
+SENTINEL = "SENTINEL-805 my left knee hurt"
+REPLY_SENTINEL = "SENTINEL-805 rest it today"
+
+
+class _Clock:
+    def __init__(self) -> None:
+        self.at = NOW
+
+    def now(self) -> datetime:
+        return self.at
+
+
+@dataclass
+class _Api:
+    client: TestClient
+    factory: Callable[[], AsyncSession]
+    clock: _Clock
+    owner: User
+    issuer: AdminTokens
+    # Read on every request, so a test can take the owner's rights away.
+    admin_emails: list[str]
+    allowed: set[UUID]
+
+    async def bearer(
+        self, user: User | None = None, *, scope: TokenScope = TokenScope.FIELD_READ, days: int = 30
+    ) -> dict[str, str]:
+        issued = await self.issuer.issue((user or self.owner).id, days=days, scopes=[scope])
+        return {"Authorization": f"Bearer {issued.secret}"}
+
+
+async def _user(factory: Callable[[], AsyncSession], *, name: str = "Żaneta Łątkowska") -> User:
+    sub = f"field-{uuid4()}"
+    return await SqlAlchemyUsersRepository(factory).create(
+        NewUser(
+            sub=sub, email=f"{sub}@example.com", name=name, locale="en", status=UserStatus.ACTIVE
+        )
+    )
+
+
+@pytest.fixture
+async def api(db_session_factory: Callable[[], AsyncSession]) -> _Api:
+    """The route behind the session gate, its owner an allow-listed admin."""
+    factory = db_session_factory
+    users = SqlAlchemyUsersRepository(factory)
+    tokens = SqlAlchemyAdminTokensRepository(factory)
+    clock = _Clock()
+    owner = await _user(factory)
+    admin_emails, allowed = [owner.email], {owner.id}
+    app = FastAPI()
+    app.include_router(
+        build_field_api_router(
+            authenticator=TokenAuthenticator(
+                tokens=tokens, users=users, clock=clock, admin_emails=admin_emails
+            ),
+            export=FieldExport(
+                chats=SqlAlchemyFieldChatRepository(factory),
+                users=users,
+                clock=clock,
+                retention_days=14,
+                allowed_user_ids=allowed,
+            ),
+            read_audit=AdminApiReadRecorder(
+                reads=SqlAlchemyAdminApiReadsRepository(factory), clock=clock
+            ),
+        )
+    )
+    app.add_middleware(
+        ActiveUserGateMiddleware,
+        users=users,
+        sessions=SqlAlchemySessionsRepository(factory),
+        clock=clock,
+        templates=build_templates(),
+        admin_emails=admin_emails,
+    )
+    return _Api(
+        client=TestClient(app),
+        factory=factory,
+        clock=clock,
+        owner=owner,
+        issuer=AdminTokens(tokens=tokens, clock=clock),
+        admin_emails=admin_emails,
+        allowed=allowed,
+    )
+
+
+async def _conversation(
+    factory: Callable[[], AsyncSession],
+    user: User,
+    texts: Sequence[str],
+    *,
+    last: datetime = NOW,
+    title: str = "A title",
+) -> UUID:
+    """A conversation of alternating athlete and app turns, the last of them at `last`."""
+    conversation_id = uuid4()
+    start = last - timedelta(seconds=len(texts))
+    async with factory() as session:
+        session.add(
+            ConversationOrm(
+                id=conversation_id,
+                user_id=user.id,
+                title=title,
+                created_at=start,
+                last_message_at=last,
+            )
+        )
+        await session.flush()
+        session.add_all(
+            ChatMessageOrm(
+                user_id=user.id,
+                conversation_id=conversation_id,
+                role="assistant" if n % 2 else "user",
+                text=body,
+                sports=["gym"] if n % 2 else None,
+                template_id="gym.answer" if n % 2 else None,
+                template_version=3 if n % 2 else None,
+                created_at=start + timedelta(seconds=n + 1),
+            )
+            for n, body in enumerate(texts)
+        )
+        await session.commit()
+    return conversation_id
+
+
+async def _audit(api: _Api) -> list[tuple[str, dict[str, object], str, int | None]]:
+    async with api.factory() as session:
+        rows = await session.execute(
+            text(
+                "SELECT route, parameters, outcome, row_count FROM admin_api_reads "
+                "WHERE user_id = :user_id ORDER BY created_at, id"
+            ),
+            {"user_id": api.owner.id},
+        )
+        return [(row[0], row[1], row[2], row[3]) for row in rows.all()]
+
+
+async def test_export_returns_only_the_token_owners_conversations_when_both_users_are_allow_listed(
+    api: _Api,
+) -> None:
+    """AC1."""
+    other = await _user(api.factory, name="Bob Testowy")
+    api.allowed.add(other.id)
+    api.admin_emails.append(other.email)
+    mine = await _conversation(api.factory, api.owner, ["my squats"])
+    theirs = await _conversation(api.factory, other, ["their deadlifts"])
+
+    own = api.client.get(CHATS, params=SINCE, headers=await api.bearer())
+    # No parameter names another user.
+    asked = api.client.get(
+        CHATS, params={**SINCE, "user_id": str(other.id)}, headers=await api.bearer()
+    )
+    others = api.client.get(CHATS, params=SINCE, headers=await api.bearer(other))
+
+    assert [r.status_code for r in (own, asked, others)] == [200, 200, 200]
+    for response in (own, asked):
+        assert [c["id"] for c in response.json()["conversations"]] == [str(mine)]
+        assert "their deadlifts" not in response.text
+    assert [c["id"] for c in others.json()["conversations"]] == [str(theirs)]
+    assert "my squats" not in others.text
+
+
+async def test_owner_not_on_the_allow_list_gets_an_empty_list(api: _Api) -> None:
+    """AC2: the read is still audited."""
+    await _conversation(api.factory, api.owner, ["my squats"])
+    api.allowed.clear()
+
+    response = api.client.get(CHATS, params=SINCE, headers=await api.bearer())
+
+    assert response.status_code == 200
+    assert response.json() == {"conversations": [], "truncated": False}
+    assert await _audit(api) == [(CHATS, SINCE, "ok", 0)]
+
+
+async def test_every_exported_text_is_scrubbed(api: _Api) -> None:
+    """AC3: the athlete's texts and the app's; the title, a copy of the first message, is not
+    returned at all."""
+    await _conversation(
+        api.factory,
+        api.owner,
+        ["I am ZANETA, zaneta@example.com", "Hi Żaneta, I noted +48 600 000 123"],
+        title="I am ZANETA",
+    )
+
+    response = api.client.get(CHATS, params=SINCE, headers=await api.bearer())
+
+    (conversation,) = response.json()["conversations"]
+    assert [turn["text"] for turn in conversation["turns"]] == [
+        "I am [name], [email]",
+        "Hi [name], I noted [phone]",
+    ]
+    assert "zaneta" not in response.text.casefold()
+
+
+async def test_a_conversation_comes_back_whole_with_exactly_the_contract_fields(
+    api: _Api,
+) -> None:
+    """Its first turns are older than `since`; the last message is not."""
+    conversation_id = await _conversation(
+        api.factory,
+        api.owner,
+        [format_photo_message("my gym's press"), "A leg press."],
+        last=datetime(2026, 12, 20, 0, 0, 0, tzinfo=UTC),
+    )
+
+    response = api.client.get(CHATS, params=SINCE, headers=await api.bearer())
+
+    assert response.headers["Cache-Control"] == "no-store"
+    assert response.json() == {
+        "conversations": [
+            {
+                "id": str(conversation_id),
+                "started_at": "2026-12-19T23:59:58Z",
+                "last_message_at": "2026-12-20T00:00:00Z",
+                "turns": [
+                    {
+                        "role": "user",
+                        "text": "Photo of a machine",
+                        "sports": [],
+                        "template_id": None,
+                        "template_version": None,
+                        "created_at": "2026-12-19T23:59:59Z",
+                    },
+                    {
+                        "role": "assistant",
+                        "text": "A leg press.",
+                        "sports": ["gym"],
+                        "template_id": "gym.answer",
+                        "template_version": 3,
+                        "created_at": "2026-12-20T00:00:00Z",
+                    },
+                ],
+            }
+        ],
+        "truncated": False,
+    }
+
+
+async def test_only_conversations_active_since_the_date_and_inside_retention_are_returned(
+    api: _Api,
+) -> None:
+    """An expired conversation is hidden before the purge has run (ADR-0021 invariant 3)."""
+    retention_start = NOW - timedelta(days=14)
+    await _conversation(
+        api.factory, api.owner, ["expired"], last=retention_start - timedelta(seconds=1)
+    )
+    await _conversation(api.factory, api.owner, ["oldest kept"], last=retention_start)
+    await _conversation(api.factory, api.owner, ["newest"], last=NOW)
+    headers = await api.bearer()
+
+    def texts(since: str) -> list[str]:
+        response = api.client.get(CHATS, params={"since": since}, headers=headers)
+        assert response.status_code == 200
+        return [c["turns"][0]["text"] for c in response.json()["conversations"]]
+
+    assert texts("2026-01-01") == ["newest", "oldest kept"]
+    assert texts("2026-12-10") == ["newest"]
+    assert texts("2026-12-24") == []
+
+
+async def test_the_caps_hold_in_sql(api: _Api) -> None:
+    """A conversation with no message yet neither shows nor takes a place under the cap."""
+    await _conversation(api.factory, api.owner, [], last=NOW)
+    ids = [
+        await _conversation(api.factory, api.owner, ["hi"], last=NOW - timedelta(minutes=n + 1))
+        for n in range(FIELD_MAX_CONVERSATIONS + 1)
+    ]
+    headers = await api.bearer()
+
+    capped = api.client.get(CHATS, params=SINCE, headers=headers).json()
+
+    assert [c["id"] for c in capped["conversations"]] == [str(i) for i in ids[:-1]]
+    assert capped["truncated"] is True
+
+    long = await _conversation(
+        api.factory,
+        api.owner,
+        [f"turn {n}" for n in range(FIELD_MAX_TURNS + 1)],
+        last=NOW + timedelta(minutes=1),
+    )
+    cut = api.client.get(CHATS, params=SINCE, headers=headers).json()
+
+    (conversation,) = cut["conversations"]
+    assert conversation["id"] == str(long)
+    assert len(conversation["turns"]) == FIELD_MAX_TURNS
+    assert conversation["turns"][0]["text"] == "turn 1"
+    assert conversation["turns"][-1]["text"] == f"turn {FIELD_MAX_TURNS}"
+    assert cut["truncated"] is True
+
+
+async def test_only_a_live_field_read_token_of_an_active_admin_is_accepted(api: _Api) -> None:
+    await _conversation(api.factory, api.owner, ["my squats"])
+    headers = await api.bearer()
+
+    def status(sent: dict[str, str], **query: str) -> int:
+        response = api.client.get(CHATS, params={**SINCE, **query}, headers=sent)
+        assert "my squats" not in response.text or response.status_code == 200
+        return response.status_code
+
+    assert status(headers) == 200
+    assert status(await api.bearer(scope=TokenScope.OPS_READ)) == 403
+    assert status(await api.bearer(scope=TokenScope.KNOWLEDGE)) == 403
+    assert status({}) == 401
+    assert status(headers, token="anything") == 400
+
+    revoked = await api.issuer.issue(api.owner.id, days=5, scopes=[TokenScope.FIELD_READ])
+    await api.issuer.revoke(api.owner.id, revoked.token.id)
+    assert status({"Authorization": f"Bearer {revoked.secret}"}) == 401
+
+    expiring = await api.bearer(days=1)
+    api.clock.at = NOW + timedelta(days=2)
+    assert status(expiring) == 401
+    assert status(headers) == 200
+
+    api.admin_emails.clear()
+    assert status(headers) == 403
+    api.admin_emails.append(api.owner.email)
+    async with api.factory() as session:
+        await session.execute(
+            text("UPDATE users SET status = 'disabled' WHERE id = :id"), {"id": api.owner.id}
+        )
+        await session.commit()
+    assert status(headers) == 403
+
+
+async def test_a_session_cookie_alone_is_refused(api: _Api) -> None:
+    session = await SqlAlchemySessionsRepository(api.factory).create(
+        NewSession(user_id=api.owner.id, expires_at=NOW + timedelta(days=1))
+    )
+    api.client.cookies.set(SESSION_COOKIE_NAME, str(session.id))
+
+    response = api.client.get(CHATS, params=SINCE)
+
+    assert response.status_code == 401
+    assert response.json() == {"detail": "Not authenticated."}
+
+
+@pytest.mark.parametrize(
+    "since",
+    [None, "", "yesterday", "2026-13-01", "20261220", "1766188800", "2026-12-20T00:00:00Z"],
+    ids=["missing", "empty", "word", "month-13", "compact", "epoch", "datetime"],
+)
+async def test_a_bad_since_is_422_and_audited_as_refused_without_its_value(
+    api: _Api, since: str | None
+) -> None:
+    params = {} if since is None else {"since": since}
+
+    response = api.client.get(CHATS, params=params, headers=await api.bearer())
+
+    assert response.status_code == 422
+    assert await _audit(api) == [(CHATS, {}, "refused", None)]
+
+
+async def test_audit_row_holds_no_chat_text(api: _Api) -> None:
+    """AC4: one row, with the date asked for and how many conversations came back."""
+    await _conversation(api.factory, api.owner, [SENTINEL, REPLY_SENTINEL])
+
+    response = api.client.get(CHATS, params={**SINCE, "note": SENTINEL}, headers=await api.bearer())
+
+    assert SENTINEL in response.text
+    assert await _audit(api) == [(CHATS, SINCE, "ok", 1)]
+    async with api.factory() as session:
+        row = await session.scalar(
+            text("SELECT to_jsonb(r)::text FROM admin_api_reads r WHERE user_id = :user_id"),
+            {"user_id": api.owner.id},
+        )
+    assert "SENTINEL" not in str(row)
+
+
+@pytest.fixture
+async def committed_owner() -> AsyncIterator[tuple[User, str]]:
+    """An admin with a chat and a `field:read` token, committed because `create_app` opens its
+    own engine and reads the real clock; deleting the user cascades to the rest."""
+    engine = build_engine(str(Settings().database_url))
+    factory = build_session_factory(engine)
+    user = await _user(factory)
+    try:
+        await _conversation(factory, user, [SENTINEL, REPLY_SENTINEL], last=UtcClock().now())
+        issued = await AdminTokens(
+            tokens=SqlAlchemyAdminTokensRepository(factory), clock=UtcClock()
+        ).issue(user.id, days=1, scopes=[TokenScope.FIELD_READ])
+        yield user, issued.secret
+    finally:
+        await SqlAlchemyUsersRepository(factory).delete(user.id)
+        await engine.dispose()
+
+
+@contextmanager
+def _chat_read_fails_quoting_a_message(user: User) -> Iterator[None]:
+    """PostgreSQL itself refuses the chat read, and its error quotes the stored text, as a
+    driver error can: the worst case for a log line and a span."""
+
+    def refuse(
+        conn: object, cursor: object, statement: str, params: object, context: object, many: bool
+    ) -> tuple[str, object]:
+        if "chat_messages" not in statement:
+            return statement, params
+        # The statement is a span attribute itself, so it names the user, not the text.
+        return f"SELECT CAST(text AS integer) FROM chat_messages WHERE user_id = '{user.id}'", {}
+
+    event.listen(Engine, "before_cursor_execute", refuse, retval=True)
+    try:
+        yield
+    finally:
+        event.remove(Engine, "before_cursor_execute", refuse)
+
+
+def _span_text(span: ReadableSpan) -> str:
+    return json.dumps(
+        [
+            span.name,
+            span.status.description,
+            dict(span.attributes or {}),
+            [[e.name, dict(e.attributes or {})] for e in span.events],
+        ],
+        default=str,
+    )
+
+
+async def test_no_log_line_or_span_attribute_contains_chat_text(
+    committed_owner: tuple[User, str], log_lines: io.StringIO
+) -> None:
+    """AC4, through the real composition root: production's JSON logs at DEBUG, the most the app
+    can be set to write, and the spans as its scrubbing exporter sends them."""
+    user, token = committed_owner
+    configure_logging(Settings(log_format="json", log_level="DEBUG"), stream=log_lines)
+    exporter = InMemorySpanExporter()
+    settings = Settings(
+        otel_enabled=True,
+        otel_exporter_otlp_endpoint=UNREACHABLE_ENDPOINT,
+        admin_emails=[user.email],
+        field_export_user_ids=[user.id],
+    )
+    client = TestClient(
+        create_app(settings, span_exporter=exporter, metric_reader=InMemoryMetricReader())
+    )
+    since = (UtcClock().now() - timedelta(days=2)).date().isoformat()
+    headers = {"Authorization": f"Bearer {token}"}
+
+    served = client.get(CHATS, params={"since": since}, headers=headers)
+    with _chat_read_fails_quoting_a_message(user), pytest.raises(DBAPIError) as failure:
+        client.get(CHATS, params={"since": since}, headers=headers)
+    # What Uvicorn writes for an error that escapes the app.
+    logging.getLogger("uvicorn.error").error(
+        "Exception in ASGI application\n", exc_info=failure.value
+    )
+
+    # Both reads really carried the text.
+    assert served.status_code == 200
+    assert SENTINEL in served.text
+    assert REPLY_SENTINEL in served.text
+    assert "SENTINEL-805" in str(failure.value)
+
+    lines = [json.loads(line) for line in log_lines.getvalue().splitlines()]
+    access = [line for line in lines if line["logger"] == "ai_trainer.access"]
+    assert [(line["route"], line["status"]) for line in access] == [(CHATS, 200), (CHATS, 500)]
+    assert [line["exc_type"] for line in lines if line["logger"] == "uvicorn.error"]
+    assert "SENTINEL" not in log_lines.getvalue()
+
+    spans = _finished(exporter)
+    exported = [_span_text(span) for span in spans]
+    assert any("chat_messages" in span for span in exported), exported
+    assert any(not span.status.is_ok for span in spans)
+    for span in exported:
+        assert "SENTINEL" not in span
+
+
+def test_field_api_is_get_only_and_in_the_openapi_schema() -> None:
+    """AC5."""
+    app = create_app(Settings())
+
+    paths = {
+        path: set(methods)
+        for path, methods in app.openapi()["paths"].items()
+        if path.startswith("/api/admin/field")
+    }
+
+    assert paths == {CHATS: {"get"}}
+    client = TestClient(app)
+    assert client.get(CHATS, params=SINCE).status_code == 401
+    assert client.post(CHATS, params=SINCE).status_code == 405

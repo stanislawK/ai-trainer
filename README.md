@@ -104,6 +104,19 @@ In a second terminal: `make health` → `{"database":"ok"}`. Running the app nee
 
 The app is then at `http://localhost:8000`, Postgres at `localhost:5432` (credentials in `.env.example`).
 
+### Chat export (`field:read` tokens)
+
+`GET /api/admin/field/chats` returns the token owner's own recent conversations, never anyone else's (ADR-0038 has the contract).
+1. **Allow yourself:** put your `users.id` in `FIELD_EXPORT_USER_IDS` in `.env` (comma-separated for more than one) and restart. An owner who isn't listed gets an empty list. Locally, `docker compose exec db psql -U ai_trainer -d <your database> -c 'SELECT id, email FROM users'` prints the IDs.
+2. **Create a token** with the `field:read` scope under Admin → Tokens. Errors and limits are the knowledge API's.
+3. **Ask** for everything active since a date:
+
+```bash
+curl -H "Authorization: Bearer $TOKEN" "http://localhost:8000/api/admin/field/chats?since=2026-12-01"
+```
+
+`truncated` is true when a cap left something out. Emails, phone numbers and your name come back as `[email]`, `[phone]` and `[name]`, best effort: an inflected name stays, and a set list such as "100 100 100" is taken for a phone number. Read an export before you keep or share it.
+
 ## Common commands
 
 Run `make` targets from the repo root; see the [Makefile](Makefile) for the complete, current list (`grep -E '^[a-zA-Z_-]+:' Makefile`). The ones you'll use most:

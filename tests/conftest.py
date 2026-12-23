@@ -105,6 +105,8 @@ _XDIST_GROUPS = {
         "tests/integration/test_request_tracing.py",
         "tests/integration/test_request_logs.py",
         "tests/integration/test_knowledge_api_wiring.py",
+        # Commits an admin, a chat and a token for the app's own engine (#805).
+        "tests/integration/test_field_api.py",
         "tests/integration/test_metrics_wiring.py",
         "tests/integration/test_auth_route.py",
         "tests/integration/test_google_sign_in.py",
