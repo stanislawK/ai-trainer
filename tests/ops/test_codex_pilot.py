@@ -1060,7 +1060,13 @@ def test_external_stack_is_a_plain_make_start(
             return 2
 
     monkeypatch.setattr(cp, "Popen", Failing)
-    with pytest.raises(cp.PilotError, match="ended while starting"):
+    world.containers = [app] + [
+        replace(app, id=letter * 64, name=f"ai-trainer-{name}-1", service=name)
+        for letter, name in (("1", "ingest"), ("2", "storage"))
+    ]
+    with pytest.raises(
+        cp.PilotError, match=r"ended while starting \(exit 2, running: app, ingest, storage\)"
+    ):
         pilot.start_external(pilot.alpha)
 
 

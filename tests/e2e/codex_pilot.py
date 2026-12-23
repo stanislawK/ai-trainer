@@ -813,13 +813,17 @@ class Pilot:
             # Recorded on every poll, so a start that fails halfway is cleaned up as well.
             if group := [p for p in process_table(self.run).values() if p.group == leader]:
                 processes[:] = group
-            if self.external.poll() is not None:
-                raise PilotError("the external stack ended while starting")
             running = {
                 row.service
                 for row in owned_containers(review.containers(), target.path, {""})
                 if row.state == "running"
             }
+            if (code := self.external.poll()) is not None:
+                # Its output may show settings, so it is not kept. This says how far it came.
+                services = ", ".join(sorted(running)) or "none"
+                raise PilotError(
+                    f"the external stack ended while starting (exit {code}, running: {services})"
+                )
             return running >= LONG_RUNNING and review.healthy()
 
         if not self._wait(started, READY_SECONDS):
