@@ -22,7 +22,7 @@ Runs inside a web ticket (`/apply-ticket`), between tests-first and the acceptan
    - Add the htmx 4 attributes (`.claude/rules/web.md`).
    - Drop editor-only attributes: `data-dc-*`, `data-screen-label`, `data-comment-anchor`, `{{ }}` DC holes, `sc-for` and `sc-if`. Keep the classes.
    - Replace inline SVGs with the `icon()` macro.
-4. **Build.** Confirm the human's `make start` stack is up and serving this ticket's worktree (`make health`); if not, ask them to stop any other `make start` and run it in this worktree (ADR-0035). It recompiles CSS and reloads templates live, so there is no `make css` or rebuild step. Seed a session for gated pages with `make seed` (e.g. `make seed s="gym" open=1`; `scripts/dev_session.py` stays for the default dev user).
+4. **Build.** Confirm the human's `make start` stack is up and serving this ticket's worktree (`make health`); if not, ask them to stop any other `make start` and run it in this worktree (ADR-0035). It recompiles CSS and reloads templates live, so there is no `make css` or rebuild step. Seed a session cookie for Playwright MCP with `uv run python -m scripts.seed <scenario> --cookie <path|->` (use `make seed s="<scenario>" open=1` only for a human's own browser; `scripts/dev_session.py` stays for the default dev user).
 5. **Parity check with Playwright MCP.** For each viewport (390×844, then 1440×900) and each theme (`trainer-dark`, `trainer-light`):
    - **Mock.** Get a fresh `serve_url` from `mcp__claude-design__render_preview` (it expires quickly, and must never appear in chat, commits or files). Then:
      - `mcp__playwright__browser_navigate` to it

@@ -38,7 +38,7 @@ Pass `-C <worktree>` / `--directory <worktree>` when not rooted in the worktree.
 
 1. Run `make -C <worktree> stack-owner`. If it prints `other <path>`, ask with `ask_question` (Replace / Wait) before running `make -C <worktree> stop` (that stack is another session's gate).
 2. Run `make -C <worktree> start` as a background daemon (`IsDaemon: true`). Serves this branch against `ai_trainer_wt<n>` with live code/template/CSS reload.
-3. Check `make -C <worktree> health` until it responds. Seed a scenario account with `make -C <worktree> seed` (e.g. `make -C <worktree> seed s="gym" open=1`; `scripts/dev_session.py` stays for the default dev user).
+3. Check `make -C <worktree> health` until it responds. Seed a scenario account with `make -C <worktree> seed s="<scenario>"` (or `uv --directory <worktree> run python -m scripts.seed <scenario> --cookie <path|->` when an agent needs the cookie; `scripts/dev_session.py` stays for the default dev user).
 4. Restart the daemon after any new migration or dependency.
 5. If parity screenshots exist under `<worktree>/.acceptance/<n>/parity/`, also start `make -C <worktree> design-studio` (`IsDaemon: true`) and wait for `http://127.0.0.1:8010/health` so `http://127.0.0.1:8010/compare/<n>` is live.
 6. After the gate passes, run `make -C <worktree> stop` and kill both daemon tasks via `manage_task`.
@@ -46,7 +46,7 @@ Pass `-C <worktree>` / `--directory <worktree>` when not rooted in the worktree.
 ### Click-through script
 
 Write a numbered step-by-step script, one section per AC or behavior, starting with **"hard-reload first (⌘⇧R, or DevTools → Network → Disable cache)"** (live CSS rebuild can leave a stale `app.css`). Each section specifies:
-- **account** and how to reach the needed state (a `make seed` scenario such as `make seed s="gym" open=1`, admin email from `ADMIN_EMAILS`, pending Google account, or the default dev user from `scripts/dev_session.py`);
+- **account** and how to reach the needed state (for a human click-through, `make seed s="gym" open=1`; for an agent browser, `uv run python -m scripts.seed <scenario> --cookie <path|->`; admin email from `ADMIN_EMAILS`, pending Google account, or the default dev user from `scripts/dev_session.py`);
 - **start URL** as a full `http://localhost:8000/…` link;
 - **each action** spelled out ("click *Continue with Google*", "type `…` and press Enter");
 - **expected result** after each step, including viewport (390×844 phone or desktop) and theme where layout matters.
