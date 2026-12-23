@@ -155,9 +155,10 @@ _PUSH_CONFIG = re.compile(r"^remote\..+\.push$", re.IGNORECASE)
 # Settings that make a plain push send tags too, and the values git reads as false.
 _TAGS_CONFIG = re.compile(r"^(push\.followtags|remote\..+\.mirror)$", re.IGNORECASE)
 _FALSE = frozenset({"", "false", "no", "off", "0"})
-# `{a,b}` and `{1..3}`, but not git's `HEAD@{1}` or `@{u}`. The closing brace isn't required: a
-# nested command can split the word before it.
-_BRACE_EXPANSION = re.compile(r"\{.*(?:,|\.\.)", re.DOTALL)
+# `{a,b}` and `{1..3}`, but not git's `HEAD@{1}` or `@{u}`. A brace left open counts too: a nested
+# command splits the word there, before or after the comma.
+_BRACE_EXPANSION = re.compile(r"\{(?:.*(?:,|\.\.)|[^}]*$)", re.DOTALL)
+_PUSHES = ("push", "send-pack")
 _GLUED_REDIRECT = re.compile(r"\d*[<>]")
 # Variables that move git off the repository of the directory it runs in.
 _GIT_LOCATION_ENV = ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR")
@@ -482,6 +483,8 @@ def _check_segment(tokens: list[str], where: _Where = _ANYWHERE) -> str | None:
                 if reason:
                     return reason
         return None
+    if _braces_hide_a_push(tokens[:1], tokens):
+        return _PUSH_UNREADABLE
     if name == "git":
         return _check_git(rest, where)
     if name == "gh":
@@ -517,8 +520,18 @@ def _check_shell(args: list[str], where: _Where = _ANYWHERE) -> str | None:
     return None
 
 
+def _braces_hide_a_push(leading: list[str], words: list[str]) -> bool:
+    """True when the shell expands a word before the push arguments, so git's own words can't be
+    told apart: `git -C {.,push} origin …` or `{git,push,origin,…}`."""
+    return any(_BRACE_EXPANSION.search(word) for word in leading) and any(
+        push in word for word in words for push in _PUSHES
+    )
+
+
 def _check_git(args: list[str], where: _Where = _ANYWHERE) -> str | None:
     call = _git_subcommand(args)
+    if _braces_hide_a_push(args[: len(args) - len(call.rest)] if call else args, args):
+        return _check_push(call.rest if call else [], args)
     if call is None:
         return None
     subcommand, rest = call.subcommand, call.rest
@@ -543,7 +556,7 @@ def _check_git(args: list[str], where: _Where = _ANYWHERE) -> str | None:
             reason = _reason(arg.split("=", 1)[1] if "=" in arg else rest[index + 1], where)
             if reason:
                 return reason
-    if subcommand in {"push", "send-pack"}:
+    if subcommand in _PUSHES:
         # `-c remote.origin.push=<refspec>` adds refspecs the command line doesn't show.
         pushed = [
             config.split("=", 1)[1]

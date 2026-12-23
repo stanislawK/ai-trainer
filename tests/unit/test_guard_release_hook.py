@@ -194,6 +194,15 @@ def test_ticket_branch_pushed_another_way_allowed(command: str) -> None:
         "git -c {remote.origin.push=v1.2.3,x=y} push origin",
         "git {push,origin,v1.2.3}",
         "git -C . {send-pack,origin,v1.2.3}",
+        # A backtick command splits the word before its comma.
+        "git push origin {`echo x`,v1.2.3}",
+        "git push origin v{`echo 1`..3}.0.0",
+        # The braces sit in a global option's value, or hide `git` itself.
+        "git -C {.,push} origin infra/1-x",
+        "git -C {.,push,origin,v1.2.3}",
+        "{git,push,origin,v1.2.3}",
+        "env {git,send-pack,origin,v1.2.3}",
+        "git p{ush,} origin infra/1-x",
     ],
 )
 def test_push_with_brace_expansion_denied(command: str) -> None:
@@ -205,8 +214,11 @@ def test_push_with_brace_expansion_denied(command: str) -> None:
     assert "ADR-0023" in reason
 
 
-def test_readable_tag_beside_a_brace_expansion_keeps_the_tag_message() -> None:
-    reason = guard.denial_reason("git push origin {a,b} v1.2.3")
+@pytest.mark.parametrize(
+    "command", ["git push origin {a,b} v1.2.3", "git -C {.,push} origin v1.2.3"]
+)
+def test_readable_tag_beside_a_brace_expansion_keeps_the_tag_message(command: str) -> None:
+    reason = guard.denial_reason(command)
     assert reason is not None
     assert reason.startswith("Pushing a tag is blocked")
 
@@ -218,6 +230,9 @@ def test_readable_tag_beside_a_brace_expansion_keeps_the_tag_message() -> None:
         "git push origin @{u}",
         "git send-pack origin HEAD@{1}:refs/heads/infra/1-x",
         "git commit -m 'accept {a,b}'",
+        "git -c format.pretty='{a,b}' log",
+        "{ git push origin infra/1-x; }",
+        "cp notes/{a,b} /tmp/push",
     ],
 )
 def test_reflog_and_upstream_braces_allowed(command: str) -> None:
