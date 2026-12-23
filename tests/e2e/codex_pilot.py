@@ -582,6 +582,9 @@ class Pilot:
 
     def preflight(self) -> None:
         """Refuses before anything is made. Nothing found here is ever stopped or removed."""
+        # The worktrees are made from the commit, and the evidence names it.
+        if self.run(["git", "status", "--porcelain"], cwd=REPO_ROOT).strip():
+            raise PilotError("this checkout has uncommitted changes, which the pilot would not run")
         for target in self.targets:
             if reason := worktree.undroppable_reason(worktree.suite_database_url(target.url)):
                 raise PilotError(f"could not drop the disposable databases again: {reason}")

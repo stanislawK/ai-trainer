@@ -83,6 +83,7 @@ class World:
         self.worktrees: set[str] = set()
         self.postgres = "true hash"
         self.started = "today"
+        self.changes = ""
         self.database = "ai_trainer_wt990001"
         self.fails: str | None = None
         self.stuck = False
@@ -99,6 +100,8 @@ class World:
             return "\n".join(
                 f"{p.pid} {p.parent} {p.group} {p.started} {p.command}" for p in self.processes
             )
+        if text.startswith("git status"):
+            return self.changes
         if text.startswith("git worktree list"):
             return "".join(f"worktree {path}\n" for path in self.worktrees)
         if text.startswith("git worktree remove"):
@@ -622,6 +625,9 @@ def test_preflight_refuses_whatever_is_already_there(
         with pytest.raises(cp.PilotError, match=reason):
             pilot.preflight()
 
+    world.changes = " M tests/e2e/codex_pilot.py\n"
+    refused("uncommitted changes")
+    world.changes = ""
     databases = cast(FakeDatabases, pilot.databases)
     databases.names = {"ai_trainer_wt990002_test"}
     refused("database ai_trainer_wt990002_test")
