@@ -127,7 +127,7 @@ approval in place.
 ```bash
 # A signed-in route, one ID per criterion
 uv run python -m scripts.codex_review_browser --route /settings \
-  --criterion view --criterion edge --expect 'Settings'
+  --criterion view --criterion edge --expect 'Appearance'
 # Onboarding, with a fresh account
 uv run python -m scripts.codex_review_browser --route /onboarding/sport --criterion view
 # History against its mock, which also reserves and starts Design Studio on :8010
@@ -140,8 +140,8 @@ uv run python -m scripts.codex_review_browser --mock 'History (F3, B4)' \
 |---|---|
 | `--route` | Local app route. Default `/history` |
 | `--criterion` | Criterion ID, repeatable. Required outside `/history` |
-| `--expect` | Exact text at the first decision. Required outside `/history` and onboarding, unless the account is `pending` or `signed-out` |
-| `--account` | `history`, `fresh`, `empty`, `pending` or `signed-out`. Default `fresh` for onboarding, else `history` |
+| `--expect` | Exact text at the first decision that only this page shows, not a menu label. Required outside `/history` and onboarding, unless the account is `pending` or `signed-out` |
+| `--account` | `history`, `fresh`, `empty`, `pending` or `signed-out`. Default `fresh` for onboarding, else `history`. `fresh` opens only onboarding, Settings and Admin |
 | `--also` | Edge window: `empty`, `pending` or `signed-out`, repeatable. Default `empty` for `/history`, else `signed-out` |
 | `--edge-expect` | Exact text for `--also empty`. Required with it outside `/history` |
 | `--mock` | Screen name in the [design map](design/README.md) |

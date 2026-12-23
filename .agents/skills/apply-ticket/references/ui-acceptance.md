@@ -11,14 +11,14 @@ Use the managed review controller from the isolated, numbered worktree. It takes
    | Route | Options after `uv run python -m scripts.codex_review_browser` |
    |---|---|
    | History (populated, opens the bench press detail) | `--also empty` |
-   | Any other signed-in route | `--route /settings --criterion view --criterion edge --expect 'Settings'` |
+   | Any other signed-in route | `--route /settings --criterion view --criterion edge --expect 'Appearance'` |
    | The same with an empty account as the edge | add `--also empty --edge-expect '<text the empty account sees>'` |
    | Onboarding | `--route /onboarding/sport --criterion view --criterion edge` |
    | Pending or signed-out first decision | `--route /settings --account pending --criterion view` |
    | Any of these against a mock | add `--mock '<screen name in the design map>' --changed '<changed area>'` |
 
    - `--criterion <id>`: once per AC or behavior, including the edge. Required for every route except History.
-   - `--expect` and `--edge-expect`: exact text on the page. `--expect` is required unless the route is History or onboarding, or the account is `pending` or `signed-out`. `--edge-expect` is required with `--also empty` outside History.
+   - `--expect` and `--edge-expect`: exact text that only this page shows, not a menu label. `--expect` is required unless the route is History or onboarding, or the account is `pending` or `signed-out`. `--edge-expect` is required with `--also empty` outside History.
    - `--also empty|pending|signed-out`: repeatable edge windows. The default is `empty` for History and `signed-out` elsewhere.
    - `--account history|fresh|empty|pending|signed-out`: the first window's account. The default is `fresh` for onboarding and `history` elsewhere. The fresh account always starts at `/onboarding/sport`; walk to later cards from there.
    - `--changed` is required with `--mock`. Repeat `--difference '<what differs>: <why>'` for each intended difference. Both are printed and stored in the approval.

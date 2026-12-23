@@ -43,11 +43,13 @@ from ai_trainer.adapters.sessions_repository import SqlAlchemySessionsRepository
 from ai_trainer.adapters.users_repository import SqlAlchemyUsersRepository
 from ai_trainer.domain.sessions import NewSession
 from ai_trainer.domain.users import NewUser, UserAlreadyExistsError, UserStatus
+from ai_trainer.web import active_user_gate
 from scripts import design_studio, dev_session, worktree
 from scripts import seed_acceptance_history as seed
 
 BASE = "http://localhost:8000"
 HISTORY = f"{BASE}/history"
+SIGN_IN = "/sign-in"
 PENDING_SUB = "dev-history-pending"
 PENDING_EMAIL = "dev-history-pending@example.com"
 SCENARIOS = ("empty", "pending", "signed-out")
@@ -95,9 +97,15 @@ class ReviewOptions:
             return
         if not self.criteria:
             raise ReviewError("Supply the criteria for this route with --criterion")
-        if self.baseline_account in {"pending", "signed-out"}:
-            return
+        if self.baseline_account not in {"pending", "signed-out"}:
+            self._check_first_page()
+
+    def _check_first_page(self) -> None:
         if not self.onboarding:
+            if self.baseline_account == "fresh" and not active_user_gate._is_onboarding_exempt(
+                self.path
+            ):
+                raise ReviewError("The fresh account has not finished onboarding to open this page")
             if not self.expected:
                 raise ReviewError("Supply visible first-decision text for this route with --expect")
         elif self.baseline_account != "fresh":
@@ -130,6 +138,15 @@ class ReviewOptions:
             raise ReviewError("The empty account is onboarded. Use another --also for onboarding")
         if not self.edge_expected:
             raise ReviewError("Supply visible text for --also empty with --edge-expect")
+
+    @property
+    def path(self) -> str:
+        return urlsplit(self.route).path
+
+    @property
+    def signed_out_status(self) -> int:
+        """A first visit home goes to sign-in. Every other page is refused in place."""
+        return 200 if self.path in {"/", SIGN_IN} else 401
 
     @property
     def onboarding(self) -> bool:
@@ -369,9 +386,7 @@ def authenticate(page: Page, scenario: str = "history") -> None:
         try:
             cookie = pool.submit(asyncio.run, setup).result()
         except seed.SeedError as error:
-            raise ReviewError(
-                f"{error} If a November workout was edited, delete it in the app and retry."
-            ) from None
+            raise ReviewError(str(error)) from None
     quiet_transport()
     try:
         page.context.add_cookies([cookie])
@@ -718,9 +733,14 @@ def route_state(page: Page, options: ReviewOptions, account: str, *, edge: bool 
     """Verify the requested route using the chosen account, without repairing a lost session."""
     url = f"{BASE}{options.first_route}"
     response = page.goto(url)
+    if account == "signed-out" and options.signed_out_status == 200:
+        url = f"{BASE}{SIGN_IN}"
     if response is None or page.url != url:
         raise RuntimeError("Cannot open first decision")
     if account == "signed-out":
+        if options.signed_out_status == 200:
+            expect(page.locator("[data-google-sign-in]")).to_be_visible()
+            return response.status == 200
         expect(page.get_by_text("Please sign in", exact=True)).to_be_visible()
         return response.status == 401
     if response.status == 401:
@@ -738,7 +758,9 @@ def route_state(page: Page, options: ReviewOptions, account: str, *, edge: bool 
         expect(page.get_by_text(marker, exact=True).first).to_be_visible()
         if account != "fresh":
             email = seed.EMPTY_EMAIL if account == "empty" else dev_session.DEV_SESSION_EMAIL
-            expect(page.get_by_text(email, exact=True)).to_be_visible()
+            # A page may also list the account, as the admin's own people table does.
+            sidebar = page.get_by_role("complementary", name="Primary")
+            expect(sidebar.get_by_text(email, exact=True)).to_be_visible()
     return True
 
 
@@ -842,7 +864,7 @@ def capture_comparisons(
                 selector=None,
                 path=app,
                 sign_in=None if signed_out else partial(authenticate, scenario=account),
-                status=401 if signed_out else 200,
+                status=options.signed_out_status if signed_out else 200,
             )
             require_capture(row)
             rows.append(row)
@@ -1085,9 +1107,11 @@ class LiveReview:
         return None
 
 
-def run_action(live: LiveReview, action: str) -> None:
-    """Run one repeatable command. A failure keeps the window open so its cause can be repaired."""
+def run_action(live: LiveReview, action: str) -> ReviewEvidence | None:
+    """Run one command. A failure keeps the window open so its cause can be repaired."""
     try:
+        if action == "approve":
+            return live.approve()
         if action == "refresh":
             live.refresh()
         elif action == "ready":
@@ -1097,13 +1121,16 @@ def run_action(live: LiveReview, action: str) -> None:
     except ReviewError as error:
         print(f"Command failed: {error}", flush=True)
         live.block()
-    except AssertionError, PlaywrightError, RuntimeError:
-        # Their messages may contain credentials.
+    except PreviewCloseError:
+        raise
+    except Exception:
+        # Other messages may contain credentials.
         print(
-            "Command failed: a page, its expected text or its session is not as reviewed.",
+            "Command failed: the app, a page, its expected text or its session is not as reviewed.",
             flush=True,
         )
         live.block()
+    return None
 
 
 def preview(
@@ -1127,11 +1154,8 @@ def preview(
             action = input().strip()
             if action in {"cancel", "rebuild"}:
                 return None
-            if action == "approve":
-                if approved := live.approve():
-                    return approved
-            else:
-                run_action(live, action)
+            if approved := run_action(live, action):
+                return approved
 
 
 @contextmanager

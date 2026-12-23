@@ -756,6 +756,10 @@ def test_mock_review_requires_four_labeled_comparisons(
             {"route": "/onboarding/sport", "criteria": ("a",), "account": "history"},
             "redirected away",
         ),
+        (
+            {"route": "/history?view=1", "criteria": ("a",), "expected": "x", "account": "fresh"},
+            "has not finished onboarding",
+        ),
         ({"changed": "The header"}, "need --mock"),
         ({"differences": ("Shorter title",)}, "need --mock"),
         ({"mock": "Example"}, "--changed"),
@@ -799,6 +803,14 @@ def test_accounts_with_a_fixed_page_need_no_expected_text() -> None:
         options = review.ReviewOptions(route="/settings", criteria=("a",), account=account)
         options.check_edges(["pending", "signed-out"])
         assert options.baseline_account == account
+
+
+def test_fresh_account_may_review_pages_open_before_onboarding() -> None:
+    for route in ("/settings", "/admin/users?q=a"):
+        options = review.ReviewOptions(
+            route=route, criteria=("a",), expected="Text", account="fresh"
+        )
+        assert options.baseline_account == "fresh"
 
 
 def test_unknown_mock_keeps_the_current_approval(
@@ -1153,14 +1165,14 @@ def test_verify_approval_cli_fails_closed(monkeypatch: pytest.MonkeyPatch, tmp_p
     assert result.value.code == 1
 
 
-def test_seed_conflict_explains_the_repair(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_seed_failure_prints_only_its_own_reason(monkeypatch: pytest.MonkeyPatch) -> None:
     async def conflict() -> None:
-        raise seed.SeedError("History fixture conflict.")
+        raise seed.SeedError("The empty History account is unavailable or already used.")
 
     page = cast(Page, SimpleNamespace(context=SimpleNamespace(browser=object())))
     monkeypatch.setattr(review, "_managed_browser_ids", {id(page.context.browser)})
     monkeypatch.setattr(review, "seed_baseline", conflict)
-    with pytest.raises(review.ReviewError, match=r"fixture conflict.*delete it in the app"):
+    with pytest.raises(review.ReviewError, match=r"already used\.$"):
         review.authenticate(page)
 
 
@@ -1245,6 +1257,9 @@ class FakePage:
 
     def locator(self, _: str) -> None:
         pass
+
+    def get_by_role(self, *_: object, **__: object) -> FakePage:
+        return self
 
     def screenshot(self, path: Path, **_: object) -> None:
         Image.new("RGB", self.size).save(path)
@@ -1362,8 +1377,10 @@ def test_edge_capture_keeps_the_first_window_image(live: review.LiveReview) -> N
         AssertionError("cookie=secret"),
         PlaywrightError("cookie=secret"),
         RuntimeError("cookie=secret"),
+        worktree.WorktreeError("cookie=secret"),
+        OSError("cookie=secret"),
     ],
-    ids=["review", "assertion", "playwright", "runtime"],
+    ids=["review", "assertion", "playwright", "runtime", "command", "os"],
 )
 def test_failed_command_keeps_the_review_and_blocks_approval(
     live: review.LiveReview,
@@ -1385,6 +1402,31 @@ def test_failed_command_keeps_the_review_and_blocks_approval(
     assert ("History fixture conflict." in output) == isinstance(error, review.ReviewError)
     assert live.approve() is None
     assert live.refresh_required
+
+
+def test_stopped_app_blocks_approval_but_keeps_the_review(
+    live: review.LiveReview, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def stopped(_: object) -> None:
+        raise RuntimeError("cookie=secret")
+
+    monkeypatch.setattr(review, "verify_app", stopped)
+    assert review.run_action(live, "approve") is None
+    output = capsys.readouterr().out
+    assert "Command failed: " in output
+    assert "secret" not in output
+    assert live.refresh_required
+
+
+def test_unclosed_capture_browser_still_ends_the_review(
+    live: review.LiveReview, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def unclosed() -> None:
+        raise review.PreviewCloseError
+
+    monkeypatch.setattr(live, "refresh", unclosed)
+    with pytest.raises(review.PreviewCloseError):
+        review.run_action(live, "refresh")
 
 
 def test_missing_screenshot_blocks_capture_ready_and_approval(live: review.LiveReview) -> None:

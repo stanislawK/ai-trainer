@@ -106,7 +106,10 @@ async def _ensure_workout(db: AsyncSession, rows: Iterator[HistoryRow]) -> None:
             getattr(saved, attr.key) != getattr(row, attr.key)
             for attr in model.__mapper__.column_attrs
         ):
-            raise SeedError("History fixture conflict. Existing records left unchanged.")
+            raise SeedError(
+                "History fixture conflict. Existing records left unchanged. If a November "
+                "workout was edited, delete it in the app and retry."
+            )
 
 
 async def _ensure_empty_account(db: AsyncSession) -> None:

@@ -628,3 +628,27 @@ def test_signed_out_page_is_captured_with_its_own_status(
         status=401,
     )
     review.require_capture(row)
+
+
+@pytest.mark.parametrize("route", ["/", "/sign-in"])
+def test_signed_out_visitor_is_reviewed_on_the_sign_in_page(
+    browser: Browser, baseline: Page, route: str
+) -> None:
+    options = review.ReviewOptions(route=route, criteria=("view",), account="signed-out")
+    page = review.open_review_page(browser, options, "signed-out")
+    expect(page).to_have_url(f"{BASE_URL}/sign-in")
+    assert options.signed_out_status == 200
+
+
+def test_signed_in_account_is_read_from_the_sidebar(baseline: Page) -> None:
+    email = dev_session.DEV_SESSION_EMAIL
+    baseline.route(
+        "**/admin/users",
+        lambda route: route.fulfill(
+            content_type="text/html",
+            body=f"<aside aria-label=Primary><span>{email}</span></aside>"
+            f"<h1>People</h1><table><tr><td>{email}</td></tr></table>",
+        ),
+    )
+    options = review.ReviewOptions(route="/admin/users", criteria=("view",), expected="People")
+    assert review.route_state(baseline, options, "history")

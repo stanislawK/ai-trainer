@@ -218,7 +218,7 @@ async def test_conflict_rolls_back_both_workouts_and_empty_user(
                 updated_at=_LOGGED,
             )
         )
-    with pytest.raises(seed.SeedError, match="conflict"):
+    with pytest.raises(seed.SeedError, match=r"conflict.*delete it in the app"):
         await seed.seed_history(db_session_factory)
     assert await _sessions(db_session_factory, athlete.id) == {_LOGGED.date(): collision}
     assert await SqlAlchemyUsersRepository(db_session_factory).get_by_sub(seed.EMPTY_SUB) is None
