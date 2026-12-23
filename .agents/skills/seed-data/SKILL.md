@@ -1,0 +1,31 @@
+---
+name: seed-data
+description: Seed repeatable local synthetic athlete data and open a signed-in browser with `make seed` (ADR-0013).
+---
+
+# Seed data (ADR-0013)
+
+Seed a local synthetic athlete against this checkout's database (`ai_trainer` or `ai_trainer_wt<n>`).
+Run `make seed-list` to discover available scenarios, what each holds, and what combines — never list scenarios in docs.
+
+## Common commands
+
+```bash
+make seed-list                               # discover scenarios and combinations
+make seed                                    # default onboarded empty athlete
+make seed s="gym"                            # add a training scenario
+make seed s="gym" as=review-12               # isolated user seed-review-12@example.com
+make seed s="gym" today=2026-09-15           # repeatable data anchor date (real clock for onboarded_at / expiry)
+make seed s="gym" today=2026-09-15 open=1    # check running checkout, open signed-in Playwright window, wait until closed
+```
+
+## Notes
+
+- `as=<name>` refuses reserved account names (including `admin`), and `admin` cannot be combined with `as=`.
+- `open=1` verifies this checkout is the served stack before any delete or write, never prints the cookie, and cannot be combined with `--cookie`.
+- `scripts/dev_session.py` stays for the default dev user.
+- Full reference: [docs/COMMANDS.md](../../../docs/COMMANDS.md#seed-a-local-athlete-adr-0013).
+
+## Known limit
+
+Codex UI reviews sign in only as the review controller's own accounts and can't use seed users yet.
