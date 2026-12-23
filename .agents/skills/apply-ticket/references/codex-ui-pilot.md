@@ -3,6 +3,7 @@
 The result of the two-worktree pilot ADR-0035 asks for before Codex delivers UI tickets. [Lifecycle](codex-lifecycle.md) reads `UI pilot complete` from here. How to run the pilot: [COMMANDS.md](../../../../docs/COMMANDS.md#prove-the-codex-review-handoff-adr-0035).
 
 `UI delivery` is `enabled` only when every check is `PASS`, every blocker is `resolved` and the owner has confirmed explicitly. Only the owner's own answer fills in `Owner confirmation`, as `yes, <date>`. Never infer it from a passing run or an approved plan.
+
 ## Status
 
 | Item | Value |

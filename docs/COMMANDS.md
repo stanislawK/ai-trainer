@@ -234,12 +234,23 @@ A failure, Ctrl-C or SIGTERM cleans up by itself, which can take a few minutes. 
 refuses to start while anything from an earlier run is left. If the pilot itself is killed
 outright, the helpers stop their own stacks once their input closes. Wait for that, then:
 
-1. `make stack-owner` must print `none`. If it names a `99000x` checkout, end the `make start`
-   that runs there and remove only that checkout's containers. List them with
-   `docker ps -a --filter label=com.docker.compose.project.working_dir=<checkout>`. Never use
-   `make stop` for this: it also removes the shared PostgreSQL container.
-2. `make worktree-rm issue=990001` and `issue=990002` remove the worktrees and databases.
-3. `git branch -D <branch>` removes each `e2e/99000x-*` branch.
+1. End any `make start` that still runs in a `99000x` checkout. Then list each checkout's
+   containers with
+   `docker ps -a --filter label=com.docker.compose.project.working_dir=<checkout>` and remove
+   only those. Do this even when `make stack-owner` prints `none`: it looks at the app alone,
+   and `ingest` or `storage` can outlive it. Never use `make stop` for this: it also removes
+   the shared PostgreSQL container.
+2. Look for a `99000x` checkout in `review-queue/queue.json` under
+   `git rev-parse --git-common-dir`. Check that its helper is dead and step 1 is done. Then
+   run `uv run python -m scripts.worktree review-queue release <session>` in that checkout
+   for an owner, or `review-queue cancel <session>` for a waiter. Do this before step 3,
+   because the queue matches the checkout's path.
+3. `make worktree-rm issue=990001` and `issue=990002` remove the worktrees and databases.
+4. `git branch -D <branch>` removes each `e2e/99000x-*` branch.
+
+The pilot leaves the shared app images built from its last worktree, including the changed
+History heading. `make start` always builds first, so it replaces them. `make up` doesn't:
+use `make up-build` after a pilot run.
 
 ## Verify trusted Codex release protection (ADR-0001)
 
