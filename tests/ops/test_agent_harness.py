@@ -1602,6 +1602,17 @@ def test_a_ticket_without_ui_or_real_run_gains_no_step(skills: Path) -> None:
         _assert_in_order(_ticket_step(skills, gate), "After Pass", "Non-UI tickets")
 
 
+def test_claude_reports_a_worktree_prune_does_not_manage() -> None:
+    cleanup = CLAUDE_SKILLS / "apply-ticket/references/worktree-cleanup.md"
+    _assert_in_order(
+        " ".join(cleanup.read_text().split()),
+        "`make worktree-prune`",
+        "not named `ai-trainer-<n>`",
+        "prints no line",
+        "the folder, `ai_trainer_wt<n>` and the branch",
+    )
+
+
 def test_codex_handoff_documents_every_option_and_only_real_ones() -> None:
     acceptance = (AGENTS_SKILLS / "apply-ticket/references/ui-acceptance.md").read_text()
     handoff = acceptance.split("## Codex live handoff", 1)[1].split("\n## ", 1)[0]
