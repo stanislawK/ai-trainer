@@ -45,6 +45,12 @@ def test_agent_instructions_run_ops_and_skip_e2e(path: str) -> None:
     assert cc.flags([path]) == {"static": True, "test": True, "ops": True, "e2e": False}
 
 
+def test_commands_doc_runs_ops_and_skips_e2e() -> None:
+    """tests/ops/test_agent_harness.py reads it, so `docs/**` doesn't skip it (#871)."""
+    flags = cc.flags(["docs/COMMANDS.md"])
+    assert flags == {"static": True, "test": True, "ops": True, "e2e": False}
+
+
 def test_prompt_template_runs_static_test_and_e2e() -> None:
     flags = cc.flags(["src/ai_trainer/llm/prompts/chitchat/system.md"])
     assert flags == {"static": True, "test": True, "ops": False, "e2e": True}
@@ -283,12 +289,32 @@ def _ops_test_dependencies() -> set[str]:
     return found
 
 
+def _without_ops(dependencies: set[str]) -> list[str]:
+    """The dependencies for which `flags()` leaves `ops` off.
+
+    A directory is judged by a file inside it, a file only by its own path: `README.md/x` matches
+    no rule, so it would run every job and hide that `README.md` is skipped."""
+    return [
+        path
+        for path in sorted(dependencies)
+        if not cc.flags([f"{path}/x" if (ROOT / path).is_dir() else path])["ops"]
+    ]
+
+
 def test_every_file_the_ops_tests_read_or_import_runs_ops() -> None:
-    """A new `from ai_trainer…` import or `ROOT / "…"` read in tests/ops fails here until `_OPS`
-    names it, so a pull request touching it can't skip the tests that check it."""
+    """A new `from ai_trainer…` import or `ROOT / "…"` read in tests/ops fails here until a change
+    to it runs `ops`, so a pull request touching it can't skip the tests that check it."""
     dependencies = _ops_test_dependencies()
-    assert "src/ai_trainer/cli.py" in dependencies
-    assert [path for path in sorted(dependencies) if not _covered(path, cc._OPS)] == []
+    assert {"src/ai_trainer/cli.py", "docs/COMMANDS.md"} <= dependencies
+    assert _without_ops(dependencies) == []
+
+
+def test_ops_guard_reports_a_skipped_file(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Being on `_OPS` is not enough: the skip rule runs first (#871)."""
+    monkeypatch.setattr(cc, "_NOT_SKIPPABLE", ("docs/api/openapi.json",))
+    assert "docs/COMMANDS.md" in cc._OPS
+    assert _without_ops(_ops_test_dependencies()) == ["docs/COMMANDS.md"]
+    assert _without_ops({"README.md", "deploy"}) == ["README.md"]
 
 
 def _dockerfile_copy_sources() -> set[str]:
