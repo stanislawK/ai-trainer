@@ -13,7 +13,7 @@ from typing import Any
 
 import pytest
 from PIL import Image
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import Page, Route, sync_playwright
 
 from scripts import design_studio as ds
 
@@ -940,3 +940,145 @@ def test_codex_parity_gallery_and_capture_exception(
         for row in rows
         if row["source"] == "app"
     )
+
+
+@pytest.mark.parametrize(
+    ("url", "allowed"),
+    [
+        ("https://unpkg.com/react@18.3.1/umd/react.production.min.js", True),
+        ("https://cdn.jsdelivr.net/npm/lucide-static@1.47.0/icons/history.svg", True),
+        ("https://cdn.jsdelivr.net/npm/lucide-static@1.48.0/icons/history.svg", False),
+        ("https://cdn.jsdelivr.net/npm/daisyui@5.7.43/extra.js", False),
+        ("http://unpkg.com/react@18.3.1/umd/react.production.min.js", False),
+        ("https://unpkg.com.invalid.example/react@18.3.1/umd/react.production.min.js", False),
+    ],
+)
+def test_archive_loads_only_its_pinned_dependencies(url: str, allowed: bool) -> None:
+    assert ds._archive_dependency(url) is allowed
+
+
+@pytest.mark.usefixtures("codex_parity_chromium")
+def test_capture_waits_for_archive_icons_and_blocks_other_hosts(
+    codex_parity_workspace: Path, codex_parity_server: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pinned = "https://cdn.jsdelivr.net/npm/lucide-static@1.47.0/icons/history.svg"
+    original = Route.continue_
+    loaded = []
+
+    def serve(route: Route, **kwargs: object) -> None:
+        if route.request.url == pinned:
+            loaded.append(pinned)
+            route.fulfill(body="<svg></svg>", headers={"Access-Control-Allow-Origin": "*"})
+        else:
+            original(route)
+
+    monkeypatch.setattr(Route, "continue_", serve)
+    page = """<html data-theme="trainer-dark"><body><lucide-icon
+      style="display:block;width:10px;height:10px"></lucide-icon>
+    <script>fetch("PINNED").then(r => r.text()).then(async svg => {
+      await new Promise(done => setTimeout(done, 900));
+      document.querySelector("lucide-icon").attachShadow({mode: "open"}).innerHTML = svg;
+      document.title = "drawn";
+    });</script></body></html>""".replace("PINNED", pinned)
+    (codex_parity_workspace / "docs/design/mocks/icons.html").write_text(page)
+    shots = []
+
+    def shoot(self: Page, **kwargs: object) -> bytes:
+        shots.append(self.title())
+        return screenshot(self, **kwargs)  # type: ignore[arg-type]
+
+    screenshot = Page.screenshot
+    monkeypatch.setattr(Page, "screenshot", shoot)
+    with sync_playwright() as playwright, playwright.chromium.launch() as browser:
+        for source in ("archive", "native"):
+            row = ds._capture_page(
+                browser,
+                f"{codex_parity_server}/mocks/icons.html",
+                source=source,
+                size=(390, 844),
+                theme="trainer-dark",
+                selector=None,
+                path=codex_parity_workspace / f"{source}.png",
+            )
+            assert row["external"] == ["cdn.jsdelivr.net"]
+            assert row["blocked"] == ([] if source == "archive" else ["cdn.jsdelivr.net"])
+    assert loaded == [pinned]
+    assert shots == ["drawn", ""]
+
+
+@pytest.mark.usefixtures("codex_parity_chromium")
+def test_capture_checks_the_expected_status_and_url(
+    codex_parity_workspace: Path, codex_parity_server: str
+) -> None:
+    url = f"{codex_parity_server}/mocks/missing.html"
+    signed_in: list[Page] = []
+
+    def capture(status: int | None) -> dict[str, object]:
+        return ds._capture_page(
+            browser,
+            url,
+            source="app",
+            size=(390, 844),
+            theme="trainer-dark",
+            selector=None,
+            path=codex_parity_workspace / "app.png",
+            sign_in=signed_in.append,
+            status=status,
+        )
+
+    with sync_playwright() as playwright, playwright.chromium.launch() as browser:
+        expected, wrong, unset = capture(404), capture(200), capture(None)
+    assert len(signed_in) == 3
+    assert (expected["console"], expected["network"]) == (0, 0)
+    assert expected.get("error") is None
+    assert wrong["error"] == "unexpected page"
+    assert wrong["network"] == unset["network"] == 1
+
+
+@pytest.mark.usefixtures("codex_parity_chromium")
+@pytest.mark.parametrize("status", [None, 200])
+def test_capture_counts_the_page_own_console_errors(
+    codex_parity_workspace: Path, codex_parity_server: str, status: int | None
+) -> None:
+    page = codex_parity_workspace / "docs/design/mocks/noisy.html"
+    page.write_text('<html data-theme="trainer-dark"><script>console.error("x")</script></html>')
+    with sync_playwright() as playwright, playwright.chromium.launch() as browser:
+        row = ds._capture_page(
+            browser,
+            f"{codex_parity_server}/mocks/noisy.html",
+            source="app",
+            size=(390, 844),
+            theme="trainer-dark",
+            selector=None,
+            path=codex_parity_workspace / "app.png",
+            status=status,
+        )
+    assert row["console"] == 1
+
+
+@pytest.mark.usefixtures("codex_parity_chromium")
+def test_real_exports_log_placeholders_and_sit_between_pixels(
+    codex_parity_workspace: Path, codex_parity_server: str
+) -> None:
+    """History v4 parses `{{ m.pts }}` before its script fills it, at a fractional offset."""
+    (codex_parity_workspace / "docs/design/mocks/export.html").write_text(
+        '<html data-theme="trainer-dark"><body style="margin:0"><div style="height:31.17px"></div>'
+        '<div data-screen-label="Open" style="width:390px;height:844px;background:#123"></div>'
+        '<svg><polyline points="{{ m.pts }}"></polyline></svg></body></html>'
+    )
+    with sync_playwright() as playwright, playwright.chromium.launch() as browser:
+        archive, native = (
+            ds._capture_page(
+                browser,
+                f"{codex_parity_server}/mocks/export.html",
+                source=source,
+                size=(390, 844),
+                theme="trainer-dark",
+                selector='[data-screen-label="Open"]',
+                path=codex_parity_workspace / f"{source}.png",
+            )
+            for source in ("archive", "native")
+        )
+    assert (archive["ready"], archive["console"]) == (True, 0)
+    # A committed native mock has no such script, so its error stays an error.
+    assert (native["ready"], native["console"]) == (True, 1)

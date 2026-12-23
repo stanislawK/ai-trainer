@@ -120,8 +120,66 @@ account. Expect “No sessions yet”, “You're on the list” and “Please si
 respectively. Keep authentication in memory. Never paste the dev session
 output, enable protocol logging or capture cookies in screenshots or traces.
 
+For another route or a mock comparison, pass the options below. They are
+checked before anything starts, and a refused option leaves the current
+approval in place.
+
+```bash
+# A signed-in route, one ID per criterion
+uv run python -m scripts.codex_review_browser --route /settings \
+  --criterion view --criterion edge --expect 'Appearance'
+# Onboarding, with a fresh account
+uv run python -m scripts.codex_review_browser --route /onboarding/sport --criterion view
+# History against its mock, which also reserves and starts Design Studio on :8010
+uv run python -m scripts.codex_review_browser --mock 'History (F3, B4)' \
+  --frame '[data-screen-label="Session open · {device} · {theme}"]' \
+  --changed 'The saved session panel' --difference 'Full exercise names: canonical when settled'
+```
+
+| Option | Meaning |
+|---|---|
+| `--route` | Local app route. Default `/history` |
+| `--criterion` | Criterion ID, repeatable. Required outside `/history` |
+| `--expect` | Exact text at the first decision that only this page shows, not a menu label. Required outside `/history` and onboarding, unless the account is `pending` or `signed-out` |
+| `--account` | `history`, `fresh`, `empty`, `pending` or `signed-out`. Default `fresh` for onboarding, else `history`. `fresh` opens only onboarding, Settings and Admin |
+| `--also` | Edge window: `empty`, `pending` or `signed-out`, repeatable. Default `empty` for `/history`, else `signed-out` |
+| `--edge-expect` | Exact text for `--also empty`. Required with it outside `/history` |
+| `--mock` | Screen name in the [design map](design/README.md) |
+| `--frame` | Selector for one frame, with `{device}`, `{device_short}` and `{theme}` |
+| `--changed` | What changed. Required with `--mock` |
+| `--difference` | An intended difference and its reason, repeatable |
+| `--verify-approval` | Check a recorded approval instead of starting a review |
+
+While the browser is open the terminal accepts:
+
+| Command | Effect |
+|---|---|
+| `capture <criterion> [<edge scenario>]` | Screenshot the first window, or an edge window, for that criterion |
+| `ready` | Restore the first decision and seal the evidence once every criterion is captured |
+| `refresh` | Start a new round: renew sessions, restore seeded data and recapture |
+| `approve` | Accept only sealed, current evidence with every window still live |
+| `cancel`, `rebuild` | End without an approval |
+
+A failed command prints its reason, blocks approval and keeps the window open:
+repair the cause, then `refresh`. Ending the review can take a minute or two
+while the operating system frees the app and Studio ports.
+
+Each round writes its screenshots and `evidence.json` under
+`.acceptance/<n>/live/<session>/<round>/`. After an approved review has released
+its slot, the helper adds `approval.json` with the revision, screenshot digests,
+changed area and intended differences. It covers that `HEAD` and working tree
+only. Any later edit, commit, rebase or newer review voids it. Check it right
+before publishing:
+
+```bash
+uv run python -m scripts.codex_review_browser \
+  --verify-approval .acceptance/<n>/live/<session>/<round>/approval.json
+```
+
 The agent types `refresh` in the same process to reopen the populated detail
-and recheck each companion window. A 401 on the list or detail triggers one
+and recheck each companion window. It also restores a workout deleted during the
+review. An edited workout is never overwritten: delete it in the app, then
+refresh again. A 401 on the list or detail triggers one
 fresh sign-in and a full retry. Empty and pending sessions get their own
 retry. The signed-out window stays signed out.
 

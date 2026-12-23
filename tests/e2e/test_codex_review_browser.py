@@ -1,16 +1,23 @@
 """Real History handoff against the numbered ticket app or the isolated CI stack."""
 
+import asyncio
 import os
 import re
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from playwright.sync_api import Browser, Locator, Page, Playwright, Response, expect
+from playwright.sync_api import Browser, Locator, Page, Playwright, Response, Route, expect
 
+from ai_trainer.adapters.clock import UtcClock
+from ai_trainer.adapters.db import build_engine, build_session_factory
+from ai_trainer.adapters.onboarding_repository import SqlAlchemyOnboardingRepository
+from ai_trainer.adapters.users_repository import SqlAlchemyUsersRepository
 from scripts import codex_review_browser as review
-from scripts import dev_session, worktree
+from scripts import design_studio, dev_session, worktree
 from scripts import seed_acceptance_history as seed
 from tests.e2e.conftest import BASE_URL
 
@@ -154,7 +161,7 @@ def test_expiry_during_detail_retries_the_whole_handoff(
 
 
 def test_refresh_repairs_each_companion_without_signing_in_signed_out(
-    browser: Browser, baseline: Page, monkeypatch: pytest.MonkeyPatch
+    browser: Browser, baseline: Page, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     pages = {name: review.open_scenario(browser, name) for name in review.SCENARIOS}
     # Borrow the fixture browser. The preview must refresh these same windows.
@@ -177,7 +184,9 @@ def test_refresh_repairs_each_companion_without_signing_in_signed_out(
         return action
 
     monkeypatch.setattr("builtins.input", read)
-    review.preview(list(pages), worktree.ReviewRequest("/checkout", "test", None))
+    monkeypatch.setattr(review, "revision", lambda _: "revision")
+    monkeypatch.setattr(review, "review_issue", lambda: "775")
+    review.preview(list(pages), worktree.ReviewRequest(str(tmp_path), "test", None))
     for name, text in zip(
         review.SCENARIOS, ("No sessions yet", "You're on the list", "Please sign in"), strict=True
     ):
@@ -266,3 +275,380 @@ def test_transport_errors_do_not_surface_cookie_details(
     with pytest.raises(RuntimeError, match="Failed to install review session") as failure:
         review.authenticate(page)
     assert failure.value.__suppress_context__
+
+
+def test_visible_review_prepares_populated_first_decision(
+    browser: Browser,
+    baseline: Page,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    empty = review.open_scenario(browser, "empty")
+    borrowed = SimpleNamespace(close=lambda: None)
+    chromium = SimpleNamespace(launch=lambda **opts: borrowed)
+    monkeypatch.setattr(
+        review, "sync_playwright", lambda: nullcontext(SimpleNamespace(chromium=chromium))
+    )
+    monkeypatch.setattr(review, "open_history", lambda _: baseline)
+    monkeypatch.setattr(review, "open_scenario", lambda *_: empty)
+    monkeypatch.setattr(review, "verify_app", lambda _: None)
+    monkeypatch.setattr(review, "revision", lambda _: "revision")
+    monkeypatch.setattr(review, "review_issue", lambda: "775")
+    monkeypatch.setattr("builtins.input", lambda: "cancel")
+    review.preview(["empty"], worktree.ReviewRequest(str(tmp_path), "test", None))
+    expect(baseline.get_by_role("region", name="Saved session")).to_contain_text("Bench press")
+    expect(empty.get_by_text("No sessions yet", exact=True)).to_be_visible()
+    assert list(tmp_path.rglob("first-decision.png"))
+    assert list(tmp_path.rglob("edge-empty.png"))
+    assert "Evidence ready" in capsys.readouterr().out
+
+
+def test_review_refresh_invalidates_revision_evidence(
+    browser: Browser,
+    baseline: Page,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    empty = review.open_scenario(browser, "empty")
+    borrowed = SimpleNamespace(close=lambda: None)
+    chromium = SimpleNamespace(launch=lambda **opts: borrowed)
+    monkeypatch.setattr(
+        review, "sync_playwright", lambda: nullcontext(SimpleNamespace(chromium=chromium))
+    )
+    monkeypatch.setattr(review, "open_history", lambda _: baseline)
+    monkeypatch.setattr(review, "open_scenario", lambda *_: empty)
+    monkeypatch.setattr(review, "verify_app", lambda _: None)
+    monkeypatch.setattr(review, "review_issue", lambda: "775")
+    revision = ["old"]
+    monkeypatch.setattr(review, "revision", lambda _: revision[0], raising=False)
+    actions = iter(["approve", "refresh", "cancel"])
+    seen = []
+
+    def read() -> str:
+        action = next(actions)
+        seen.append(action)
+        if len(seen) == 1:
+            revision[0] = "new"
+            baseline.context.clear_cookies()
+        return action
+
+    monkeypatch.setattr("builtins.input", read)
+    assert review.preview(["empty"], worktree.ReviewRequest(str(tmp_path), "test", None)) is None
+    assert seen == ["approve", "refresh", "cancel"]
+    assert "Evidence ready" in capsys.readouterr().out
+    expect(baseline.get_by_role("region", name="Saved session")).to_contain_text("Bench press")
+    assert not list(tmp_path.rglob("approval.json"))
+
+
+def test_generic_mock_review_captures_each_criterion_and_reopens_live_decision(
+    browser: Browser,
+    baseline: Page,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    empty = review.open_scenario(browser, "empty")
+    borrowed = SimpleNamespace(close=lambda: None, browser_type=browser.browser_type)
+    chromium = SimpleNamespace(launch=lambda **opts: borrowed)
+    monkeypatch.setattr(
+        review, "sync_playwright", lambda: nullcontext(SimpleNamespace(chromium=chromium))
+    )
+    monkeypatch.setattr(review, "open_history", lambda _: baseline)
+    monkeypatch.setattr(review, "open_scenario", lambda *_: empty)
+    monkeypatch.setattr(review, "verify_app", lambda _: None)
+    monkeypatch.setattr(review, "revision", lambda _: "revision")
+    monkeypatch.setattr(review, "review_issue", lambda: "775")
+    baseline.context.route(
+        f"{review.STUDIO}/compare/775",
+        lambda route: route.fulfill(
+            body='<input id="curtain-range" type="range">', content_type="text/html"
+        ),
+    )
+
+    def open_generic(
+        _: object, options: review.ReviewOptions, account: str, *, edge: bool = False
+    ) -> Page:
+        page = empty if edge else baseline
+        review.verify_route(page, options, account, edge=edge)
+        return page
+
+    monkeypatch.setattr(review, "open_review_page", open_generic)
+
+    def comparisons(*args: object) -> dict[Path, str]:
+        files = {}
+        for size in [(390, 844), (1440, 900)]:
+            for theme in ("trainer-dark", "trainer-light"):
+                path = tmp_path / f"compare-{size[0]}-{theme}.png"
+                row = design_studio._capture_page(
+                    browser,
+                    f"{BASE_URL}/settings",
+                    source="app",
+                    size=size,
+                    theme=theme,
+                    selector=None,
+                    path=path,
+                    sign_in=review.authenticate,
+                    status=200,
+                )
+                assert row["ready"]
+                assert row["console"] == 0
+                assert row["network"] == 0
+                files[path] = review.image_digest(path)
+        return files
+
+    monkeypatch.setattr(review, "capture_comparisons", comparisons)
+    choices = iter(
+        [
+            "approve",
+            "ready",
+            "capture unknown",
+            "capture edge missing",
+            "capture view",
+            "capture edge empty",
+            "ready",
+            "approve",
+        ]
+    )
+    monkeypatch.setattr("builtins.input", lambda: next(choices))
+    options = review.ReviewOptions(
+        route="/settings",
+        mock="Example",
+        changed="The settings list",
+        criteria=("view", "edge"),
+        expected="Settings",
+        edge_expected="Settings",
+    )
+    result = review.preview(["empty"], worktree.ReviewRequest(str(tmp_path), "test", 8010), options)
+    assert result is not None
+    assert result.sealed()
+    assert result.return_link == f"{BASE_URL}/settings"
+    assert result.compare_link == f"{review.STUDIO}/compare/775"
+    assert result.directory.joinpath("criterion-view.png").is_file()
+    assert result.directory.joinpath("criterion-edge.empty.png").is_file()
+    assert "Approval blocked" in capsys.readouterr().out
+    expect(baseline).to_have_url(f"{BASE_URL}/settings")
+    with pytest.raises(RuntimeError, match="Cannot open first decision"):
+        review.first_decision(
+            baseline,
+            review.ReviewOptions(route="/not-a-route", criteria=("view",), expected="Missing"),
+        )
+
+
+def test_archive_capture_allows_required_dependencies_and_renders_slider(
+    browser: Browser, baseline: Page, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    loaded = []
+    original_continue = Route.continue_
+    reference = "/archive/fixture.html"
+    dependencies = (
+        "https://unpkg.com/react@18.3.1/umd/react.production.min.js",
+        "https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4.3.3",
+    )
+
+    def serve(route: Route, **kwargs: object) -> None:
+        url = route.request.url
+        if url.startswith(f"{review.STUDIO}{reference}"):
+            theme = url.split("theme=")[-1]
+            route.fulfill(
+                content_type="text/html",
+                body=(
+                    f'<html data-theme="{theme}"><body style="margin:0">'
+                    f'<script src="{dependencies[0]}"></script>'
+                    f'<script src="{dependencies[1]}"></script></body></html>'
+                ),
+            )
+        elif url in dependencies:
+            loaded.append(url)
+            body = (
+                (
+                    "document.body.innerHTML='<section class=frame "
+                    'style="width:100vw;height:100vh">Archive</section>\''
+                )
+                if url == dependencies[1]
+                else "window.React = {};"
+            )
+            route.fulfill(content_type="application/javascript", body=body)
+        else:
+            original_continue(route, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(Route, "continue_", serve)
+    monkeypatch.setattr(
+        design_studio,
+        "resolve_design",
+        lambda *_: {"phone": ("archive", reference), "desktop": ("archive", reference)},
+    )
+
+    options = review.ReviewOptions(
+        mock="Archive fixture", frame=".frame", changed="The session detail"
+    )
+    paths = review.capture_comparisons(
+        browser, worktree.ReviewRequest(str(tmp_path), "test", 8010), options, baseline.url, "775"
+    )
+    assert loaded.count(dependencies[0]) == loaded.count(dependencies[1]) == 4
+    assert len([p for p in paths if "-compare-" in p.name]) == 4
+    compare = baseline.context.new_page()
+    html = design_studio.render_compare_page(tmp_path, "775")
+    assert html is not None
+    compare.set_content(html)
+    expect(compare.locator("#curtain-range")).to_be_attached()
+
+
+def test_generic_route_selects_fresh_account_and_route_specific_edge(
+    browser: Browser, baseline: Page, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(dev_session, "DEV_FRESH_SUB", dev_session.DEV_SESSION_SUB + "-fresh")
+    monkeypatch.setattr(dev_session, "DEV_FRESH_EMAIL", "fresh-" + dev_session.DEV_SESSION_EMAIL)
+    monkeypatch.setattr(review, "managed_browser", lambda: nullcontext(browser))
+    monkeypatch.setattr(review, "verify_app", lambda _: None)
+    monkeypatch.setattr(review, "revision", lambda _: "revision")
+    monkeypatch.setattr(review, "review_issue", lambda: "775")
+
+    def read() -> str:
+        pages = [page for context in browser.contexts for page in context.pages]
+        decisions = [page for page in pages if page.url == f"{BASE_URL}/onboarding/sport"]
+        assert len(decisions) == 2
+        assert any(
+            page.get_by_text("Pick a sport to start with").is_visible() for page in decisions
+        )
+        assert any(
+            page.get_by_text("Please sign in", exact=True).is_visible() for page in decisions
+        )
+        return "cancel"
+
+    monkeypatch.setattr("builtins.input", read)
+    options = review.ReviewOptions(route="/onboarding/sport", criteria=("view", "edge"))
+    assert (
+        review.preview(["signed-out"], worktree.ReviewRequest(str(tmp_path), "test", None), options)
+        is None
+    )
+
+
+@pytest.mark.parametrize("lost", ["closed", "expired"])
+def test_approval_rejects_lost_live_first_decision(
+    browser: Browser, baseline: Page, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, lost: str
+) -> None:
+    monkeypatch.setattr(review, "managed_browser", lambda: nullcontext(browser))
+    monkeypatch.setattr(review, "open_history", lambda _: baseline)
+    monkeypatch.setattr(review, "verify_app", lambda _: None)
+    monkeypatch.setattr(review, "revision", lambda _: "revision")
+    monkeypatch.setattr(review, "review_issue", lambda: "775")
+    actions = iter(["approve", "cancel"])
+    observed = []
+
+    def read() -> str:
+        action = next(actions)
+        observed.append(action)
+        if action == "approve":
+            if lost == "closed":
+                baseline.close()
+            else:
+                baseline.context.clear_cookies()
+        return action
+
+    monkeypatch.setattr("builtins.input", read)
+    assert review.preview(["empty"], worktree.ReviewRequest(str(tmp_path), "test", None)) is None
+    assert observed == ["approve", "cancel"]
+
+
+async def finish_onboarding() -> None:
+    """What completing the last card stores for the fresh account."""
+    engine = build_engine(str(review.ticket_settings().database_url))
+    try:
+        factory = build_session_factory(engine)
+        user = await SqlAlchemyUsersRepository(factory).get_by_sub(dev_session.DEV_FRESH_SUB)
+        assert user is not None
+        await SqlAlchemyOnboardingRepository(factory).set_onboarded_at(user.id, UtcClock().now())
+    finally:
+        await engine.dispose()
+
+
+def test_fresh_account_can_finish_onboarding_before_approval(
+    browser: Browser, baseline: Page, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(dev_session, "DEV_FRESH_SUB", dev_session.DEV_SESSION_SUB + "-finish")
+    monkeypatch.setattr(dev_session, "DEV_FRESH_EMAIL", "finish-" + dev_session.DEV_SESSION_EMAIL)
+    monkeypatch.setattr(review, "managed_browser", lambda: nullcontext(browser))
+    monkeypatch.setattr(review, "verify_app", lambda _: None)
+    monkeypatch.setattr(review, "revision", lambda _: "revision")
+    monkeypatch.setattr(review, "review_issue", lambda: "775")
+    actions = iter(["capture view", "ready", "expired", "refresh", "capture view", "ready", "done"])
+
+    def read() -> str:
+        action = next(actions)
+        if action not in {"expired", "done"}:
+            return action
+        (page,) = [
+            page
+            for context in browser.contexts
+            for page in context.pages
+            if page.url == f"{BASE_URL}/onboarding/sport"
+            and page.get_by_text("Pick a sport to start with").is_visible()
+        ]
+        if action == "expired":
+            page.context.clear_cookies()
+        else:
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                pool.submit(asyncio.run, finish_onboarding()).result()
+            page.reload()
+            expect(page).to_have_url(f"{BASE_URL}/")
+        return "approve"
+
+    monkeypatch.setattr("builtins.input", read)
+    options = review.ReviewOptions(route="/onboarding", criteria=("view",))
+    approved = review.preview(
+        ["signed-out"], worktree.ReviewRequest(str(tmp_path), "test", None), options
+    )
+    assert approved is not None
+    assert next(actions, None) is None
+
+
+def test_refresh_restores_a_workout_deleted_during_review(baseline: Page) -> None:
+    baseline.get_by_role("button", name="Delete", exact=True).click()
+    baseline.get_by_role("button", name="Delete session").click()
+    expect(baseline).to_have_url(review.HISTORY)
+    expect(baseline.get_by_role("link", name=re.compile(r"Thu\s*5\s*Nov"))).to_have_count(0)
+    review.first_decision(baseline, review.DEFAULT_OPTIONS)
+    detail = baseline.get_by_role("region", name="Saved session")
+    expect(detail).to_contain_text("Bench press")
+
+
+def test_signed_out_page_is_captured_with_its_own_status(
+    browser: Browser, baseline: Page, tmp_path: Path
+) -> None:
+    row = design_studio._capture_page(
+        browser,
+        review.HISTORY,
+        source="app",
+        size=(390, 844),
+        theme="trainer-dark",
+        selector=None,
+        path=tmp_path / "signed-out.png",
+        status=401,
+    )
+    review.require_capture(row)
+
+
+@pytest.mark.parametrize("route", ["/", "/sign-in"])
+def test_signed_out_visitor_is_reviewed_on_the_sign_in_page(
+    browser: Browser, baseline: Page, route: str
+) -> None:
+    options = review.ReviewOptions(route=route, criteria=("view",), account="signed-out")
+    page = review.open_review_page(browser, options, "signed-out")
+    expect(page).to_have_url(f"{BASE_URL}/sign-in")
+    assert options.signed_out_status == 200
+
+
+def test_signed_in_account_is_read_from_the_sidebar(baseline: Page) -> None:
+    email = dev_session.DEV_SESSION_EMAIL
+    baseline.route(
+        "**/admin/users",
+        lambda route: route.fulfill(
+            content_type="text/html",
+            body=f"<aside aria-label=Primary><span>{email}</span></aside>"
+            f"<h1>People</h1><table><tr><td>{email}</td></tr></table>",
+        ),
+    )
+    options = review.ReviewOptions(route="/admin/users", criteria=("view",), expected="People")
+    assert review.route_state(baseline, options, "history")

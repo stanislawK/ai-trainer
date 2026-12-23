@@ -48,6 +48,7 @@ _OPS = (
     ".claude/settings.json",
     # Read or imported by tests in tests/ops; the guard in test_ci_changes.py keeps this current.
     ".env.example",
+    "docs/COMMANDS.md",
     "src/ai_trainer/cli.py",
     "src/ai_trainer/settings.py",
     "src/ai_trainer/adapters/log_records.py",

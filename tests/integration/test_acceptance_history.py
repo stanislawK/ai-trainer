@@ -61,6 +61,16 @@ async def _sessions(factory: Factory, user_id: UUID) -> dict[date, UUID]:
         return {row.occurred_on: row.id for row in rows}
 
 
+async def test_empty_account_needs_no_history_seed(db_session_factory: Factory) -> None:
+    """A review whose windows never show the History account still gets the empty one."""
+    for _ in range(2):
+        await seed.seed_empty(db_session_factory)
+    empty = await SqlAlchemyUsersRepository(db_session_factory).get_by_sub(seed.EMPTY_SUB)
+    assert empty is not None
+    assert (empty.email, empty.status) == (seed.EMPTY_EMAIL, UserStatus.ACTIVE)
+    assert empty.onboarded_at is not None
+
+
 async def test_acceptance_history_populated_seed_account(
     db_session_factory: Factory, athlete: User
 ) -> None:
@@ -208,7 +218,7 @@ async def test_conflict_rolls_back_both_workouts_and_empty_user(
                 updated_at=_LOGGED,
             )
         )
-    with pytest.raises(seed.SeedError, match="conflict"):
+    with pytest.raises(seed.SeedError, match=r"conflict.*delete it in the app"):
         await seed.seed_history(db_session_factory)
     assert await _sessions(db_session_factory, athlete.id) == {_LOGGED.date(): collision}
     assert await SqlAlchemyUsersRepository(db_session_factory).get_by_sub(seed.EMPTY_SUB) is None
