@@ -23,9 +23,9 @@ The files under `references/` hold the parts only some runs need. Read one when 
    - **Already in that worktree** (`git branch --show-current` is the ticket's branch): continue.
    - **In the main checkout (`main`):**
      1. Run `make worktree-prune`. It removes worktrees whose PR is merged and keeps the rest, with a line for each. Report those lines in one sentence.
-     2. Look in `git worktree list --porcelain` for a worktree whose branch is `<area>/<n>-…`, wherever it is: `../ai-trainer-<n>`, `.worktrees/ai-trainer-<n>` (Codex) or Antigravity's folder.
+     2. Look in `git worktree list --porcelain` for a worktree whose branch is `<area>/<n>-…`, or whose folder is named `ai-trainer-<n>`, wherever it is: `../ai-trainer-<n>`, `.worktrees/ai-trainer-<n>` (Codex) or Antigravity's folder.
         - If it isn't `../ai-trainer-<n>`, another agent made it: ask the owner once whether that agent's session is closed (ADR-0035 invariant 7). Stop if it isn't. Record the answer as a `decision:` line in that worktree's `state.md`, and don't ask again when the line is there.
-        - Enter it with `EnterWorktree` (`path`, absolute).
+        - Enter it with `EnterWorktree` (`path`, absolute). If it was listed as `detached`, a rebase probably stopped there: read `git status` and finish that first.
      3. Only when there is none:
         - if `make worktree` reports Postgres unreachable, run `docker compose up -d --wait db` and retry once;
         - run `make worktree issue=<n>`;

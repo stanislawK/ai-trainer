@@ -1613,6 +1613,18 @@ def test_claude_reports_a_worktree_prune_does_not_manage() -> None:
     )
 
 
+def test_claude_finds_a_detached_ticket_worktree() -> None:
+    # `git worktree list --porcelain` prints no branch line during a stopped rebase.
+    _assert_in_order(
+        _ticket_step(CLAUDE_SKILLS, 2),
+        "`git worktree list --porcelain`",
+        "or whose folder is named `ai-trainer-<n>`",
+        "`detached`",
+        "`git status`",
+        "Only when there is none",
+    )
+
+
 def test_codex_handoff_documents_every_option_and_only_real_ones() -> None:
     acceptance = (AGENTS_SKILLS / "apply-ticket/references/ui-acceptance.md").read_text()
     handoff = acceptance.split("## Codex live handoff", 1)[1].split("\n## ", 1)[0]
