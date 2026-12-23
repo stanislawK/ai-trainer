@@ -2069,6 +2069,7 @@ def test_a_failed_full_run_is_fixed_repeated_and_named_in_the_pr(skills: Path) -
         _long_run_rule(skills, "The full run fails"),
         "Commit the fix",
         "repeat the full run",
+        "append `not-re-reviewed=<paths>` to `state.md`",
         "name the fix in the PR as not re-reviewed",
         "changes what a person sees",
         "acceptance gate",
