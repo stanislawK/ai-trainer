@@ -1,5 +1,6 @@
 """Use case for exporting the token owner's own chats (ADR-0038, #805)."""
 
+import asyncio
 from collections.abc import Collection, Sequence
 from datetime import UTC, date, datetime, time, timedelta
 from itertools import groupby
@@ -57,7 +58,8 @@ class FieldExport:
             conversation_limit=FIELD_MAX_CONVERSATIONS + 1,
             turn_limit=FIELD_MAX_TURNS + 1,
         )
-        return _within_caps(rows, name=user.name)
+        # In a thread: a full export takes seconds to scrub, and other requests must not wait.
+        return await asyncio.to_thread(_within_caps, rows, name=user.name)
 
 
 def _within_caps(rows: Sequence[StoredTurn], *, name: str | None) -> ChatExport:

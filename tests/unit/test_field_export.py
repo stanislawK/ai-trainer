@@ -1,11 +1,13 @@
 """Unit tests for the self-chat export use case (ADR-0038, #805)."""
 
+import threading
 from collections.abc import Sequence
 from datetime import UTC, date, datetime, timedelta
 from uuid import UUID, uuid4
 
 import pytest
 
+from ai_trainer.application import field_export
 from ai_trainer.application.chat import format_photo_message
 from ai_trainer.application.field_export import FieldExport
 from ai_trainer.domain.chat import ChatRole
@@ -244,6 +246,23 @@ async def test_a_newest_conversation_over_the_cap_keeps_its_latest_turns() -> No
     assert conversation.turns[0].text == "turn 5"
     assert conversation.turns[-1].text == f"turn {FIELD_MAX_TURNS + 4}"
     assert result.truncated is True
+
+
+async def test_the_scrub_runs_off_the_event_loop(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A full export takes seconds to scrub, and other requests must not wait for it."""
+    threads: list[int] = []
+
+    def scrub(text: str, *, name: str | None) -> str:
+        threads.append(threading.get_ident())
+        return text
+
+    monkeypatch.setattr(field_export, "scrub_personal_data", scrub)
+    user = _user()
+
+    await _export(FakeChats(_conversation(2)), user).chats(user.id, since=SINCE)
+
+    assert len(threads) == 2
+    assert threading.get_ident() not in threads
 
 
 def test_a_failed_check_never_quotes_the_text() -> None:

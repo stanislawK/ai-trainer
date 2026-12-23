@@ -133,9 +133,7 @@ def test_scrub_reads_other_european_names(name: str, text: str, expected: str) -
     ],
     ids=["particle-alone", "particle-in-the-name", "first-name"],
 )
-def test_scrub_keeps_a_name_particle_that_stands_alone(
-    name: str, text: str, expected: str
-) -> None:
+def test_scrub_keeps_a_name_particle_that_stands_alone(name: str, text: str, expected: str) -> None:
     assert scrub_personal_data(text, name=name) == expected
 
 

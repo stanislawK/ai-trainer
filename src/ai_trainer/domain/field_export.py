@@ -102,7 +102,32 @@ _PLAIN_LETTERS = str.maketrans(
 _MIN_NAME_LETTERS = 2
 # Name particles that are also ordinary words: replaced inside the whole name, never alone.
 _NAME_PARTICLES = frozenset(
-    "af al av bin da das de del della den der des di do dos du el la le ten ter van von zu".split()
+    [
+        "af",
+        "al",
+        "av",
+        "bin",
+        "da",
+        "das",
+        "de",
+        "del",
+        "della",
+        "den",
+        "der",
+        "des",
+        "di",
+        "do",
+        "dos",
+        "du",
+        "el",
+        "la",
+        "le",
+        "ten",
+        "ter",
+        "van",
+        "von",
+        "zu",
+    ]
 )
 
 
