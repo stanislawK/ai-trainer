@@ -5,12 +5,14 @@ refused before anything else runs, the endpoint's own query validation included,
 echoes it. Every failure of the token itself is one 401, so no answer says which check failed.
 """
 
-from collections.abc import Awaitable, Callable, Collection, Mapping
+from collections.abc import Awaitable, Callable, Coroutine, Mapping
 from types import MappingProxyType
 from typing import Annotated, assert_never
 from uuid import UUID
 
-from fastapi import Depends, HTTPException, Request, status
+from fastapi import Depends, HTTPException, Request, Response, status
+from fastapi.exceptions import RequestValidationError
+from fastapi.routing import APIRoute
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from ai_trainer.adapters.log_records import bind_user_id
@@ -24,6 +26,9 @@ from ai_trainer.application.admin_tokens import (
 )
 from ai_trainer.domain.admin_api_reads import AdminApiReadOutcome
 from ai_trainer.domain.admin_tokens import TOKEN_PREFIX, TokenScope
+
+type ParamSanitizer = Callable[[str], str | None]
+type RouteParamSanitizers = Mapping[str, Mapping[str, ParamSanitizer]]
 
 # `auto_error=False`: a missing or non-bearer header comes back as None, and the 401 is ours.
 _bearer = HTTPBearer(
@@ -53,6 +58,29 @@ def _not_authenticated() -> HTTPException:
     )
 
 
+def sanitize_uuid(value: str) -> str | None:
+    """Return the canonical UUID string when `value` parses as a UUID, else None."""
+    try:
+        return str(UUID(value))
+    except ValueError:
+        return None
+
+
+def sanitize_int_range(*, minimum: int, maximum: int) -> ParamSanitizer:
+    """Return a sanitizer keeping only base-10 integers inside `[minimum, maximum]`."""
+
+    def _sanitize(value: str) -> str | None:
+        try:
+            parsed = int(value)
+        except ValueError:
+            return None
+        if minimum <= parsed <= maximum:
+            return str(parsed)
+        return None
+
+    return _sanitize
+
+
 def read_route_path(request: Request) -> str:
     """FastAPI route template path (e.g. `/api/admin/knowledge/sources`), falling back to the
     request's URL path when no matched route object is present."""
@@ -64,29 +92,75 @@ def read_route_path(request: Request) -> str:
 
 
 def extract_read_parameters(
-    request: Request, *, allowed_params: Collection[str]
-) -> dict[str, str | list[str]]:
-    """Collects only allow-listed path and query parameters (ADR-0038 invariant 3). Single values
-    are stored as `str`, repeated query keys as `list[str]`. Parameters outside `allowed_params`
-    are dropped; headers and response bodies are never read."""
-    allowed = set(allowed_params)
-    if not allowed:
-        return {}
-    collected: dict[str, str | list[str]] = {}
+    request: Request,
+    *,
+    allowed_query_params: Mapping[str, ParamSanitizer] = MappingProxyType({}),
+    allowed_path_params: Mapping[str, ParamSanitizer] = MappingProxyType({}),
+) -> dict[str, str]:
+    """Collects only allow-listed, sanitized path and query parameters (ADR-0038 invariant 3).
+    Invalid values, non-allow-listed keys, and query keys colliding with path parameters are
+    dropped; headers and response bodies are never read."""
+    collected: dict[str, str] = {}
     for key, raw_value in request.path_params.items():
-        if key in allowed:
-            collected[key] = str(raw_value)
-    for key, value in request.query_params.multi_items():
-        if key not in allowed:
+        sanitizer = allowed_path_params.get(key)
+        if sanitizer is None:
             continue
-        existing = collected.get(key)
-        if existing is None:
-            collected[key] = value
-        elif isinstance(existing, list):
-            existing.append(value)
-        else:
-            collected[key] = [existing, value]
+        sanitized = sanitizer(str(raw_value))
+        if sanitized is not None:
+            collected[key] = sanitized
+    for key, value in request.query_params.multi_items():
+        if key in request.path_params:
+            continue
+        sanitizer = allowed_query_params.get(key)
+        if sanitizer is None:
+            continue
+        sanitized = sanitizer(value)
+        if sanitized is not None:
+            collected[key] = sanitized
     return collected
+
+
+def audited_read_route_class(
+    *,
+    read_audit: AdminApiReadRecorder,
+    allowed_query_params: RouteParamSanitizers = MappingProxyType({}),
+    allowed_path_params: RouteParamSanitizers = MappingProxyType({}),
+) -> type[APIRoute]:
+    """Route class that records authenticated GET requests failing FastAPI validation (HTTP 422)
+    as `refused` with sanitized parameters only (ADR-0038 invariant 3)."""
+
+    class _AuditedReadRoute(APIRoute):
+        def get_route_handler(self) -> Callable[[Request], Coroutine[object, object, Response]]:
+            original_handler = super().get_route_handler()
+
+            async def _handler(request: Request) -> Response:
+                try:
+                    return await original_handler(request)
+                except RequestValidationError:
+                    admin = getattr(request.state, "admin_token", None)
+                    if request.method == "GET" and isinstance(admin, TokenAuthenticated):
+                        route = read_route_path(request)
+                        await read_audit.record(
+                            token_id=admin.token_id,
+                            user_id=admin.user_id,
+                            route=route,
+                            parameters=extract_read_parameters(
+                                request,
+                                allowed_query_params=allowed_query_params.get(
+                                    route, MappingProxyType({})
+                                ),
+                                allowed_path_params=allowed_path_params.get(
+                                    route, MappingProxyType({})
+                                ),
+                            ),
+                            row_count=None,
+                            outcome=AdminApiReadOutcome.REFUSED,
+                        )
+                    raise
+
+            return _handler
+
+    return _AuditedReadRoute
 
 
 def token_user(
@@ -94,7 +168,8 @@ def token_user(
     *,
     required_scope: TokenScope,
     read_audit: AdminApiReadRecorder,
-    allowed_read_params: Mapping[str, frozenset[str]] = MappingProxyType({}),
+    allowed_query_params: RouteParamSanitizers = MappingProxyType({}),
+    allowed_path_params: RouteParamSanitizers = MappingProxyType({}),
 ) -> Callable[..., Awaitable[TokenAuthenticated]]:
     """The dependency that yields the token's authenticated identity (`user_id`, `token_id`), the
     only `user_id` on these routes. Refused GETs from a known token are recorded in
@@ -109,7 +184,9 @@ def token_user(
             user_id=user_id,
             route=route,
             parameters=extract_read_parameters(
-                request, allowed_params=allowed_read_params.get(route, frozenset())
+                request,
+                allowed_query_params=allowed_query_params.get(route, MappingProxyType({})),
+                allowed_path_params=allowed_path_params.get(route, MappingProxyType({})),
             ),
             row_count=None,
             outcome=AdminApiReadOutcome.REFUSED,
@@ -127,6 +204,7 @@ def token_user(
         match outcome:
             case TokenAuthenticated(user_id=user_id):
                 bind_user_id(user_id)
+                request.state.admin_token = outcome
                 return outcome
             case TokenRejected(user_id=user_id, token_id=token_id):
                 if user_id is not None and token_id is not None:

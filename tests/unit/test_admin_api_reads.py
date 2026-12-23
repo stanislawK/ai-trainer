@@ -18,7 +18,12 @@ from ai_trainer.domain.admin_api_reads import (
     NewAdminApiRead,
 )
 from ai_trainer.settings import Settings
-from ai_trainer.web.api.auth import extract_read_parameters, read_route_path
+from ai_trainer.web.api.auth import (
+    extract_read_parameters,
+    read_route_path,
+    sanitize_int_range,
+    sanitize_uuid,
+)
 
 NOW = datetime(2026, 12, 1, 12, 0, tzinfo=UTC)
 
@@ -257,16 +262,38 @@ def test_read_route_path_prefers_route_template_and_falls_back_to_url_path() -> 
     assert read_route_path(blank_route) == "/api/admin/fallback"
 
 
-def test_extract_read_parameters_allow_lists_path_and_query_and_handles_repeated_keys() -> None:
+def test_extract_read_parameters_sanitizes_and_prevents_path_query_collision() -> None:
+    valid_uuid = str(uuid4())
     request = _make_request(
         path="/api/admin/items/42",
-        query_string=b"limit=10&tag=a&tag=b&tag=c&email=secret@example.com&api_key=k",
-        path_params={"item_id": 42, "hidden": "nope"},
+        query_string=(
+            f"item_id=99&after={valid_uuid}&limit=10&limit=not-an-int&limit=25"
+            "&email=secret@example.com&api_key=k"
+        ).encode(),
+        path_params={"item_id": 42, "hidden": "nope", "bad_path": "not-an-int"},
     )
 
     extracted = extract_read_parameters(
-        request, allowed_params=frozenset({"item_id", "limit", "tag"})
+        request,
+        allowed_query_params={
+            "after": sanitize_uuid,
+            "limit": sanitize_int_range(minimum=1, maximum=500),
+            "item_id": sanitize_int_range(minimum=1, maximum=500),
+        },
+        allowed_path_params={
+            "item_id": sanitize_int_range(minimum=1, maximum=500),
+            "bad_path": sanitize_int_range(minimum=1, maximum=500),
+        },
     )
 
-    assert extracted == {"item_id": "42", "limit": "10", "tag": ["a", "b", "c"]}
-    assert extract_read_parameters(request, allowed_params=frozenset()) == {}
+    assert extracted == {"item_id": "42", "after": valid_uuid, "limit": "25"}
+    assert extract_read_parameters(request) == {}
+
+
+def test_sanitizers_drop_invalid_and_out_of_range_values() -> None:
+    int_sanitizer = sanitize_int_range(minimum=1, maximum=500)
+    assert sanitize_uuid("athlete@example.com") is None
+    assert int_sanitizer("my-secret") is None
+    assert int_sanitizer("0") is None
+    assert int_sanitizer("501") is None
+    assert int_sanitizer("500") == "500"

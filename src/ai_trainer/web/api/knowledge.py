@@ -3,8 +3,10 @@ already, so `/research-knowledge` can skip it (#457), staging papers by PMC ID (
 staging files for upload by presigned PUT (#460). Status, identifiers, licence and content hash;
 nothing about an athlete (invariant 7). No route takes a file's bytes (invariant 3)."""
 
+from collections.abc import Mapping
 from datetime import datetime
 from enum import StrEnum
+from types import MappingProxyType
 from typing import Annotated, assert_never
 from uuid import UUID
 
@@ -53,9 +55,12 @@ from ai_trainer.domain.knowledge import (
 )
 from ai_trainer.domain.pmc import PmcFetchProblem, PmcRefusal
 from ai_trainer.web.api.auth import (
-    extract_read_parameters,
+    ParamSanitizer,
+    audited_read_route_class,
     read_route_path,
     refuse_token_in_query,
+    sanitize_int_range,
+    sanitize_uuid,
     token_user,
 )
 from ai_trainer.web.api.paths import KNOWLEDGE_API_PREFIX
@@ -65,7 +70,12 @@ MAX_PAGE = 500
 # Five articles at a time, each article's two GETs to PMC's bucket bounded together by
 # PMC_TIMEOUT_SECONDS (at most 10): 20 articles answer within 40 s, inside Cloudflare's 100.
 MAX_PMC_ARTICLES = 20
-KNOWLEDGE_SOURCES_ALLOWED_PARAMS: frozenset[str] = frozenset({"after", "limit"})
+KNOWLEDGE_SOURCES_QUERY_SANITIZERS: Mapping[str, ParamSanitizer] = MappingProxyType(
+    {
+        "after": sanitize_uuid,
+        "limit": sanitize_int_range(minimum=1, maximum=MAX_PAGE),
+    }
+)
 
 
 class ApiSource(BaseModel):
@@ -275,18 +285,23 @@ def build_knowledge_api_router(
     files: FileStaging,
     read_audit: AdminApiReadRecorder,
 ) -> APIRouter:
+    allowed_query_params = {f"{KNOWLEDGE_API_PREFIX}/sources": KNOWLEDGE_SOURCES_QUERY_SANITIZERS}
     # One callable, so FastAPI authenticates once per request where a route asks for the user.
     current_admin = token_user(
         authenticator,
         required_scope=TokenScope.KNOWLEDGE,
         read_audit=read_audit,
-        allowed_read_params={f"{KNOWLEDGE_API_PREFIX}/sources": KNOWLEDGE_SOURCES_ALLOWED_PARAMS},
+        allowed_query_params=allowed_query_params,
     )
     # In this order: a token in the query is refused before the header is read.
     router = APIRouter(
         prefix=KNOWLEDGE_API_PREFIX,
         tags=["knowledge-api"],
         dependencies=[Depends(refuse_token_in_query), Depends(current_admin)],
+        route_class=audited_read_route_class(
+            read_audit=read_audit,
+            allowed_query_params=allowed_query_params,
+        ),
     )
 
     @router.get("/sources")
@@ -302,13 +317,16 @@ def build_knowledge_api_router(
             sources=[ApiSource.model_validate(source) for source in page.sources],
             next=page.next,
         )
+        parameters: dict[str, str] = {}
+        if after is not None:
+            parameters["after"] = str(after)
+        if "limit" in request.query_params:
+            parameters["limit"] = str(limit)
         await read_audit.record(
             token_id=admin.token_id,
             user_id=admin.user_id,
             route=read_route_path(request),
-            parameters=extract_read_parameters(
-                request, allowed_params=KNOWLEDGE_SOURCES_ALLOWED_PARAMS
-            ),
+            parameters=parameters,
             row_count=len(page.sources),
             outcome=AdminApiReadOutcome.OK,
         )
