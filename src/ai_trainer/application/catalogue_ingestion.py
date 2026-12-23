@@ -15,6 +15,7 @@ from uuid import UUID
 from ai_trainer.application.embedding_batches import embed_batch
 from ai_trainer.application.ports.clock import ClockPort
 from ai_trainer.application.ports.embeddings import EmbeddingGatewayPort
+from ai_trainer.application.ports.ingest_spans import IngestSpansPort
 from ai_trainer.application.ports.knowledge import CatalogueChunksRepositoryPort
 from ai_trainer.domain.catalogue_knowledge import (
     EmbeddedCatalogueChunk,
@@ -40,6 +41,7 @@ class CatalogueIngestion:
         batch_size: int,
         max_attempts: int,
         model: str,
+        spans: IngestSpansPort,
     ) -> None:
         self._repository = repository
         self._embeddings = embeddings
@@ -47,6 +49,7 @@ class CatalogueIngestion:
         self._sleep = sleep
         self._batch_size = batch_size
         self._max_attempts = max_attempts
+        self._spans = spans
         # The configured `EMBEDDING_MODEL`, which search filters on (the #424 amendment): a
         # chunk another model embedded is stale.
         self._model = model
@@ -71,29 +74,36 @@ class CatalogueIngestion:
                 acting_user=acting_user,
                 sleep=self._sleep,
                 max_attempts=self._max_attempts,
+                spans=self._spans,
             )
             if isinstance(outcome, IngestFailure):
                 return outcome
-            written = await self._repository.write_batch(
-                source.id,
-                claim_id=claim_id,
-                chunks=[
-                    EmbeddedCatalogueChunk(item=item, embedding=vector)
-                    for item, vector in zip(batch, outcome.vectors, strict=True)
-                ],
-                model=self._model,
-                at=self._clock.now(),
-            )
+            with self._spans.span("ingest.write") as span:
+                span.record(chunks=len(batch))
+                written = await self._repository.write_batch(
+                    source.id,
+                    claim_id=claim_id,
+                    chunks=[
+                        EmbeddedCatalogueChunk(item=item, embedding=vector)
+                        for item, vector in zip(batch, outcome.vectors, strict=True)
+                    ],
+                    model=self._model,
+                    at=self._clock.now(),
+                )
+                span.record(outcome="ok" if written else "gone")
             if not written:
                 return "gone"
         if lost.is_set():
             return "gone"
         keep = kept_exercises(texts)
-        finished = await self._repository.finish(
-            source.id,
-            claim_id=claim_id,
-            keep=keep,
-            model=self._model,
-            ingested_at=self._clock.now(),
-        )
+        with self._spans.span("ingest.write") as span:
+            span.record(chunks=len(keep))
+            finished = await self._repository.finish(
+                source.id,
+                claim_id=claim_id,
+                keep=keep,
+                model=self._model,
+                ingested_at=self._clock.now(),
+            )
+            span.record(outcome="ok" if finished else "gone")
         return len(keep) if finished else "gone"

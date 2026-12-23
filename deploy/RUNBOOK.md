@@ -118,7 +118,7 @@ The app's `.env` comes from `.env.example`, filled with the production values: t
 
 Leave every `EXERCISE_*` key out of the production `.env` too: the release's defaults name the dataset commit its `data/catalogue/` was written against, and a value here would outrank them ([section 13](#13-exercise-catalogue)).
 
-Leave every `OTEL_*` key, `APP_VERSION` and `DEPLOYMENT_ENVIRONMENT` out of the production `.env`. `compose.prod.yaml` sets what the app needs, and the rest keep their defaults: the app sends to Alloy, which holds the only Grafana Cloud credentials ([section 11](#11-telemetry-to-grafana-cloud), ADR-0030 invariant 1), and `deploy.sh` passes the release tag. The one exception is `OTEL_TRACES_SAMPLER_RATIO`, which you may set to fit the free tier (section 11.1).
+Leave every `OTEL_*` key, `APP_VERSION` and `DEPLOYMENT_ENVIRONMENT` out of the production `.env`. `compose.prod.yaml` sets what the app and the ingest worker need, and the rest keep their defaults: both send to Alloy, which holds the only Grafana Cloud credentials ([section 11](#11-telemetry-to-grafana-cloud), ADR-0030 invariant 1), and `deploy.sh` passes the release tag. The one exception is `OTEL_TRACES_SAMPLER_RATIO`, which you may set to fit the free tier (section 11.1).
 
 On the production OpenRouter key, set a credit limit in the OpenRouter dashboard (ADR-0029). The app caps model calls per user and cannot see that limit. It is the backstop if the app's cap is wrong. The key's secret stays in `.env` only.
 
@@ -399,7 +399,7 @@ Source: ADR-0030 *Pipeline*, *Secrets*, invariants 1, 2, 5 and 6; PRD 0008 G12. 
 
 The `alloy` service relays these to one Grafana Cloud stack:
 
-- **The app's traces**: OTLP over the internal `telemetry` network to `alloy:4318`.
+- **The app's and the ingest worker's traces**: OTLP over the internal `telemetry` network to `alloy:4318`. The worker's carry `service.name=ai-trainer-ingest` ([section 15.1](#151-reading-it), ticket #826).
 - **This project's container logs**: read through the Docker socket and labelled by compose service (`app`, `caddy`, `db`, `alloy`), with email-shaped values masked.
 - **The scheduled jobs' outcomes** (ticket #274): the host's journal, mounted read-only with `/etc/machine-id`, keeping only the `ai-trainer-backup`, `ai-trainer-purge` and `ai-trainer-deploy` syslog identifiers. Each line is labelled `job` (`backup`, `purge`, `deploy`). A run ends on `<job>: result=ok …` or `<job>: result=failed …`, with no secret and no row data; an idle deploy poll prints nothing. Every other unit's lines stay on the host.
 - **Host, Caddy and Postgres metrics** (ticket #273), every 60 s, through one keep list. Series outside it are dropped on the host.
@@ -770,7 +770,7 @@ Set both or neither; the app refuses to start on one. Unset, Remove still works 
 
 ## 15. Ingest container
 
-Source: ADR-0036 (invariant 6 and its #462 amendment). Ticket #462.
+Source: ADR-0036 (invariant 6 and its #462 and #826 amendments). Tickets #462, #826.
 
 Knowledge sources are read, chunked and embedded in their own container, `ai-trainer-prod-ingest-1`: the app's image running `ai-trainer ingest-worker`. Parsing then never stalls chat, and a document too large for the worker kills this container, not the app.
 - **Starting it:** `deploy.sh` starts it on the new image once a release is healthy and recorded ([section 10](#10-deploy-poller)). A release that fails or rolls back leaves it on the previous image. A failure to start it only warns in the deploy's journal, and `unless-stopped` keeps it trying.
@@ -789,6 +789,10 @@ Its lines also reach Grafana Cloud as `{service="ingest"}`, through Alloy's disc
 - `ingest-worker: source=<id> result=ingested chunks=<n>`: done.
 - `result=failed reason=<reason>`: the admin page words the reason.
 - `result=gone`: deleted while it was read.
+
+**Its traces** (ticket #826) show where a slow or failed source spent its time. In Grafana Cloud → Explore → **Tempo**, `{resource.service.name="ai-trainer-ingest"}` lists them, and `{span.source_id="<id>"}` finds one source by the ID in its log line. Each source is one trace, `ingest.source`, holding `ingest.parse`, an `ingest.embed_batch` per batch (`attempts` above 1 means OpenRouter rate-limited it) and `ingest.write`. They carry IDs, counts and outcomes, never a title, a file name or text.
+
+The worker's telemetry settings and network are in `compose.prod.yaml`, which reaches the host only through [`install.sh`](install.sh) ([section 8.4](#84-install-on-the-server)). Run `deploy/install.sh <ip>` before approving the first release that carries #826. Until then the worker ingests as before and sends no traces.
 
 ### 15.2 When it stops mid-source
 

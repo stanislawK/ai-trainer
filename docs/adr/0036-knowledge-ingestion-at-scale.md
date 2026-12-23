@@ -315,7 +315,7 @@ PMC sources carry "Source: NLM PMC" in their attribution.
     - **`compose.yaml`:** `restart: on-failure`, with limits of `${INGEST_MEMORY_LIMIT:-768m}` and one CPU. The variable isn't a Settings key; it lets a developer force an OOM kill.
     - **`compose.dev.yaml`:** it gets the same local bucket as the app, and a `sync+restart` watch, since the worker has no reload.
     - **`compose.prod.yaml`:** the hardening anchor, `restart: unless-stopped` (Docker restarts no `on-failure` container after a daemon or host restart), 768 MiB and one CPU.
-    - **Networks:** `backend`, plus a bridge network of its own, `ingest_egress`, for OpenRouter and R2. Never `edge`, whose subnet the app trusts for X-Forwarded-*. Never `telemetry` either: the CLI sends no OTLP, and Alloy ships its stdout through Docker discovery as `{service="ingest"}`.
+    - **Networks:** `backend`, plus a bridge network of its own, `ingest_egress`, for OpenRouter and R2. Never `edge`, whose subnet the app trusts for X-Forwarded-*. Never `telemetry` either: the CLI sends no OTLP (amended at #826, below), and Alloy ships its stdout through Docker discovery as `{service="ingest"}`.
     - **Healthcheck:** off (`disable: true`), since the image's HEALTHCHECK probes the app's :8000.
     - **Nothing waits for it.** `deploy.sh` switches it to the new image only once the release is healthy and recorded, with no `--wait`, and a failure only warns. A failed or stopped release then never has to roll it back: the previous image keeps reading the expand-only schema (ADR-0024).
     - **Shipping it.** `compose.prod.yaml` and `deploy.sh` reach the host through the owner's `install.sh`, before the release that needs them (ADR-0023).
@@ -368,3 +368,16 @@ PMC sources carry "Source: NLM PMC" in their attribution.
   - **Fallback (ADR-0020):** On Jev timeout, error, or `rate_limited` (or when no `PassageRelevancePort` is wired), the passage is kept, falling back to the answer template's own rules so a Jev outage never falsely tells an athlete there is no source.
   - **Latency & `llm_calls` impact (ADR-0026):** Adds one parallel Jev round-trip and up to `len(page)` (`<= limit`, default `<= 5`) Jev `llm_calls` rows under the acting user (and ADR-0029 budget) only on `search_knowledge` calls that return candidates; zero impact on history-only answers, log turns, or catalogue/picture searches.
 - Amended, 2026-12-22 ([ADR-0038](0038-agent-production-read-access.md), `Accepted`): refining invariants 2 and 8. Knowledge staging tokens remain stage-and-list only; diagnostics and self-chat export use separate read-only bearer tokens under ADR-0038, which becomes the authority for agent read channels alongside these staging routes.
+- **Amended at #826 (traces from the ingest worker), owner-approved at its plan gate, 2026-12-23.** The #462 amendment said the `ingest` container never joins `telemetry`, since the CLI sent no OTLP. The polling worker and `--once` now send traces when `OTEL_ENABLED` is true, so `ingest` joins `telemetry` beside `backend` and `ingest_egress`. It still never joins `edge`. The Decision and the invariants stand.
+  - **One trace per claimed source.** An empty poll makes none.
+
+    | Span | Covers | Attributes |
+    |---|---|---|
+    | `ingest.source` | the root, from the claim to the report | `source_id`, `outcome`, `reason`, `chunks` |
+    | `ingest.parse` | reading and chunking a file; a catalogue source has none | `chunks`, `outcome`, `reason` |
+    | `ingest.embed_batch` | one embedding batch, its retries included | `texts`, `attempts`, `outcome`, `reason` |
+    | `ingest.write` | a file's one write; for the catalogue, each batch's write and the finish | `chunks`, `outcome` |
+
+  - **Outcomes.** The root ends `ingested`, `failed` or `gone`, as its report does, and a child ends `ok`, `failed` or `gone`. Any span ends `stopped` when the worker is cancelled and `error` on another exception, whose message and traceback are not recorded. `reason` is an `IngestFailure` value.
+  - **No content.** Application code opens spans through `IngestSpansPort`, whose fields are typed. None takes free text, so a title, a file name or a passage has nowhere to go.
+  - **The setup,** and how an unreachable Alloy behaves, are in ADR-0030's #826 amendment.

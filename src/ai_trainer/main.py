@@ -57,6 +57,7 @@ from ai_trainer.adapters.gym_band_order import SqlAlchemyBandOrder
 from ai_trainer.adapters.gym_report_reader import SqlAlchemyGymReportReader
 from ai_trainer.adapters.gym_session_reader import SqlAlchemyGymSessionReader
 from ai_trainer.adapters.health import PsycopgDatabaseHealth
+from ai_trainer.adapters.ingest_spans import OtelIngestSpans
 from ai_trainer.adapters.knowledge_chunk_repository import SqlAlchemyKnowledgeIngestionRepository
 from ai_trainer.adapters.knowledge_repository import SqlAlchemyKnowledgeSourcesRepository
 from ai_trainer.adapters.knowledge_search_repository import SqlAlchemyKnowledgeSearch
@@ -144,6 +145,7 @@ from ai_trainer.application.ports.decision_gateway import DecisionGatewayPort
 from ai_trainer.application.ports.draft_settling import DecisionRef, DraftSettlerPort
 from ai_trainer.application.ports.embeddings import QueryEmbeddingPort
 from ai_trainer.application.ports.exercises import ExerciseNamesPort
+from ai_trainer.application.ports.ingest_spans import NO_INGEST_SPANS, IngestSpansPort
 from ai_trainer.application.ports.llm_calls import LlmCallsRepositoryPort
 from ai_trainer.application.ports.llm_gateway import LlmGatewayPort
 from ai_trainer.application.ports.media_generation import PictureBriefWriterPort
@@ -908,12 +910,29 @@ def query_http_client(
     return httpx2.AsyncClient(timeout=settings.knowledge_query_timeout_seconds, transport=transport)
 
 
+def build_ingest_spans(
+    settings: Settings, span_exporter: SpanExporter | None = None
+) -> IngestSpansPort:
+    """`ai-trainer ingest-worker`'s traces, one per source, off by default (ADR-0030, #826).
+
+    Not made global, and no SQLAlchemy, httpx or Pydantic AI instrumentation: an idle poll's
+    query would be a trace of its own, and a URL or a statement isn't an ID, a count or an
+    outcome. `span_exporter` is for tests, as in `_build_tracer_provider`."""
+    provider = _build_tracer_provider(settings, span_exporter)
+    if provider is None:
+        return NO_INGEST_SPANS
+    return OtelIngestSpans(
+        provider.get_tracer("ai_trainer", settings.app_version), shutdown=provider.shutdown
+    )
+
+
 def build_knowledge_ingestion(
     settings: Settings,
     storage: ObjectStoragePort,
     session_factory: Callable[[], AsyncSession],
     *,
     sleep: Callable[[float], Awaitable[None]],
+    spans: IngestSpansPort = NO_INGEST_SPANS,
     embedding_transport: httpx2.AsyncBaseTransport | None = None,
     pmc_transport: httpx2.AsyncBaseTransport | None = None,
 ) -> KnowledgeIngestion:
@@ -972,7 +991,9 @@ def build_knowledge_ingestion(
             batch_size=settings.knowledge_embedding_batch_size,
             max_attempts=settings.knowledge_embedding_max_attempts,
             model=settings.embedding_model,
+            spans=spans,
         ),
+        spans=spans,
     )
 
 

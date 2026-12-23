@@ -249,6 +249,8 @@ make next-tickets                    # ready, parallel-safe todo tickets against
 - `ai_trainer_log_turn_duration_seconds_bucket` gives the log turn's send-to-card time (G14).
 - `http_server_request_duration_seconds_count` and `ai_trainer_rate_limit_refusals_total` count requests and refusals.
 
+The `ingest` container reads the same `.env`, so it sends one trace per knowledge source too: **Tempo**, `{name="ingest.source"}` (#826).
+
 ## Debugging LLM calls
 
 Two records exist for every model call, and they answer different questions:
@@ -337,6 +339,7 @@ docker run --rm -d --name lgtm -p 3000:3000 -p 3100:3100 -p 4317:4317 -p 4318:43
 Then open http://localhost:3000 → Explore:
 - **Loki** with `{service="app"}` (or `caddy`, `db`, `alloy`) shows that container's lines.
 - **Tempo** with a `trace_id` from an app line shows that request's trace. Its resource carries `deployment.environment=production` and `service.version`: `unknown`, or the tag you pass as `RELEASE_TAG=v0.0.0-smoke make smoke-up`, as `deploy.sh` passes the release tag in production (#293).
+- **Tempo** with `{resource.service.name="ai-trainer-ingest"}` shows the knowledge worker's traces, one per source (#826). The smoke stack has no bucket, so its worker idles and sends none.
 - **Prometheus** shows the host's, Caddy's and Postgres' metrics, about a minute after `make smoke-up`. Alloy remote-writes them to port 9090:
   - `node_filesystem_avail_bytes{mountpoint="/"}`: free space on the Docker VM's root filesystem.
   - `caddy_http_requests_total`: requests per Caddy server.

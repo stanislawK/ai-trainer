@@ -29,7 +29,7 @@ with `--once` it ingests waiting sources and exits 0; without, it polls every
 `ingest` container runs (#462). With no storage settings, `--once` prints
 `ingest-worker: result=failed reason=not_configured` and exits 1, while the polling worker prints
 `ingest-worker: result=idle reason=not_configured` and waits until stopped, so its container's
-restart policy never spins.
+restart policy never spins. With `OTEL_ENABLED` it exports one trace per source (#826).
 
 `rebuild-knowledge-index` rebuilds the chunks' HNSW index online (`REINDEX INDEX CONCURRENTLY`)
 after a bulk load, with `maintenance_work_mem` raised to `--memory-mb` or
@@ -54,6 +54,7 @@ from datetime import UTC, datetime
 from typing import TextIO
 
 import httpx2
+from opentelemetry.sdk.trace.export import SpanExporter
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ai_trainer import cli_media, cli_media_wger
@@ -97,7 +98,7 @@ from ai_trainer.cli_knowledge import (
 from ai_trainer.domain.admin_api_reads import ADMIN_API_READ_RETENTION_DAYS
 from ai_trainer.domain.exercises import ExerciseCatalogueError, ExerciseDatasetError
 from ai_trainer.llm.debug_report import report
-from ai_trainer.main import build_knowledge_ingestion, build_uploads_storage
+from ai_trainer.main import build_ingest_spans, build_knowledge_ingestion, build_uploads_storage
 from ai_trainer.settings import Settings
 
 PURGE_CONVERSATIONS = "purge-conversations"
@@ -251,6 +252,7 @@ async def _run_ingest_worker(
     sleep: Callable[[float], Awaitable[None]],
     embedding_transport: httpx2.AsyncBaseTransport | None,
     pmc_transport: httpx2.AsyncBaseTransport | None,
+    span_exporter: SpanExporter | None,
 ) -> int:
     storage = build_uploads_storage(settings)
     if storage is None:
@@ -262,17 +264,24 @@ async def _run_ingest_worker(
         # A long-running service (the `ingest` container, #462): its warnings go out through
         # the app's handler, JSON with LOG_FORMAT=json (ADR-0030).
         configure_logging(settings)
+    spans = build_ingest_spans(settings, span_exporter)
     service = build_knowledge_ingestion(
         settings,
         storage,
         session_factory,
         sleep=sleep,
+        spans=spans,
         embedding_transport=embedding_transport,
         pmc_transport=pmc_transport,
     )
-    return await ingest_worker(
-        service, once=once, poll_seconds=settings.knowledge_ingest_poll_seconds, output=output
-    )
+    try:
+        return await ingest_worker(
+            service, once=once, poll_seconds=settings.knowledge_ingest_poll_seconds, output=output
+        )
+    finally:
+        # Every source is written or handed back by now, so an Alloy that is down holds up only
+        # the exit, for the exporter's timeout, and never a source (ADR-0030 invariant 5).
+        spans.close()
 
 
 def _import_failed(reason: str, error: Exception, output: TextIO) -> int:
@@ -289,11 +298,12 @@ async def run(
     sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     embedding_transport: httpx2.AsyncBaseTransport | None = None,
     pmc_transport: httpx2.AsyncBaseTransport | None = None,
+    span_exporter: SpanExporter | None = None,
     picture: cli_media.PictureHooks | None = None,
     wger: cli_media_wger.WgerHooks | None = None,
 ) -> int:
     """Runs one command and returns its exit code. `dataset_transport`, `sleep`,
-    `embedding_transport`, `pmc_transport`, `picture` and `wger` are for
+    `embedding_transport`, `pmc_transport`, `span_exporter`, `picture` and `wger` are for
     tests."""
     args = parse_args(argv)
     settings = Settings()
@@ -332,6 +342,7 @@ async def run(
                 sleep=sleep,
                 embedding_transport=embedding_transport,
                 pmc_transport=pmc_transport,
+                span_exporter=span_exporter,
             )
         if args.command == REBUILD_KNOWLEDGE_INDEX:
             return await rebuild_knowledge_index(

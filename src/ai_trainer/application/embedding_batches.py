@@ -5,6 +5,7 @@ from collections.abc import Awaitable, Callable, Sequence
 from uuid import UUID
 
 from ai_trainer.application.ports.embeddings import EmbeddingGatewayPort
+from ai_trainer.application.ports.ingest_spans import IngestSpanPort, IngestSpansPort
 from ai_trainer.domain.embeddings import Embedded, EmbeddingFailed, EmbeddingFailure, RateLimited
 from ai_trainer.domain.knowledge_document import EMBEDDING_DIMENSIONS
 from ai_trainer.domain.knowledge_ingestion import IngestFailure
@@ -27,10 +28,39 @@ async def embed_batch(
     acting_user: UUID,
     sleep: Callable[[float], Awaitable[None]],
     max_attempts: int,
+    spans: IngestSpansPort,
 ) -> Embedded | IngestFailure:
-    """The batch's vectors, each checked for its length, or why the batch failed."""
+    """The batch's vectors, each checked for its length, or why the batch failed. One span,
+    its retries included (#826)."""
+    with spans.span("ingest.embed_batch") as span:
+        span.record(texts=len(texts))
+        outcome = await _embed_with_backoff(
+            embeddings,
+            texts,
+            acting_user=acting_user,
+            sleep=sleep,
+            max_attempts=max_attempts,
+            span=span,
+        )
+        if isinstance(outcome, IngestFailure):
+            span.record(outcome="failed", reason=outcome)
+        else:
+            span.record(outcome="ok")
+        return outcome
+
+
+async def _embed_with_backoff(
+    embeddings: EmbeddingGatewayPort,
+    texts: Sequence[str],
+    *,
+    acting_user: UUID,
+    sleep: Callable[[float], Awaitable[None]],
+    max_attempts: int,
+    span: IngestSpanPort,
+) -> Embedded | IngestFailure:
     wait = _BACKOFF_START_SECONDS
     for attempt in range(1, max_attempts + 1):
+        span.record(attempts=attempt)
         outcome = await embeddings.embed_documents(texts, acting_user_id=acting_user)
         match outcome:
             case Embedded():

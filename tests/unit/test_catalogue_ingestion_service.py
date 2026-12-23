@@ -7,6 +7,7 @@ from collections.abc import Sequence
 from uuid import UUID, uuid4
 
 from ai_trainer.application.catalogue_ingestion import CatalogueIngestion
+from ai_trainer.application.ports.ingest_spans import NO_INGEST_SPANS
 from ai_trainer.domain.catalogue_knowledge import CatalogueText, catalogue_content_hash
 from ai_trainer.domain.knowledge import (
     EvidenceTier,
@@ -71,6 +72,7 @@ def _service(
         batch_size=batch_size,
         max_attempts=3,
         model=MODEL,
+        spans=NO_INGEST_SPANS,
     )
 
 
