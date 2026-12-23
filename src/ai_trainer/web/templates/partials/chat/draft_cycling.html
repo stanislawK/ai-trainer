@@ -1,5 +1,5 @@
-{#- A cycling draft's rides, one row of stat chips per ride (owner-chosen at #160's plan gate; there is no cycling mock): distance in km, moving time and climbing in metres, "—" for what the log didn't say. A distance or climbing typed in miles or feet says what was typed below, with any training zones. -#}
-{%- from "components/cycling_copy.html" import km, minutes -%}
+{#- A cycling draft's rides, one row of stat chips per ride (owner-chosen at #160's plan gate; there is no cycling mock): distance in km, moving time and climbing in metres, "—" for what the log didn't say. A distance or climbing typed in miles or feet says what was typed below, with any training zones. An imported ride adds a row of the power, heart rate and load it has, and names its source (ticket #854). -#}
+{%- from "components/cycling_copy.html" import km, load, minutes, source_note -%}
 <ul class="flex flex-col gap-3" aria-label="Rides">
   {%- for ride in card.payload.activities %}
   {%- set typed = [] %}
@@ -11,6 +11,22 @@
       <div class="flex flex-col"><span class="text-[16px] font-medium tabular-nums">{% if ride.moving_time_min %}{{ minutes(ride.moving_time_min) }}{% else %}—{% endif %}</span><span class="text-[12px] text-base-content/70">Moving</span></div>
       <div class="flex flex-col"><span class="text-[16px] font-medium tabular-nums">{% if ride.elevation %}{{ ride.elevation.m }} m{% else %}—{% endif %}</span><span class="text-[12px] text-base-content/70">Climbing</span></div>
     </div>
+    {%- set metrics = [] %}
+    {%- if ride.avg_watts is not none %}{% set _ = metrics.append((ride.avg_watts ~ " W", "Avg power")) %}{% endif %}
+    {%- if ride.weighted_watts is not none %}{% set _ = metrics.append((ride.weighted_watts ~ " W", "Weighted")) %}{% endif %}
+    {%- if ride.avg_hr is not none %}{% set _ = metrics.append((ride.avg_hr ~ " bpm", "Avg HR")) %}{% endif %}
+    {%- if ride.training_load is not none %}{% set _ = metrics.append((load(ride.training_load), "Load")) %}{% endif %}
+    {%- if metrics %}
+    <div class="grid grid-cols-4 gap-2">
+      {%- for value, label in metrics %}
+      <div class="flex flex-col"><span class="text-[16px] font-medium tabular-nums">{{ value }}</span><span class="text-[12px] text-base-content/70">{{ label }}</span></div>
+      {%- endfor %}
+    </div>
+    {%- endif %}
+    {%- set source = source_note(ride.external_provider) %}
+    {%- if source %}
+    <span class="text-[12px] text-base-content/70">{{ source }}</span>
+    {%- endif %}
     {%- if typed or ride.zones %}
     <span class="text-[12px] text-base-content/70">{% if typed %}Typed: {{ typed | join(" · ") }}{% endif %}{% if typed and ride.zones %} · {% endif %}{% for zone in ride.zones %}Z{{ zone.zone }}{% if zone.minutes %} {{ minutes(zone.minutes) }}{% endif %}{% if not loop.last %}, {% endif %}{% endfor %}</span>
     {%- endif %}
