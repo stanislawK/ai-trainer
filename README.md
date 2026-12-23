@@ -96,6 +96,14 @@ curl -s -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
 - **After register,** another PUT through the same link never changes the source: register keeps its own copy of the bytes it checked.
 - **The link is a secret:** it carries the key ID and a signature, so don't paste it anywhere.
 
+```bash
+make start                # builds, migrates the schema to head, and starts app + postgres (foreground)
+```
+
+In a second terminal: `make health` → `{"database":"ok"}`. Running the app needs only Docker and `.env` — `make start`'s one-shot `migrate` step (#64) brings the schema to head before `app` starts, so there's no separate `make migrate`/local `uv` step for a fresh clone. See "Dev loop" below for what else `make start` does, and `make up` in the table below for a plain background start without live reload (still needs `make migrate` once to have a schema).
+
+The app is then at `http://localhost:8000`, Postgres at `localhost:5432` (credentials in `.env.example`).
+
 ### Chat export (`field:read` tokens)
 
 `GET /api/admin/field/chats` returns the token owner's own recent conversations, never anyone else's (ADR-0038 has the contract).
@@ -108,14 +116,6 @@ curl -H "Authorization: Bearer $TOKEN" "http://localhost:8000/api/admin/field/ch
 ```
 
 `truncated` is true when a cap left something out. Emails, phone numbers and your name come back as `[email]`, `[phone]` and `[name]`, best effort: an inflected name stays, and a set list such as "100 100 100" is taken for a phone number. Read an export before you keep or share it.
-
-```bash
-make start                # builds, migrates the schema to head, and starts app + postgres (foreground)
-```
-
-In a second terminal: `make health` → `{"database":"ok"}`. Running the app needs only Docker and `.env` — `make start`'s one-shot `migrate` step (#64) brings the schema to head before `app` starts, so there's no separate `make migrate`/local `uv` step for a fresh clone. See "Dev loop" below for what else `make start` does, and `make up` in the table below for a plain background start without live reload (still needs `make migrate` once to have a schema).
-
-The app is then at `http://localhost:8000`, Postgres at `localhost:5432` (credentials in `.env.example`).
 
 ## Common commands
 
