@@ -280,10 +280,10 @@ def test_alloy_is_never_on_edge_and_publishes_nothing(compose: dict[str, Any]) -
     assert "network_mode" not in alloy
 
 
-def test_only_the_app_and_alloy_share_the_internal_telemetry_network(
+def test_only_the_app_ingest_and_alloy_share_the_internal_telemetry_network(
     compose: dict[str, Any],
 ) -> None:
-    """With the ingest worker, which sends its traces there (#826)."""
+    """The ingest worker sends its traces there (#826)."""
     assert compose["networks"]["telemetry"]["internal"] is True
     members = sorted(
         name for name, svc in compose["services"].items() if "telemetry" in svc["networks"]
