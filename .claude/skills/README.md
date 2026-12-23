@@ -32,7 +32,7 @@ Skills are step-by-step checklists for complex, recurring tasks. Invoke with `/s
 How `/apply-ticket` gates a ticket (ADR-0001 as amended by ADR-0035):
 
 - **Plan.** The `plan-critic` agent checks the plan against a closed checklist. A human plan gate (`AskUserQuestion`) is added for `risk:high`, a second failed check, a doc conflict, a migration contract step, an L size or a plan over its cost budget. The plan is always posted on the issue. No product code before it passes.
-- **Automated review.** The plan's real run comes first, when its `Real run:` line names a command. Then the `ac-skeptic` agent and `/code-review medium` run locally (never `--comment`). Each review fix is its own commit.
+- **Automated review.** The plan's real run comes first, when its `Real run:` line names a command; over 2 minutes, only its smoke run does, and the full run follows the rebase. Then the `ac-skeptic` agent and `/code-review medium` run locally (never `--comment`). Each review fix is its own commit.
 - **Acceptance.** For UI tickets only: a human tries the change on `make start`, served from the ticket's worktree, following the agent's step-by-step script. They also approve any screenshots under `.acceptance/<issue#>/`. The answer is Pass / Fail / Blocked; the agent never self-certifies (ADR-0001). Code changed at the gate is reviewed once more after Pass. Other tickets put their commands and output in the PR's Acceptance section.
 - **Review.** The agent opens a **draft** PR. The owner reviews it on GitHub, marks it ready and merges it. `/apply-ticket <n> --review` answers the review comments.
 

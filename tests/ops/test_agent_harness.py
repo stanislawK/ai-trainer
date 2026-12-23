@@ -1963,3 +1963,163 @@ def test_coverage_excludes_test_helpers(skills: Path) -> None:
 def test_coverage_still_tests_destructive_helper_paths(skills: Path) -> None:
     exception = "A test helper that deletes data or stops processes gets tests for those paths only"
     assert exception in _coverage_step_1(skills)
+
+
+def _long_run_section(skills: Path) -> str:
+    """`real-run.md`'s rules for a run over 2 minutes, on single spaces."""
+    text = (skills / "apply-ticket/references/real-run.md").read_text()
+    _, heading, section = text.partition("\n## Long run\n")
+    assert heading, "real-run.md has no `Long run` section"
+    return " ".join(section.split())
+
+
+def _long_run_rule(skills: Path, title: str) -> str:
+    """One bullet of the `Long run` section."""
+    assert f"- **{title}" in _long_run_section(skills), f"no {title} rule for a long run"
+    return _bullet(skills / "apply-ticket/references/real-run.md", title)
+
+
+@BOTH_APPLY_TICKET_SKILLS
+def test_a_long_real_run_is_smoked_before_review_and_run_in_full_after_the_rebase(
+    skills: Path,
+) -> None:
+    _assert_in_order(
+        _ticket_step(skills, 4),
+        "`Real run: <command, expected result, paths it exercises>`",
+        "over 2 minutes",
+        "`; smoke: <command of 2 minutes or less, expected result>`",
+        "gh issue comment",
+    )
+    _assert_in_order(
+        _ticket_step(skills, 10),
+        "**Real run first**",
+        "over 2 minutes",
+        "only its smoke command runs here",
+        "full run waits for step 13",
+        "diff.patch",
+    )
+    _assert_in_order(
+        _ticket_step(skills, 13),
+        "git rebase origin/main",
+        "a long run's one full run",
+        "`make check`",
+        "git push -u",
+    )
+    _assert_in_order(
+        _long_run_section(skills),
+        "smoke run, reviews, rebase, one full run, `make check`",
+        "**Smoke run",
+        "**Full run",
+    )
+
+
+@BOTH_APPLY_TICKET_SKILLS
+def test_a_short_real_run_keeps_its_order_and_repeat_rule(skills: Path) -> None:
+    # The planned length decides, so the order is known before the build starts.
+    _assert_in_order(
+        _long_run_section(skills),
+        "only when the plan's `Cost:` line puts the run over 2 minutes",
+        "A run of 2 minutes or less follows the rules above",
+    )
+    text = " ".join((skills / "apply-ticket/references/real-run.md").read_text().split())
+    _assert_in_order(
+        text,
+        "It comes before any review",
+        "No review starts until it gives the expected result",
+        "Only when `git diff <that commit>..HEAD -- <its paths>` is not empty",
+        "after the review fixes, after a failed acceptance round and after the rebase in step 13",
+        "## Long run",
+    )
+    assert "repeat the real run if the rebase changed its paths" in _ticket_step(skills, 13)
+
+
+@BOTH_APPLY_TICKET_SKILLS
+def test_a_long_run_without_a_smoke_command_gets_one_first(skills: Path) -> None:
+    _assert_in_order(
+        _long_run_rule(skills, "Smoke run"),
+        "names no `smoke:` command",
+        "add one to the plan",
+        "before the reviews",
+    )
+
+
+@BOTH_APPLY_TICKET_SKILLS
+def test_an_ac_that_needs_the_full_run_waits_for_it(skills: Path) -> None:
+    _assert_in_order(
+        _long_run_rule(skills, "Full run"),
+        "An AC that only this run can prove",
+        "`NEEDS RUN`",
+        "stays open until then",
+    )
+
+
+@BOTH_APPLY_TICKET_SKILLS
+def test_review_mode_names_a_full_run_fix_that_was_not_reviewed(skills: Path) -> None:
+    review = " ".join((skills / "apply-ticket/references/review-mode.md").read_text().split())
+    _assert_in_order(
+        review,
+        "**one** summary comment",
+        "failed full run",
+        "not re-reviewed",
+    )
+
+
+@BOTH_APPLY_TICKET_SKILLS
+def test_an_attended_run_replaces_the_full_run(skills: Path) -> None:
+    _assert_in_order(
+        _long_run_rule(skills, "Attended run"),
+        "the owner takes part in",
+        "replaces the full run",
+        "Don't also do an unattended one",
+    )
+
+
+@BOTH_APPLY_TICKET_SKILLS
+def test_a_failed_full_run_is_fixed_repeated_and_named_in_the_pr(skills: Path) -> None:
+    _assert_in_order(
+        _long_run_rule(skills, "The full run fails"),
+        "Commit the fix",
+        "repeat the full run",
+        "append `not-re-reviewed=<paths>` to `state.md`",
+        "name the fix in the PR as not re-reviewed",
+        "changes what a person sees",
+        "acceptance gate",
+        "follows its review rules",
+    )
+    _assert_in_order(
+        _ticket_step(skills, 13), "gh pr create", "failed full run", "not re-reviewed", "Closes #"
+    )
+    if skills == AGENTS_SKILLS:
+        # Codex otherwise blocks a push whose revision is newer than its review.
+        lifecycle = (skills / "apply-ticket/references/codex-lifecycle.md").read_text()
+        phase = lifecycle.split("\n## Phase C\n", 1)[1].split("\n## ", 1)[0]
+        _assert_in_order(
+            phase,
+            "No push with missing or failed applicable checks or review",
+            "only exception",
+            "failed full run",
+            "not re-reviewed",
+        )
+
+
+@BOTH_APPLY_TICKET_SKILLS
+def test_pr_evidence_comes_from_the_full_run_never_the_smoke_run(skills: Path) -> None:
+    _assert_in_order(
+        _long_run_rule(skills, "PR evidence"), "the full run", "never", "the smoke run"
+    )
+    _assert_in_order(
+        _ticket_step(skills, 13),
+        "gh pr create",
+        "the real run's command, commit and output",
+        "the full run, never the smoke run",
+        "Closes #",
+    )
+
+
+def test_adr_0035_states_the_long_run_order() -> None:
+    _assert_in_order(_adr_plan_step(), "`Real run:` line", "over 2 minutes", "smoke command")
+    adr = " ".join((ROOT / "docs/adr/0035-parallel-agent-delivery.md").read_text().split())
+    review = adr.split("**Review step.**", 1)[1].split("**Parallel lanes.**", 1)[0]
+    _assert_in_order(review, "Rebase on `origin/main`", "full run", "full checks", "draft")
+    _assert_in_order(review, "- **Real run.**", "over 2 minutes", "smoke run", "full run")
+    _assert_in_order(adr, "(#890)", "(#892)", "smoke run, reviews, rebase, one full run")

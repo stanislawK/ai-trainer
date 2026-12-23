@@ -59,13 +59,13 @@ The owner works in the Claude Code VS Code extension. A tab can move its session
    - a plan over budget, shown with its smaller version;
    - a doc conflict;
    - any migration contract step (ADR-0024).
-5. Every full-delivery plan carries a `Real run:` line: a command, its expected result and the paths it exercises, or `none` with a reason. A command is required when the ticket changes tooling that, when run, drives a browser, Docker, ports, the network or a non-test database. A run that needs production, a release or paid model calls is `none` and keeps its own owner gate (amended 2026-12-23, see Consequences).
+5. Every full-delivery plan carries a `Real run:` line: a command, its expected result and the paths it exercises, or `none` with a reason. A command is required when the ticket changes tooling that, when run, drives a browser, Docker, ports, the network or a non-test database. A run that needs production, a release or paid model calls is `none` and keeps its own owner gate. A run the `Cost:` line puts over 2 minutes also names a smoke command of 2 minutes or less (amended 2026-12-23, see Consequences).
 6. Every full-delivery plan carries a `Cost:` line: size (the issue's `size:` label), new code lines, new test lines, live runs with their length, owner pauses and agent minutes. Budget: S 300 new code lines, M 800; at most one live run over 2 minutes. Helpers under `tests/` count as code; `test_*.py`, `conftest.py` and generated files don't. A plan over budget adds a `Smaller version:` paragraph saying what it leaves out, with its own `Cost:` line within budget (amended 2026-12-23, see Consequences).
 
 **Phases (amended 2026-11-07, see Consequences).** `/apply-ticket` runs a ticket in three phases. `.acceptance/<n>/state.md` records each finished phase, plus every answer the owner gave and every decision made in chat, so a `/clear` or a closed tab loses nothing and `/apply-ticket <n>` resumes from the next phase.
 - **A, plan:** fetch, worktree, ground, plan, critic and plan gate, in the ticket's tab. Grounding reads by section: the PRD requirements the ticket cites, and the cited ADRs' Decision and Consequences. A whole ADR is read only when the ticket amends it.
 - **B, build:** tests first, implementation, coverage, lint, type check, commit. It runs as one subagent on the ticket's `model:` label while the tab waits, starting from `plan.md` and `state.md` alone. When it needs a decision, it returns the question to the tab instead of guessing. (In Antigravity, tiny `risk:low` non-UI tickets may fast-track in-session when cheaper than a subagent cold start; amended 2026-12-09, see Consequences.)
-- **C, verify and PR:** the real run when the plan names one, evidence, skeptic, `/code-review`, the acceptance gate (UI tickets only) and the draft PR, back in the tab (order amended 2026-12-23, see Consequences).
+- **C, verify and PR:** the real run when the plan names one (only its smoke run when it is over 2 minutes; the full run follows the rebase), evidence, skeptic, `/code-review`, the acceptance gate (UI tickets only) and the draft PR, back in the tab (order amended 2026-12-23, see Consequences).
 
 New tabs start on Sonnet, and a `model:opus` ticket stops until its tab runs on Opus. Agents don't read parity screenshots into context. They check with computed-style probes, and look only at a downscaled pair the probes can't explain. The human still confirms parity (ADR-0019).
 
@@ -76,11 +76,11 @@ New tabs start on Sonnet, and a `model:opus` ticket stops until its tab runs on 
 **Review step.** Before the first push:
 1. One read-only `ac-skeptic` subagent checks every AC against `.acceptance/<n>/diff.patch`.
 2. `/code-review medium` runs locally, with no `--comment`. Agents use the owner's token, so comments would appear as the owner's. In Claude Code it runs before the UI acceptance gate (amended 2026-12-23). (In Antigravity, Phase C runs a combined two-pass cross-vendor `swarm` review — AC skepticism + `code-reviewer` — on `risk:low`, and separate parallel `ac-skeptic` + cross-vendor `code-reviewer` on `risk:high`; amended 2026-12-09, see Consequences.)
-3. Rebase on `origin/main`, check `uv run alembic heads` shows one head, regenerate the OpenAPI snapshot, and run the full checks.
+3. Rebase on `origin/main`, check `uv run alembic heads` shows one head, regenerate the OpenAPI snapshot, do the full run of a real run over 2 minutes (amended 2026-12-23), and run the full checks.
 4. Then push and open a **draft** PR. Its body holds the AC → evidence table, the critic verdict, every finding with its outcome, and the Acceptance section.
 
 Around those steps (amended 2026-12-23, see Consequences):
-- **Real run.** It runs on committed code before any reviewer starts, and repeats only when the paths it exercises change.
+- **Real run.** It runs on committed code before any reviewer starts, and repeats only when the paths it exercises change. When it is over 2 minutes, that applies to its smoke run, and one full run follows the reviews and the rebase. A run the owner takes part in replaces the full run. A fix made after a failed full run is not re-reviewed, and the PR names it; one that changes what a person sees returns to the acceptance gate and its review rules.
 - **Fix commits.** Each review fix is its own commit, made before the next review starts.
 - **A failed acceptance round.** The agent fixes, commits and re-verifies every AC the fix can affect with fresh evidence, then runs the gate again. In Claude Code it doesn't repeat the skeptic or `/code-review` each round.
 - **Code changed at the gate.** In Claude Code it gets one more `/code-review medium` after Pass, on the changed paths. A fix from that review returns to the gate. This happens once per ticket; code the owner asks for later is named in the PR as not re-reviewed.
@@ -220,6 +220,13 @@ After the first push:
 - **Why.** #776's plan was approved without a cost, then took 2,653 lines and six live runs.
 - **What changed.** The *Plan step*'s `Cost:` line, budget and smaller version (item 6), checked under `plan-critic`'s existing size item. A plan that fails only on budget skips the re-check, because only the owner can accept the cost: they approve the full plan, or request changes to get the smaller one. The ACs it leaves out come off the issue, and it returns to the gate after its own critic check.
 - **Every gate and invariant stays.** The critic keeps five items and the plan gate its four choices. `lightweight` and `hybrid` maintenance post no plan, so they gain no step.
+
+**Amended 2026-12-23 at the owner's direction (#892): a long real run happens once, after the reviews.**
+- **Why.** #872 put the real run before every review. On #776, review fixes made a 5-minute run stale.
+- **What changed.** For a run the plan's `Cost:` line puts over 2 minutes, the order is smoke run, reviews, rebase, one full run, `make check`. This narrows #872's "before any reviewer starts" to the smoke run. In the Decision: the *Plan step*'s item 5, phase C, and the *Review step*'s item 3 and real-run rule. A run of 2 minutes or less keeps #872's order and repeat rule.
+- **Evidence.** The PR shows the full run, never the smoke run. #872's evidence reuse applies to the full run once it passes.
+- **Accepted risk.** A fix made after a failed full run ships without another automated review. The PR names it, so the owner can look at it in theirs.
+- **Every gate and invariant stays.** A fix that changes what a person sees still returns to the acceptance gate (invariant 4).
 
 ### Codex repair evidence (2026-12-21)
 

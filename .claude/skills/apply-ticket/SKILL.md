@@ -45,7 +45,7 @@ The files under `references/` hold the parts only some runs need. Read one when 
    - the AC → test mapping, one named test per AC;
    - file-level steps and any docs to touch;
    - **UI: yes/no**. Yes when the diff will touch `src/ai_trainer/web/templates/`, `src/ai_trainer/web/static/`, a route that renders HTML, or runs `/implement-design`;
-   - **Real run**: `Real run: <command, expected result, paths it exercises>` or `Real run: none — <reason>`. Required when the ticket changes tooling (`scripts/`, `deploy/`, the `Makefile`, a compose file, a hook) that, when run, drives a browser, Docker, ports, the network or a non-test database. A run that needs production, a release or paid model calls is `none — needs <which>` and keeps its existing owner gate.
+   - **Real run**: `Real run: <command, expected result, paths it exercises>` or `Real run: none — <reason>`. Required when the ticket changes tooling (`scripts/`, `deploy/`, the `Makefile`, a compose file, a hook) that, when run, drives a browser, Docker, ports, the network or a non-test database. A run that needs production, a release or paid model calls is `none — needs <which>` and keeps its existing owner gate. When the `Cost:` line puts the run over 2 minutes, add `; smoke: <command of 2 minutes or less, expected result>`.
    - **Cost**: `Cost: size <S|M|L>; code <n> new lines; tests <n> new lines; live runs <n>, <length each>; owner pauses <n>; agent <n> min`, where the size is the issue's `size:` label. Budget: S 300 new code lines, M 800; at most one live run over 2 minutes. Helpers under `tests/` count as code; `test_*.py`, `conftest.py` and generated files don't. Over budget, add a `Smaller version:` paragraph saying what it leaves out, ACs included, with its own `Cost:` line within budget.
 
    If the change touches `migrations/`, add a **data-safety** paragraph (ADR-0024): expand or contract, what happens to existing rows, and which backfill.
@@ -72,7 +72,7 @@ The files under `references/` hold the parts only some runs need. Read one when 
    - "If the plan contradicts a doc, needs a decision no doc records, or needs a prompt, model or router change (`/tune-prompt`), stop and return the question with the options. Don't guess";
    - "Finish by appending `phase=B done <UTC time>` to `state.md`, then return at most 350 words: the commits; for each AC, its test and the one-line failure that test gave before the implementation existed; the coverage, ruff and mypy results; and anything left open. If a test passed before its implementation, say so, since it doesn't prove the AC."
 9. **Back in the tab.** Read the summary, not the diff. An AC whose test never failed first goes back to B. An open question from B becomes an `AskUserQuestion` card or an `/update-docs` proposal. Record the answer as a `decision:` line, then spawn B again with the same prompt plus the answer; it continues from its commits. `/tune-prompt` runs here in the tab. Phase C starts at step 10.
-10. **Real run first**, only when the plan's `Real run:` line names a command: read `.claude/skills/apply-ticket/references/real-run.md` and run the command on committed code, before any reviewer is spawned. Save the output with the commit it ran on. Repeat it only when `git diff <that commit>..HEAD -- <its paths>` is not empty, whatever changed them (a review fix, the gate, the rebase).
+10. **Real run first**, only when the plan's `Real run:` line names a command: read `.claude/skills/apply-ticket/references/real-run.md` and run the command on committed code, before any reviewer is spawned. Save the output with the commit it ran on. Repeat it only when `git diff <that commit>..HEAD -- <its paths>` is not empty, whatever changed them (a review fix, the gate, the rebase). When the plan's `Cost:` line puts the run over 2 minutes, only its smoke command runs here, and the one full run waits for step 13.
 
     **Verify** every AC with evidence: test names, command output, a browser check for web tickets, the smoke run for llm tickets.
     - From here to the PR, run pytest, ruff, mypy and `make` checks without a pipe into `tail`, `head` or `grep`. A pipe hides the exit code, and the exit code is the evidence. Shorten output with flags (`-q --no-header --tb=short`) instead.
@@ -92,7 +92,7 @@ The files under `references/` hold the parts only some runs need. Read one when 
     - Then:
       - `uv run alembic heads` must show one head;
       - regenerate the OpenAPI snapshot if HTTP changed;
-      - repeat the real run if the rebase changed its paths (step 10);
+      - repeat the real run if the rebase changed its paths, or do a long run's one full run (step 10);
       - `make check`.
     - Commit with a message referencing `#<n>`, then `git push -u origin <area>/<n>-<slug>`.
     - `gh pr create --draft --base main --title "<issue title> (#<n>)" --body-file <file>`. Every number and every output in the body is pasted from a command run after the last code change, never written from memory; a claim with no run or test behind it is left out. The only exception is the real run's output, which stays valid until its paths change (step 10). The body holds:
@@ -101,7 +101,7 @@ The files under `references/` hold the parts only some runs need. Read one when 
       - the plan critic's verdict (and the human plan answer, if asked);
       - the skeptic's challenges and their fixes;
       - the `/code-review` findings with their outcomes, and any `not-re-reviewed=` paths in `state.md`;
-      - the real run's command, commit and output, if the plan names one;
+      - the real run's command, commit and output, if the plan names one (for a long run, the full run, never the smoke run), and any fix made after a failed full run, as not re-reviewed;
       - an **Acceptance** section: the script, the answer and any failed rounds for a UI ticket, or the commands and their output otherwise;
       - the data-safety paragraph with the squawk and upgrade-with-data results when `migrations/` changed (ADR-0024);
       - `Closes #<n>`.

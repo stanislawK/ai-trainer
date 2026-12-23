@@ -17,4 +17,4 @@ For Codex, follow the Review mode and Evidence and resume sections of [codex-lif
    - `make -C <worktree> check`
    - re-run `references/ui-acceptance.md` if UI behavior changed. **Codex:** first commit step 3's fixes, this merge and any regenerated file, because approval covers one exact revision. Where that guide points to step 11's rebase, this merge replaces it.
 5. Commit referencing `#<n>` (Codex UI work is already committed: run `--verify-approval` instead, and repeat the gate if it fails) and `git -C <worktree> push`.
-6. Post **one** summary comment with `gh pr comment <pr> --body-file <file>`: each thread, what changed (commit SHA), or why not, and the real run's new commit and output, if it was repeated. Never reply thread by thread (comments appear under the owner's token).
+6. Post **one** summary comment with `gh pr comment <pr> --body-file <file>`: each thread, what changed (commit SHA), or why not, and the real run's new commit and output, if it was repeated, with any fix made after a failed full run named as not re-reviewed. Never reply thread by thread (comments appear under the owner's token).
