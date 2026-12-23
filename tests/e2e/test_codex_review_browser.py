@@ -350,7 +350,7 @@ def test_generic_mock_review_captures_each_criterion_and_reopens_live_decision(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     empty = review.open_scenario(browser, "empty")
-    borrowed = SimpleNamespace(close=lambda: None)
+    borrowed = SimpleNamespace(close=lambda: None, browser_type=browser.browser_type)
     chromium = SimpleNamespace(launch=lambda **opts: borrowed)
     monkeypatch.setattr(
         review, "sync_playwright", lambda: nullcontext(SimpleNamespace(chromium=chromium))

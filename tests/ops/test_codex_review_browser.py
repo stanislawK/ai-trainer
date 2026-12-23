@@ -271,6 +271,7 @@ def stack(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> LocalStack:
     monkeypatch.setattr(review, "check_history", lambda _: True)
     monkeypatch.setattr(review, "check_scenario", lambda *_: True)
     monkeypatch.setattr("builtins.input", fake.read)
+    monkeypatch.setattr(review, "PORT_WAIT_SECONDS", 0.0)
     return fake
 
 
@@ -1024,6 +1025,47 @@ def test_studio_port_may_free_late(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(os, "killpg", lambda *_: None)
     review.stop_studio(cast(Any, SimpleNamespace(pid=456, wait=lambda **_: 0)))
     assert len(waits) == 2
+
+
+def test_release_waits_for_the_app_port(stack: LocalStack, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The final release checks the app port too, which frees as late as Studio's."""
+    waits: list[float] = []
+    monkeypatch.setattr(review, "PORT_WAIT_SECONDS", 75.0)
+    monkeypatch.setattr(
+        worktree, "review_resources_free", lambda *_, **__: not stack.stopped or len(waits) > 1
+    )
+    monkeypatch.setattr(time, "sleep", waits.append)
+    stack.endings = ["cancel"]
+    assert review.main([]) == 0
+    assert len(waits) == 2
+    assert stack.events[-1] == "release"
+
+
+def test_comparisons_use_a_browser_without_a_window(
+    live: review.LiveReview, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A visible window draws scrollbars inside the frame and clips the mock."""
+    launched: list[dict[str, object]] = []
+    closed: list[str] = []
+    hidden = SimpleNamespace(close=lambda: closed.append("hidden"))
+
+    def launch(**kwargs: object) -> SimpleNamespace:
+        launched.append(kwargs)
+        return hidden
+
+    def comparisons(browser: object, *_: object) -> dict[Path, str]:
+        assert browser is hidden
+        assert id(browser) in review._managed_browser_ids
+        assert closed == []
+        return {}
+
+    live.browser = cast(Browser, SimpleNamespace(browser_type=SimpleNamespace(launch=launch)))
+    live.comparison = as_page(FakePage())
+    monkeypatch.setattr(review, "capture_comparisons", comparisons)
+    live.prepare_comparisons()
+    assert [kwargs["headless"] for kwargs in launched] == [True]
+    assert closed == ["hidden"]
+    assert id(hidden) not in review._managed_browser_ids
 
 
 @pytest.mark.parametrize("problem", ["", "occupied", "unavailable", "stuck"])

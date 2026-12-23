@@ -11,7 +11,7 @@ import re
 import signal
 import sys
 import time
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass
@@ -28,6 +28,7 @@ from PIL import Image
 from playwright._impl._api_structures import SetCookieParam
 from playwright.sync_api import (
     Browser,
+    BrowserType,
     Page,
     expect,
     sync_playwright,
@@ -671,26 +672,31 @@ class PreviewCloseError(Exception):
 
 
 @contextmanager
+def launched(chromium: BrowserType, *, headless: bool) -> Iterator[Browser]:
+    try:
+        browser = chromium.launch(
+            headless=headless, handle_sigint=False, handle_sigterm=False, handle_sighup=False
+        )
+    except KeyboardInterrupt:
+        # The driver may already have launched Chromium without returning a handle.
+        raise PreviewCloseError from None
+    try:
+        _managed_browser_ids.add(id(browser))
+        yield browser
+    finally:
+        _managed_browser_ids.discard(id(browser))
+        try:
+            browser.close()
+        except Exception, KeyboardInterrupt:
+            raise PreviewCloseError from None
+
+
+@contextmanager
 def managed_browser(*, headless: bool = False) -> Iterator[Browser]:
     """Only drivers started with protocol logging off may receive sessions."""
     quiet_transport()
-    with sync_playwright() as pw:
-        try:
-            browser = pw.chromium.launch(
-                headless=headless, handle_sigint=False, handle_sigterm=False, handle_sighup=False
-            )
-        except KeyboardInterrupt:
-            # The driver may already have launched Chromium without returning a handle.
-            raise PreviewCloseError from None
-        try:
-            _managed_browser_ids.add(id(browser))
-            yield browser
-        finally:
-            _managed_browser_ids.discard(id(browser))
-            try:
-                browser.close()
-            except Exception, KeyboardInterrupt:
-                raise PreviewCloseError from None
+    with sync_playwright() as pw, launched(pw.chromium, headless=headless) as browser:
+        yield browser
 
 
 def exercise_history(page: Page, directory: Path) -> dict[Path, str]:
@@ -948,9 +954,11 @@ class LiveReview:
                 verify_edge(page, self.options, name)
 
     def prepare_comparisons(self) -> None:
-        comparisons = capture_comparisons(
-            self.browser, self.request, self.options, self.baseline.url, self.issue
-        )
+        # A visible window can draw scrollbars inside the frame, which clip the mock.
+        with launched(self.browser.browser_type, headless=True) as hidden:
+            comparisons = capture_comparisons(
+                hidden, self.request, self.options, self.baseline.url, self.issue
+            )
         for path, digest in comparisons.items():
             self.files[str(path)] = digest
             saved = self.directory / path.name
@@ -1148,17 +1156,21 @@ def defer_cancellation() -> Iterator[None]:
         raise KeyboardInterrupt
 
 
+def check_mock(checkout: Path, mock: str | None) -> None:
+    if mock:
+        try:
+            design_studio.resolve_design(checkout, mock)
+        except ValueError as error:
+            raise ReviewError(str(error)) from None
+
+
 def run_review(scenarios: list[str], options: ReviewOptions = DEFAULT_OPTIONS) -> None:
     # Refuse bad options before superseding an approval, queueing or starting anything.
     options.check_edges(scenarios)
     ticket_settings()
     run = worktree.subprocess_run
     checkout = worktree.current_checkout(run).resolve()
-    if options.mock:
-        try:
-            design_studio.resolve_design(checkout, options.mock)
-        except ValueError as error:
-            raise ReviewError(str(error)) from None
+    check_mock(checkout, options.mock)
     directory = Path(
         run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"]).strip()
     )
@@ -1196,6 +1208,8 @@ def run_review(scenarios: list[str], options: ReviewOptions = DEFAULT_OPTIONS) -
                 finally:
                     if watch is not None:
                         stop(watch, request)
+                # On timeout, release itself reports what is still occupied.
+                wait_free(lambda: available(request))
                 queue.release(request)
     if approved is not None:
         if not approved.current() or not approved.sealed():
@@ -1234,16 +1248,25 @@ def wait_studio(process: Popen[bytes]) -> None:
     raise RuntimeError("Studio unavailable")
 
 
+# Closed connections hold a port in TIME_WAIT: 30 s on macOS, 60 s on Linux.
+PORT_WAIT_SECONDS = 75.0
+
+
+def wait_free(free: Callable[[], bool]) -> bool:
+    deadline = time.monotonic() + PORT_WAIT_SECONDS
+    while not free():
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(1)
+    return True
+
+
 def stop_studio(process: Popen[bytes]) -> None:
     with suppress(ProcessLookupError):
         os.killpg(process.pid, signal.SIGTERM)
     process.wait(timeout=30)
-    # Closed connections hold the port in TIME_WAIT: 30 s on macOS, 60 s on Linux.
-    deadline = time.monotonic() + 75
-    while not worktree.review_port_free(8010):
-        if time.monotonic() >= deadline:
-            raise RuntimeError("Studio port still in use")
-        time.sleep(1)
+    if not wait_free(lambda: worktree.review_port_free(8010)):
+        raise RuntimeError("Studio port still in use")
 
 
 def interrupt(signum: int, frame: object) -> None:

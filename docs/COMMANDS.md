@@ -161,8 +161,8 @@ While the browser is open the terminal accepts:
 | `cancel`, `rebuild` | End without an approval |
 
 A failed command prints its reason, blocks approval and keeps the window open:
-repair the cause, then `refresh`. With a mock, ending the review can take up to
-a minute while the Studio port frees.
+repair the cause, then `refresh`. Ending the review can take a minute or two
+while the operating system frees the app and Studio ports.
 
 Each round writes its screenshots and `evidence.json` under
 `.acceptance/<n>/live/<session>/<round>/`. After an approved review has released
