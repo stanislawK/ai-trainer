@@ -1625,6 +1625,21 @@ def test_claude_finds_a_detached_ticket_worktree() -> None:
     )
 
 
+def test_a_shared_stack_real_run_names_each_providers_procedure() -> None:
+    reference = AGENTS_SKILLS / "apply-ticket/references/real-run.md"
+    _assert_in_order(
+        " ".join(reference.read_text().split()),
+        "**Codex:**",
+        "review-queue acquire",
+        "docs/COMMANDS.md",
+        "**Antigravity:**",
+        "`make stack-owner`",
+        "shut down cleanly",
+        "release the reservation",
+    )
+    assert "## Reserve shared live review resources" in (ROOT / "docs/COMMANDS.md").read_text()
+
+
 def test_codex_handoff_documents_every_option_and_only_real_ones() -> None:
     acceptance = (AGENTS_SKILLS / "apply-ticket/references/ui-acceptance.md").read_text()
     handoff = acceptance.split("## Codex live handoff", 1)[1].split("\n## ", 1)[0]
