@@ -58,23 +58,30 @@ The owner works in the Claude Code VS Code extension. A tab can move its session
    - a second failed check;
    - a doc conflict;
    - any migration contract step (ADR-0024).
+5. Every full-delivery plan carries a `Real run:` line: a command, its expected result and the paths it exercises, or `none` with a reason. A command is required when the ticket changes tooling that, when run, drives a browser, Docker, ports, the network or a non-test database. A run that needs production, a release or paid model calls is `none` and keeps its own owner gate (amended 2026-12-23, see Consequences).
 
 **Phases (amended 2026-11-07, see Consequences).** `/apply-ticket` runs a ticket in three phases. `.acceptance/<n>/state.md` records each finished phase, plus every answer the owner gave and every decision made in chat, so a `/clear` or a closed tab loses nothing and `/apply-ticket <n>` resumes from the next phase.
 - **A, plan:** fetch, worktree, ground, plan, critic and plan gate, in the ticket's tab. Grounding reads by section: the PRD requirements the ticket cites, and the cited ADRs' Decision and Consequences. A whole ADR is read only when the ticket amends it.
 - **B, build:** tests first, implementation, coverage, lint, type check, commit. It runs as one subagent on the ticket's `model:` label while the tab waits, starting from `plan.md` and `state.md` alone. When it needs a decision, it returns the question to the tab instead of guessing. (In Antigravity, tiny `risk:low` non-UI tickets may fast-track in-session when cheaper than a subagent cold start; amended 2026-12-09, see Consequences.)
-- **C, verify and PR:** evidence, skeptic, the acceptance gate, `/code-review` and the draft PR, back in the tab.
+- **C, verify and PR:** the real run when the plan names one, evidence, skeptic, `/code-review`, the acceptance gate (UI tickets only) and the draft PR, back in the tab (order amended 2026-12-23, see Consequences).
 
 New tabs start on Sonnet, and a `model:opus` ticket stops until its tab runs on Opus. Agents don't read parity screenshots into context. They check with computed-style probes, and look only at a downscaled pair the probes can't explain. The human still confirms parity (ADR-0019).
 
 **Acceptance step.**
-- **Tickets that change what a person sees** (templates, static files, a rendered route, `/implement-design`) keep ADR-0001's acceptance gate unchanged, including ADR-0019's parity screenshots.
+- **Tickets that change what a person sees** (templates, static files, a rendered route, `/implement-design`) keep ADR-0001's acceptance gate unchanged, including ADR-0019's parity screenshots. How its "goes back to step 8" applies after a failed round is stated under *Review step* (amended 2026-12-23).
 - **Every other ticket** skips the gate. The PR's Acceptance section gives each command with its captured output.
 
 **Review step.** Before the first push:
 1. One read-only `ac-skeptic` subagent checks every AC against `.acceptance/<n>/diff.patch`.
-2. `/code-review medium` runs locally, with no `--comment`. Agents use the owner's token, so comments would appear as the owner's. (In Antigravity, Phase C runs a combined two-pass cross-vendor `swarm` review — AC skepticism + `code-reviewer` — on `risk:low`, and separate parallel `ac-skeptic` + cross-vendor `code-reviewer` on `risk:high`; amended 2026-12-09, see Consequences.)
+2. `/code-review medium` runs locally, with no `--comment`. Agents use the owner's token, so comments would appear as the owner's. In Claude Code it runs before the UI acceptance gate (amended 2026-12-23). (In Antigravity, Phase C runs a combined two-pass cross-vendor `swarm` review — AC skepticism + `code-reviewer` — on `risk:low`, and separate parallel `ac-skeptic` + cross-vendor `code-reviewer` on `risk:high`; amended 2026-12-09, see Consequences.)
 3. Rebase on `origin/main`, check `uv run alembic heads` shows one head, regenerate the OpenAPI snapshot, and run the full checks.
 4. Then push and open a **draft** PR. Its body holds the AC → evidence table, the critic verdict, every finding with its outcome, and the Acceptance section.
+
+Around those steps (amended 2026-12-23, see Consequences):
+- **Real run.** It runs on committed code before any reviewer starts, and repeats only when the paths it exercises change.
+- **Fix commits.** Each review fix is its own commit, made before the next review starts.
+- **A failed acceptance round.** The agent fixes, commits and re-verifies every AC the fix can affect with fresh evidence, then runs the gate again. In Claude Code it doesn't repeat the skeptic or `/code-review` each round.
+- **Code changed at the gate.** In Claude Code it gets one more `/code-review medium` after Pass, on the changed paths. A fix from that review returns to the gate. This happens once per ticket; code the owner asks for later is named in the PR as not re-reviewed.
 
 After the first push:
 - Update from `origin/main` by merging, never by rebasing (no force push).
@@ -82,7 +89,7 @@ After the first push:
 - The owner's review of the draft PR is the review gate: they mark it ready and merge it.
 
 **Parallel lanes.**
-- **One ticket per tab:** `/apply-ticket <n>`, started in a Claude tab of the main window, creates `../ai-trainer-<n>` with `make worktree issue=<n>` (or reuses it), and enters it with `EnterWorktree`. When the owner replies "merged", the agent leaves the worktree and runs `make worktree-prune`. Every run also prunes worktrees whose PR is merged first.
+- **One ticket per tab:** `/apply-ticket <n>`, started in a Claude tab of the main window, enters the ticket's worktree with `EnterWorktree` wherever `git worktree list` shows it, or creates `../ai-trainer-<n>` with `make worktree issue=<n>` when there is none. If another agent made the worktree, Claude first asks the owner once whether that session is closed (invariant 7; amended 2026-12-23). When the owner replies "merged", the agent leaves the worktree and runs `make worktree-prune`. Every run also prunes worktrees whose PR is merged first.
 - **One database per worktree:** each worktree has its own `ai_trainer_wt<n>`, used by its tests and by its `make start`.
 - **The shared stack:** the compose project is pinned to `ai-trainer`, so one `make start` serves one worktree at a time on :8000.
 
@@ -199,6 +206,13 @@ After the first push:
   - **pytest output is shorter by default** (`--no-header --tb=short` in `pyproject.toml`), so a run has less reason for a pipe. `-q` stays with the caller, because `tests/unit/test_xdist_groups.py` reads the default output.
 - **Not ported, on the same transcripts.** The combined two-pass review: the Claude `ac-skeptic` starts at 5k tokens and runs 3 requests, and it found real defects (#692, #705), so merging it into a reviewer saves little and costs its independence. The in-session Phase B fast-track: a tab starts about 21k tokens heavier than a builder, so building in the tab costs more per request. Cross-vendor review needs a second vendor, which Claude Code doesn't have.
 - **Every gate stays.**
+
+**Amended 2026-12-23 at the owner's direction (#872): ticket problems surface before the owner's gate.**
+- **Why.** On #775, faults that only a real run shows surfaced late, and unfinished work was hard for another agent to take over. In Claude Code, `/code-review` also ran after the acceptance gate, so its fixes could change code the owner had already approved.
+- **What changed.** In the Decision: the *Plan step*'s `Real run:` line, the order of phase C, the *Acceptance step*'s pointer, the *Review step*'s rules on the real run, fix commits and gate changes, and where Claude finds a ticket's worktree. The real run and fix commits apply to every provider. The new review order applies to Claude Code: Codex and Antigravity already review before the gate, and keep their own re-review rules and round limits.
+- **Evidence reuse.** The 2026-12-10 rule stays: PR evidence comes from a command run after the last code change. The real run is its only exception. Its output stays valid, with its commit named, while `git diff <that commit>..HEAD -- <its paths>` is empty, because such a run is slow and holds shared resources.
+- **Cost.** A ticket with no UI and no real run gains only the plan line and the fix commits.
+- **Every gate and invariant stays.** `plan-critic`'s checklist is unchanged.
 
 ### Codex repair evidence (2026-12-21)
 
