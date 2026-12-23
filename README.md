@@ -132,7 +132,7 @@ Run `make` targets from the repo root; see the [Makefile](Makefile) for the comp
 | `make e2e-install` | One-time Playwright Chromium browser download |
 | `make e2e` | Run the pytest-playwright specs in `tests/e2e/` (needs `make up` first) |
 | `make test-db-reset` | Rebuild the test suite's own `<db>_test` from `migrations/`; the app's database is untouched |
-| `make coverage` | Line coverage on `src/ai_trainer` |
+| `make coverage` | Line coverage on `src/ai_trainer` and `scripts` |
 | `make migrate` | Apply database migrations (Alembic) |
 | `make worktree issue=<n>` / `make antigravity-worktree issue=<n>` / `make worktree-rm issue=<n>` / `make worktree-prune` / `make stack-owner` / `make next-tickets` | Start a ticket in its own checkout and database, initialize an Antigravity worktree in place, remove them, remove every merged one, see which checkout `make start` serves, or list ready parallel-safe tickets — see [One ticket per worktree](#one-ticket-per-worktree) |
 | `make lint` / `make format` / `make typecheck` | ruff / ruff format / mypy --strict |

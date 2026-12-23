@@ -242,3 +242,13 @@ def test_the_dropped_e2e_cache_stays_dropped_as_adr_0013_records() -> None:
     for path in (".github/workflows/ci.yml", "compose.yaml"):
         assert "type=gha" not in (ROOT / path).read_text(), path
     assert not list(ROOT.glob("docker-bake*"))
+
+
+def test_adr_0013_limits_full_coverage_to_src_and_scripts() -> None:
+    """Here, not in `tests/ops`: a pull request touching only ADR-0013 skips `ops` (#891)."""
+    adr = (ROOT / "docs/adr/0013-testing-and-quality.md").read_text()
+    [bullet] = [line for line in adr.splitlines() if line.startswith("- **Coverage")]
+    assert "modules a ticket touches in `src/` and `scripts/`" in bullet
+    assert "Helpers under `tests/` are excluded" in bullet
+    exception = "A test helper that deletes data or stops processes gets tests for those paths only"
+    assert exception in bullet
