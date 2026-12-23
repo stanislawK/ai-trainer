@@ -1609,7 +1609,7 @@ def test_claude_reports_a_worktree_prune_does_not_manage() -> None:
         "`make worktree-prune`",
         "not named `ai-trainer-<n>`",
         "prints no line",
-        "the folder, `ai_trainer_wt<n>` and the branch",
+        "the folder, `ai_trainer_wt<n>`, `ai_trainer_wt<n>_test` and the branch",
     )
 
 
