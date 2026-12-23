@@ -171,7 +171,7 @@ backup-check: ## Round-trip deploy/backup.sh and deploy/restore-drill.sh against
 		'apt-get update -qq >/dev/null && apt-get install -y -qq --no-install-recommends age rclone docker-cli >/dev/null && deploy/backup-check.sh'
 
 seed: ## Rebuild one synthetic local user from named scenarios, in this checkout's own database only (ADR-0013, #881, #882; needs `make up`). Usage: make seed [s="admin gym"] [as=review-12] [today=2026-09-15] [open=1]
-	uv run python -m scripts.seed $(s) $(if $(as),--as=$(as)) $(if $(today),--today=$(today)) $(if $(filter 1 true yes,$(open)),--open)
+	uv run python -m scripts.seed $(s) $(if $(as),'--as=$(as)') $(if $(today),'--today=$(today)') $(if $(filter 1 true yes,$(open)),--open)
 
 seed-list: ## Show the seed scenarios and what each combines with (ADR-0013, #881)
 	uv run python -m scripts.seed --list
