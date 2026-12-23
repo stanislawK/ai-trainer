@@ -55,6 +55,12 @@ _HOST_INSTALL = "install.sh"
 _INSTALL_DENIED = (
     f"Running deploy/install.sh is blocked: it copies files onto the production host, {ADR_0024}."
 )
+_PUSH_TAG_DENIED = f"Pushing a tag is blocked: only the owner tags a release, {ADR_0023}."
+_PUSH_UNREADABLE = (
+    "Pushing with a shell variable, wildcard or brace expansion is blocked: the hook can't see "
+    "what it expands to, and it could be a tag. Write the remote and branch names, and any option "
+    f"value or redirect target, in full, {ADR_0023}."
+)
 
 
 def _is_host_install(path: str) -> bool:
@@ -146,6 +152,13 @@ _MERGE_API = re.compile(
     r"pulls/[^/\s]+/merge|/merges\b|mergePullRequest|enablePullRequestAutoMerge", re.IGNORECASE
 )
 _PUSH_CONFIG = re.compile(r"^remote\..+\.push$", re.IGNORECASE)
+# Settings that make a plain push send tags too, and the values git reads as false.
+_TAGS_CONFIG = re.compile(r"^(push\.followtags|remote\..+\.mirror)$", re.IGNORECASE)
+_FALSE = frozenset({"", "false", "no", "off", "0"})
+# `{a,b}` and `{1..3}`, but not git's `HEAD@{1}` or `@{u}`. A brace left open counts too: a nested
+# command splits the word there, before or after the comma.
+_BRACE_EXPANSION = re.compile(r"\{(?:.*(?:,|\.\.)|[^}]*$)", re.DOTALL)
+_PUSHES = ("push", "send-pack")
 _GLUED_REDIRECT = re.compile(r"\d*[<>]")
 # Variables that move git off the repository of the directory it runs in.
 _GIT_LOCATION_ENV = ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR")
@@ -470,6 +483,8 @@ def _check_segment(tokens: list[str], where: _Where = _ANYWHERE) -> str | None:
                 if reason:
                     return reason
         return None
+    if _braces_hide_a_push(tokens[:1], tokens):
+        return _PUSH_UNREADABLE
     if name == "git":
         return _check_git(rest, where)
     if name == "gh":
@@ -505,12 +520,25 @@ def _check_shell(args: list[str], where: _Where = _ANYWHERE) -> str | None:
     return None
 
 
+def _braces_hide_a_push(leading: list[str], words: list[str]) -> bool:
+    """True when the shell expands a word before the push arguments, so git's own words can't be
+    told apart: `git -C {.,push} origin …` or `{git,push,origin,…}`."""
+    return any(_BRACE_EXPANSION.search(word) for word in leading) and (
+        any(push in word for word in leading for push in _PUSHES)
+        or any(word in _PUSHES for word in words)
+    )
+
+
 def _check_git(args: list[str], where: _Where = _ANYWHERE) -> str | None:
     call = _git_subcommand(args)
+    if _braces_hide_a_push(args[: len(args) - len(call.rest)] if call else args, args):
+        return _check_push(call.rest if call else [], args)
     if call is None:
         return None
     subcommand, rest = call.subcommand, call.rest
     git_dir = call.git_dir or where.git_dir
+    if _BRACE_EXPANSION.search(subcommand):  # `git {push,origin,…}` hides the subcommand itself
+        return _PUSH_UNREADABLE
 
     def branch() -> str | None:
         if not call.directories and git_dir is None and where.switched is not None:
@@ -529,42 +557,56 @@ def _check_git(args: list[str], where: _Where = _ANYWHERE) -> str | None:
             reason = _reason(arg.split("=", 1)[1] if "=" in arg else rest[index + 1], where)
             if reason:
                 return reason
-    # `-c remote.origin.push=<refspec>` adds refspecs the command line doesn't show.
-    pushed = [
-        config.split("=", 1)[1]
-        for config in call.configs
-        if "=" in config and _PUSH_CONFIG.match(config.split("=", 1)[0])
-    ]
-    if subcommand == "push":
-        return _check_push(rest) or _check_push_to_main(rest, branch, pushed)
-    if subcommand == "send-pack":
-        return _check_push_to_main(rest, branch, pushed)
+    if subcommand in _PUSHES:
+        # `-c remote.origin.push=<refspec>` adds refspecs the command line doesn't show.
+        pushed = [
+            config.split("=", 1)[1]
+            for config in call.configs
+            if "=" in config and _PUSH_CONFIG.match(config.split("=", 1)[0])
+        ]
+        return (
+            _check_push_settings(call)
+            or _check_push(rest + pushed, args)
+            or _check_push_to_main(rest, branch, pushed)
+        )
     if subcommand in _COMMITS_TO_BRANCH and not _LEAVE_OPERATION & set(rest) and branch() == _MAIN:
         return f"git {subcommand} on main is blocked: work on a ticket branch, {ADR_0001}."
     return None
 
 
-def _check_push(args: list[str]) -> str | None:
-    blocked = f"Pushing a tag is blocked: only the owner tags a release, {ADR_0023}."
-    unreadable = False
+def _check_push_settings(call: _GitCall) -> str | None:
+    """Deny a push whose refs come from a setting or from stdin."""
+    for config in call.configs:
+        key, assigned, value = config.partition("=")
+        # A bare key means true. A value the hook can't read counts as true.
+        if _TAGS_CONFIG.match(key) and not (assigned and value.lower() in _FALSE):
+            return _PUSH_TAG_DENIED
+    # git accepts an unambiguous prefix of `--stdin`.
+    if call.subcommand == "send-pack" and any(
+        len(arg) >= 4 and "--stdin".startswith(arg) for arg in call.rest
+    ):
+        return (
+            "git send-pack --stdin is blocked: the hook can't see the refs it reads, and one could "
+            f"be a tag. Write the branch names on the command line, {ADR_0023}."
+        )
+    return None
+
+
+def _check_push(args: list[str], words: list[str]) -> str | None:
+    """Deny a tag in `args`, or a word among all the git `words` that the shell would expand."""
+    unreadable = any(_BRACE_EXPANSION.search(word) for word in words)
     for arg in args:
         if arg.startswith("--"):
             flag = arg.split("=", 1)[0]
             if len(flag) >= 4 and any(name.startswith(flag) for name in _PUSH_ALL_TAGS):
-                return blocked
+                return _PUSH_TAG_DENIED
         elif not arg.startswith("-"):
             for side in arg.lstrip("+").split(":"):
                 if _TAG_NAME.match(side):
-                    return blocked
+                    return _PUSH_TAG_DENIED
             # Decided after the loop, so a real tag later in the command keeps its own message.
             unreadable = unreadable or "$" in arg or "*" in arg
-    if unreadable:
-        return (
-            "Pushing with a shell variable or wildcard is blocked: the hook can't see what it "
-            "expands to, and it could be a tag. Write the remote and branch names, and any option "
-            f"value or redirect target, in full, {ADR_0023}."
-        )
-    return None
+    return _PUSH_UNREADABLE if unreadable else None
 
 
 def _is_force_flag(arg: str) -> bool:

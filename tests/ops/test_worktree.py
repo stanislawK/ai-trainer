@@ -7,6 +7,7 @@ databases, so no checkout, network or Postgres is touched."""
 import contextlib
 import json
 import os
+import socket
 import subprocess
 import time
 from collections.abc import Callable, Mapping, Sequence
@@ -1232,14 +1233,14 @@ _FREE_PORT_ATTEMPTS = 5
 
 
 def _assert_a_released_port_probes_free(
-    probe: Callable[[int], bool], attempts: int = _FREE_PORT_ATTEMPTS
+    probe: Callable[[int], bool],
+    attempts: int = _FREE_PORT_ATTEMPTS,
+    family: socket.AddressFamily = socket.AF_INET,
 ) -> None:
     """Another process can take a port between its release and the probe, so retry on a new one."""
-    import socket
-
     for _ in range(attempts):
-        with socket.socket() as listener:
-            listener.bind(("127.0.0.1", 0))
+        with socket.socket(family, socket.SOCK_STREAM) as listener:
+            listener.bind(("::1" if family == socket.AF_INET6 else "127.0.0.1", 0))
             port = listener.getsockname()[1]
         if probe(port):
             return
@@ -1247,8 +1248,6 @@ def _assert_a_released_port_probes_free(
 
 
 def test_review_queue_port_probe() -> None:
-    import socket
-
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
         assert not wt.review_port_free(listener.getsockname()[1])
@@ -1256,8 +1255,6 @@ def test_review_queue_port_probe() -> None:
 
 
 def test_review_queue_port_probe_retries_after_a_collision() -> None:
-    import socket
-
     results: list[bool] = []
 
     def collide_once(port: int) -> bool:
@@ -1339,8 +1336,6 @@ def test_review_queue_cli(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> No
 
 
 def test_review_queue_port_probe_ambiguous(monkeypatch: pytest.MonkeyPatch) -> None:
-    import socket
-
     def denied(self: socket.socket, address: Any) -> None:
         raise PermissionError("cannot probe")
 
@@ -1441,8 +1436,6 @@ def test_review_queue_stack_owner_race_keeps_position(
 
 
 def test_review_queue_ipv6_only_listener() -> None:
-    import socket
-
     if not socket.has_ipv6:
         pytest.skip("IPv6 unavailable")
     with socket.socket(socket.AF_INET6, socket.SOCK_STREAM) as listener:
@@ -1451,7 +1444,43 @@ def test_review_queue_ipv6_only_listener() -> None:
         listener.listen()
         port = listener.getsockname()[1]
         assert not wt.review_port_free(port)
-    assert wt.review_port_free(port)
+    _assert_a_released_port_probes_free(wt.review_port_free, family=socket.AF_INET6)
+
+
+def test_review_queue_ipv6_probe_retries_after_a_collision() -> None:
+    if not socket.has_ipv6:
+        pytest.skip("IPv6 unavailable")
+    results: list[bool] = []
+
+    def collide_once(port: int) -> bool:
+        if results:
+            results.append(wt.review_port_free(port))
+            return results[-1]
+        with socket.socket(socket.AF_INET6, socket.SOCK_STREAM) as other:
+            other.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 1)
+            # Another process may hold the port already; it is busy either way.
+            with contextlib.suppress(OSError):
+                other.bind(("::1", port))
+            results.append(wt.review_port_free(port))
+        return results[-1]
+
+    _assert_a_released_port_probes_free(collide_once, family=socket.AF_INET6)
+    assert results[0] is False
+    assert results[-1] is True
+
+
+def test_review_queue_ipv6_probe_fails_at_the_limit() -> None:
+    if not socket.has_ipv6:
+        pytest.skip("IPv6 unavailable")
+    probed: list[int] = []
+
+    def always_busy(port: int) -> bool:
+        probed.append(port)
+        return False
+
+    with pytest.raises(AssertionError, match="no released port probed free in 5 attempts"):
+        _assert_a_released_port_probes_free(always_busy, family=socket.AF_INET6)
+    assert len(probed) == 5
 
 
 def test_review_queue_sigterm_after_grant_preserves_owner(
@@ -1483,7 +1512,6 @@ def test_review_queue_sigterm_after_grant_preserves_owner(
 
 def test_review_queue_unsupported_ipv6_allows_ipv4(monkeypatch: pytest.MonkeyPatch) -> None:
     import errno
-    import socket
 
     real_socket = socket.socket
 

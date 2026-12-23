@@ -21,7 +21,14 @@ JOBS = ("static", "test", "ops", "e2e")
 
 # A pull request touching only these skips every job but the `ci` gate.
 _SKIPPABLE = ("docs/**", "README.md")
-_NOT_SKIPPABLE = ("docs/api/openapi.json", "docs/COMMANDS.md")
+# Docs that tests or checks read; the guards in tests/ops/test_ci_changes.py and
+# tests/unit/test_ci_changes_guards.py keep this current.
+_NOT_SKIPPABLE = (
+    "docs/api/openapi.json",
+    "docs/COMMANDS.md",
+    "docs/adr/0013-testing-and-quality.md",
+    "docs/prd/**",
+)
 
 _OPS = (
     "deploy/**",
@@ -76,6 +83,12 @@ _E2E = (
     "scripts/build_css.sh",
     "scripts/css_versions.sh",
     "scripts/css_tools.sh",
+    # The specs import or run these; test_ci_changes_guards.py keeps them covered.
+    "scripts/codex_review_browser.py",
+    "scripts/design_studio.py",
+    "scripts/dev_session.py",
+    "scripts/seed_acceptance_history.py",
+    "scripts/worktree.py",
 )
 # Known to need only `static` and `test`. A path the `ops` or `e2e` list names is known too.
 _STATIC_TEST_ONLY = (
@@ -83,6 +96,9 @@ _STATIC_TEST_ONLY = (
     "evals/**",
     ".claude/hooks/**",
     "docs/api/openapi.json",
+    # Read by tests/unit/test_ci_workflow.py and tests/unit/test_eval_smoke.py.
+    "docs/adr/0013-testing-and-quality.md",
+    "docs/prd/**",
 )
 
 

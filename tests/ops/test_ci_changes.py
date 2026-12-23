@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 from scripts import ci_changes as cc
+from tests.ci_changes_support import ROOT, without
 
 ALL = {"static": True, "test": True, "ops": True, "e2e": True}
 NONE = {"static": False, "test": False, "ops": False, "e2e": False}
@@ -17,11 +18,25 @@ STATIC_TEST = {"static": True, "test": True, "ops": False, "e2e": False}
 
 def test_docs_only_skips_every_job() -> None:
     paths = [
-        "docs/adr/0013-testing-and-quality.md",
-        "docs/prd/README.md",
+        "docs/adr/0023-production-deployment-and-release.md",
+        "docs/adr/README.md",
+        "docs/research/README.md",
         "README.md",
     ]
     assert cc.flags(paths) == NONE
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "docs/adr/0013-testing-and-quality.md",
+        "docs/prd/0015-ai-training-companion.md",
+        "docs/prd/README.md",
+    ],
+)
+def test_docs_the_unit_tests_read_run_test(path: str) -> None:
+    """test_ci_workflow.py reads the ADR and test_eval_smoke.py the PRDs (#877)."""
+    assert cc.flags([path]) == STATIC_TEST
 
 
 @pytest.mark.parametrize(
@@ -264,7 +279,6 @@ def test_css_scripts_the_image_builds_with_run_e2e(path: str) -> None:
     assert cc.flags([path])["e2e"]
 
 
-ROOT = Path(__file__).resolve().parents[2]
 _IMPORT = re.compile(r"^\s*from ai_trainer((?:\.\w+)+) import", re.MULTILINE)
 _ROOT_READ = re.compile(r"ROOT / \"([^\"]+)\"")
 _SRC_LITERAL = re.compile(r"\"(src/[^\"]+)\"")
@@ -289,32 +303,20 @@ def _ops_test_dependencies() -> set[str]:
     return found
 
 
-def _without_ops(dependencies: set[str]) -> list[str]:
-    """The dependencies for which `flags()` leaves `ops` off.
-
-    A directory is judged by a file inside it, a file only by its own path: `README.md/x` matches
-    no rule, so it would run every job and hide that `README.md` is skipped."""
-    return [
-        path
-        for path in sorted(dependencies)
-        if not cc.flags([f"{path}/x" if (ROOT / path).is_dir() else path])["ops"]
-    ]
-
-
 def test_every_file_the_ops_tests_read_or_import_runs_ops() -> None:
     """A new `from ai_trainer…` import or `ROOT / "…"` read in tests/ops fails here until a change
     to it runs `ops`, so a pull request touching it can't skip the tests that check it."""
     dependencies = _ops_test_dependencies()
     assert {"src/ai_trainer/cli.py", "docs/COMMANDS.md"} <= dependencies
-    assert _without_ops(dependencies) == []
+    assert without("ops", dependencies) == []
 
 
 def test_ops_guard_reports_a_skipped_file(monkeypatch: pytest.MonkeyPatch) -> None:
     """Being on `_OPS` is not enough: the skip rule runs first (#871)."""
     monkeypatch.setattr(cc, "_NOT_SKIPPABLE", ("docs/api/openapi.json",))
     assert "docs/COMMANDS.md" in cc._OPS
-    assert _without_ops(_ops_test_dependencies()) == ["docs/COMMANDS.md"]
-    assert _without_ops({"README.md", "deploy"}) == ["README.md"]
+    assert without("ops", _ops_test_dependencies()) == ["docs/COMMANDS.md"]
+    assert without("ops", {"README.md", "deploy"}) == ["README.md"]
 
 
 def _dockerfile_copy_sources() -> set[str]:
