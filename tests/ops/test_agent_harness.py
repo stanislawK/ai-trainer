@@ -360,6 +360,91 @@ def test_explain_skill_covers_required_edge_cases() -> None:
         assert "git log" in text, f"{path} missing git log fallback"
 
 
+def test_prod_status_skill_indexed_and_model_invocable() -> None:
+    claude_skill = CLAUDE_SKILLS / "prod-status/SKILL.md"
+    agents_skill = AGENTS_SKILLS / "prod-status/SKILL.md"
+
+    assert claude_skill.exists(), claude_skill
+    assert agents_skill.exists(), agents_skill
+
+    for path in (claude_skill, agents_skill):
+        fields = _frontmatter(path)
+        assert fields.get("name") == "prod-status", path
+        assert fields.get("description"), path
+        assert fields.get("disable-model-invocation") != "true", path
+        assert "only run when the user explicitly invokes" not in fields["description"].lower()
+
+    for readme in (CLAUDE_SKILLS / "README.md", AGENTS_SKILLS / "README.md"):
+        text = readme.read_text()
+        assert "(prod-status/SKILL.md)" in text, readme
+        assert "`/prod-status`" in text, readme
+
+
+def test_prod_status_skill_runs_only_deploy_status_and_forbids_access() -> None:
+    cmd = "uv run python scripts/prod/deploy_status.py"
+    code_block = re.compile(r"```(?:bash|sh|shell|zsh)?\n(.*?)```", re.DOTALL)
+    forbidden_write_markers = (
+        "--method POST",
+        "--method PUT",
+        "--method PATCH",
+        "--method DELETE",
+        "git push",
+        "git tag",
+        "gh pr ",
+        "gh issue ",
+        "gh release ",
+        "gh workflow ",
+        "gh auth login",
+        "curl ",
+        "docker ",
+        "psql ",
+    )
+
+    for path in (CLAUDE_SKILLS / "prod-status/SKILL.md", AGENTS_SKILLS / "prod-status/SKILL.md"):
+        body = _body(path)
+        assert cmd in body, f"{path} missing {cmd!r}"
+        assert "two lines" in body.lower(), f"{path} missing two-line reporting requirement"
+
+        blocks = [m.group(1).strip() for m in code_block.finditer(body)]
+        assert blocks, f"{path} should contain a fenced command block for {cmd!r}"
+        for block in blocks:
+            for line in block.splitlines():
+                stripped = line.strip()
+                if stripped and not stripped.startswith("#"):
+                    assert stripped == cmd, f"{path} runs unexpected command: {stripped!r}"
+
+        lowered = body.lower()
+        for marker in forbidden_write_markers:
+            assert marker.lower() not in lowered, f"{path} names forbidden command {marker!r}"
+
+        for guidance in (
+            "unknown target",
+            "scripts/prod/",
+            "429",
+            "never print a token",
+            "ssh",
+            "scp",
+            "deploy/deploy.sh",
+            "forbidden",
+        ):
+            assert guidance in lowered, f"{path} missing guidance {guidance!r}"
+
+
+def test_prod_status_skill_handles_signed_out_gh_without_retry() -> None:
+    for path in (CLAUDE_SKILLS / "prod-status/SKILL.md", AGENTS_SKILLS / "prod-status/SKILL.md"):
+        lowered = _body(path).lower()
+        assert "signed out" in lowered, f"{path} missing signed-out gh case"
+        assert "fix" in lowered, f"{path} missing fix-reporting instruction"
+        assert "do not retry" in lowered, f"{path} missing no-retry instruction"
+
+
+def test_prod_status_skill_agents_copy_omits_claude_only_names() -> None:
+    text = (AGENTS_SKILLS / "prod-status/SKILL.md").read_text()
+    forbidden = (*CLAUDE_ONLY_NAMES, "$1")
+    found = [name for name in forbidden if name in text]
+    assert not found, f"Claude-only names found: {found}"
+
+
 SKILL_INDEX = AGENTS_SKILLS / "README.md"
 APPLY_TICKET_SKILL = AGENTS_SKILLS / "apply-ticket/SKILL.md"
 PROVIDER_SECTIONS = {"codex": "Codex actions", "antigravity": "Antigravity actions"}
