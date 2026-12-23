@@ -385,6 +385,8 @@ def test_prod_status_skill_runs_only_deploy_status_and_forbids_access() -> None:
         "uv run python scripts/prod/deploy_status.py",
         "uv run python scripts/prod/obs.py alerts",
         "uv run python scripts/prod/obs.py errors --since 1h",
+        "uv run python scripts/prod/api.py ops version",
+        "uv run python scripts/prod/api.py ops llm-calls --since 24h",
     }
     code_block = re.compile(r"```(?:bash|sh|shell|zsh)?\n(.*?)```", re.DOTALL)
     forbidden_write_markers = (
@@ -412,6 +414,13 @@ def test_prod_status_skill_runs_only_deploy_status_and_forbids_access() -> None:
         assert "firing alert" in lowered, f"{path} missing firing alerts reporting"
         assert "error count" in lowered, f"{path} missing last-hour error count reporting"
         assert "1h" in lowered, f"{path} missing 1h window"
+        assert "app_version" in lowered, f"{path} missing live version reporting"
+        assert "schema_head" in lowered, f"{path} missing schema_head reporting"
+        assert "model-call" in lowered or "llm-calls" in lowered, (
+            f"{path} missing model-call summary reporting"
+        )
+        assert "ops:read" in lowered, f"{path} missing ops:read scope guidance"
+        assert "/admin/tokens" in lowered, f"{path} missing /admin/tokens guidance"
 
         blocks = [m.group(1).strip() for m in code_block.finditer(body)]
         assert blocks, f"{path} should contain fenced command blocks"
