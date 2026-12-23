@@ -1,4 +1,4 @@
-{#- What an imported ride recorded beyond its "Logged … to <date>" row (ticket #854): one muted line per ride with the metrics the row leaves out and the ride's source. The row says one ride's average power, so only several rides list it here. A manual ride renders nothing. -#}
+{#- What an imported ride recorded beyond its "Logged … to <date>" row (ticket #854): one muted line per ride with the metrics the row leaves out and the ride's source. The row says one ride's average power, so only several rides list it here, each line numbered as in the edit form. A manual ride renders nothing. -#}
 {%- from "components/cycling_copy.html" import load, source_note -%}
 {%- set rides = card.payload.activities -%}
 {%- for ride in rides -%}
@@ -10,6 +10,6 @@
 {%- set source = source_note(ride.external_provider) -%}
 {%- if source %}{% set _ = parts.append(source) %}{% endif -%}
 {%- if parts -%}
-<p class="text-[12px] text-base-content/70">{{ parts | join(" · ") }}</p>
+<p class="text-[12px] text-base-content/70">{% if rides | length > 1 %}Ride {{ loop.index }}: {% endif %}{{ parts | join(" · ") }}</p>
 {%- endif -%}
 {%- endfor -%}

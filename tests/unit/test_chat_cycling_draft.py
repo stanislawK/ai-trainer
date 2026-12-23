@@ -395,14 +395,20 @@ async def test_a_confirmed_imported_ride_shows_its_power_and_metrics() -> None:
 
 async def test_several_confirmed_imported_rides_each_list_their_metrics() -> None:
     client, user_id, chat, drafts = _client()
-    draft = await _ride_draft(chat, drafts, user_id, _IMPORTED, _POWER_ONLY, Ride(avg_watts=0))
+    manual = Ride(moving_time_min=25)
+    draft = await _ride_draft(
+        chat, drafts, user_id, _IMPORTED, manual, _POWER_ONLY, Ride(avg_watts=0)
+    )
 
     row = _text(client.post(f"/drafts/{draft.id}/confirm", headers=_HTMX).text)
 
-    assert "Logged 3 rides to Fri 2 Oct" in row
-    assert "215 W · 232 W weighted · 152 bpm · load 118.5 · Imported from Intervals.icu" in row
-    assert "185 W" in row
-    assert "0 W" in row
+    assert "Logged 4 rides to Fri 2 Oct" in row
+    assert (
+        "Ride 1: 215 W · 232 W weighted · 152 bpm · load 118.5 · Imported from Intervals.icu" in row
+    )
+    assert "Ride 2" not in row
+    assert "Ride 3: 185 W" in row
+    assert "Ride 4: 0 W" in row
 
 
 async def test_a_manual_ride_renders_exactly_as_before() -> None:
