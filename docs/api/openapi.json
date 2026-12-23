@@ -2958,6 +2958,54 @@
         "summary": "Exercise Progress"
       }
     },
+    "/integrations/intervals/callback": {
+      "get": {
+        "operationId": "intervals_callback_integrations_intervals_callback_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Intervals Callback"
+      }
+    },
+    "/integrations/intervals/connect": {
+      "get": {
+        "operationId": "intervals_connect_integrations_intervals_connect_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Intervals Connect"
+      }
+    },
+    "/integrations/intervals/disconnect": {
+      "post": {
+        "operationId": "intervals_disconnect_integrations_intervals_disconnect_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Intervals Disconnect"
+      }
+    },
     "/messages": {
       "post": {
         "description": "Adds to the conversation the composer shows; with none, the message starts one.",

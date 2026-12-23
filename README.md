@@ -48,6 +48,16 @@ Every sign-in re-checks `ADMIN_EMAILS` (ADR-0005): a listed, verified email alwa
 
 If sign-in bounces back to the sign-in page with an error, `make logs` shows why (`google sign-in failed: …`); the log never contains tokens or claims. Safari and the `Secure` session cookie: see ADR-0005's Consequences.
 
+### Connect Intervals.icu
+
+Optional (ADR-0040). While any of the three keys is blank, connecting is unavailable and the rest of the app works.
+
+1. Apply for an OAuth app at [intervals.icu/oauth/apply](https://intervals.icu/oauth/apply). Nothing connects until Intervals.icu approves it. The redirect URI is `PUBLIC_BASE_URL` plus `/integrations/intervals/callback`; localhost needs no registration, production does.
+2. Fill `.env`:
+   - `INTERVALS_CLIENT_ID` and `INTERVALS_CLIENT_SECRET` from that app;
+   - `EXTERNAL_TOKEN_ENCRYPTION_KEY` from `uv run python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`. It encrypts the athletes' tokens in the database. Losing or changing it means every athlete reconnects.
+3. Restart, sign in, and open `http://localhost:8000/integrations/intervals/connect`. You land back on Settings with `?intervals=connected`, `denied`, `failed` or `unavailable`. After `failed`, `make logs` shows why (`intervals.icu connection failed: …`), never with a token.
+
 ### Knowledge API (admin tokens)
 
 The staging routes under `/api/admin/knowledge/` take an admin token and no session or CSRF token (ADR-0036).

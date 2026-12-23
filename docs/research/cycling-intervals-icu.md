@@ -53,9 +53,9 @@
 
 ## Open questions
 
-- **OAuth token lifetime & refresh mechanics:** Confirm from the live Intervals.icu OAuth app response whether access tokens are long-lived or expire with a `refresh_token`, before implementing the token-refresh branch in `IntervalsIcuAdapter`.
+- **OAuth token lifetime & refresh mechanics:** Answered from the author's posts, not yet from a live response. His example token response has only `token_type`, `access_token`, `scope` and `athlete {id, name}`, and he says Intervals.icu "doesn't use refresh tokens, only access tokens" ([forum 2759](https://forum.intervals.icu/t/intervals-icu-oauth-support/2759), read 2026-12-23). No lifetime is documented. Confirm with a real exchange once the OAuth app is approved.
 - **OAuth app approval lead time:** Confirm lead time and required fields (privacy policy URL, redirect URIs) at `https://intervals.icu/oauth/apply` before scheduling the production OAuth rollout ticket.
-- **API rate limits & HTTP client choice:** Confirm exact Intervals.icu per-minute/per-day rate limits from their live Swagger/RapiDoc spec, and note that `pyproject.toml` currently pins `httpx2` (dev) rather than `httpx` — confirm which async HTTP client the adapter uses at ticket plan time.
+- **API rate limits & HTTP client choice:** Answered. An OAuth app gets 100 requests per user per day up to 500 users (at least 5,000 a day), a rolling 15-minute limit of 1/8 of the daily one (at least 2,500) and 10 calls a second per IP; over the limit is a 429 with `Retry-After` ([forum 609](https://forum.intervals.icu/t/api-access-to-intervals-icu/609), read 2026-12-23). The HTTP client is `httpx2` (ADR-0040 amendment).
 - **Workout DSL validation:** Confirm the exact subset of Intervals.icu workout text syntax supported by Auuki's parser (e.g. `%` of FTP, cadence targets, ramp intervals) with a real ride test before M4c.
 
 ## Sources
@@ -65,4 +65,6 @@
 | [dvmarinoff/Auuki](https://github.com/dvmarinoff/Auuki) | Upstream code | 2026-12-21 |
 | [Auuki](https://auuki.com) | Official docs | 2026-12-21 |
 | [Intervals.icu API v1 & OAuth](https://intervals.icu) | Official docs | 2026-12-21 |
+| [Intervals.icu OAuth support](https://forum.intervals.icu/t/intervals-icu-oauth-support/2759) | Post by the Intervals.icu author | 2026-12-23 |
+| [API access to Intervals.icu](https://forum.intervals.icu/t/api-access-to-intervals-icu/609) | Post by the Intervals.icu author | 2026-12-23 |
 | [workflow-orchestration.md](workflow-orchestration.md) | Repo research (`#818`, `#824`, `#827`, `#829`) | 2026-12-21 |

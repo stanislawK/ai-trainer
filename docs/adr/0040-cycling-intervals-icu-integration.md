@@ -27,7 +27,7 @@ Integrate Auuki through the **Intervals.icu REST API v1** behind a hexagonal por
 
 1. Every external connection and synced record is strictly scoped to `user_id` and deleted on account deletion (`ON DELETE CASCADE`, G1, G7).
 2. OAuth tokens and API keys are stored encrypted at rest, never written to logs, traces, prompts, or HTML responses.
-3. No Intervals.icu HTTP call happens inside `domain/`, prompt templates, or LangChain `@tool` wrappers; all external I/O goes through `CyclingPlatformPort` so pytest runs without network access.
+3. No Intervals.icu HTTP call happens inside `domain/`, prompt templates, or LangChain `@tool` wrappers; every Intervals.icu REST API call (`/api/v1`) goes through `CyclingPlatformPort`. The OAuth redirect and token exchange go through an OAuth client `Protocol` in `web/`, implemented by an Authlib adapter, as Google sign-in does (ADR-0005). Both are faked in pytest, so it runs without network access. (Reworded 2026-12-23, see the amendment.)
 4. No imported ride is saved as a confirmed session and no planned workout is pushed to Intervals.icu without explicit athlete confirmation.
 5. Ride imports are deduplicated by `(user_id, provider, external_activity_id)` and workout pushes are idempotent via `external_id`.
 6. No LangChain chat model is introduced by this integration (ADR-0007 invariant 2).
@@ -42,9 +42,24 @@ Integrate Auuki through the **Intervals.icu REST API v1** behind a hexagonal por
 ## Consequences
 
 - **Delivery order:** Depends on basic cycling activity tables (ADR-0032) and remains compatible with `#829`'s M4 orchestrator decision.
-- **Open items to settle before implementation tickets:**
+- **Open items to settle before implementation tickets** (all but the Auuki rendering are answered in the 2026-12-23 amendment)**:**
   - Confirm Intervals.icu OAuth token expiry/refresh behavior and exact rate limits from their live API spec.
   - Register the Intervals.icu OAuth app (`https://intervals.icu/oauth/apply`) and confirm redirect URIs for local and production (`public_base_url`).
   - Confirm the exact async HTTP client dependency and encryption library (`cryptography` / `fernet` or `joserfc`) at the first implementation ticket's plan gate.
   - Validate Auuki's rendering of Intervals.icu workout text DSL on a real indoor ride before Phase 3 workout push.
 - **Activation gate:** Accepted by the owner on 2026-12-21; open items above remain to be settled before or at the first implementation ticket's plan gate.
+
+### Amendment for the OAuth connection (2026-12-23)
+
+Approved by the owner at the plan gate of #853. It answers the open items above and rewords invariant 3.
+
+1. **Encryption.** `cryptography`'s `Fernet` (AES-128-CBC with HMAC-SHA256), with one key in `EXTERNAL_TOKEN_ENCRYPTION_KEY`. There is no rotation: after the key is lost or changed, a stored connection reads as not connected and the athlete reconnects. `joserfc` would need more code for the same guarantee.
+2. **Token expiry.** Intervals.icu documents none, and its author says it uses only access tokens, no refresh tokens ([forum](https://forum.intervals.icu/t/intervals-icu-oauth-support/2759), read 2026-12-23). `refresh_token` and `expires_at` stay nullable and are filled only if a response carries them. No refresh branch is built.
+3. **Redirect URI.** `PUBLIC_BASE_URL` plus `/integrations/intervals/callback`. Localhost needs no registration; the production URI is registered on the OAuth app. Nothing connects until Intervals.icu approves that app, which the owner applies for.
+4. **Pending and disabled users.** Under `/integrations/` they get the status screen (ADR-0005) with a 403, so a refused connect or disconnect never reads as done. Every other path keeps its 200.
+5. **Disconnect is local.** It deletes our row, and with it our only copy of the token. The app stays listed in the athlete's Intervals.icu account until it is revoked there. The remote call, `DELETE /api/v1/disconnect-app`, goes through `CyclingPlatformPort` and belongs to #855.
+6. **HTTP client.** `httpx2`, which the app and Authlib's Starlette client already use.
+7. **Rate limits.** An OAuth app gets 100 requests per user per day up to 500 users, at least 5,000 a day; a rolling 15-minute limit of 1/8 of the daily one, at least 2,500; and 10 calls a second per IP. Over the limit is a 429 with `Retry-After` ([forum](https://forum.intervals.icu/t/api-access-to-intervals-icu/609), read 2026-12-23). A connect makes one call, so it needs no limiter; #855 handles the 429.
+8. **The OAuth exchange stays outside `CyclingPlatformPort`.** Decision 1 prescribes Authlib for it, while invariant 3 sent all external I/O through the port. The reworded invariant keeps its purpose: no network in tests.
+
+**Still open.** The real token exchange is unproven until the OAuth app is approved. Auuki's rendering of the workout DSL waits for Phase 3.
