@@ -313,6 +313,7 @@ gh run watch                                 # release, owner only: approve in A
 gh api repos/stanislawK/ai-trainer/deployments  # release, owner only: approved deployment status
 uv run python scripts/prod/deploy_status.py  # read-only GET via gh: latest production deploy status, no user IDs (ADR-0038)
 uv run python scripts/prod/obs.py <subcommand> # read-only Grafana Cloud telemetry query via Keychain token (ADR-0038)
+uv run python scripts/prod/api.py ops <version|llm-calls|feedback> # read-only ops summary API via Keychain `ops:read` token (ADR-0038)
 ```
 
 ### Codex design parity
