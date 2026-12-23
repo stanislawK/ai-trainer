@@ -215,6 +215,7 @@ class LocalStack:
         return SimpleNamespace(
             bring_to_front=lambda: self.events.append("focus"),
             url=review.HISTORY + "/synthetic",
+            is_closed=lambda: False,
             screenshot=lambda path, **_: Image.new("RGB", (5, 5)).save(path),
         )
 
@@ -263,7 +264,9 @@ def stack(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> LocalStack:
     monkeypatch.setattr(review, "open_history", fake.history)
     monkeypatch.setattr(review, "open_scenario", lambda *_: fake.page())
     monkeypatch.setattr(review, "revision", lambda _: "revision")
-    monkeypatch.setattr(review, "exercise_history", lambda *_: [])
+    monkeypatch.setattr(review, "exercise_history", lambda *_: {})
+    monkeypatch.setattr(review, "check_history", lambda _: True)
+    monkeypatch.setattr(review, "check_scenario", lambda *_: True)
     monkeypatch.setattr("builtins.input", fake.read)
     return fake
 
@@ -930,9 +933,38 @@ def test_app_parity_capture_refuses_external_network(
     )
     context = SimpleNamespace(new_page=lambda: page, close=lambda: None)
     browser = cast(Browser, SimpleNamespace(new_context=lambda **_: context))
-    monkeypatch.setattr(review, "authenticate", lambda _: None)
+    monkeypatch.setattr(review, "authenticate", lambda *_: None)
     row = review.capture_app(
         browser, review.HISTORY, size=(390, 844), theme="trainer-dark", path=tmp_path / "app.png"
     )
     assert aborted == [True]
     assert row["external"] == ["example.test"]
+
+
+def test_previous_approval_is_superseded_by_cancelled_review(stack: LocalStack) -> None:
+    stack.endings = ["approve", "cancel"]
+    assert review.main([]) == 0
+    (path,) = stack.path.rglob("approval.json")
+    assert review.verify_approval(path) == 0
+    assert review.main([]) == 0
+    assert review.verify_approval(path) == 1
+
+
+def test_ready_cannot_reseal_replaced_capture(
+    stack: LocalStack, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    actions = iter(["ready", "approve", "cancel"])
+    observed = []
+
+    def read() -> str:
+        action = next(actions)
+        observed.append(action)
+        if len(observed) == 1:
+            (path,) = stack.path.rglob("first-decision.png")
+            Image.new("RGB", (5, 5), "red").save(path)
+        return action
+
+    monkeypatch.setattr("builtins.input", read)
+    assert review.main([]) == 0
+    assert observed == ["ready", "approve", "cancel"]
+    assert not list(stack.path.rglob("approval.json"))
