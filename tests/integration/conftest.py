@@ -5,10 +5,18 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ai_trainer.adapters.db import build_engine
 from ai_trainer.settings import Settings
+from tests import database
 
 
 def _database_url() -> str:
     return str(Settings().database_url)
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _suite_database() -> None:
+    """Session scope runs before the module-scoped server-wide lock, so a rebuild, which takes
+    that lock on a connection of its own, never waits for this same process."""
+    database.ensure(str(Settings().database_url))
 
 
 @pytest.fixture

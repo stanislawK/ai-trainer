@@ -4,6 +4,7 @@ request needs, those start together after it, and `ci`, the check `main`'s rules
 when any job failed or was cancelled."""
 
 import shlex
+import subprocess
 import tomllib
 from pathlib import Path
 from typing import Any
@@ -140,7 +141,6 @@ def test_only_the_test_job_runs_postgres(jobs: dict[str, dict[str, Any]]) -> Non
         ("static", "uv run python scripts/squawk_migrations.py --base origin/main"),
         ("static", "uv run python scripts/check_uv_pins.py"),
         ("static", "uv run python scripts/generate_openapi.py"),
-        ("test", "uv run alembic upgrade head"),
         ("test", "uv run pytest tests/unit tests/integration tests/migrations"),
         ("ops", "make cloud-init-check"),
         ("ops", "make alloy-check"),
@@ -153,6 +153,32 @@ def test_each_check_runs_in_its_job(
 ) -> None:
     runs = "\n".join(step.get("run", "") for step in jobs[job]["steps"])
     assert command in runs
+
+
+def test_the_test_job_does_not_migrate(jobs: dict[str, dict[str, Any]]) -> None:
+    """The suite builds its own `<db>_test` (ADR-0013, #878)."""
+    runs = "\n".join(step.get("run", "") for step in jobs["test"]["steps"])
+    assert "alembic" not in runs
+    assert "make migrate" not in runs
+
+
+@pytest.mark.parametrize(
+    ("target", "migrates"),
+    [
+        ("test", False),
+        ("test-fast", False),
+        ("test-integration", False),
+        ("coverage", False),
+        ("test-db-reset", False),
+        # The specs run on the app's database, so they still need its schema at head.
+        ("e2e", True),
+    ],
+)
+def test_make_test_targets_do_not_migrate_the_apps_database(target: str, migrates: bool) -> None:
+    planned = subprocess.run(
+        ["make", "-n", target], cwd=ROOT, check=True, capture_output=True, text=True
+    ).stdout
+    assert ("alembic upgrade" in planned) is migrates
 
 
 def test_the_test_and_ops_jobs_together_run_every_testpath_once(

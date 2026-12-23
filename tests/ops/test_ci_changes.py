@@ -146,6 +146,7 @@ def test_ops_list_runs_ops(path: str) -> None:
         "migrations/versions/abc_x.py",
         "tests/e2e/test_theme.py",
         "tests/conftest.py",
+        "tests/database.py",
         "Dockerfile",
         "compose.yaml",
         ".env.example",

@@ -39,8 +39,8 @@ from ai_trainer.adapters.health import to_psycopg_dsn
 from ai_trainer.settings import Settings
 from tests.migrations.seed import SEED, USERS, columns, seed
 
-# Read once at import, before the check repoints `DATABASE_URL`: the database the app and every
-# other integration test share (`make start` serves it too).
+# Read once at import, before the check repoints `DATABASE_URL`: the suite's `<db>_test`, which
+# every other integration test shares.
 SHARED_DATABASE_URL = str(Settings().database_url)
 THROWAWAY_DATABASE = f"{make_url(SHARED_DATABASE_URL).database}_upgrade_{os.getpid()}"
 

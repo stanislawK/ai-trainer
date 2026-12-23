@@ -5,6 +5,11 @@ databases or drops and recreates cluster-wide roles (migration e8b1f4c7a2d9's
 invariant 6, #351). It is taken in the `postgres` database because advisory locks are scoped to
 a database, and each checkout has its own."""
 
+from collections.abc import Iterator
+from contextlib import contextmanager
+from typing import Any
+
+import psycopg
 from sqlalchemy.engine import make_url
 
 from ai_trainer.adapters.health import to_psycopg_dsn
@@ -16,8 +21,20 @@ SERVER_WIDE_MODULES = (
     "tests/integration/test_worktree_databases.py",
 )
 SERVER_WIDE_LOCK_KEY = 3510035
+# Fails instead of waiting forever on another checkout's hung run.
+LOCK_TIMEOUT = "10min"
 
 
-def server_wide_lock_dsn() -> str:
-    url = make_url(str(Settings().database_url)).set(database="postgres")
+def server_wide_lock_dsn(database_url: str | None = None) -> str:
+    """The `postgres` database on `database_url`'s server, by default the one the tests use."""
+    url = make_url(database_url or str(Settings().database_url)).set(database="postgres")
     return to_psycopg_dsn(url.render_as_string(hide_password=False))
+
+
+@contextmanager
+def server_wide_lock(dsn: str) -> Iterator[psycopg.Connection[Any]]:
+    """Holds the lock; yields the autocommit connection that has it."""
+    with psycopg.connect(dsn, autocommit=True) as conn:
+        conn.execute("SELECT set_config('lock_timeout', %s, false)", [LOCK_TIMEOUT])
+        conn.execute("SELECT pg_advisory_lock(%s)", [SERVER_WIDE_LOCK_KEY])
+        yield conn

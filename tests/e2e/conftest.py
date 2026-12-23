@@ -5,6 +5,7 @@ default. These specs need the running compose stack — `make up` (or `make up-b
 """
 
 import json
+import os
 import subprocess
 import sys
 from collections.abc import Iterator
@@ -15,9 +16,21 @@ import pytest
 from playwright._impl._api_structures import SetCookieParam
 from playwright.sync_api import BrowserContext, Page
 
+from tests.database import APP_DATABASE_URL
+
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 DEV_SESSION_SCRIPT = REPO_ROOT / "scripts" / "dev_session.py"
 BASE_URL = "http://localhost:8000"
+
+
+@pytest.fixture(autouse=True)
+def _app_settings(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The specs and their seeders use the database the running app serves, and its origin, not
+    the `<db>_test` and `testserver` that `tests/conftest.py` sets (ADR-0013, #878). Per test, not
+    at import, so a run that also collects integration tests leaves those on `<db>_test`."""
+    if app_url := os.environ.get(APP_DATABASE_URL):
+        monkeypatch.setenv("DATABASE_URL", app_url)
+    monkeypatch.setenv("PUBLIC_BASE_URL", BASE_URL)
 
 
 @pytest.fixture

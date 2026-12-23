@@ -1,4 +1,4 @@
-.PHONY: install css design-studio design-studio-css test test-fast test-ops test-unit test-integration coverage lint format format-check \
+.PHONY: install css design-studio design-studio-css test test-fast test-ops test-unit test-integration test-db-reset coverage lint format format-check \
 	typecheck import-lint squawk uv-pins-check suppressions-check openapi openapi-check check up up-build start stop down logs ps \
 	health smoke-setup smoke-up smoke-down alloy-check cloud-init-check backup-check migrate purge-conversations import-exercises backfill-gym-sessions storage-check import-wger-pictures ingest-once rebuild-knowledge-index search-knowledge llm-report latency-scenario evals e2e-install e2e worktree codex-worktree antigravity-worktree worktree-rm worktree-prune stack-owner next-tickets
 
@@ -20,7 +20,7 @@ design-studio: ## Serve the local Design Studio (mocks, archived Claude Design f
 design-studio-css: ## Compile .designs/_build/studio.css for local Design Studio mocks (no Node, ADR-0019)
 	uv run python -m scripts.design_studio build-css
 
-test: migrate ## Run the full test suite
+test: ## Run the full test suite
 	uv run pytest
 
 test-fast: ## Agents' inner loop: unit + integration, no ops-script tests, stops at the first failure (needs `make up`)
@@ -32,10 +32,13 @@ test-ops: ## Ops-script tests (deploy/, scripts/, compose*.yaml, Grafana JSON; n
 test-unit: ## Run unit tests only (no external services needed)
 	uv run pytest tests/unit
 
-test-integration: migrate ## Run integration tests (needs `make up` first)
+test-integration: ## Run integration tests (needs `make up` first)
 	uv run pytest tests/integration
 
-coverage: migrate ## Line coverage report for src/ai_trainer and scripts
+test-db-reset: ## Rebuild the test suite's own database, <db>_test, from migrations/; the app's database is untouched (ADR-0013, #878)
+	uv run python -m tests.database
+
+coverage: ## Line coverage report for src/ai_trainer and scripts
 	uv run pytest --cov=ai_trainer --cov=scripts --cov-report=term-missing
 
 lint: ## Ruff lint
@@ -177,10 +180,10 @@ codex-worktree: ## Create or resume the Codex checkout inside the main workspace
 antigravity-worktree: ## Initialize an already-created Antigravity worktree for ticket <n>: switch onto <area>/<n>-<slug> from origin/main, write .env, create and migrate ai_trainer_wt<n>, and run uv sync (ADR-0035). Run inside the worktree, never main. Usage: make antigravity-worktree issue=<n>
 	uv run python -m scripts.worktree init '$(issue)'
 
-worktree-rm: ## Remove the ticket checkout and drop ai_trainer_wt<n>; refuses while the worktree has uncommitted changes, keeps the branch (ADR-0035). Usage: make worktree-rm issue=<n>
+worktree-rm: ## Remove the ticket checkout and drop ai_trainer_wt<n> and ai_trainer_wt<n>_test; refuses while the worktree has uncommitted changes, keeps the branch (ADR-0035). Usage: make worktree-rm issue=<n>
 	uv run python -m scripts.worktree remove '$(issue)'
 
-worktree-prune: ## Remove every managed ticket checkout whose PR is merged, with its database and branch; keeps open ones and any with uncommitted changes (ADR-0035, #366)
+worktree-prune: ## Remove every managed ticket checkout whose PR is merged, with its databases and branch; keeps open ones and any with uncommitted changes (ADR-0035, #366)
 	uv run python -m scripts.worktree prune
 
 stack-owner: ## Print which checkout `make start` serves: none, self, or other <path> (exit 3) (ADR-0035, #366)

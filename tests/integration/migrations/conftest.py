@@ -10,8 +10,8 @@ from sqlalchemy.engine import make_url
 from ai_trainer.adapters.health import to_psycopg_dsn
 from ai_trainer.settings import Settings
 
-# Read once at import, before any fixture can repoint `DATABASE_URL`: the database the app
-# and every other integration test share (`make start` serves it too).
+# Read once at import, before any fixture can repoint `DATABASE_URL`: the suite's
+# `<db>_test`, which every other integration test shares.
 _SHARED_DATABASE_URL = str(Settings().database_url)
 
 
@@ -35,8 +35,8 @@ def shared_database_url() -> str:
 @pytest.fixture(scope="module", autouse=True)
 def _scratch_database() -> Iterator[None]:
     """Runs each migration test module against its own throwaway `<db>_migrations` database
-    at head (ADR-0013 amendment, 2026-10-09): their downgrades drop tables, and on the shared
-    database that wiped the developer's users and sessions. `Settings()` reads the environment
+    at head (ADR-0013 amendment, 2026-10-09): their downgrades drop tables the other
+    tests need. `Settings()` reads the environment
     ahead of `.env`, so both the tests' own helpers and `migrations/env.py` follow the
     repointed `DATABASE_URL`. Dropping first clears a database left by a crashed earlier run."""
     shared = make_url(_SHARED_DATABASE_URL)
