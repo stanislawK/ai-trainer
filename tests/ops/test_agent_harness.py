@@ -2054,6 +2054,17 @@ def test_an_ac_that_needs_the_full_run_waits_for_it(skills: Path) -> None:
 
 
 @BOTH_APPLY_TICKET_SKILLS
+def test_review_mode_names_a_full_run_fix_that_was_not_reviewed(skills: Path) -> None:
+    review = " ".join((skills / "apply-ticket/references/review-mode.md").read_text().split())
+    _assert_in_order(
+        review,
+        "**one** summary comment",
+        "failed full run",
+        "not re-reviewed",
+    )
+
+
+@BOTH_APPLY_TICKET_SKILLS
 def test_an_attended_run_replaces_the_full_run(skills: Path) -> None:
     _assert_in_order(
         _long_run_rule(skills, "Attended run"),

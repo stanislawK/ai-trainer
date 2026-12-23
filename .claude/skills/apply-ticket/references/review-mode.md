@@ -14,4 +14,4 @@ Run in a fresh Claude tab after the owner left review comments on the PR. Enter 
    - run `make check`;
    - re-run the acceptance gate if a UI behavior changed.
 5. Commit referencing `#<n>` and `git push`.
-6. Post **one** summary comment with `gh pr comment <pr> --body-file <file>`: each thread, what changed (commit SHA) or why not, and the real run's new commit and output, if it was repeated. Don't reply thread by thread; the comments would appear as the owner's.
+6. Post **one** summary comment with `gh pr comment <pr> --body-file <file>`: each thread, what changed (commit SHA) or why not, and the real run's new commit and output, if it was repeated, with any fix made after a failed full run named as not re-reviewed. Don't reply thread by thread; the comments would appear as the owner's.
