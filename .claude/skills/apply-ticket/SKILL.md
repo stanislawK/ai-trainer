@@ -46,21 +46,23 @@ The files under `references/` hold the parts only some runs need. Read one when 
    - file-level steps and any docs to touch;
    - **UI: yes/no**. Yes when the diff will touch `src/ai_trainer/web/templates/`, `src/ai_trainer/web/static/`, a route that renders HTML, or runs `/implement-design`;
    - **Real run**: `Real run: <command, expected result, paths it exercises>` or `Real run: none — <reason>`. Required when the ticket changes tooling (`scripts/`, `deploy/`, the `Makefile`, a compose file, a hook) that, when run, drives a browser, Docker, ports, the network or a non-test database. A run that needs production, a release or paid model calls is `none — needs <which>` and keeps its existing owner gate.
+   - **Cost**: `Cost: size <S|M|L>; code <n> new lines; tests <n> new lines; live runs <n>, <length each>; owner pauses <n>; agent <n> min`. Budget: S 300 new code lines, M 800; at most one live run over 2 minutes. Helpers under `tests/` count as code; `test_*.py`, `conftest.py` and generated files don't. Over budget, add a `Smaller version:` paragraph saying what it leaves out, with its own `Cost:` line.
 
    If the change touches `migrations/`, add a **data-safety** paragraph (ADR-0024): expand or contract, what happens to existing rows, and which backfill.
 
    Post the plan on the issue with `gh issue comment <n> --body-file .acceptance/<n>/plan.md`, so the owner can stop it later.
 5. **Plan critic.** Spawn the `plan-critic` agent with the issue number and the plan path. Pass `model: opus` when the ticket is `risk:high`; otherwise it runs on its default (Sonnet).
    - **PASS** → step 7.
-   - **FAIL** → fix the failed items and run it once more. A second FAIL goes to the human plan gate with both verdicts.
+   - **FAIL** → when the only failure is `4 Size: FAIL (budget)`, go to step 6 without a retry. Otherwise fix the failed items, a missing `Cost:` line or smaller version included, and run it once more. A second FAIL goes to the human plan gate with both verdicts.
 6. **HUMAN GATE (plan)**, only when one of these holds:
    - the ticket is `risk:high`;
    - the critic failed twice;
    - the plan carries a doc proposal;
    - the plan carries a migration contract step, which needs the human's explicit yes (ADR-0024);
-   - the size is L.
+   - the size is L;
+   - the plan is over budget.
 
-   Use `AskUserQuestion`: Approve / Split / Request changes / Cancel, with the critic's verdict alongside. No product code before Approve. On L or Split, stop and ask the user to run `/create-tickets` for the pieces.
+   Use `AskUserQuestion`: Approve / Split / Request changes / Cancel, with the critic's verdict alongside. Over budget, show both versions with their `Cost:` lines and say in the question that Approve accepts the full plan at its stated cost and Request changes asks for the smaller version. The smaller version is then posted as the plan and goes back through step 5 and this gate. No product code before Approve. On L or Split, stop and ask the user to run `/create-tickets` for the pieces.
 7. **Start.** `gh issue edit <n> --add-label status:in-progress --remove-label status:todo`. Write `phase=A done` and every `decision:` line to `state.md`. This ends phase A.
 8. **Phase B: build, one subagent.** Spawn one `general-purpose` Agent, with `description: "Phase B build #<n>"` and `model` set to the ticket's `model:` label (`sonnet` or `opus`). Wait for it; never run a second one alongside (ADR-0035 invariant 7). Its prompt gives only paths and rules, not file contents:
    - the worktree's absolute path and branch, to be checked with `git branch --show-current` before anything else;

@@ -1814,3 +1814,113 @@ def test_antigravity_handoff_owns_its_sections() -> None:
     assert top[-2:] == ["Codex", "Antigravity"]
     nested = [title for level, title in headings if level == "###"]
     assert nested == ["Stack", "Click", "Parity", "Ask"]
+
+
+PLAN_CRITICS = (
+    CLAUDE_AGENTS / "plan-critic.md",
+    ROOT / ".codex/agents/plan-critic.toml",
+    AGENTS_AGENTS / "plan-critic.md",
+)
+COST_FIELDS = (
+    "`Cost: size <S|M|L>;",
+    "code <n> new lines;",
+    "tests <n> new lines;",
+    "live runs <n>, <length each>;",
+    "owner pauses <n>;",
+    "agent <n> min`",
+)
+COST_BUDGET = (
+    "Budget: S 300 new code lines, M 800; at most one live run over 2 minutes. Helpers under"
+    " `tests/` count as code; `test_*.py`, `conftest.py` and generated files don't."
+)
+
+
+def _critic_size_item(path: Path) -> str:
+    """The critic's checklist item 4, on single spaces."""
+    item = re.search(r"^4\. \*\*Size\.\*\*.*?(?=^5\. )", path.read_text(), re.M | re.S)
+    assert item, f"no Size item in {path}"
+    return " ".join(item.group().split())
+
+
+def _adr_plan_step() -> str:
+    """ADR-0035's *Plan step*, on single spaces."""
+    adr = (ROOT / "docs/adr/0035-parallel-agent-delivery.md").read_text()
+    return " ".join(adr.split("**Plan step.**", 1)[1].split("**Phases", 1)[0].split())
+
+
+@BOTH_APPLY_TICKET_SKILLS
+def test_apply_ticket_plans_state_every_cost_field_before_posting(skills: Path) -> None:
+    _assert_in_order(
+        _ticket_step(skills, 4),
+        *COST_FIELDS,
+        "`Smaller version:`",
+        "what it leaves out",
+        "own `Cost:` line",
+        "gh issue comment",
+    )
+
+
+def test_the_cost_budget_is_the_same_in_every_critic_and_the_adr() -> None:
+    places = {str(path.relative_to(ROOT)): _critic_size_item(path) for path in PLAN_CRITICS}
+    places["ADR-0035"] = _adr_plan_step()
+    for skills in (CLAUDE_SKILLS, AGENTS_SKILLS):
+        places[str(skills.relative_to(ROOT))] = _ticket_step(skills, 4)
+
+    assert {name: text.count(COST_BUDGET) for name, text in places.items()} == dict.fromkeys(
+        places, 1
+    )
+
+
+@pytest.mark.parametrize("critic", PLAN_CRITICS, ids=["claude", "codex", "antigravity"])
+def test_plan_critic_fails_a_plan_without_cost_or_smaller_version(critic: Path) -> None:
+    _assert_in_order(
+        _critic_size_item(critic),
+        "has a `Cost:` line",
+        "over budget",
+        "`Smaller version:` paragraph",
+        "own `Cost:` line",
+        "Either one missing is an ordinary FAIL",
+    )
+    text = critic.read_text()
+    # The critic fails only what it can point at, so a missing line has to count as evidence.
+    assert "or name the required line that is missing" in text
+    assert "\n4 Size: ok | FAIL — <why> | FAIL (budget) — <what is over>\n" in text
+
+
+@BOTH_APPLY_TICKET_SKILLS
+def test_an_over_budget_plan_goes_straight_to_the_human_gate_with_both_versions(
+    skills: Path,
+) -> None:
+    _assert_in_order(
+        _ticket_step(skills, 5),
+        "only failure is `4 Size: FAIL (budget)`",
+        "step 6 without a retry",
+        "second FAIL",
+    )
+    _assert_in_order(
+        _ticket_step(skills, 6),
+        "over budget",
+        "Approve / Split / Request changes / Cancel",
+        "both versions with their `Cost:` lines",
+        "Approve accepts the full plan",
+        "Request changes asks for the smaller version",
+        "step 5",
+    )
+    if skills == AGENTS_SKILLS:
+        lifecycle = (skills / "apply-ticket/references/codex-lifecycle.md").read_text()
+        for heading in ("Gate contract and local dry run", "Phase A"):
+            section = lifecycle.split(f"\n## {heading}\n", 1)[1].split("\n## ", 1)[0]
+            assert "or a budget-only failure" in section, heading
+
+
+def test_the_cost_budget_adds_no_critic_item_or_maintenance_step() -> None:
+    titles = ["AC → test.", "Docs hold.", "Data safety.", "Size.", "No silent decision."]
+    for critic in PLAN_CRITICS:
+        assert _checklist_titles(critic) == titles, critic
+    # `lightweight` and `hybrid` tickets post no plan, so they state no cost.
+    for reference in (
+        CLAUDE_SKILLS / "apply-ticket/references/harness-maintenance.md",
+        AGENTS_SKILLS / "apply-ticket/references/harness-maintenance.md",
+        AGENTS_SKILLS / "apply-ticket/references/codex-maintenance.md",
+    ):
+        assert "Cost:" not in reference.read_text(), reference
