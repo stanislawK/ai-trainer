@@ -80,7 +80,7 @@ New tabs start on Sonnet, and a `model:opus` ticket stops until its tab runs on 
 4. Then push and open a **draft** PR. Its body holds the AC → evidence table, the critic verdict, every finding with its outcome, and the Acceptance section.
 
 Around those steps (amended 2026-12-23, see Consequences):
-- **Real run.** It runs on committed code before any reviewer starts, and repeats only when the paths it exercises change. When it is over 2 minutes, that applies to its smoke run, and one full run follows the reviews and the rebase. A run the owner takes part in replaces the full run. A fix made after a failed full run is not re-reviewed, and the PR names it.
+- **Real run.** It runs on committed code before any reviewer starts, and repeats only when the paths it exercises change. When it is over 2 minutes, that applies to its smoke run, and one full run follows the reviews and the rebase. A run the owner takes part in replaces the full run. A fix made after a failed full run is not re-reviewed, and the PR names it; one that changes what a person sees returns to the acceptance gate and its review rules.
 - **Fix commits.** Each review fix is its own commit, made before the next review starts.
 - **A failed acceptance round.** The agent fixes, commits and re-verifies every AC the fix can affect with fresh evidence, then runs the gate again. In Claude Code it doesn't repeat the skeptic or `/code-review` each round.
 - **Code changed at the gate.** In Claude Code it gets one more `/code-review medium` after Pass, on the changed paths. A fix from that review returns to the gate. This happens once per ticket; code the owner asks for later is named in the PR as not re-reviewed.

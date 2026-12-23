@@ -2062,6 +2062,7 @@ def test_a_failed_full_run_is_fixed_repeated_and_named_in_the_pr(skills: Path) -
         "name the fix in the PR as not re-reviewed",
         "changes what a person sees",
         "acceptance gate",
+        "follows its review rules",
     )
     _assert_in_order(
         _ticket_step(skills, 13), "gh pr create", "failed full run", "not re-reviewed", "Closes #"
