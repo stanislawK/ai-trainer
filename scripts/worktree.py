@@ -477,7 +477,7 @@ class _Checkout:
     number: int
     path: Path
     branch: str  # empty on a detached HEAD
-    gone: bool  # git marks it prunable: the folder is no longer there
+    gone: bool  # the folder is no longer there
     managed: bool  # found by its folder name, where `make worktree` puts it
 
 
@@ -499,9 +499,9 @@ def _ticket_checkouts(root: Path, listing: str) -> list[_Checkout]:
         if not match:
             continue
         number = int(match[1])
-        found.append(
-            _Checkout(number, path, branch, "prunable" in fields, managed=match.re is pattern)
-        )
+        # git never marks a locked entry prunable, even with its folder deleted.
+        gone = "prunable" in fields or ("locked" in fields and not path.is_dir())
+        found.append(_Checkout(number, path, branch, gone, managed=match.re is pattern))
     return found
 
 
@@ -574,6 +574,22 @@ def _keep_reason(
     return None
 
 
+def _why_kept(
+    root: Path,
+    checkout: _Checkout,
+    prs: Sequence[Mapping[str, str]],
+    served: str | None,
+    *,
+    run: Run,
+) -> str | None:
+    """`_keep_reason`, after the cases where there is nothing to ask git about."""
+    if not _TICKET_BRANCH.fullmatch(checkout.branch):
+        return f"its branch {checkout.branch} has no ticket number"
+    if checkout.gone:
+        return "its folder is gone; see `git worktree list`"
+    return _keep_reason(root, checkout.path, checkout.branch, prs, served, run=run)
+
+
 def _remove_merged(
     checkout: _Checkout,
     holder: Path | None,
@@ -622,14 +638,13 @@ def prune(*, root: Path, run: Run, databases: Databases, base_url: str) -> int:
         prs_by_branch.setdefault(pr["headRefName"], []).append(pr)
     served = _served_checkout(run)
     failed = False
-    for checkout in [c for c in claims if _TICKET_BRANCH.fullmatch(c.branch)]:
+    for checkout in list(claims):
         number, path = checkout.number, checkout.path
+        if not checkout.branch:  # silent while detached, as during a rebase
+            continue
         try:
-            if checkout.gone:
-                reason: str | None = "its folder is gone (git marks it prunable)"
-            else:
-                prs = prs_by_branch.get(checkout.branch, [])
-                reason = _keep_reason(root, path, checkout.branch, prs, served, run=run)
+            prs = prs_by_branch.get(checkout.branch, [])
+            reason = _why_kept(root, checkout, prs, served, run=run)
             if reason is not None:
                 print(f"worktree: #{number}: {reason}, kept")
                 continue

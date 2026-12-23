@@ -740,7 +740,9 @@ def test_prune_never_touches_a_branch_without_a_ticket_number(
 
     assert _removals(run) == []
     assert databases.names == {"ai_trainer_wt351"}
-    assert capsys.readouterr().out == ""
+    # A folder `make worktree` made is explained; any other such worktree gets no line.
+    why = "worktree: #351: its branch docs/grafana has no ticket number, kept\n"
+    assert capsys.readouterr().out == ("" if folder == "antigravity" else why)
 
 
 def test_prune_never_takes_the_main_checkout_on_a_ticket_branch(root: Path) -> None:
@@ -973,6 +975,30 @@ def test_prune_never_reads_a_dated_docs_branch_as_a_ticket(root: Path) -> None:
     assert _prune(root, run, FakeDatabases()) == 0
 
     assert _removals(run) == []
+
+
+def test_prune_says_it_keeps_a_folder_on_a_branch_without_a_number(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    run = FakeRun()
+    run.worktrees = _worktree_block(root.parent / "ai-trainer-351", "docs/follow-up")
+
+    assert _prune(root, run, FakeDatabases()) == 0
+
+    assert "#351: its branch docs/follow-up has no ticket number, kept" in capsys.readouterr().out
+
+
+def test_prune_keeps_a_locked_worktree_whose_folder_is_gone(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    run = FakeRun()
+    path = _merged_antigravity(root, run)
+    run.worktrees = _worktree_block(path, BRANCH).rstrip("\n") + "\nlocked\n\n"
+
+    assert _prune(root, run, FakeDatabases()) == 0
+
+    assert "its folder is gone" in capsys.readouterr().out
+    assert not any(c[:3] == ["git", "status", "--porcelain"] for c in run.commands())
 
 
 def test_remove_finds_an_antigravity_worktree_by_its_branch(root: Path) -> None:
