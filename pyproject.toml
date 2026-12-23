@@ -9,6 +9,7 @@ requires-python = ">=3.14"
 dependencies = [
     "alembic>=1.20.1",
     "authlib>=1.9.9",
+    "cryptography>=50.0.1",
     "fastapi>=0.165.2",
     "fastmcp>=4.2.3,<5",
     "itsdangerous>=2.2.0",

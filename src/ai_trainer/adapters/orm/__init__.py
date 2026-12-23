@@ -6,6 +6,7 @@ from ai_trainer.adapters.orm.exercises import (
     ExerciseSimpleTextOrm,
     ExerciseTextOrm,
 )
+from ai_trainer.adapters.orm.external_connections import ExternalConnectionOrm
 from ai_trainer.adapters.orm.feedback import FeedbackEventOrm
 from ai_trainer.adapters.orm.knowledge import (
     AdminApiReadOrm,
@@ -58,6 +59,7 @@ __all__ = [
     "ExerciseOrm",
     "ExerciseSimpleTextOrm",
     "ExerciseTextOrm",
+    "ExternalConnectionOrm",
     "FeedbackEventOrm",
     "GoalOrm",
     "GymExerciseEntryOrm",
