@@ -254,7 +254,7 @@ src/ai_trainer/web/static/css/daisyui-theme.js
 # raw exports live under .designs/claude-archive/ and are symlinked into ticket worktrees.
 # New Antigravity mocks live committed under docs/design/mocks/.
 # No trailing slash: it would miss the worktree symlink, which is not a directory to git.
-.designs
+/.designs
 
 # Nested Codex ticket checkouts
 .worktrees/

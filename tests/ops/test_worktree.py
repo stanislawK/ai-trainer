@@ -1087,13 +1087,15 @@ def test_designs_link_does_not_block_worktree_removal(
     assert (main / ".designs" / "mock.html").read_text() == "mock"
 
 
+@pytest.mark.parametrize("stray", ["stray.txt", "nested/.designs"])
 def test_other_untracked_files_still_show_beside_the_designs_link(
-    linked_designs: tuple[Path, Path],
+    linked_designs: tuple[Path, Path], stray: str
 ) -> None:
     _, target = linked_designs
-    (target / "stray.txt").write_text("unsaved")
+    (target / stray).parent.mkdir(exist_ok=True)
+    (target / stray).write_text("unsaved")
 
-    assert _git(target, "status", "--porcelain") == "?? stray.txt\n"
+    assert _git(target, "status", "--porcelain", "-uall") == f"?? {stray}\n"
 
 
 def _race_review_queue(directory: Path, session: str, results: Any) -> None:
