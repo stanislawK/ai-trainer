@@ -71,6 +71,8 @@ _E2E = (
     "migrations/**",
     "tests/e2e/**",
     "tests/conftest.py",
+    # Keeps the app's URL the specs restore (#878).
+    "tests/database.py",
     "Dockerfile",
     "compose.yaml",
     ".env.example",

@@ -89,7 +89,7 @@ def _client(
 
 async def _count_users(session_factory: Callable[[], AsyncSession]) -> int:
     # Unscoped on purpose ("creates no user" means no user at all), so callers compare against
-    # a count taken first: the shared database may hold the developer's own users (ADR-0013).
+    # a count taken first: the shared database may hold other tests' users (ADR-0013).
     async with session_factory() as session:
         rows = await session.scalars(select(UserOrm))
         return len(list(rows))

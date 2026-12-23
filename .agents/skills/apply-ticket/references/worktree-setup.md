@@ -24,7 +24,7 @@ One ticket runs in its provider-selected checkout on `<area>/<n>-<slug>`, with i
 1. Check `gh pr view <pr> --json state`. If not `MERGED`, report its state and stop.
 2. Back in the main checkout:
    - `git pull --ff-only` on `main`;
-   - `make worktree-prune`, which removes this worktree, `ai_trainer_wt<n>`, and the branch.
+   - `make worktree-prune`, which removes this worktree, `ai_trainer_wt<n>`, `ai_trainer_wt<n>_test`, and the branch.
 3. Report what was removed.
 
 A session closed before cleanup loses nothing; the next `/apply-ticket` prunes merged worktrees first.

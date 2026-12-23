@@ -2,7 +2,6 @@ import dataclasses
 import os
 from collections.abc import Iterator
 
-import psycopg
 import pytest
 from opentelemetry import trace
 from opentelemetry.instrumentation.httpx import HTTPX2ClientInstrumentor
@@ -10,7 +9,8 @@ from opentelemetry.instrumentation.sqlalchemy import SQLAlchemyInstrumentor
 from opentelemetry.util._once import Once
 from pydantic_ai import Agent, models
 
-from tests.server_lock import SERVER_WIDE_LOCK_KEY, SERVER_WIDE_MODULES, server_wide_lock_dsn
+from tests.database import point_at_suite_database
+from tests.server_lock import SERVER_WIDE_MODULES, server_wide_lock, server_wide_lock_dsn
 
 # No test may reach a real model (ADR-0013 invariant 1).
 models.ALLOW_MODEL_REQUESTS = False
@@ -35,6 +35,10 @@ os.environ["EXTRACT_MODEL"] = "test/extract-model"
 # HTTP, which `ALLOW_MODEL_REQUESTS` doesn't guard. Off here, so no test can make a real call;
 # a test that wants it sets it with `monkeypatch` and fakes the transport.
 os.environ["EXERCISE_SEARCH_ENABLED"] = "false"
+
+# Before anything builds `Settings()`: modules read the URL at import. The integration and
+# migration conftests build the database; the e2e one restores the app's URL (#878).
+point_at_suite_database()
 
 
 @pytest.fixture(autouse=True)
@@ -105,6 +109,8 @@ _XDIST_GROUPS = {
         "tests/integration/test_auth_route.py",
         "tests/integration/test_google_sign_in.py",
         "tests/integration/test_worktree_databases.py",
+        # Creates databases, but takes the server-wide lock through the code it tests (#878).
+        "tests/integration/test_test_database.py",
         # One catalogue key per sample row: the CLI's tests commit them, and an open import in
         # another worker would hold up the rest.
         "tests/integration/test_exercise_import.py",
@@ -156,10 +162,7 @@ def _server_wide_lock(request: pytest.FixtureRequest) -> Iterator[None]:
     if not path.startswith(SERVER_WIDE_MODULES):
         yield
         return
-    with psycopg.connect(server_wide_lock_dsn(), autocommit=True) as conn:
-        # Fails instead of waiting forever on another checkout's hung run.
-        conn.execute("SET lock_timeout = '10min'")
-        conn.execute("SELECT pg_advisory_lock(%s)", [SERVER_WIDE_LOCK_KEY])
+    with server_wide_lock(server_wide_lock_dsn()):
         yield
 
 

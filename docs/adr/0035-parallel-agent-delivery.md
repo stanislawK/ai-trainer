@@ -90,7 +90,7 @@ After the first push:
 
 **Parallel lanes.**
 - **One ticket per tab:** `/apply-ticket <n>`, started in a Claude tab of the main window, enters the ticket's worktree with `EnterWorktree` wherever `git worktree list` shows it, or creates `../ai-trainer-<n>` with `make worktree issue=<n>` when there is none. If another agent made the worktree, Claude first asks the owner once whether that session is closed (invariant 7; amended 2026-12-23). When the owner replies "merged", the agent leaves the worktree and runs `make worktree-prune`. Every run also prunes worktrees whose PR is merged first.
-- **One database per worktree:** each worktree has its own `ai_trainer_wt<n>`, used by its tests and by its `make start`.
+- **One database per worktree:** each worktree has its own `ai_trainer_wt<n>`, used by its `make start`, and `ai_trainer_wt<n>_test` beside it, used by its tests (ADR-0013). Removing the worktree drops both (amended 2026-12-23, #878, at the owner's direction).
 - **The shared stack:** the compose project is pinned to `ai-trainer`, so one `make start` serves one worktree at a time on :8000.
 
 ### Invariants
@@ -100,7 +100,7 @@ After the first push:
 3. A `risk:high` ticket, a migration contract step and a doc conflict always reach the human plan gate.
 4. A ticket that changes what a person sees never reaches its PR without the human acceptance gate (ADR-0001 invariant 10, ADR-0019).
 5. At most one ticket that adds a migration is in flight at a time. ADR and PRD numbers are taken only on `docs/*` branches.
-6. A worktree's tests and its `make start` use that worktree's own database, never another checkout's.
+6. A worktree's `make start` uses that worktree's own `ai_trainer_wt<n>` and its tests use `ai_trainer_wt<n>_test`, never another checkout's (amended 2026-12-23, #878).
 7. One ticket is never split across concurrent agents; parallelism is between tickets. Its build phase may run as one subagent while the ticket's tab waits (amended 2026-11-07), and Phase C may run read-only verification (`ac-skeptic` and `code-reviewer`) concurrently after Phase B commits (amended 2026-12-09).
 
 ## Alternatives considered

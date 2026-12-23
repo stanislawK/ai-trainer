@@ -122,6 +122,12 @@ class FakeDatabases:
         self.log.append(f"drop {name}")
 
 
+@pytest.fixture(autouse=True)
+def _no_libpq_redirect(monkeypatch: pytest.MonkeyPatch) -> None:
+    for name in ("PGHOSTADDR", "PGSERVICE"):
+        monkeypatch.delenv(name, raising=False)
+
+
 @pytest.fixture
 def root(tmp_path: Path) -> Path:
     checkout = tmp_path / "ai-trainer"
@@ -491,10 +497,13 @@ def _merged_worktree(root: Path, run: FakeRun) -> Path:
     return path
 
 
-def test_prune_removes_a_merged_worktree_its_database_and_branch(
+def test_prune_removes_a_merged_worktree_its_databases_and_branch(
     root: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    run, databases = FakeRun(), FakeDatabases(["ai_trainer", "ai_trainer_wt351"])
+    run = FakeRun()
+    databases = FakeDatabases(
+        ["ai_trainer", "ai_trainer_test", "ai_trainer_wt351", "ai_trainer_wt351_test"]
+    )
     path = _merged_worktree(root, run)
 
     assert _prune(root, run, databases) == 0
@@ -504,8 +513,31 @@ def test_prune_removes_a_merged_worktree_its_database_and_branch(
     assert [c[:8] for c in commands if c[:3] == ["gh", "pr", "list"]] == [list_prs]
     removed = commands.index(["git", "worktree", "remove", str(path)])
     assert commands.index(["git", "branch", "-D", BRANCH]) > removed
-    assert databases.names == {"ai_trainer"}
-    assert "#351" in capsys.readouterr().out
+    assert databases.names == {"ai_trainer", "ai_trainer_test"}
+    out = capsys.readouterr().out
+    assert "#351" in out
+    assert "ai_trainer_wt351_test" in out
+
+
+def test_prune_still_deletes_the_branch_when_the_test_database_cannot_be_dropped(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    class RefusesTestDatabase(FakeDatabases):
+        def drop(self, name: str) -> None:
+            if name.endswith("_test"):
+                raise wt.DatabaseUnavailableError("the server closed the connection")
+            super().drop(name)
+
+    run, databases = FakeRun(), RefusesTestDatabase(["ai_trainer_wt351", "ai_trainer_wt351_test"])
+    _merged_worktree(root, run)
+
+    assert _prune(root, run, databases) == 0
+
+    assert ["git", "branch", "-D", BRANCH] in run.commands()
+    assert databases.names == {"ai_trainer_wt351_test"}
+    captured = capsys.readouterr()
+    assert "kept ai_trainer_wt351_test: the server closed the connection" in captured.err
+    assert "ai_trainer_wt351_test" not in captured.out
 
 
 def test_prune_keeps_an_open_pr(root: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -672,14 +704,44 @@ def test_stack_owner_reports_none_when_no_container(
 # --- make worktree-rm ------------------------------------------------------------------------
 
 
-def test_remove_drops_database_after_removing_worktree(root: Path) -> None:
+def test_remove_drops_both_databases_after_removing_worktree(root: Path) -> None:
     path = root.parent / "ai-trainer-351"
-    run, databases = FakeRun(), FakeDatabases(["ai_trainer", "ai_trainer_wt351"])
+    run = FakeRun()
+    databases = FakeDatabases(["ai_trainer", "ai_trainer_wt351", "ai_trainer_wt351_test"])
 
     assert wt.remove(351, root=root, run=run, databases=databases, base_url=BASE_URL) == 0
 
     assert run.commands()[-1] == ["git", "worktree", "remove", str(path)]
     assert databases.names == {"ai_trainer"}
+    assert databases.log == ["drop ai_trainer_wt351", "drop ai_trainer_wt351_test"]
+
+
+@pytest.mark.parametrize(
+    ("url", "hostaddr"),
+    [
+        (BASE_URL.replace("localhost", "db.example.com"), None),
+        (f"{BASE_URL}?host=db.example.com", None),
+        (BASE_URL, "192.0.2.1"),
+    ],
+    ids=["host", "url-query", "pghostaddr"],
+)
+def test_remove_never_drops_a_test_database_on_a_remote_host(
+    root: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    url: str,
+    hostaddr: str | None,
+) -> None:
+    if hostaddr:
+        monkeypatch.setenv("PGHOSTADDR", hostaddr)
+    run, databases = FakeRun(), FakeDatabases(["ai_trainer_wt351", "ai_trainer_wt351_test"])
+
+    assert wt.remove(351, root=root, run=run, databases=databases, base_url=url) == 0
+
+    assert databases.names == {"ai_trainer_wt351_test"}
+    captured = capsys.readouterr()
+    assert "kept ai_trainer_wt351_test" in captured.err
+    assert "ai_trainer_wt351_test" not in captured.out
 
 
 def test_remove_keeps_database_when_worktree_is_dirty(

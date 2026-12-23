@@ -14,8 +14,9 @@ Antigravity's New Worktree mode): it switches that worktree onto `<area>/<n>-<sl
 `origin/main`, writes its `.env`, creates and migrates `ai_trainer_wt<n>`, and runs `uv sync`.
 Every check runs before anything is made; a step that fails afterwards undoes the earlier ones.
 `remove` removes the worktree (git refuses while it has uncommitted changes) and then drops its
-database; the branch stays for its PR. `prune` does the same for every ticket worktree whose PR
-is merged, and also deletes its branch. `stack-owner` says which checkout `make start` serves.
+database and the test suite's `<db>_test` beside it; the branch stays for its PR. `prune` does the
+same for every ticket worktree whose PR is merged, and also deletes its branch. `stack-owner` says
+which checkout `make start` serves.
 """
 
 import argparse
@@ -46,6 +47,10 @@ from ai_trainer.settings import Settings
 # `start-stack-with-docker-compose`, leaves out only the articles.
 _ARTICLES = frozenset({"a", "an", "the"})
 _SLUG_WORDS = 5
+
+_SUITE_SUFFIX = "_test"
+_LOOPBACK = frozenset({"localhost", "127.0.0.1", "::1"})
+_NAME_BYTES = 63  # Postgres silently cuts a longer identifier
 
 
 class WorktreeError(Exception):
@@ -138,6 +143,32 @@ def branch_name(number: int, title: str, labels: Sequence[str]) -> str:
 def worktree_database_url(base_url: str, number: int) -> str:
     base = make_url(base_url)
     return base.set(database=f"{base.database}_wt{number}").render_as_string(hide_password=False)
+
+
+def suite_database_url(app_url: str) -> str:
+    """The test suite's own database, beside the app's (ADR-0013, #878)."""
+    app = make_url(app_url)
+    return app.set(database=f"{app.database}{_SUITE_SUFFIX}").render_as_string(hide_password=False)
+
+
+def undroppable_reason(url: str) -> str | None:
+    """Why the suite's database at `url` must not be dropped, or None when it may be: only a
+    `*_test` database on this machine ever is (ADR-0013, #878). Everything that could send the
+    connection elsewhere counts, so check it before connecting."""
+    parsed = make_url(url)
+    name = parsed.database or ""
+    redirects = [key for key in ("PGHOSTADDR", "PGSERVICE") if key in os.environ]
+    if parsed.host not in _LOOPBACK:
+        return f"host {parsed.host!r} is not a loopback address"
+    if parsed.query:
+        return "its URL has a query, which can redirect the connection"
+    if redirects:
+        return f"{redirects[0]} is set, which can redirect the connection"
+    if not name.endswith(_SUITE_SUFFIX):
+        return f"database {name!r} does not end in {_SUITE_SUFFIX}"
+    if len(name.encode()) > _NAME_BYTES:
+        return f"Postgres cuts the name {name!r} at {_NAME_BYTES} bytes, to another database's"
+    return None
 
 
 def worktree_env(env_text: str, database_url: str) -> str:
@@ -393,16 +424,35 @@ def init(
     return 0
 
 
+def _drop_databases(number: int, *, databases: Databases, base_url: str) -> str:
+    """Drops a worktree's database, then its suite's when that one may be dropped; returns what
+    was dropped, for the closing line."""
+    url = worktree_database_url(base_url, number)
+    suite_url = suite_database_url(url)
+    database, suite = (make_url(each).database or "" for each in (url, suite_url))
+    databases.drop(database)
+    reason = undroppable_reason(suite_url)
+    if not reason:
+        try:
+            databases.drop(suite)
+        except WorktreeError as error:
+            # The worktree is already gone, so no rerun would get here: finish and name what stays.
+            reason = str(error)
+    if reason:
+        print(f"worktree: kept {suite}: {reason}", file=sys.stderr)
+        return database
+    return f"{database} and {suite}"
+
+
 def remove(number: int, *, root: Path, run: Run, databases: Databases, base_url: str) -> int:
-    database = make_url(worktree_database_url(base_url, number)).database or ""
     try:
         path = _ticket_path(root, number, run(["git", "worktree", "list", "--porcelain"]))
         run(["git", "worktree", "remove", str(path)])
-        databases.drop(database)
+        dropped = _drop_databases(number, databases=databases, base_url=base_url)
     except WorktreeError as error:
         print(f"worktree: {error}", file=sys.stderr)
         return 1
-    print(f"worktree: removed {path} and dropped {database}; the branch stays")
+    print(f"worktree: removed {path} and dropped {dropped}; the branch stays")
     return 0
 
 
@@ -464,7 +514,7 @@ def _keep_reason(
 
 
 def prune(*, root: Path, run: Run, databases: Databases, base_url: str) -> int:
-    """Removes every ticket worktree whose PR is merged, with its database and branch."""
+    """Removes every ticket worktree whose PR is merged, with its databases and branch."""
     try:
         tickets = _ticket_worktrees(root, run)
         listed = json.loads(
@@ -491,13 +541,13 @@ def prune(*, root: Path, run: Run, databases: Databases, base_url: str) -> int:
         try:
             databases.exists(database)  # fails fast while Postgres is down, before git changes
             run(["git", "worktree", "remove", str(path)])
-            databases.drop(database)
+            dropped = _drop_databases(number, databases=databases, base_url=base_url)
             run(["git", "branch", "-D", branch])
         except WorktreeError as error:
             print(f"worktree: #{number}: {error}", file=sys.stderr)
             failed = True
             continue
-        print(f"worktree: #{number}: PR merged; removed {path}, {database}, {branch}")
+        print(f"worktree: #{number}: PR merged; removed {path}, {dropped}, {branch}")
     return 1 if failed else 0
 
 
