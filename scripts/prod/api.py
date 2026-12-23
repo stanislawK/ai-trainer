@@ -300,5 +300,5 @@ def main(argv: Sequence[str] | None = None) -> int:
     return 0
 
 
-if __name__ == "__main__":  # pragma: no cover
+if __name__ == "__main__":  # pragma: no cover -- CLI entry point, not imported
     raise SystemExit(main())
