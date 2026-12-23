@@ -221,8 +221,8 @@ Tickets run in parallel, each in its own checkout and database, and each from it
 ```bash
 make worktree issue=351              # ../ai-trainer-351 on infra/351-<slug>, database ai_trainer_wt351 at head; prints the path
 make antigravity-worktree issue=351  # inside an Antigravity New Worktree checkout: switch onto infra/351-<slug>, write .env, migrate ai_trainer_wt351
-make worktree-rm issue=351           # removes ../ai-trainer-351 and drops ai_trainer_wt351 and ai_trainer_wt351_test; the branch stays
-make worktree-prune                  # removes every ../ai-trainer-<n> whose PR is merged, with its databases and branch
+make worktree-rm issue=351           # removes ticket 351's worktree and drops ai_trainer_wt351 and ai_trainer_wt351_test; the branch stays
+make worktree-prune                  # removes every ticket worktree whose PR is merged, with its databases and branch
 make stack-owner                     # which checkout `make start` serves: none, self, or other <path> (exit 3)
 make next-tickets                    # ready, parallel-safe todo tickets against in-flight work (`scripts/next_tickets.py`)
 ```
@@ -230,12 +230,14 @@ make next-tickets                    # ready, parallel-safe todo tickets against
 - `make worktree` branches from `origin/main` as `<area>/<n>-<slug>` (the issue's `area:` label; the title without its prefix and without a, an, the, at most five words, so `sign-in` stays one word), copies `.env` with only `DATABASE_URL`'s database changed, creates and migrates `ai_trainer_wt<n>`, runs `uv sync`, and prints the path. The tab then moves into it with `EnterWorktree`; no new VS Code window opens. It reads the issue with `gh`, so `gh` needs access to the repo (prefix `GH_TOKEN=…` if your active account has none).
 - `make antigravity-worktree` is the Antigravity helper for conversations started in Antigravity's **New Worktree** mode: run inside that already-created linked worktree (it refuses in the main checkout or with uncommitted changes), it fetches `origin/main`, switches onto `<area>/<n>-<slug>`, writes `.env`, creates and migrates `ai_trainer_wt<n>`, and runs `uv sync`.
 - It checks everything first: a missing `.env`, an existing folder (or one git still lists as a worktree), branch (local or on origin) or database, an unreachable Postgres or an issue without an `area:` label exits 1 with the reason and creates nothing. A step that fails later undoes the earlier ones.
+- `make worktree-rm` and `make worktree-prune` find a ticket's worktree wherever `git worktree list` shows it: an `ai-trainer-<n>` folder beside the repo or in `.worktrees/`, or any other folder (Antigravity's) on an `<area>/<n>-<slug>` branch. Neither takes the main checkout, and prune never touches a branch without a ticket number. While another worktree of the same ticket remains, prune keeps its databases, and `worktree-rm` refuses.
 - `make worktree-rm` refuses while the worktree has uncommitted changes, and then keeps the databases too. It drops `ai_trainer_wt<n>_test` only on a loopback host.
 - `make worktree-prune` lists the PRs with one `gh` call. It removes a ticket worktree, its databases and its branch only when all of these hold:
   - its PR is merged;
   - the branch tip is still the merged head;
-  - nothing is uncommitted;
-  - `make start` isn't serving it.
+  - nothing is uncommitted (the `.designs` link that setup made doesn't count);
+  - `make start` isn't serving it;
+  - its folder is still there.
 
   Otherwise it prints why the worktree was kept. It exits 1 only on an error: `gh` or Postgres unreachable, which it checks before touching git. `/apply-ticket` runs it before starting a ticket and after you reply "merged".
 - Tests run on `<db>_test` beside the database in the checkout's `.env`, so `uv run pytest` runs in a worktree and the main checkout at the same time without sharing a database, and never touches what `make start` serves.

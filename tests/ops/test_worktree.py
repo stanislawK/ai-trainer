@@ -46,6 +46,7 @@ class FakeRun:
         self.toplevel = ""
         self.tips: dict[str, str] = {}
         self.dirty: set[Path] = set()
+        self.status: dict[Path | None, str] = {}
         self.current_branch: str | None = "worktree-auto"
         self.head_sha = "deadbeef"
 
@@ -67,7 +68,7 @@ class FakeRun:
         if command[:3] == ["gh", "pr", "list"]:
             return json.dumps(self.prs)
         if command[:3] == ["git", "status", "--porcelain"]:
-            return " M src/app.py\n" if cwd in self.dirty else ""
+            return " M src/app.py\n" if cwd in self.dirty else self.status.get(cwd, "")
         if command[:2] == ["git", "symbolic-ref"]:
             if self.current_branch is None:
                 raise wt.CommandError(command, "")
@@ -509,7 +510,7 @@ def test_prune_removes_a_merged_worktree_its_databases_and_branch(
     assert _prune(root, run, databases) == 0
 
     commands = run.commands()
-    list_prs = ["gh", "pr", "list", "--state", "all", "--limit", "500", "--json"]
+    list_prs = ["gh", "pr", "list", "--state", "all", "--limit", "5000", "--json"]
     assert [c[:8] for c in commands if c[:3] == ["gh", "pr", "list"]] == [list_prs]
     removed = commands.index(["git", "worktree", "remove", str(path)])
     assert commands.index(["git", "branch", "-D", BRANCH]) > removed
@@ -617,7 +618,7 @@ def test_prune_ignores_worktrees_not_named_like_tickets(root: Path) -> None:
     assert _prune(root, run, FakeDatabases()) == 0
 
     assert _mutating(run) == [
-        ["gh", "pr", "list", "--state", "all", "--limit", "500", "--json", wt._PR_FIELDS],
+        ["gh", "pr", "list", "--state", "all", "--limit", "5000", "--json", wt._PR_FIELDS],
         ["docker", "inspect", "ai-trainer-app-1", "--format",
          f"{{{{.State.Running}}}} {wt._WORKING_DIR}"],
     ]  # fmt: skip
@@ -648,6 +649,181 @@ def test_prune_reports_a_gh_failure_and_removes_nothing(
     assert databases.names == {"ai_trainer_wt351"}
     assert not any(c[:3] == ["git", "worktree", "remove"] for c in run.commands())
     assert "can't list PRs" in capsys.readouterr().err
+
+
+# --- checkouts found by their ticket branch, e.g. Antigravity's (#880) ------------------------
+
+
+def _antigravity(root: Path, name: str = "quiet-river") -> Path:
+    return root.parent / ".gemini" / "antigravity" / "worktrees" / name
+
+
+def _merged_antigravity(root: Path, run: FakeRun) -> Path:
+    path = _antigravity(root)
+    run.worktrees = _worktree_block(root, "main") + _worktree_block(path, BRANCH)
+    run.prs = [_merged_pr()]
+    run.tips[BRANCH] = TIP
+    return path
+
+
+def _removals(run: FakeRun) -> list[list[str]]:
+    return [
+        c for c in run.commands()
+        if c[:3] == ["git", "worktree", "remove"] or c[:3] == ["git", "branch", "-D"]
+    ]  # fmt: skip
+
+
+def test_prune_removes_a_merged_antigravity_worktree_its_branch_and_databases(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    run = FakeRun()
+    databases = FakeDatabases(["ai_trainer", "ai_trainer_wt351", "ai_trainer_wt351_test"])
+    path = _merged_antigravity(root, run)
+
+    assert _prune(root, run, databases) == 0
+
+    assert _removals(run) == [
+        ["git", "worktree", "remove", str(path)],
+        ["git", "branch", "-D", BRANCH],
+    ]
+    assert databases.names == {"ai_trainer"}
+    assert f"removed {path}" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    ("case", "reason"),
+    [
+        ("dirty", "uncommitted changes"),
+        ("open-pr", "PR #355 is OPEN"),
+        ("later-commits", "has commits after it"),
+        ("served", "`make stop` first"),
+    ],
+)
+def test_prune_keeps_an_antigravity_worktree_and_says_why(
+    root: Path, capsys: pytest.CaptureFixture[str], case: str, reason: str
+) -> None:
+    run, databases = FakeRun(), FakeDatabases(["ai_trainer_wt351"])
+    path = _merged_antigravity(root, run)
+    if case == "dirty":
+        run.dirty.add(path)
+    elif case == "open-pr":
+        run.prs = [_merged_pr() | {"state": "OPEN"}]
+    elif case == "later-commits":
+        run.tips[BRANCH] = "beefbeef"
+    else:
+        run.app_container = f"true {path}\n"
+
+    assert _prune(root, run, databases) == 0
+
+    assert _removals(run) == []
+    assert databases.names == {"ai_trainer_wt351"}
+    out = capsys.readouterr().out
+    assert "#351" in out
+    assert reason in out
+
+
+@pytest.mark.parametrize("folder", ["antigravity", "sibling", "nested"])
+def test_prune_never_touches_a_branch_without_a_ticket_number(
+    root: Path, capsys: pytest.CaptureFixture[str], folder: str
+) -> None:
+    path = {
+        "antigravity": _antigravity(root),
+        "sibling": root.parent / "ai-trainer-351",
+        "nested": root / ".worktrees" / "ai-trainer-351",
+    }[folder]
+    run, databases = FakeRun(), FakeDatabases(["ai_trainer_wt351"])
+    run.worktrees = _worktree_block(root, "main") + _worktree_block(path, "docs/grafana")
+    run.prs = [_merged_pr() | {"headRefName": "docs/grafana"}]
+    run.tips["docs/grafana"] = TIP
+
+    assert _prune(root, run, databases) == 0
+
+    assert _removals(run) == []
+    assert databases.names == {"ai_trainer_wt351"}
+    # A folder `make worktree` made is explained; any other such worktree gets no line.
+    why = "worktree: #351: its branch docs/grafana has no ticket number, kept\n"
+    assert capsys.readouterr().out == ("" if folder == "antigravity" else why)
+
+
+def test_prune_never_takes_the_main_checkout_on_a_ticket_branch(root: Path) -> None:
+    run, databases = FakeRun(), FakeDatabases(["ai_trainer_wt351"])
+    run.worktrees = _worktree_block(root, BRANCH)
+    run.prs = [_merged_pr()]
+    run.tips[BRANCH] = TIP
+
+    assert _prune(root, run, databases) == 0
+
+    assert _removals(run) == []
+    assert databases.names == {"ai_trainer_wt351"}
+
+
+@pytest.mark.parametrize("other_branch", [BRANCH.replace("own", "second"), "docs/grafana"])
+def test_prune_keeps_databases_another_worktree_of_the_ticket_holds(
+    root: Path, capsys: pytest.CaptureFixture[str], other_branch: str
+) -> None:
+    run = FakeRun()
+    databases = FakeDatabases(["ai_trainer_wt351", "ai_trainer_wt351_test"])
+    path = _merged_antigravity(root, run)
+    holder = (
+        _antigravity(root, "other")
+        if other_branch != "docs/grafana"
+        else root.parent / "ai-trainer-351"
+    )
+    run.worktrees += _worktree_block(holder, other_branch)
+
+    assert _prune(root, run, databases) == 0
+
+    assert _removals(run) == [
+        ["git", "worktree", "remove", str(path)],
+        ["git", "branch", "-D", BRANCH],
+    ]
+    assert databases.log == []
+    out = capsys.readouterr().out
+    assert f"kept ai_trainer_wt351 and its test database: {holder} holds them" in out
+
+
+def test_prune_drops_the_databases_with_the_last_worktree_of_the_ticket(root: Path) -> None:
+    second = BRANCH.replace("own", "second")
+    run = FakeRun()
+    databases = FakeDatabases(["ai_trainer_wt351", "ai_trainer_wt351_test"])
+    _merged_antigravity(root, run)
+    run.worktrees += _worktree_block(_antigravity(root, "other"), second)
+    run.prs.append(_merged_pr(356) | {"headRefName": second})
+    run.tips[second] = TIP
+
+    assert _prune(root, run, databases) == 0
+
+    assert len(_removals(run)) == 4
+    assert databases.log == ["drop ai_trainer_wt351", "drop ai_trainer_wt351_test"]
+
+
+@pytest.mark.parametrize(
+    ("case", "status", "message"),
+    [("prunable", 0, "its folder is gone"), ("git-fails", 1, "bad object")],
+)
+def test_prune_keeps_a_stale_entry_and_carries_on(
+    root: Path, capsys: pytest.CaptureFixture[str], case: str, status: int, message: str
+) -> None:
+    stale = "infra/352-gone"
+    run = FakeRun()
+    databases = FakeDatabases(["ai_trainer_wt351", "ai_trainer_wt352"])
+    _merged_antigravity(root, run)
+    block = _worktree_block(_antigravity(root, "gone"), stale)
+    if case == "prunable":
+        block = block.rstrip("\n") + "\nprunable gitdir file points to non-existent location\n\n"
+    else:
+        run.fail[("git", "rev-parse", f"refs/heads/{stale}")] = "fatal: bad object"
+    run.worktrees = block + run.worktrees
+    run.prs.append(_merged_pr(356) | {"headRefName": stale})
+
+    assert _prune(root, run, databases) == status
+
+    assert ["git", "branch", "-D", BRANCH] in run.commands()
+    assert ["git", "branch", "-D", stale] not in run.commands()
+    assert databases.names == {"ai_trainer_wt352"}
+    captured = capsys.readouterr()
+    assert "#352" in captured.out + captured.err
+    assert message in captured.out + captured.err
 
 
 # --- make stack-owner (#366) ------------------------------------------------------------------
@@ -765,6 +941,100 @@ def test_remove_reports_postgres_down(root: Path, capsys: pytest.CaptureFixture[
     )
 
     assert "connection refused" in capsys.readouterr().err
+
+
+def test_prune_drops_databases_when_only_a_stale_entry_shares_the_ticket(root: Path) -> None:
+    run, databases = FakeRun(), FakeDatabases(["ai_trainer_wt351", "ai_trainer_wt351_test"])
+    _merged_antigravity(root, run)
+    stale = _worktree_block(_antigravity(root, "gone"), "docs/351-follow-up").rstrip("\n")
+    run.worktrees += stale + "\nprunable gitdir file points to non-existent location\n\n"
+
+    assert _prune(root, run, databases) == 0
+
+    assert databases.names == set()
+
+
+def test_remove_ignores_a_stale_entry_beside_the_live_worktree(root: Path) -> None:
+    run, databases = FakeRun(), FakeDatabases(["ai_trainer_wt351"])
+    sibling = _merged_worktree(root, run)
+    stale = _worktree_block(_antigravity(root, "gone"), "docs/351-follow-up").rstrip("\n")
+    run.worktrees += stale + "\nprunable gitdir file points to non-existent location\n\n"
+
+    assert wt.remove(351, root=root, run=run, databases=databases, base_url=BASE_URL) == 0
+
+    assert _removals(run) == [["git", "worktree", "remove", str(sibling)]]
+
+
+def test_prune_never_reads_a_dated_docs_branch_as_a_ticket(root: Path) -> None:
+    run, dated = FakeRun(), "docs/2026-12-23-seed-plan"
+    path = _antigravity(root)
+    run.worktrees = _worktree_block(root, "main") + _worktree_block(path, dated)
+    run.prs = [_merged_pr() | {"headRefName": dated}]
+    run.tips[dated] = TIP
+
+    assert _prune(root, run, FakeDatabases()) == 0
+
+    assert _removals(run) == []
+
+
+def test_prune_says_it_keeps_a_folder_on_a_branch_without_a_number(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    run = FakeRun()
+    run.worktrees = _worktree_block(root.parent / "ai-trainer-351", "docs/follow-up")
+
+    assert _prune(root, run, FakeDatabases()) == 0
+
+    assert "#351: its branch docs/follow-up has no ticket number, kept" in capsys.readouterr().out
+
+
+def test_prune_keeps_a_locked_worktree_whose_folder_is_gone(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    run = FakeRun()
+    path = _merged_antigravity(root, run)
+    run.worktrees = _worktree_block(path, BRANCH).rstrip("\n") + "\nlocked\n\n"
+
+    assert _prune(root, run, FakeDatabases()) == 0
+
+    assert "its folder is gone" in capsys.readouterr().out
+    assert not any(c[:3] == ["git", "status", "--porcelain"] for c in run.commands())
+
+
+def test_remove_finds_an_antigravity_worktree_by_its_branch(root: Path) -> None:
+    run = FakeRun()
+    databases = FakeDatabases(["ai_trainer", "ai_trainer_wt351", "ai_trainer_wt351_test"])
+    path = _merged_antigravity(root, run)
+
+    assert wt.remove(351, root=root, run=run, databases=databases, base_url=BASE_URL) == 0
+
+    assert _removals(run) == [["git", "worktree", "remove", str(path)]]
+    assert databases.names == {"ai_trainer"}
+
+
+def test_remove_is_not_stopped_by_another_tickets_conflict(root: Path) -> None:
+    run, databases = FakeRun(), FakeDatabases(["ai_trainer_wt351"])
+    sibling = _merged_worktree(root, run)
+    for parent in (root.parent, root / ".worktrees"):
+        run.worktrees += _worktree_block(parent / "ai-trainer-352", "infra/352-twice")
+
+    assert wt.remove(351, root=root, run=run, databases=databases, base_url=BASE_URL) == 0
+
+    assert _removals(run) == [["git", "worktree", "remove", str(sibling)]]
+
+
+def test_remove_refuses_two_worktrees_of_one_ticket(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    run, databases = FakeRun(), FakeDatabases(["ai_trainer_wt351"])
+    _merged_antigravity(root, run)
+    run.worktrees += _worktree_block(root.parent / "ai-trainer-351", BRANCH)
+
+    assert wt.remove(351, root=root, run=run, databases=databases, base_url=BASE_URL) == 1
+
+    assert _removals(run) == []
+    assert databases.log == []
+    assert "conflicting worktrees for #351" in capsys.readouterr().err
 
 
 # --- the real command runner, the main checkout and the CLI ----------------------------------
@@ -1159,6 +1429,68 @@ def test_other_untracked_files_still_show_beside_the_designs_link(
     (target / stray).write_text("unsaved")
 
     assert _git(target, "status", "--porcelain", "-uall") == f"?? {stray}\n"
+
+
+def test_prune_removes_a_worktree_whose_branch_predates_the_designs_ignore_rule(
+    linked_designs: tuple[Path, Path],
+) -> None:
+    main, detached = linked_designs
+    _git(main, "worktree", "remove", str(detached))
+    # What Antigravity's older branches carry: a trailing slash misses the link.
+    (main / ".gitignore").write_text(".designs/\n")
+    identity = ("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid")
+    _git(main, *identity, "-c", "commit.gpgsign=false", "commit", "-qam", "old ignore rule")
+    target = main.parent / "quiet-river"
+    _git(main, "worktree", "add", "-q", "-b", BRANCH, str(target))
+    wt._link_designs(main, target, [])
+    assert _git(target, "status", "--porcelain") == "?? .designs\n"
+    tip = _git(target, "rev-parse", "HEAD").strip()
+
+    def run(
+        args: Sequence[str], *, cwd: Path | None = None, env: Mapping[str, str] | None = None
+    ) -> str:
+        if args[0] == "git":
+            return wt.subprocess_run(args, cwd=cwd or main, env=env)
+        return json.dumps([_merged_pr(head=tip)]) if args[0] == "gh" else ""
+
+    assert wt.prune(root=main, run=run, databases=FakeDatabases(), base_url=BASE_URL) == 0
+
+    assert not target.exists()
+    assert (main / ".designs" / "mock.html").read_text() == "mock"
+
+
+@pytest.mark.parametrize("kind", ["directory", "link-elsewhere"])
+def test_prune_keeps_a_designs_entry_that_is_not_our_link(
+    root: Path, capsys: pytest.CaptureFixture[str], kind: str
+) -> None:
+    run, databases = FakeRun(), FakeDatabases(["ai_trainer_wt351"])
+    path = _merged_antigravity(root, run)
+    path.mkdir(parents=True)
+    if kind == "directory":
+        (path / ".designs").mkdir()
+    else:
+        (path / ".designs").symlink_to(root.parent)
+    run.status[path] = "?? .designs\n"
+
+    assert _prune(root, run, databases) == 0
+
+    assert (path / ".designs").exists()
+    assert databases.names == {"ai_trainer_wt351"}
+    assert "uncommitted changes, kept" in capsys.readouterr().out
+
+
+def test_remove_puts_the_designs_link_back_when_git_refuses(root: Path) -> None:
+    run, databases = FakeRun(), FakeDatabases(["ai_trainer_wt351"])
+    path = _merged_antigravity(root, run)
+    path.mkdir(parents=True)
+    (root / ".designs").mkdir()
+    (path / ".designs").symlink_to(root / ".designs")
+    run.fail[("git", "worktree", "remove")] = "fatal: contains modified or untracked files"
+
+    assert wt.remove(351, root=root, run=run, databases=databases, base_url=BASE_URL) == 1
+
+    assert (path / ".designs").readlink() == root / ".designs"
+    assert databases.names == {"ai_trainer_wt351"}
 
 
 def _race_review_queue(directory: Path, session: str, results: Any) -> None:

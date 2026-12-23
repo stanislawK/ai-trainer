@@ -180,10 +180,10 @@ codex-worktree: ## Create or resume the Codex checkout inside the main workspace
 antigravity-worktree: ## Initialize an already-created Antigravity worktree for ticket <n>: switch onto <area>/<n>-<slug> from origin/main, write .env, create and migrate ai_trainer_wt<n>, and run uv sync (ADR-0035). Run inside the worktree, never main. Usage: make antigravity-worktree issue=<n>
 	uv run python -m scripts.worktree init '$(issue)'
 
-worktree-rm: ## Remove the ticket checkout and drop ai_trainer_wt<n> and ai_trainer_wt<n>_test; refuses while the worktree has uncommitted changes, keeps the branch (ADR-0035). Usage: make worktree-rm issue=<n>
+worktree-rm: ## Remove the ticket's checkout, found by folder or branch, and drop ai_trainer_wt<n> and ai_trainer_wt<n>_test; refuses while the worktree has uncommitted changes, keeps the branch (ADR-0035). Usage: make worktree-rm issue=<n>
 	uv run python -m scripts.worktree remove '$(issue)'
 
-worktree-prune: ## Remove every managed ticket checkout whose PR is merged, with its databases and branch; keeps open ones and any with uncommitted changes (ADR-0035, #366)
+worktree-prune: ## Remove every ticket checkout whose PR is merged, wherever git lists it, with its databases and branch; keeps open ones, any with uncommitted changes and any branch without a ticket number (ADR-0035, #366, #880)
 	uv run python -m scripts.worktree prune
 
 stack-owner: ## Print which checkout `make start` serves: none, self, or other <path> (exit 3) (ADR-0035, #366)
