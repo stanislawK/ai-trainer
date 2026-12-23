@@ -23,7 +23,7 @@ def _seed_cookie(*args: str) -> SetCookieParam:
 
 
 def test_open_lands_signed_in_on_history_stats_and_chat(context: BrowserContext) -> None:
-    context.add_cookies([_seed_cookie("gym", "--today", "2026-09-15")])
+    context.add_cookies([_seed_cookie("gym", "--as", "e2e-gym", "--today", "2026-09-15")])
     page = context.new_page()
     try:
         page.goto(f"{BASE_URL}/history")
@@ -42,7 +42,7 @@ def test_open_lands_signed_in_on_history_stats_and_chat(context: BrowserContext)
 
 
 def test_fresh_lands_on_onboarding_and_pending_on_waiting_page(context: BrowserContext) -> None:
-    context.add_cookies([_seed_cookie("fresh")])
+    context.add_cookies([_seed_cookie("fresh", "--as", "e2e-fresh")])
     fresh_page = context.new_page()
     try:
         fresh_page.goto(f"{BASE_URL}/history")
@@ -51,7 +51,7 @@ def test_fresh_lands_on_onboarding_and_pending_on_waiting_page(context: BrowserC
         fresh_page.close()
 
     context.clear_cookies()
-    context.add_cookies([_seed_cookie("pending")])
+    context.add_cookies([_seed_cookie("pending", "--as", "e2e-pending")])
     pending_page = context.new_page()
     try:
         pending_page.goto(f"{BASE_URL}/history")
