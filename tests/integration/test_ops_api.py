@@ -11,12 +11,13 @@ from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.routing import Mount, Route
 
 from ai_trainer.adapters.admin_api_read_repository import SqlAlchemyAdminApiReadsRepository
 from ai_trainer.adapters.admin_token_repository import SqlAlchemyAdminTokensRepository
 from ai_trainer.adapters.knowledge_repository import SqlAlchemyKnowledgeSourcesRepository
 from ai_trainer.adapters.ops_summary_repository import SqlAlchemyOpsSummaryRepository
-from ai_trainer.adapters.orm import FeedbackEventOrm, LlmCallOrm
+from ai_trainer.adapters.orm import ChatMessageOrm, ConversationOrm, FeedbackEventOrm, LlmCallOrm
 from ai_trainer.adapters.pmc import PmcCloudMetadata
 from ai_trainer.adapters.sessions_repository import SqlAlchemySessionsRepository
 from ai_trainer.adapters.users_repository import SqlAlchemyUsersRepository
@@ -29,6 +30,8 @@ from ai_trainer.application.ops import OpsSummaries
 from ai_trainer.domain.admin_tokens import TokenScope
 from ai_trainer.domain.ops import OPS_MAX_LLM_CALL_GROUPS
 from ai_trainer.domain.users import NewUser, User, UserStatus
+from ai_trainer.main import create_app
+from ai_trainer.settings import Settings
 from ai_trainer.web.active_user_gate import ActiveUserGateMiddleware
 from ai_trainer.web.api import build_api_router
 from ai_trainer.web.csrf import CsrfMiddleware
@@ -272,7 +275,28 @@ async def test_ops_responses_contain_no_user_identifiers_or_content(
         email="secret-athlete@example.com",
         name="Secret Athlete Name",
     )
+    secret_title = "SECRET-CONVERSATION-TITLE-803"
+    secret_message = "SECRET-MESSAGE-SENTINEL-803"
+    conversation_id = uuid4()
     async with db_session_factory() as session:
+        session.add(
+            ConversationOrm(
+                id=conversation_id,
+                user_id=athlete.id,
+                title=secret_title,
+                last_message_at=NOW - timedelta(hours=1),
+            )
+        )
+        await session.flush()
+        session.add(
+            ChatMessageOrm(
+                user_id=athlete.id,
+                conversation_id=conversation_id,
+                role="user",
+                text=secret_message,
+                created_at=NOW - timedelta(hours=1),
+            )
+        )
         session.add(
             LlmCallOrm(
                 user_id=athlete.id,
@@ -318,8 +342,11 @@ async def test_ops_responses_contain_no_user_identifiers_or_content(
     forbidden = [
         str(athlete.id),
         str(api.admin.id),
+        str(conversation_id),
         "secret-athlete@example.com",
         "Secret Athlete Name",
+        secret_title,
+        secret_message,
         api.admin.email,
         "user_id",
     ]
@@ -376,35 +403,38 @@ async def test_ops_window_over_31_days_returns_422(
     )
 
 
-def _iter_api_routes(routes: list[object]) -> list[APIRoute]:
-    found: list[APIRoute] = []
+def _iter_routes(routes: list[object], prefix: str = "") -> list[tuple[str, set[str] | None]]:
+    found: list[tuple[str, set[str] | None]] = []
     for route in routes:
-        if isinstance(route, APIRoute):
-            found.append(route)
+        if isinstance(route, APIRoute | Route):
+            methods = None if route.methods is None else set(route.methods)
+            found.append((f"{prefix}{route.path}", methods))
+            continue
+        if isinstance(route, Mount):
+            full_prefix = f"{prefix}{route.path}"
+            found.append((full_prefix, None))
+            found.extend(_iter_routes(list(route.routes), prefix=full_prefix))
             continue
         original_router = getattr(route, "original_router", None)
         if original_router is not None:
-            found.extend(_iter_api_routes(list(original_router.routes)))
+            found.extend(_iter_routes(list(original_router.routes), prefix=prefix))
     return found
 
 
-async def test_all_ops_api_routes_are_get_only(
-    db_session_factory: Callable[[], AsyncSession],
-) -> None:
-    api = await _api(db_session_factory)
+def test_all_ops_api_routes_are_get_only() -> None:
+    app = create_app(Settings())
     ops_routes = [
-        route
-        for route in _iter_api_routes(list(api.app.routes))
-        if route.path.startswith("/api/admin/ops")
+        (path, methods)
+        for path, methods in _iter_routes(list(app.routes))
+        if path.startswith("/api/admin/ops")
     ]
-    assert {route.path for route in ops_routes} == {OPS_VERSION, OPS_LLM_CALLS, OPS_FEEDBACK}
-    for route in ops_routes:
-        assert route.methods is not None
-        assert route.methods <= {"GET", "HEAD", "OPTIONS"}
-        assert "GET" in route.methods
+    assert {path for path, _ in ops_routes} == {OPS_VERSION, OPS_LLM_CALLS, OPS_FEEDBACK}
+    for path, methods in ops_routes:
+        assert methods is not None, f"Non-method route/mount found under /api/admin/ops: {path}"
+        assert methods == {"GET"}, f"Route {path} allows non-GET methods: {sorted(methods)}"
     schema_paths = {
         path: methods
-        for path, methods in api.app.openapi()["paths"].items()
+        for path, methods in app.openapi()["paths"].items()
         if path.startswith("/api/admin/ops")
     }
     assert set(schema_paths) == {OPS_VERSION, OPS_LLM_CALLS, OPS_FEEDBACK}
