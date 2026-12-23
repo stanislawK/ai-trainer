@@ -298,6 +298,30 @@ def _link_designs(root: Path, target: Path, undo: list[Callable[[], object]]) ->
     undo.append(lambda: link.unlink(missing_ok=True))
 
 
+def _designs_link(root: Path, path: Path) -> Path | None:
+    """The `.designs` link `_link_designs` made in `path`, or None. An older branch's ignore rule
+    misses it, so git reports it as untracked and refuses to remove the worktree (#880)."""
+    link = path / ".designs"
+    if link.is_symlink() and link.resolve() == (root / ".designs").resolve():
+        return link
+    return None
+
+
+def _remove_worktree(root: Path, path: Path, run: Run) -> None:
+    """`git worktree remove`, without our `.designs` link in its way; the link comes back when git
+    refuses for another reason."""
+    link = _designs_link(root, path)
+    target = link.readlink() if link else None
+    if link:
+        link.unlink()
+    try:
+        run(["git", "worktree", "remove", str(path)])
+    except WorktreeError:
+        if link and target:
+            link.symlink_to(target)
+        raise
+
+
 def _setup_env_and_db(
     *,
     root: Path,
@@ -488,9 +512,9 @@ def remove(number: int, *, root: Path, run: Run, databases: Databases, base_url:
         if len(claims) > 1:
             raise WorktreeError(f"conflicting worktrees for #{number}")
         path = claims[0] if claims else path
-        run(["git", "worktree", "remove", str(path)])
+        _remove_worktree(root, path, run)
         dropped = _drop_databases(number, databases=databases, base_url=base_url)
-    except WorktreeError as error:
+    except (WorktreeError, OSError) as error:
         print(f"worktree: {error}", file=sys.stderr)
         return 1
     print(f"worktree: removed {path} and dropped {dropped}; the branch stays")
@@ -523,7 +547,13 @@ def _served_checkout(run: Run) -> str | None:
 
 
 def _keep_reason(
-    path: Path, branch: str, prs: Sequence[Mapping[str, str]], served: str | None, run: Run
+    root: Path,
+    path: Path,
+    branch: str,
+    prs: Sequence[Mapping[str, str]],
+    served: str | None,
+    *,
+    run: Run,
 ) -> str | None:
     """Why a ticket worktree stays, or None when it can go: its PR is merged, the merged head is
     still the branch tip, nothing is uncommitted and `make start` doesn't serve it."""
@@ -532,7 +562,10 @@ def _keep_reason(
         return f"PR #{prs[0]['number']} is {prs[0]['state']}" if prs else "no PR"
     if served is not None and served != "unknown" and Path(served).resolve() == path.resolve():
         return f"PR #{merged['number']} merged, but `make start` serves it; run `make stop` first"
-    if run(["git", "status", "--porcelain"], cwd=path).strip():
+    changes = run(["git", "status", "--porcelain"], cwd=path).splitlines()
+    if _designs_link(root, path):
+        changes = [change for change in changes if change != "?? .designs"]
+    if changes:
         return f"PR #{merged['number']} merged, but it has uncommitted changes"
     if run(["git", "rev-parse", f"refs/heads/{branch}"]).strip() != merged["headRefOid"]:
         return f"PR #{merged['number']} merged, but {branch} has commits after it"
@@ -540,13 +573,19 @@ def _keep_reason(
 
 
 def _remove_merged(
-    checkout: _Checkout, holder: Path | None, *, run: Run, databases: Databases, base_url: str
+    checkout: _Checkout,
+    holder: Path | None,
+    *,
+    root: Path,
+    run: Run,
+    databases: Databases,
+    base_url: str,
 ) -> str:
     """Removes a merged worktree and its branch, and its databases unless `holder`, another
     worktree of the ticket, still uses them; returns the closing line."""
     database = make_url(worktree_database_url(base_url, checkout.number)).database or ""
     databases.exists(database)  # fails fast while Postgres is down, before git changes
-    run(["git", "worktree", "remove", str(checkout.path)])
+    _remove_worktree(root, checkout.path, run)
     dropped = ""
     if holder is None:
         dropped = _drop_databases(checkout.number, databases=databases, base_url=base_url)
@@ -584,12 +623,14 @@ def prune(*, root: Path, run: Run, databases: Databases, base_url: str) -> int:
                 reason: str | None = "its folder is gone (git marks it prunable)"
             else:
                 prs = prs_by_branch.get(checkout.branch, [])
-                reason = _keep_reason(path, checkout.branch, prs, served, run)
+                reason = _keep_reason(root, path, checkout.branch, prs, served, run=run)
             if reason is not None:
                 print(f"worktree: #{number}: {reason}, kept")
                 continue
             holder = next((c.path for c in claims if c.number == number and c.path != path), None)
-            done = _remove_merged(checkout, holder, run=run, databases=databases, base_url=base_url)
+            done = _remove_merged(
+                checkout, holder, root=root, run=run, databases=databases, base_url=base_url
+            )
         except (WorktreeError, OSError) as error:
             print(f"worktree: #{number}: {error}", file=sys.stderr)
             failed = True

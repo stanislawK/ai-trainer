@@ -46,6 +46,7 @@ class FakeRun:
         self.toplevel = ""
         self.tips: dict[str, str] = {}
         self.dirty: set[Path] = set()
+        self.status: dict[Path | None, str] = {}
         self.current_branch: str | None = "worktree-auto"
         self.head_sha = "deadbeef"
 
@@ -67,7 +68,7 @@ class FakeRun:
         if command[:3] == ["gh", "pr", "list"]:
             return json.dumps(self.prs)
         if command[:3] == ["git", "status", "--porcelain"]:
-            return " M src/app.py\n" if cwd in self.dirty else ""
+            return " M src/app.py\n" if cwd in self.dirty else self.status.get(cwd, "")
         if command[:2] == ["git", "symbolic-ref"]:
             if self.current_branch is None:
                 raise wt.CommandError(command, "")
@@ -1357,6 +1358,68 @@ def test_other_untracked_files_still_show_beside_the_designs_link(
     (target / stray).write_text("unsaved")
 
     assert _git(target, "status", "--porcelain", "-uall") == f"?? {stray}\n"
+
+
+def test_prune_removes_a_worktree_whose_branch_predates_the_designs_ignore_rule(
+    linked_designs: tuple[Path, Path],
+) -> None:
+    main, detached = linked_designs
+    _git(main, "worktree", "remove", str(detached))
+    # What Antigravity's older branches carry: a trailing slash misses the link.
+    (main / ".gitignore").write_text(".designs/\n")
+    identity = ("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid")
+    _git(main, *identity, "-c", "commit.gpgsign=false", "commit", "-qam", "old ignore rule")
+    target = main.parent / "quiet-river"
+    _git(main, "worktree", "add", "-q", "-b", BRANCH, str(target))
+    wt._link_designs(main, target, [])
+    assert _git(target, "status", "--porcelain") == "?? .designs\n"
+    tip = _git(target, "rev-parse", "HEAD").strip()
+
+    def run(
+        args: Sequence[str], *, cwd: Path | None = None, env: Mapping[str, str] | None = None
+    ) -> str:
+        if args[0] == "git":
+            return wt.subprocess_run(args, cwd=cwd or main, env=env)
+        return json.dumps([_merged_pr(head=tip)]) if args[0] == "gh" else ""
+
+    assert wt.prune(root=main, run=run, databases=FakeDatabases(), base_url=BASE_URL) == 0
+
+    assert not target.exists()
+    assert (main / ".designs" / "mock.html").read_text() == "mock"
+
+
+@pytest.mark.parametrize("kind", ["directory", "link-elsewhere"])
+def test_prune_keeps_a_designs_entry_that_is_not_our_link(
+    root: Path, capsys: pytest.CaptureFixture[str], kind: str
+) -> None:
+    run, databases = FakeRun(), FakeDatabases(["ai_trainer_wt351"])
+    path = _merged_antigravity(root, run)
+    path.mkdir(parents=True)
+    if kind == "directory":
+        (path / ".designs").mkdir()
+    else:
+        (path / ".designs").symlink_to(root.parent)
+    run.status[path] = "?? .designs\n"
+
+    assert _prune(root, run, databases) == 0
+
+    assert (path / ".designs").exists()
+    assert databases.names == {"ai_trainer_wt351"}
+    assert "uncommitted changes, kept" in capsys.readouterr().out
+
+
+def test_remove_puts_the_designs_link_back_when_git_refuses(root: Path) -> None:
+    run, databases = FakeRun(), FakeDatabases(["ai_trainer_wt351"])
+    path = _merged_antigravity(root, run)
+    path.mkdir(parents=True)
+    (root / ".designs").mkdir()
+    (path / ".designs").symlink_to(root / ".designs")
+    run.fail[("git", "worktree", "remove")] = "fatal: contains modified or untracked files"
+
+    assert wt.remove(351, root=root, run=run, databases=databases, base_url=BASE_URL) == 1
+
+    assert (path / ".designs").readlink() == root / ".designs"
+    assert databases.names == {"ai_trainer_wt351"}
 
 
 def _race_review_queue(directory: Path, session: str, results: Any) -> None:
