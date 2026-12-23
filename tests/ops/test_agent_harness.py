@@ -381,7 +381,11 @@ def test_prod_status_skill_indexed_and_model_invocable() -> None:
 
 
 def test_prod_status_skill_runs_only_deploy_status_and_forbids_access() -> None:
-    cmd = "uv run python scripts/prod/deploy_status.py"
+    allowed_cmds = {
+        "uv run python scripts/prod/deploy_status.py",
+        "uv run python scripts/prod/obs.py alerts",
+        "uv run python scripts/prod/obs.py errors --since 1h",
+    }
     code_block = re.compile(r"```(?:bash|sh|shell|zsh)?\n(.*?)```", re.DOTALL)
     forbidden_write_markers = (
         "--method POST",
@@ -402,18 +406,21 @@ def test_prod_status_skill_runs_only_deploy_status_and_forbids_access() -> None:
 
     for path in (CLAUDE_SKILLS / "prod-status/SKILL.md", AGENTS_SKILLS / "prod-status/SKILL.md"):
         body = _body(path)
-        assert cmd in body, f"{path} missing {cmd!r}"
-        assert "two lines" in body.lower(), f"{path} missing two-line reporting requirement"
+        for cmd in allowed_cmds:
+            assert cmd in body, f"{path} missing {cmd!r}"
+        lowered = body.lower()
+        assert "firing alert" in lowered, f"{path} missing firing alerts reporting"
+        assert "error count" in lowered, f"{path} missing last-hour error count reporting"
+        assert "1h" in lowered, f"{path} missing 1h window"
 
         blocks = [m.group(1).strip() for m in code_block.finditer(body)]
-        assert blocks, f"{path} should contain a fenced command block for {cmd!r}"
+        assert blocks, f"{path} should contain fenced command blocks"
         for block in blocks:
             for line in block.splitlines():
                 stripped = line.strip()
                 if stripped and not stripped.startswith("#"):
-                    assert stripped == cmd, f"{path} runs unexpected command: {stripped!r}"
+                    assert stripped in allowed_cmds, f"{path} runs unexpected command: {stripped!r}"
 
-        lowered = body.lower()
         for marker in forbidden_write_markers:
             assert marker.lower() not in lowered, f"{path} names forbidden command {marker!r}"
 
@@ -440,6 +447,106 @@ def test_prod_status_skill_handles_signed_out_gh_without_retry() -> None:
 
 def test_prod_status_skill_agents_copy_omits_claude_only_names() -> None:
     text = (AGENTS_SKILLS / "prod-status/SKILL.md").read_text()
+    forbidden = (*CLAUDE_ONLY_NAMES, "$1")
+    found = [name for name in forbidden if name in text]
+    assert not found, f"Claude-only names found: {found}"
+
+
+def test_prod_logs_skill_indexed_and_model_invocable() -> None:
+    claude_skill = CLAUDE_SKILLS / "prod-logs/SKILL.md"
+    agents_skill = AGENTS_SKILLS / "prod-logs/SKILL.md"
+
+    assert claude_skill.exists(), claude_skill
+    assert agents_skill.exists(), agents_skill
+
+    for path in (claude_skill, agents_skill):
+        fields = _frontmatter(path)
+        assert fields.get("name") == "prod-logs", path
+        assert fields.get("description"), path
+        assert fields.get("disable-model-invocation") != "true", path
+        assert "only run when the user explicitly invokes" not in fields["description"].lower()
+
+    for readme in (CLAUDE_SKILLS / "README.md", AGENTS_SKILLS / "README.md"):
+        text = readme.read_text()
+        assert "(prod-logs/SKILL.md)" in text, readme
+        assert "`/prod-logs`" in text, readme
+
+
+def test_prod_logs_skill_maps_subcommands_and_states_window() -> None:
+    code_block = re.compile(r"```(?:bash|sh|shell|zsh)?\n(.*?)```", re.DOTALL)
+    allowed_prefix = "uv run python scripts/prod/obs.py "
+    required_subcommands = ("errors", "jobs", "deploys", "alerts", "request", "metric")
+
+    for path in (CLAUDE_SKILLS / "prod-logs/SKILL.md", AGENTS_SKILLS / "prod-logs/SKILL.md"):
+        body = _body(path)
+        lowered = body.lower()
+
+        for subcmd in required_subcommands:
+            assert subcmd in body, f"{path} missing obs.py subcommand {subcmd!r}"
+
+        assert "narrowest" in lowered, f"{path} missing narrowest-window rule"
+        assert "state the window" in lowered or "include the window" in lowered, (
+            f"{path} missing instruction to state the window in the answer"
+        )
+        assert "--wide" in body, f"{path} missing --wide flag rule"
+        assert "ask" in lowered, f"{path} missing instruction to ask before using --wide"
+
+        blocks = [m.group(1).strip() for m in code_block.finditer(body)]
+        assert blocks, f"{path} should contain fenced obs.py command examples"
+        for block in blocks:
+            for line in block.splitlines():
+                stripped = line.strip()
+                if stripped and not stripped.startswith("#"):
+                    assert stripped.startswith(allowed_prefix), (
+                        f"{path} runs unexpected command: {stripped!r}"
+                    )
+
+
+def test_prod_logs_skill_handles_missing_token_and_forbids_access() -> None:
+    forbidden_write_markers = (
+        "--method POST",
+        "--method PUT",
+        "--method PATCH",
+        "--method DELETE",
+        "git push",
+        "git tag",
+        "gh pr ",
+        "gh issue ",
+        "gh release ",
+        "gh workflow ",
+        "gh auth login",
+        "curl ",
+        "docker ",
+        "psql ",
+    )
+
+    for path in (CLAUDE_SKILLS / "prod-logs/SKILL.md", AGENTS_SKILLS / "prod-logs/SKILL.md"):
+        lowered = _body(path).lower()
+
+        assert "deploy/runbook.md" in lowered, f"{path} missing runbook reference"
+        assert "11.11" in lowered, f"{path} missing runbook section 11.11 reference"
+        assert "no token" in lowered or "missing" in lowered, f"{path} missing no-token case"
+        assert "stop" in lowered, f"{path} missing stop instruction for missing token"
+        assert "do not retry" in lowered, f"{path} missing no-retry instruction"
+
+        for marker in forbidden_write_markers:
+            assert marker.lower() not in lowered, f"{path} names forbidden command {marker!r}"
+
+        for guidance in (
+            "unknown target",
+            "scripts/prod/",
+            "429",
+            "never print a token",
+            "ssh",
+            "scp",
+            "deploy/deploy.sh",
+            "forbidden",
+        ):
+            assert guidance in lowered, f"{path} missing guidance {guidance!r}"
+
+
+def test_prod_logs_skill_agents_copy_omits_claude_only_names() -> None:
+    text = (AGENTS_SKILLS / "prod-logs/SKILL.md").read_text()
     forbidden = (*CLAUDE_ONLY_NAMES, "$1")
     found = [name for name in forbidden if name in text]
     assert not found, f"Claude-only names found: {found}"
