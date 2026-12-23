@@ -6,6 +6,7 @@ from datetime import UTC, datetime
 from uuid import UUID
 
 from ai_trainer.application.admin_tokens import AdminTokens
+from ai_trainer.domain.admin_api_reads import AdminApiRead, NewAdminApiRead
 from ai_trainer.domain.admin_tokens import AdminToken, NewAdminToken, TokenState
 
 
@@ -60,6 +61,42 @@ class MemoryAdminTokens:
             self.used[token_id] = at
 
 
+class MemoryAdminApiReads:
+    def __init__(self) -> None:
+        self.rows: list[AdminApiRead] = []
+
+    async def record(self, read: NewAdminApiRead) -> None:
+        self.rows.append(AdminApiRead(**read.model_dump()))
+
+    async def list_for_user(self, user_id: UUID) -> Sequence[AdminApiRead]:
+        # Newest first, then by id ascending, matching `SqlAlchemyAdminApiReadsRepository`.
+        mine = sorted(
+            (row for row in self.rows if row.user_id == user_id),
+            key=lambda row: row.id,
+        )
+        return sorted(mine, key=lambda row: row.created_at, reverse=True)
+
+    async def list_recent_for_user(
+        self, user_id: UUID, *, limit_per_token: int
+    ) -> Sequence[AdminApiRead]:
+        if limit_per_token <= 0:
+            return []
+        counts: dict[UUID, int] = {}
+        kept: list[AdminApiRead] = []
+        for row in await self.list_for_user(user_id):
+            seen = counts.get(row.token_id, 0)
+            if seen < limit_per_token:
+                kept.append(row)
+                counts[row.token_id] = seen + 1
+        return kept
+
+    async def purge_before(self, cutoff: datetime) -> int:
+        kept = [row for row in self.rows if row.created_at >= cutoff]
+        removed = len(self.rows) - len(kept)
+        self.rows = kept
+        return removed
+
+
 class _FixedClock:
     def now(self) -> datetime:
         return datetime(2026, 11, 3, 12, 0, tzinfo=UTC)
@@ -67,4 +104,4 @@ class _FixedClock:
 
 def memory_admin_tokens() -> AdminTokens:
     """`build_admin_router`'s `tokens`, for a test about the rest of the admin view."""
-    return AdminTokens(tokens=MemoryAdminTokens(), clock=_FixedClock())
+    return AdminTokens(tokens=MemoryAdminTokens(), clock=_FixedClock(), reads=MemoryAdminApiReads())

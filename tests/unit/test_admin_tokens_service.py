@@ -8,6 +8,7 @@ from uuid import uuid4
 import pytest
 
 from ai_trainer.application.admin_tokens import AdminTokens
+from ai_trainer.domain.admin_api_reads import AdminApiReadOutcome, NewAdminApiRead
 from ai_trainer.domain.admin_tokens import (
     DEFAULT_TOKEN_SCOPES,
     MAX_TOKEN_DAYS,
@@ -19,7 +20,7 @@ from ai_trainer.domain.admin_tokens import (
     TokenState,
     token_hash,
 )
-from tests.admin_tokens_support import MemoryAdminTokens
+from tests.admin_tokens_support import MemoryAdminApiReads, MemoryAdminTokens
 
 NOW = datetime(2026, 11, 3, 12, 0, tzinfo=UTC)
 RANDOM = bytes(range(32))
@@ -213,3 +214,59 @@ async def test_rejects_unknown_empty_or_multiple_scopes(bad_scopes: list[str] | 
         await service.issue(uuid4(), days=7, scopes=bad_scopes)
 
     assert repository.rows == {}
+
+
+async def test_list_recent_reads_groups_by_token_newest_first_and_caps_per_token() -> None:
+    tokens_repo, reads_repo, clock = MemoryAdminTokens(), MemoryAdminApiReads(), Clock()
+    service = AdminTokens(tokens=tokens_repo, clock=clock, reads=reads_repo)
+    me, other = uuid4(), uuid4()
+    token_a, token_b, other_token = uuid4(), uuid4(), uuid4()
+    for i in range(7):
+        await reads_repo.record(
+            NewAdminApiRead(
+                id=uuid4(),
+                token_id=token_a,
+                user_id=me,
+                route=f"/api/admin/knowledge/sources?i={i}",
+                parameters={},
+                row_count=i,
+                outcome=AdminApiReadOutcome.OK,
+                created_at=NOW + timedelta(minutes=i),
+            )
+        )
+    await reads_repo.record(
+        NewAdminApiRead(
+            id=uuid4(),
+            token_id=token_b,
+            user_id=me,
+            route="/api/ops/summary",
+            parameters={},
+            row_count=1,
+            outcome=AdminApiReadOutcome.OK,
+            created_at=NOW,
+        )
+    )
+    await reads_repo.record(
+        NewAdminApiRead(
+            id=uuid4(),
+            token_id=other_token,
+            user_id=other,
+            route="/api/admin/knowledge/sources",
+            parameters={},
+            row_count=9,
+            outcome=AdminApiReadOutcome.OK,
+            created_at=NOW,
+        )
+    )
+
+    grouped = await service.list_recent_reads(me)
+
+    assert set(grouped) == {token_a, token_b}
+    assert [read.row_count for read in grouped[token_a]] == [6, 5, 4, 3, 2]
+    assert [read.route for read in grouped[token_b]] == ["/api/ops/summary"]
+
+
+async def test_list_recent_reads_returns_empty_mapping_when_no_reads_repo() -> None:
+    service, _, _ = _service()
+
+    assert await service.list_recent_reads(uuid4()) == {}

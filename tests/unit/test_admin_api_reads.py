@@ -60,6 +60,11 @@ class _MemoryAdminApiReadsRepository:
     async def list_for_user(self, user_id: UUID) -> Sequence[AdminApiRead]:
         return [row for row in self.rows if row.user_id == user_id]
 
+    async def list_recent_for_user(
+        self, user_id: UUID, *, limit_per_token: int
+    ) -> Sequence[AdminApiRead]:
+        return [] if limit_per_token <= 0 else await self.list_for_user(user_id)
+
     async def purge_before(self, cutoff: datetime) -> int:
         kept = [row for row in self.rows if row.created_at >= cutoff]
         removed = len(self.rows) - len(kept)

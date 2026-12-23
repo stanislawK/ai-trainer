@@ -1,4 +1,4 @@
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 
 import jinja2
 import pytest
@@ -47,3 +47,30 @@ def test_shortdate_filter_renders_day_and_month() -> None:
     rendered = template.render(value=datetime(2026, 11, 9, 10, 0, tzinfo=UTC))
 
     assert rendered == "9 Nov"
+
+
+def test_shortdatetime_filter_renders_day_month_and_utc_time() -> None:
+    # The tokens list's recent read timestamps (#802, #799 mock).
+    templates = build_templates()
+    template = templates.env.from_string("{{ value | shortdatetime }}")
+
+    assert template.render(value=datetime(2026, 12, 22, 14, 22, tzinfo=UTC)) == "22 Dec, 14:22"
+    assert template.render(value=datetime(2026, 12, 4, 9, 5, tzinfo=UTC)) == "4 Dec, 09:05"
+
+
+def test_dayformat_filter_and_set_pace_global() -> None:
+    templates = build_templates()
+
+    assert (
+        templates.env.from_string("{{ value | dayformat }}").render(value=date(2025, 9, 23))
+        == "Tue 23 Sep"
+    )
+
+    class _Set:
+        distance_m = 500.0
+        duration_s = 120
+
+    assert (
+        templates.env.from_string("{{ set_pace(gym_set, '500m') }}").render(gym_set=_Set())
+        == "2:00"
+    )

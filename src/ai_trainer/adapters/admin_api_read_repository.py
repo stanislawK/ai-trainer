@@ -2,7 +2,7 @@ from collections.abc import Callable, Sequence
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ai_trainer.adapters.orm import AdminApiReadOrm
@@ -49,6 +49,33 @@ class SqlAlchemyAdminApiReadsRepository:
                 select(AdminApiReadOrm)
                 .where(AdminApiReadOrm.user_id == user_id)
                 .order_by(AdminApiReadOrm.created_at.desc(), AdminApiReadOrm.id)
+            )
+            return [_to_domain(row) for row in rows]
+
+    async def list_recent_for_user(
+        self, user_id: UUID, *, limit_per_token: int
+    ) -> Sequence[AdminApiRead]:
+        if limit_per_token <= 0:
+            return []
+        ranked = (
+            select(
+                AdminApiReadOrm.id.label("read_id"),
+                func.row_number()
+                .over(
+                    partition_by=AdminApiReadOrm.token_id,
+                    order_by=(AdminApiReadOrm.created_at.desc(), AdminApiReadOrm.id.asc()),
+                )
+                .label("rn"),
+            )
+            .where(AdminApiReadOrm.user_id == user_id)
+            .subquery()
+        )
+        async with self._session_factory() as session:
+            rows = await session.scalars(
+                select(AdminApiReadOrm)
+                .join(ranked, AdminApiReadOrm.id == ranked.c.read_id)
+                .where(ranked.c.rn <= limit_per_token)
+                .order_by(AdminApiReadOrm.created_at.desc(), AdminApiReadOrm.id.asc())
             )
             return [_to_domain(row) for row in rows]
 

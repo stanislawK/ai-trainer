@@ -59,6 +59,12 @@ def _format_short_date(value: datetime) -> str:
     return f"{value.day} {value.strftime('%b')}"
 
 
+def _format_short_datetime(value: datetime) -> str:
+    """Renders `22 Dec, 14:22`-style UTC timestamps (the Admin tokens mock's recent reads,
+    ticket #802); an admin timestamp, so like `_format_date` it is not converted."""
+    return f"{value.day} {value.strftime('%b, %H:%M')}"
+
+
 def _format_day(value: date) -> str:
     """Renders `Tue 23 Sep`-style days, the draft card's date chip (the Chat mock, ticket #154).
     A calendar day in the athlete's own timezone already, so nothing is converted."""
@@ -86,6 +92,7 @@ def build_templates() -> Jinja2Templates:
     env.globals["photo_message_parts"] = photo_message_parts
     env.filters["dateformat"] = _format_date
     env.filters["shortdate"] = _format_short_date
+    env.filters["shortdatetime"] = _format_short_datetime
     env.filters["dayformat"] = _format_day
     return Jinja2Templates(
         env=env, context_processors=[_csrf_context_processor, _nav_context_processor]

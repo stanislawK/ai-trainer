@@ -6,15 +6,18 @@ the repository gets its hash and display prefix. The token is never logged.
 """
 
 import base64
+import builtins
 import secrets
 from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from uuid import UUID, uuid4
 
+from ai_trainer.application.ports.admin_api_reads import AdminApiReadsRepositoryPort
 from ai_trainer.application.ports.admin_tokens import AdminTokensRepositoryPort
 from ai_trainer.application.ports.clock import ClockPort
 from ai_trainer.application.ports.users import UsersRepositoryPort
+from ai_trainer.domain.admin_api_reads import AdminApiRead
 from ai_trainer.domain.admin_tokens import (
     DEFAULT_TOKEN_SCOPES,
     DISPLAY_PREFIX_LENGTH,
@@ -43,16 +46,21 @@ class IssuedToken:
         return f"IssuedToken(token={self.token!r}, secret=<hidden>)"
 
 
+RECENT_READS_PER_TOKEN = 5
+
+
 class AdminTokens:
     def __init__(
         self,
         *,
         tokens: AdminTokensRepositoryPort,
         clock: ClockPort,
+        reads: AdminApiReadsRepositoryPort | None = None,
         random_bytes: Callable[[int], bytes] = secrets.token_bytes,
     ) -> None:
         self._tokens = tokens
         self._clock = clock
+        self._reads = reads
         self._random_bytes = random_bytes
 
     def now(self) -> datetime:
@@ -88,6 +96,19 @@ class AdminTokens:
 
     async def list(self, user_id: UUID) -> Sequence[AdminToken]:
         return await self._tokens.list_for_user(user_id)
+
+    async def list_recent_reads(
+        self, user_id: UUID, *, limit_per_token: int = RECENT_READS_PER_TOKEN
+    ) -> dict[UUID, builtins.list[AdminApiRead]]:
+        """User-scoped recent GET reads grouped by `token_id`, newest first, capped per token."""
+        if self._reads is None or limit_per_token <= 0:
+            return {}
+        grouped: dict[UUID, builtins.list[AdminApiRead]] = {}
+        for read in await self._reads.list_recent_for_user(
+            user_id, limit_per_token=limit_per_token
+        ):
+            grouped.setdefault(read.token_id, []).append(read)
+        return grouped
 
     async def revoke(self, user_id: UUID, token_id: UUID) -> AdminToken | None:
         """None when the user has no such token; an expired or revoked one comes back as is."""
