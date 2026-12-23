@@ -11,53 +11,21 @@
     uv run ai-trainer generate-exercise-picture <name> [--out <dir>] [--store] [--admin <email>]
     uv run ai-trainer import-wger-pictures [--limit N] [--admin <email>]
 
-`purge-conversations` hard-deletes every conversation last active more than
-`CONVERSATION_RETENTION_DAYS` ago, across users, with its messages by cascade. It prints the
-one outcome line, `purge: result=ok deleted=<n>`, and nothing else, so no chat content reaches a
-log (PRD-0004 B26). Production runs it daily from the host scheduler (ADR-0023); the unit's
-`ExecStopPost=` prints `purge: result=failed` when the run fails, a stopped container included,
-and Alloy ships both lines to Grafana Cloud (ADR-0030, #274).
+`purge-conversations` hard-deletes conversations past `CONVERSATION_RETENTION_DAYS` (cascading
+messages) and `admin_api_reads` rows past `ADMIN_API_READ_RETENTION_DAYS` (ADR-0021, ADR-0038).
+Prints `purge: result=ok deleted=<n>` and no content; run daily from the host scheduler (ADR-0023).
 
-`llm-debug-report` summarizes `LLM_DEBUG_LOG_DIR` per template and model (#179) and exits 1 when
-there is nothing to summarize. It never opens the database. A `--since` without a timezone is
-UTC, like every stored time (ADR-0014).
-
-`import-exercises` upserts the exercise catalogue from the dataset commit pinned in `Settings` and
-`EXERCISE_CATALOGUE_DIR` (ADR-0031). Running it again changes nothing, and it never touches an
-athlete's custom exercises or aliases. It then queues each of the catalogue's two knowledge
-sources, English and Polish, that is missing, failed or has a changed text, for `ingest-worker`,
-which embeds only the texts that changed (ADR-0036's #427 amendment); the line's
-`catalogue_queued=<n>` says how many. It prints one
-line, `import-exercises: result=ok ...` or `import-exercises: result=failed
-reason=<download|catalogue> ...`, the second with exit code 1 and no row changed.
-
-`backfill-gym-sessions` writes the entries and sets of gym sessions logged before the typed tables
-from their v1 payload, with `exercise_id` and `source_id` NULL (ADR-0032, #377). It only inserts,
-so every payload stays as stored, and a second run writes nothing. It prints one
-`backfill-gym-sessions: skipped session=<id> reason=<reason>` line for each session that won't
-read or write, never its content, then `backfill-gym-sessions: result=ok ...` (or
-`result=skipped` with exit code 1 when any was skipped); the others still run.
-
-`feedback-report` prints the content-free feedback events (ADR-0034, #394) as one line per kind,
-template version and field with its count, `<kind> <template|-> <field|-> <count>`, largest first,
-the template as `<id>@v<N>` when the row has a version (#593), or
-`no feedback events` when there are none. It reads every user's rows without who made them, and
-a `--since` without a timezone is UTC. It exits 0 either way.
-
-`storage-check` proves the configured `uploads` bucket works (ADR-0033, #420): it puts a probe
-object under `storage-check/`, reads it back, opens a short presigned link until it expires, and
-deletes the object, in about five seconds. It never opens the database. It prints one line,
-`storage-check: result=ok bucket=<name> steps=<steps>` or
-`storage-check: result=failed step=<step> reason=<reason> probe_left=<true|false>`, the second with
-exit code 1, or `storage-check: result=failed reason=not_configured`. It never prints a link or a
-service's own message, which can carry a key.
-
-`ingest-worker` ingests uploaded knowledge sources outside the web process (ADR-0036, #423): it
-claims each `uploaded` source, reads, chunks and embeds it, and stores its chunks. It prints one
-line per source, `ingest-worker: source=<id> result=ingested chunks=<n>`,
-`result=failed reason=<reason>` or `result=gone` (deleted while it was read), never its content.
-With `--once` it ingests what is waiting, prints `ingest-worker: result=ok sources=<n>` and exits
-0; without, it polls every `KNOWLEDGE_INGEST_POLL_SECONDS` until stopped, which is what the
+`llm-debug-report` summarizes `LLM_DEBUG_LOG_DIR` per template/model (#179); exits 1 if empty.
+`import-exercises` upserts the pinned exercise catalogue and queues changed catalogue knowledge
+sources for `ingest-worker` (ADR-0031, ADR-0036).
+`backfill-gym-sessions` backfills typed gym entries/sets from v1 payloads without rewriting them
+(ADR-0032, #377); prints skipped sessions and exits 1 if any were skipped.
+`feedback-report` prints content-free feedback counts (ADR-0034, #394).
+`storage-check` probes the configured `uploads` bucket (put, get, expiring presigned link, delete)
+without opening the database or printing keys/links (ADR-0033, #420).
+`ingest-worker` ingests `uploaded` knowledge sources outside the web process (ADR-0036, #423):
+with `--once` it ingests waiting sources and exits 0; without, it polls every
+`KNOWLEDGE_INGEST_POLL_SECONDS` until stopped, which is what the
 `ingest` container runs (#462). With no storage settings, `--once` prints
 `ingest-worker: result=failed reason=not_configured` and exits 1, while the polling worker prints
 `ingest-worker: result=idle reason=not_configured` and waits until stopped, so its container's
@@ -89,6 +57,7 @@ import httpx2
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ai_trainer import cli_media, cli_media_wger
+from ai_trainer.adapters.admin_api_read_repository import SqlAlchemyAdminApiReadsRepository
 from ai_trainer.adapters.catalogue_knowledge_repository import SqlAlchemyCatalogueSources
 from ai_trainer.adapters.clock import UtcClock
 from ai_trainer.adapters.conversation_repository import SqlAlchemyConversationRepository
@@ -102,6 +71,7 @@ from ai_trainer.adapters.log_records import configure_logging
 from ai_trainer.application.exercise_catalogue import CatalogueQueueing, import_catalogue
 from ai_trainer.application.feedback import count_signals
 from ai_trainer.application.gym_backfill import backfill_gym_sessions as run_gym_backfill
+from ai_trainer.application.ports.admin_api_reads import AdminApiReadsRepositoryPort
 from ai_trainer.application.ports.chat import ConversationRepositoryPort
 from ai_trainer.application.ports.clock import ClockPort
 from ai_trainer.application.ports.exercises import (
@@ -110,7 +80,10 @@ from ai_trainer.application.ports.exercises import (
 )
 from ai_trainer.application.ports.feedback import FeedbackEventsPort
 from ai_trainer.application.ports.gym_backfill import GymBackfillPort
-from ai_trainer.application.retention import purge_expired_conversations
+from ai_trainer.application.retention import (
+    purge_expired_admin_api_reads,
+    purge_expired_conversations,
+)
 from ai_trainer.cli_knowledge import (
     INGEST_WORKER,
     REBUILD_KNOWLEDGE_INDEX,
@@ -121,6 +94,7 @@ from ai_trainer.cli_knowledge import (
     rebuild_knowledge_index,
     storage_check,
 )
+from ai_trainer.domain.admin_api_reads import ADMIN_API_READ_RETENTION_DAYS
 from ai_trainer.domain.exercises import ExerciseCatalogueError, ExerciseDatasetError
 from ai_trainer.llm.debug_report import report
 from ai_trainer.main import build_knowledge_ingestion, build_uploads_storage
@@ -205,10 +179,18 @@ async def purge_conversations(
     conversations: ConversationRepositoryPort,
     retention_days: int,
     output: TextIO,
+    admin_api_reads: AdminApiReadsRepositoryPort | None = None,
+    admin_api_read_retention_days: int = ADMIN_API_READ_RETENTION_DAYS,
 ) -> None:
     deleted = await purge_expired_conversations(
         clock=clock, conversations=conversations, retention_days=retention_days
     )
+    if admin_api_reads is not None:
+        await purge_expired_admin_api_reads(
+            clock=clock,
+            reads=admin_api_reads,
+            retention_days=admin_api_read_retention_days,
+        )
     output.write(f"purge: result=ok deleted={deleted}\n")
 
 
@@ -371,15 +353,18 @@ async def run(
                 since=args.since,
                 output=output,
             )
+        session_factory = build_session_factory(engine)
         clock = UtcClock()
         await purge_conversations(
             clock=clock,
             conversations=SqlAlchemyConversationRepository(
-                build_session_factory(engine),
+                session_factory,
                 clock=clock,
                 retention_days=settings.conversation_retention_days,
             ),
             retention_days=settings.conversation_retention_days,
+            admin_api_reads=SqlAlchemyAdminApiReadsRepository(session_factory),
+            admin_api_read_retention_days=settings.admin_api_read_retention_days,
             output=output,
         )
     finally:

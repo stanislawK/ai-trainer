@@ -13,11 +13,13 @@ from httpx2 import Response
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from ai_trainer.adapters.admin_api_read_repository import SqlAlchemyAdminApiReadsRepository
 from ai_trainer.adapters.admin_token_repository import SqlAlchemyAdminTokensRepository
 from ai_trainer.adapters.knowledge_repository import SqlAlchemyKnowledgeSourcesRepository
 from ai_trainer.adapters.pmc import PmcCloudMetadata
 from ai_trainer.adapters.sessions_repository import SqlAlchemySessionsRepository
 from ai_trainer.adapters.users_repository import SqlAlchemyUsersRepository
+from ai_trainer.application.admin_api_reads import AdminApiReadRecorder
 from ai_trainer.application.admin_tokens import AdminTokens, TokenAuthenticator
 from ai_trainer.application.knowledge_file_staging import FileStaging
 from ai_trainer.application.knowledge_sources import KnowledgeSources
@@ -139,6 +141,9 @@ async def _api(
                 clock=clock,
                 max_upload_bytes=max_upload_bytes,
                 sports=["gym"],
+            ),
+            read_audit=AdminApiReadRecorder(
+                reads=SqlAlchemyAdminApiReadsRepository(factory), clock=clock
             ),
         )
     )

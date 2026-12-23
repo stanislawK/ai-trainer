@@ -33,6 +33,7 @@ from starlette.middleware.sessions import SessionMiddleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from ai_trainer.adapters.activity_stores import ActivityStores
+from ai_trainer.adapters.admin_api_read_repository import SqlAlchemyAdminApiReadsRepository
 from ai_trainer.adapters.admin_token_repository import SqlAlchemyAdminTokensRepository
 from ai_trainer.adapters.card_picture_repository import SqlAlchemyCardPictureRepository
 from ai_trainer.adapters.catalogue_knowledge_repository import SqlAlchemyCatalogueChunks
@@ -83,6 +84,7 @@ from ai_trainer.adapters.training_session_repository import SqlAlchemyTrainingSe
 from ai_trainer.adapters.user_status_changer import SqlAlchemyUserStatusChanger
 from ai_trainer.adapters.users_repository import SqlAlchemyUsersRepository
 from ai_trainer.adapters.wger import HttpxWgerImages
+from ai_trainer.application.admin_api_reads import AdminApiReadRecorder
 from ai_trainer.application.admin_tokens import AdminTokens, TokenAuthenticator
 from ai_trainer.application.background_reads import BackgroundReads
 from ai_trainer.application.budgeted_gateways import (
@@ -1271,6 +1273,9 @@ def create_app(  # noqa: PLR0915 -- composition root: objects are built only her
                 clock=clock,
                 max_upload_bytes=settings.knowledge_max_upload_mb * 1024 * 1024,
                 sports=[sport.id for sport in sport_registry.all()],
+            ),
+            read_audit=AdminApiReadRecorder(
+                reads=SqlAlchemyAdminApiReadsRepository(session_factory), clock=clock
             ),
         )
     )

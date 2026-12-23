@@ -456,6 +456,20 @@ def _rows() -> dict[str, tuple[Row, ...]]:
                 "last_used_at": _at(n, 18) if a else None,
             }
         )
+        rows.setdefault("admin_api_reads", []).append(
+            {
+                "id": _id(user, 25),
+                "token_id": _id(user, 19),
+                "user_id": user,
+                "route": "/api/admin/knowledge/sources" if a else "/api/admin/ops/health",
+                "parameters": Jsonb(
+                    {"limit": "20", "after": "cursor-1"} if a else {"window": ["24h", "7d"]}
+                ),
+                "row_count": 5 if a else None,
+                "outcome": "ok" if a else "refused",
+                "created_at": _at(n, 19),
+            }
+        )
         # Shared reference data reaching `users` through its source (#423).
         rows.setdefault("knowledge_chunks", []).append(
             {

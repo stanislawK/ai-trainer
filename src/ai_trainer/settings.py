@@ -81,6 +81,9 @@ class Settings(
     # A conversation is hidden on read and hard-deleted by `ai-trainer purge-conversations` this
     # many days after its last message (PRD-0004 B26, ADR-0021).
     conversation_retention_days: int = Field(default=14, ge=1)
+    # An admin token GET read audit row is hard-deleted by the daily purge job after this many
+    # days (ADR-0038, #801).
+    admin_api_read_retention_days: int = Field(default=90, ge=1)
     # The one dataset commit `ai-trainer import-exercises` reads, the day that pin was fetched
     # (shown in the attribution, G10) and the committed overrides and supplement (ADR-0031).
     exercise_dataset_commit: str = Field(

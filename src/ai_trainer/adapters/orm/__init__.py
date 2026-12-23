@@ -7,7 +7,12 @@ from ai_trainer.adapters.orm.exercises import (
     ExerciseTextOrm,
 )
 from ai_trainer.adapters.orm.feedback import FeedbackEventOrm
-from ai_trainer.adapters.orm.knowledge import AdminTokenOrm, KnowledgeChunkOrm, KnowledgeSourceOrm
+from ai_trainer.adapters.orm.knowledge import (
+    AdminApiReadOrm,
+    AdminTokenOrm,
+    KnowledgeChunkOrm,
+    KnowledgeSourceOrm,
+)
 from ai_trainer.adapters.orm.llm_calls import LlmCallOrm
 from ai_trainer.adapters.orm.media import ExerciseMediaOrm, MediaAssetOrm
 from ai_trainer.adapters.orm.profile import (
@@ -38,6 +43,7 @@ from ai_trainer.adapters.orm.users import (
 )
 
 __all__ = [
+    "AdminApiReadOrm",
     "AdminTokenOrm",
     "AthleteBandOrm",
     "AthleteMachineOrm",

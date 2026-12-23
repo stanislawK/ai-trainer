@@ -31,6 +31,7 @@ EXPECTED_TABLES = {
     "cycling_rides",
     "knowledge_sources",
     "admin_tokens",
+    "admin_api_reads",
     "knowledge_chunks",
 }
 

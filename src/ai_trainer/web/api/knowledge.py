@@ -3,15 +3,18 @@ already, so `/research-knowledge` can skip it (#457), staging papers by PMC ID (
 staging files for upload by presigned PUT (#460). Status, identifiers, licence and content hash;
 nothing about an athlete (invariant 7). No route takes a file's bytes (invariant 3)."""
 
+from collections.abc import Mapping
 from datetime import datetime
 from enum import StrEnum
+from types import MappingProxyType
 from typing import Annotated, assert_never
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
-from ai_trainer.application.admin_tokens import TokenAuthenticator
+from ai_trainer.application.admin_api_reads import AdminApiReadRecorder
+from ai_trainer.application.admin_tokens import TokenAuthenticated, TokenAuthenticator
 from ai_trainer.application.knowledge_file_staging import (
     FileStaging,
     LinkExpired,
@@ -37,6 +40,7 @@ from ai_trainer.application.knowledge_staging import (
     Staged,
     Unavailable,
 )
+from ai_trainer.domain.admin_api_reads import AdminApiReadOutcome
 from ai_trainer.domain.admin_tokens import TokenScope
 from ai_trainer.domain.knowledge import (
     EvidenceTier,
@@ -50,7 +54,15 @@ from ai_trainer.domain.knowledge import (
     UploadProblem,
 )
 from ai_trainer.domain.pmc import PmcFetchProblem, PmcRefusal
-from ai_trainer.web.api.auth import refuse_token_in_query, token_user
+from ai_trainer.web.api.auth import (
+    ParamSanitizer,
+    audited_read_route_class,
+    read_route_path,
+    refuse_token_in_query,
+    sanitize_int_range,
+    sanitize_uuid,
+    token_user,
+)
 from ai_trainer.web.api.paths import KNOWLEDGE_API_PREFIX
 
 DEFAULT_PAGE = 200
@@ -58,6 +70,12 @@ MAX_PAGE = 500
 # Five articles at a time, each article's two GETs to PMC's bucket bounded together by
 # PMC_TIMEOUT_SECONDS (at most 10): 20 articles answer within 40 s, inside Cloudflare's 100.
 MAX_PMC_ARTICLES = 20
+KNOWLEDGE_SOURCES_QUERY_SANITIZERS: Mapping[str, ParamSanitizer] = MappingProxyType(
+    {
+        "after": sanitize_uuid,
+        "limit": sanitize_int_range(minimum=1, maximum=MAX_PAGE),
+    }
+)
 
 
 class ApiSource(BaseModel):
@@ -265,31 +283,58 @@ def build_knowledge_api_router(
     knowledge: KnowledgeSources,
     staging: KnowledgeStaging,
     files: FileStaging,
+    read_audit: AdminApiReadRecorder,
 ) -> APIRouter:
+    allowed_query_params = {f"{KNOWLEDGE_API_PREFIX}/sources": KNOWLEDGE_SOURCES_QUERY_SANITIZERS}
     # One callable, so FastAPI authenticates once per request where a route asks for the user.
-    current_admin = token_user(authenticator, required_scope=TokenScope.KNOWLEDGE)
+    current_admin = token_user(
+        authenticator,
+        required_scope=TokenScope.KNOWLEDGE,
+        read_audit=read_audit,
+        allowed_query_params=allowed_query_params,
+    )
     # In this order: a token in the query is refused before the header is read.
     router = APIRouter(
         prefix=KNOWLEDGE_API_PREFIX,
         tags=["knowledge-api"],
         dependencies=[Depends(refuse_token_in_query), Depends(current_admin)],
+        route_class=audited_read_route_class(
+            read_audit=read_audit,
+            allowed_query_params=allowed_query_params,
+        ),
     )
 
     @router.get("/sources")
     async def list_sources(
+        request: Request,
+        admin: Annotated[TokenAuthenticated, Depends(current_admin)],
         after: Annotated[UUID | None, Query(description="The `next` of the page before.")] = None,
         limit: Annotated[int, Query(ge=1, le=MAX_PAGE)] = DEFAULT_PAGE,
     ) -> ApiSourcesPage:
         """Every knowledge source, by `id`, a page at a time."""
         page = await knowledge.list_page(after=after, limit=limit)
-        return ApiSourcesPage(
+        response = ApiSourcesPage(
             sources=[ApiSource.model_validate(source) for source in page.sources],
             next=page.next,
         )
+        parameters: dict[str, str] = {}
+        if after is not None:
+            parameters["after"] = str(after)
+        if "limit" in request.query_params:
+            parameters["limit"] = str(limit)
+        await read_audit.record(
+            token_id=admin.token_id,
+            user_id=admin.user_id,
+            route=read_route_path(request),
+            parameters=parameters,
+            row_count=len(page.sources),
+            outcome=AdminApiReadOutcome.OK,
+        )
+        return response
 
     @router.post("/stage/pmc")
     async def stage_pmc(
-        body: ApiStagePmc, admin_id: Annotated[UUID, Depends(current_admin)]
+        body: ApiStagePmc, admin: Annotated[TokenAuthenticated, Depends(current_admin)]
     ) -> ApiStagedPmc:
         """Stage papers by PMC ID as `proposed` sources for an admin to approve. Each ID's
         metadata is read from PMC's Cloud Service; a retracted article or a licence off the
@@ -307,7 +352,7 @@ def build_knowledge_api_router(
         problem = staging.problem(requests)
         if problem is not None:
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, detail=problem)
-        outcomes = await staging.stage_pmc(admin_id, requests)
+        outcomes = await staging.stage_pmc(admin.user_id, requests)
         return ApiStagedPmc(results=[_result(outcome) for outcome in outcomes])
 
     @router.post("/stage/file")
@@ -320,13 +365,13 @@ def build_knowledge_api_router(
 
     @router.post("/register")
     async def register_file(
-        body: ApiRegisterFile, admin_id: Annotated[UUID, Depends(current_admin)]
+        body: ApiRegisterFile, admin: Annotated[TokenAuthenticated, Depends(current_admin)]
     ) -> ApiRegisteredFile:
         """Check an uploaded object as the upload form checks a file: type by its bytes, size and
         content hash. A good one becomes a `proposed` source for an admin to approve. A
         duplicate is `covered` and a bad one `refused`; either way the new object is deleted.
         `missing` means nothing was PUT yet: PUT it and register again. `expired` means the
         link expired with nothing PUT: stage again."""
-        return _registered(await files.register(admin_id, body.upload_id))
+        return _registered(await files.register(admin.user_id, body.upload_id))
 
     return router

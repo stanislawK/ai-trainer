@@ -102,17 +102,28 @@ class TokenAuthenticated:
 
 @dataclass(frozen=True)
 class TokenRejected:
-    """Missing, malformed, unknown, expired or revoked: one outcome, so no answer says which."""
+    """Missing, malformed, unknown, expired or revoked: one outcome, so no answer says which.
+    Carries `user_id` and `token_id` when the hash matched an existing (expired or revoked) token
+    row, so GET read auditing can record the refusal."""
+
+    user_id: UUID | None = None
+    token_id: UUID | None = None
 
 
 @dataclass(frozen=True)
 class TokenNotAdmin:
     """A live token whose user is no longer `active` or no longer in `ADMIN_EMAILS`."""
 
+    user_id: UUID
+    token_id: UUID
+
 
 @dataclass(frozen=True)
 class TokenScopeDenied:
     """A valid admin token whose scope does not allow the requested route (ADR-0038)."""
+
+    user_id: UUID
+    token_id: UUID
 
 
 type TokenAuthentication = TokenAuthenticated | TokenRejected | TokenNotAdmin | TokenScopeDenied
@@ -143,16 +154,18 @@ class TokenAuthenticator:
             return TokenRejected()
         token = await self._tokens.get_by_hash(token_hash(secret))
         now = self._clock.now()
-        if token is None or token.state_at(now) is not TokenState.ACTIVE:
+        if token is None:
             return TokenRejected()
+        if token.state_at(now) is not TokenState.ACTIVE:
+            return TokenRejected(user_id=token.user_id, token_id=token.id)
         user = await self._users.get(token.user_id)
         if user is None:
             return TokenRejected()
         if user.status is not UserStatus.ACTIVE or not is_admin_email(
             user.email, self._admin_emails
         ):
-            return TokenNotAdmin()
+            return TokenNotAdmin(user_id=user.id, token_id=token.id)
         if not token.has_scope(required_scope):
-            return TokenScopeDenied()
+            return TokenScopeDenied(user_id=user.id, token_id=token.id)
         await self._tokens.touch(user.id, token.id, at=now)
         return TokenAuthenticated(user_id=user.id, token_id=token.id)

@@ -2,6 +2,7 @@
 
 from fastapi import APIRouter
 
+from ai_trainer.application.admin_api_reads import AdminApiReadRecorder
 from ai_trainer.application.admin_tokens import TokenAuthenticator
 from ai_trainer.application.knowledge_file_staging import FileStaging
 from ai_trainer.application.knowledge_sources import KnowledgeSources
@@ -15,11 +16,16 @@ def build_api_router(
     knowledge: KnowledgeSources,
     staging: KnowledgeStaging,
     files: FileStaging,
+    read_audit: AdminApiReadRecorder,
 ) -> APIRouter:
     router = APIRouter()
     router.include_router(
         build_knowledge_api_router(
-            authenticator=authenticator, knowledge=knowledge, staging=staging, files=files
+            authenticator=authenticator,
+            knowledge=knowledge,
+            staging=staging,
+            files=files,
+            read_audit=read_audit,
         )
     )
     return router
