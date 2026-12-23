@@ -6,7 +6,6 @@ import re
 from decimal import Decimal
 from typing import Annotated, Any, Self
 from urllib.parse import urlsplit
-from uuid import UUID
 
 from pydantic import (
     AfterValidator,
@@ -75,15 +74,6 @@ def split_comma_separated(value: Any) -> Any:  # noqa: ANN401 -- raw env input o
 
 
 CommaSeparated = Annotated[list[str], NoDecode, BeforeValidator(split_comma_separated)]
-
-
-class FieldExportSettings(BaseModel):
-    """Who may export their own chats through `/api/admin/field/chats` (ADR-0038, #805)."""
-
-    # `users.id` values. Nobody by default; a token owner not listed gets an empty export.
-    field_export_user_ids: Annotated[
-        list[UUID], NoDecode, BeforeValidator(split_comma_separated)
-    ] = []
 
 
 def json_object(value: Any) -> Any:  # noqa: ANN401 -- raw env input of any type

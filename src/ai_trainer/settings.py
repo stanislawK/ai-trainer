@@ -16,6 +16,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from ai_trainer.domain.knowledge_document import EMBEDDING_DIMENSIONS
 from ai_trainer.domain.llm_calls import ReasoningEffort
+from ai_trainer.settings_field import FieldExportSettings
 from ai_trainer.settings_knowledge import KnowledgeIngestSettings
 from ai_trainer.settings_values import (
     DEFAULT_ANSWER_MODEL,
@@ -34,7 +35,6 @@ from ai_trainer.settings_values import (
     CallTimeout,
     CommaSeparated,
     ExerciseCatalogueSettings,
-    FieldExportSettings,
     GoalKindSettings,
     ObjectStorageSettings,
     ProviderPreferencesSetting,
