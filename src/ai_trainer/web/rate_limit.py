@@ -22,7 +22,7 @@ from ai_trainer.application.ports.clock import ClockPort
 from ai_trainer.application.ports.metrics import NO_METRICS, LimitKind, MetricsPort
 from ai_trainer.application.sliding_window import SlidingWindow
 from ai_trainer.domain.admin_tokens import token_hash
-from ai_trainer.web.api.paths import is_knowledge_api
+from ai_trainer.web.api.paths import is_token_api
 from ai_trainer.web.auth import SESSION_COOKIE_NAME
 
 _MINUTE = timedelta(minutes=1)
@@ -87,7 +87,7 @@ class RateLimitMiddleware:
 
     def _counting_failures(self, scope: Scope, send: Send) -> Send:
         """`send`, counting a 401 from the knowledge API against the caller's address."""
-        if not is_knowledge_api(scope["path"].rstrip("/") or "/"):
+        if not is_token_api(scope["path"].rstrip("/") or "/"):
             return send
 
         async def counting(message: Message) -> None:
@@ -109,7 +109,7 @@ class RateLimitMiddleware:
                 limit=self._auth_per_minute,
             )
             return None if retry_after is None else ("sign_in", retry_after)
-        if is_knowledge_api(canonical):
+        if is_token_api(canonical):
             # An address that has used up its failed tokens is refused before the bearer is
             # read, so the database is not touched (ADR-0029 amendment, 2026-11-04).
             blocked = self._window.wait_if_full(

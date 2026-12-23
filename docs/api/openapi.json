@@ -1,6 +1,164 @@
 {
   "components": {
     "schemas": {
+      "ApiOpsFeedback": {
+        "properties": {
+          "counts": {
+            "items": {
+              "$ref": "#/components/schemas/ApiOpsFeedbackKindCount"
+            },
+            "title": "Counts",
+            "type": "array"
+          },
+          "truncated": {
+            "title": "Truncated",
+            "type": "boolean"
+          },
+          "window_end": {
+            "format": "date-time",
+            "title": "Window End",
+            "type": "string"
+          },
+          "window_start": {
+            "format": "date-time",
+            "title": "Window Start",
+            "type": "string"
+          }
+        },
+        "required": [
+          "window_start",
+          "window_end",
+          "counts",
+          "truncated"
+        ],
+        "title": "ApiOpsFeedback",
+        "type": "object"
+      },
+      "ApiOpsFeedbackKindCount": {
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "count"
+        ],
+        "title": "ApiOpsFeedbackKindCount",
+        "type": "object"
+      },
+      "ApiOpsLlmCallGroup": {
+        "properties": {
+          "avg_latency_ms": {
+            "title": "Avg Latency Ms",
+            "type": "number"
+          },
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "max_latency_ms": {
+            "title": "Max Latency Ms",
+            "type": "integer"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "null_cost_count": {
+            "title": "Null Cost Count",
+            "type": "integer"
+          },
+          "outcome": {
+            "title": "Outcome",
+            "type": "string"
+          },
+          "template_id": {
+            "title": "Template Id",
+            "type": "string"
+          },
+          "total_cost": {
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+            "title": "Total Cost",
+            "type": "string"
+          }
+        },
+        "required": [
+          "template_id",
+          "model",
+          "outcome",
+          "count",
+          "total_cost",
+          "null_cost_count",
+          "avg_latency_ms",
+          "max_latency_ms"
+        ],
+        "title": "ApiOpsLlmCallGroup",
+        "type": "object"
+      },
+      "ApiOpsLlmCalls": {
+        "properties": {
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/ApiOpsLlmCallGroup"
+            },
+            "title": "Groups",
+            "type": "array"
+          },
+          "truncated": {
+            "title": "Truncated",
+            "type": "boolean"
+          },
+          "window_end": {
+            "format": "date-time",
+            "title": "Window End",
+            "type": "string"
+          },
+          "window_start": {
+            "format": "date-time",
+            "title": "Window Start",
+            "type": "string"
+          }
+        },
+        "required": [
+          "window_start",
+          "window_end",
+          "groups",
+          "truncated"
+        ],
+        "title": "ApiOpsLlmCalls",
+        "type": "object"
+      },
+      "ApiOpsVersion": {
+        "properties": {
+          "app_version": {
+            "title": "App Version",
+            "type": "string"
+          },
+          "schema_head": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Schema Head"
+          }
+        },
+        "required": [
+          "app_version",
+          "schema_head"
+        ],
+        "title": "ApiOpsVersion",
+        "type": "object"
+      },
       "ApiPmcArticle": {
         "additionalProperties": false,
         "properties": {
@@ -1533,6 +1691,187 @@
         "summary": "Stage Pmc",
         "tags": [
           "knowledge-api"
+        ]
+      }
+    },
+    "/api/admin/ops/feedback": {
+      "get": {
+        "description": "Aggregate `feedback_events` counts grouped by kind.",
+        "operationId": "feedback_api_admin_ops_feedback_get",
+        "parameters": [
+          {
+            "description": "Window start (ISO-8601 UTC).",
+            "in": "query",
+            "name": "since",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Window start (ISO-8601 UTC).",
+              "title": "Since"
+            }
+          },
+          {
+            "description": "Window end (ISO-8601 UTC).",
+            "in": "query",
+            "name": "until",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Window end (ISO-8601 UTC).",
+              "title": "Until"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiOpsFeedback"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "AdminToken": []
+          }
+        ],
+        "summary": "Feedback",
+        "tags": [
+          "ops-api"
+        ]
+      }
+    },
+    "/api/admin/ops/llm-calls": {
+      "get": {
+        "description": "Aggregate `llm_calls` metrics grouped by template, model, and outcome.",
+        "operationId": "llm_calls_api_admin_ops_llm_calls_get",
+        "parameters": [
+          {
+            "description": "Window start (ISO-8601 UTC).",
+            "in": "query",
+            "name": "since",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Window start (ISO-8601 UTC).",
+              "title": "Since"
+            }
+          },
+          {
+            "description": "Window end (ISO-8601 UTC).",
+            "in": "query",
+            "name": "until",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Window end (ISO-8601 UTC).",
+              "title": "Until"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiOpsLlmCalls"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "AdminToken": []
+          }
+        ],
+        "summary": "Llm Calls",
+        "tags": [
+          "ops-api"
+        ]
+      }
+    },
+    "/api/admin/ops/version": {
+      "get": {
+        "description": "Running app version and Alembic schema head.",
+        "operationId": "version_api_admin_ops_version_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiOpsVersion"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "AdminToken": []
+          }
+        ],
+        "summary": "Version",
+        "tags": [
+          "ops-api"
         ]
       }
     },
