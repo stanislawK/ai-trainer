@@ -962,16 +962,20 @@ class Pilot:
 
 @contextmanager
 def terminated_as_interrupt() -> Iterator[None]:
-    """SIGTERM would end pytest without its teardown. Ctrl-C does not."""
+    """SIGTERM would end pytest without its teardown. Ctrl-C does not. A background job starts
+    with SIGINT ignored, which the reviews would inherit, so it gets a handler as well."""
 
     def interrupt(number: int, frame: object) -> None:
         raise KeyboardInterrupt
 
-    previous = signal.signal(signal.SIGTERM, interrupt)
+    previous = {
+        number: signal.signal(number, interrupt) for number in (signal.SIGINT, signal.SIGTERM)
+    }
     try:
         yield
     finally:
-        signal.signal(signal.SIGTERM, previous)
+        for number, handler in previous.items():
+            signal.signal(number, handler)
 
 
 def detached_run(

@@ -1158,6 +1158,19 @@ def test_a_terminated_run_still_cleans_up(whole_run: list[str]) -> None:
     assert signal.getsignal(signal.SIGTERM) == before
 
 
+def test_an_ignored_interrupt_is_not_passed_on_to_the_reviews(whole_run: list[str]) -> None:
+    """A shell starts background jobs with SIGINT ignored, and a child inherits that."""
+    script = "import signal; print(signal.getsignal(signal.SIGINT) is signal.SIG_IGN)"
+    before = signal.signal(signal.SIGINT, signal.SIG_IGN)
+    try:
+        with cp.running_pilot(attended=False):
+            child = subprocess.check_output([sys.executable, "-c", script], text=True)
+        assert signal.getsignal(signal.SIGINT) is signal.SIG_IGN
+    finally:
+        signal.signal(signal.SIGINT, before)
+    assert child == "False\n"
+
+
 def test_cleanup_commands_survive_a_second_interrupt(
     whole_run: list[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
