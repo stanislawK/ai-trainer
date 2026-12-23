@@ -1828,6 +1828,7 @@ COST_FIELDS = (
     "live runs <n>, <length each>;",
     "owner pauses <n>;",
     "agent <n> min`",
+    "the size is the issue's `size:` label",
 )
 COST_BUDGET = (
     "Budget: S 300 new code lines, M 800; at most one live run over 2 minutes. Helpers under"
@@ -1854,10 +1855,12 @@ def test_apply_ticket_plans_state_every_cost_field_before_posting(skills: Path) 
         _ticket_step(skills, 4),
         *COST_FIELDS,
         "`Smaller version:`",
-        "what it leaves out",
-        "own `Cost:` line",
+        "what it leaves out, ACs included",
+        "own `Cost:` line within budget",
         "gh issue comment",
     )
+    # The critic can only compare the size with a label it is given.
+    assert "`size:` label" in _ticket_step(skills, 5)
 
 
 def test_the_cost_budget_is_the_same_in_every_critic_and_the_adr() -> None:
@@ -1876,12 +1879,16 @@ def test_plan_critic_fails_a_plan_without_cost_or_smaller_version(critic: Path) 
     _assert_in_order(
         _critic_size_item(critic),
         "has a `Cost:` line",
+        "size is the issue's `size:` label",
         "over budget",
         "`Smaller version:` paragraph",
-        "own `Cost:` line",
+        "own `Cost:` line within budget",
         "Either one missing is an ordinary FAIL",
+        "another size",
+        "smaller version over budget",
     )
     text = critic.read_text()
+    assert "the issue body, its `size:` label, and the path" in text
     # The critic fails only what it can point at, so a missing line has to count as evidence.
     assert "or name the required line that is missing" in text
     assert "\n4 Size: ok | FAIL — <why> | FAIL (budget) — <what is over>\n" in text
@@ -1904,13 +1911,21 @@ def test_an_over_budget_plan_goes_straight_to_the_human_gate_with_both_versions(
         "both versions with their `Cost:` lines",
         "Approve accepts the full plan",
         "Request changes asks for the smaller version",
+        "unless the owner names other changes",
+        "take the ACs it leaves out off the issue",
         "step 5",
+        "back to this gate, even after a PASS",
     )
     if skills == AGENTS_SKILLS:
         lifecycle = (skills / "apply-ticket/references/codex-lifecycle.md").read_text()
         for heading in ("Gate contract and local dry run", "Phase A"):
             section = lifecycle.split(f"\n## {heading}\n", 1)[1].split("\n## ", 1)[0]
             assert "or a budget-only failure" in section, heading
+        # Codex allows two critic rounds, so a smaller version may have none left.
+        limits = (skills / "apply-ticket/references/codex-review.md").read_text()
+        assert (
+            "smaller version chosen after two plan rounds goes straight to the plan gate" in limits
+        )
 
 
 def test_the_cost_budget_adds_no_critic_item_or_maintenance_step() -> None:
