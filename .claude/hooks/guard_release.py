@@ -561,8 +561,8 @@ def _check_push(args: list[str]) -> str | None:
     if unreadable:
         return (
             "Pushing with a shell variable or wildcard is blocked: the hook can't see what it "
-            "expands to, and it could be a tag. Write the remote and branch names in full, "
-            f"{ADR_0023}."
+            "expands to, and it could be a tag. Write the remote and branch names, and any option "
+            f"value or redirect target, in full, {ADR_0023}."
         )
     return None
 

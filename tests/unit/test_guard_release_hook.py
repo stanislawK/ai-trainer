@@ -82,9 +82,21 @@ def test_push_with_a_variable_or_wildcard_asks_for_the_name(command: str) -> Non
     """The hook can't see what the shell expands, so it says so instead of blaming a tag (#871)."""
     reason = guard.denial_reason(command)
     assert reason is not None
-    assert "remote and branch names in full" in reason
+    assert "remote and branch names" in reason
+    assert "in full" in reason
     assert "ADR-0023" in reason
     assert "Pushing a tag is blocked" not in reason
+
+
+@pytest.mark.parametrize(
+    "command",
+    ['git push origin infra/1-x 2>"$LOG"', 'git push -o "$OPTION" origin infra/1-x'],
+)
+def test_push_with_a_variable_elsewhere_names_that_place_too(command: str) -> None:
+    """The branch is already written in full here, so the message covers the other places."""
+    reason = guard.denial_reason(command)
+    assert reason is not None
+    assert "option value or redirect target" in reason
 
 
 @pytest.mark.parametrize(
