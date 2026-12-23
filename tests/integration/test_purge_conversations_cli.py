@@ -4,15 +4,21 @@ opens its own engine and commits, so this writes real rows and cleans up after i
 import io
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy import text
 
 from ai_trainer import cli
+from ai_trainer.adapters.admin_api_read_repository import SqlAlchemyAdminApiReadsRepository
+from ai_trainer.adapters.admin_token_repository import SqlAlchemyAdminTokensRepository
+from ai_trainer.adapters.clock import UtcClock
 from ai_trainer.adapters.conversation_repository import SqlAlchemyConversationRepository
 from ai_trainer.adapters.db import build_engine, build_session_factory
 from ai_trainer.adapters.users_repository import SqlAlchemyUsersRepository
+from ai_trainer.application.admin_tokens import AdminTokens
+from ai_trainer.domain.admin_api_reads import AdminApiReadOutcome, NewAdminApiRead
+from ai_trainer.domain.admin_tokens import TokenScope
 from ai_trainer.domain.users import NewUser, UserStatus
 from ai_trainer.settings import Settings
 from tests.chat_support import FixedClock
@@ -72,3 +78,66 @@ async def test_main_deletes_the_expired_conversation_prints_a_count_and_a_second
     assert after_first == {live}
     assert second.getvalue() == "purge: result=ok deleted=0\n"
     assert ancient not in after_first
+
+
+async def test_main_deletes_expired_admin_api_reads_and_keeps_fresh() -> None:
+    """Exercises `cli.run(['purge-conversations'])` end-to-end against Postgres for
+    `admin_api_reads` retention wiring (runs in `db_schema` xdist group)."""
+    sub = f"purge-reads-cli-{uuid4().hex}"
+    engine = build_engine(str(Settings().database_url))
+    factory = build_session_factory(engine)
+    now = datetime.now(UTC)
+    expired_id = uuid4()
+    fresh_id = uuid4()
+    try:
+        user = await SqlAlchemyUsersRepository(factory).create(
+            NewUser(
+                sub=sub,
+                email=f"{sub}@example.com",
+                name=None,
+                locale="en",
+                status=UserStatus.ACTIVE,
+            )
+        )
+        issuer = AdminTokens(
+            tokens=SqlAlchemyAdminTokensRepository(factory),
+            clock=UtcClock(),
+        )
+        issued = await issuer.issue(user.id, days=7, scopes=[TokenScope.KNOWLEDGE])
+        reads = SqlAlchemyAdminApiReadsRepository(factory)
+        await reads.record(
+            NewAdminApiRead(
+                id=expired_id,
+                token_id=issued.token.id,
+                user_id=user.id,
+                route="/api/admin/knowledge/sources",
+                parameters={},
+                row_count=1,
+                outcome=AdminApiReadOutcome.OK,
+                created_at=now - timedelta(days=91),
+            )
+        )
+        await reads.record(
+            NewAdminApiRead(
+                id=fresh_id,
+                token_id=issued.token.id,
+                user_id=user.id,
+                route="/api/admin/knowledge/sources",
+                parameters={},
+                row_count=2,
+                outcome=AdminApiReadOutcome.OK,
+                created_at=now - timedelta(days=1),
+            )
+        )
+
+        output = io.StringIO()
+        code = await cli.run(["purge-conversations"], output=output)
+
+        assert code == 0
+        assert output.getvalue().startswith("purge: result=ok deleted=")
+        remaining = await reads.list_for_user(user.id)
+        assert [row.id for row in remaining] == [fresh_id]
+    finally:
+        async with engine.begin() as connection:
+            await connection.execute(text("DELETE FROM users WHERE sub = :sub"), {"sub": sub})
+        await engine.dispose()

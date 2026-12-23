@@ -289,6 +289,18 @@ def test_extract_read_parameters_sanitizes_and_prevents_path_query_collision() -
     assert extracted == {"item_id": "42", "after": valid_uuid, "limit": "25"}
     assert extract_read_parameters(request) == {}
 
+    trailing_invalid = _make_request(
+        path="/api/admin/knowledge/sources",
+        query_string=b"limit=10&limit=999",
+    )
+    assert (
+        extract_read_parameters(
+            trailing_invalid,
+            allowed_query_params={"limit": sanitize_int_range(minimum=1, maximum=500)},
+        )
+        == {}
+    )
+
 
 def test_sanitizers_drop_invalid_and_out_of_range_values() -> None:
     int_sanitizer = sanitize_int_range(minimum=1, maximum=500)

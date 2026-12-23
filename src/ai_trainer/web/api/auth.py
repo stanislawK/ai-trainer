@@ -115,7 +115,9 @@ def extract_read_parameters(
         if sanitizer is None:
             continue
         sanitized = sanitizer(value)
-        if sanitized is not None:
+        if sanitized is None:
+            collected.pop(key, None)
+        else:
             collected[key] = sanitized
     return collected
 
