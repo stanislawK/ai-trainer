@@ -1033,3 +1033,24 @@ def test_capture_checks_the_expected_status_and_url(
     assert expected.get("error") is None
     assert wrong["error"] == "unexpected page"
     assert wrong["network"] == unset["network"] == 1
+
+
+@pytest.mark.usefixtures("codex_parity_chromium")
+@pytest.mark.parametrize("status", [None, 200])
+def test_capture_counts_the_page_own_console_errors(
+    codex_parity_workspace: Path, codex_parity_server: str, status: int | None
+) -> None:
+    page = codex_parity_workspace / "docs/design/mocks/noisy.html"
+    page.write_text('<html data-theme="trainer-dark"><script>console.error("x")</script></html>')
+    with sync_playwright() as playwright, playwright.chromium.launch() as browser:
+        row = ds._capture_page(
+            browser,
+            f"{codex_parity_server}/mocks/noisy.html",
+            source="app",
+            size=(390, 844),
+            theme="trainer-dark",
+            selector=None,
+            path=codex_parity_workspace / "app.png",
+            status=status,
+        )
+    assert row["console"] == 1

@@ -275,6 +275,8 @@ async def scenario_session(scenario: str) -> SetCookieParam:
     engine = build_engine(str(settings.database_url))
     try:
         factory = build_session_factory(engine)
+        if scenario == "empty":
+            await seed.seed_empty(factory)
         users = SqlAlchemyUsersRepository(factory)
         identity = (
             NewUser(
@@ -986,7 +988,9 @@ class LiveReview:
             self.block()
             return
         self.evidence = None
-        self.shot(page, self.directory / f"criterion-{label}.png")
+        # Criterion IDs have no dot, so an edge capture never replaces another image.
+        name = f"criterion-{label}.{scenario}.png" if scenario else f"criterion-{label}.png"
+        self.shot(page, self.directory / name)
         self.captured.add(label)
 
     def ready(self) -> None:
@@ -1073,6 +1077,27 @@ class LiveReview:
         return None
 
 
+def run_action(live: LiveReview, action: str) -> None:
+    """Run one repeatable command. A failure keeps the window open so its cause can be repaired."""
+    try:
+        if action == "refresh":
+            live.refresh()
+        elif action == "ready":
+            live.ready()
+        elif action.startswith("capture "):
+            live.capture_criterion(action.removeprefix("capture "))
+    except ReviewError as error:
+        print(f"Command failed: {error}", flush=True)
+        live.block()
+    except AssertionError, PlaywrightError, RuntimeError:
+        # Their messages may contain credentials.
+        print(
+            "Command failed: a page, its expected text or its session is not as reviewed.",
+            flush=True,
+        )
+        live.block()
+
+
 def preview(
     scenarios: list[str], request: worktree.ReviewRequest, options: ReviewOptions = DEFAULT_OPTIONS
 ) -> ReviewEvidence | None:
@@ -1097,17 +1122,8 @@ def preview(
             if action == "approve":
                 if approved := live.approve():
                     return approved
-            elif action == "refresh":
-                try:
-                    live.refresh()
-                except ReviewError as error:
-                    # Keep the window open so the cause can be repaired in it.
-                    print(f"Refresh failed: {error}", flush=True)
-                    live.block()
-            elif action.startswith("capture "):
-                live.capture_criterion(action.removeprefix("capture "))
-            elif action == "ready":
-                live.ready()
+            else:
+                run_action(live, action)
 
 
 @contextmanager
@@ -1222,8 +1238,12 @@ def stop_studio(process: Popen[bytes]) -> None:
     with suppress(ProcessLookupError):
         os.killpg(process.pid, signal.SIGTERM)
     process.wait(timeout=30)
-    if not worktree.review_port_free(8010):
-        raise RuntimeError("Studio port still in use")
+    # Closed connections hold the port in TIME_WAIT: 30 s on macOS, 60 s on Linux.
+    deadline = time.monotonic() + 75
+    while not worktree.review_port_free(8010):
+        if time.monotonic() >= deadline:
+            raise RuntimeError("Studio port still in use")
+        time.sleep(1)
 
 
 def interrupt(signum: int, frame: object) -> None:

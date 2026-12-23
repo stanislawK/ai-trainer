@@ -426,7 +426,7 @@ def test_generic_mock_review_captures_each_criterion_and_reopens_live_decision(
     assert result.return_link == f"{BASE_URL}/settings"
     assert result.compare_link == f"{review.STUDIO}/compare/775"
     assert result.directory.joinpath("criterion-view.png").is_file()
-    assert result.directory.joinpath("criterion-edge.png").is_file()
+    assert result.directory.joinpath("criterion-edge.empty.png").is_file()
     assert "Approval blocked" in capsys.readouterr().out
     expect(baseline).to_have_url(f"{BASE_URL}/settings")
     with pytest.raises(RuntimeError, match="Cannot open first decision"):

@@ -16,6 +16,7 @@ from typing import Any, Protocol, cast
 import pytest
 from PIL import Image
 from playwright.sync_api import Browser, Page
+from playwright.sync_api import Error as PlaywrightError
 
 from scripts import codex_review_browser as review
 from scripts import design_studio, worktree
@@ -940,7 +941,7 @@ def test_failed_refresh_keeps_the_window_and_blocks_approval(
     stack.endings = ["refresh", "ready", "approve", "cancel"]
     assert review.main([]) == 0
     assert stack.endings == []
-    assert "Refresh failed: History fixture conflict." in capsys.readouterr().out
+    assert "Command failed: History fixture conflict." in capsys.readouterr().out
     assert not list(stack.path.rglob("approval.json"))
 
 
@@ -1014,6 +1015,17 @@ def test_revision_changed_during_capture_never_announces_ready(
     assert stack.events[-1] == "release"
 
 
+def test_studio_port_may_free_late(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Closed connections hold the port in TIME_WAIT for a while after Studio exits."""
+    answers = iter([False, False, True])
+    waits: list[float] = []
+    monkeypatch.setattr(worktree, "review_port_free", lambda _: next(answers))
+    monkeypatch.setattr(time, "sleep", waits.append)
+    monkeypatch.setattr(os, "killpg", lambda *_: None)
+    review.stop_studio(cast(Any, SimpleNamespace(pid=456, wait=lambda **_: 0)))
+    assert len(waits) == 2
+
+
 @pytest.mark.parametrize("problem", ["", "occupied", "unavailable", "stuck"])
 def test_mock_reserves_studio_with_app_and_releases_owned_processes(
     stack: LocalStack, monkeypatch: pytest.MonkeyPatch, problem: str
@@ -1067,7 +1079,14 @@ def test_mock_reserves_studio_with_app_and_releases_owned_processes(
     monkeypatch.setattr(review, "Popen", popen)
     monkeypatch.setattr(os, "killpg", kill)
     monkeypatch.setattr(worktree, "review_port_free", studio_free)
-    monkeypatch.setattr(time, "sleep", lambda _: None)
+    clock = 0.0
+
+    def sleep(seconds: float) -> None:
+        nonlocal clock
+        clock += seconds
+
+    monkeypatch.setattr(time, "sleep", sleep)
+    monkeypatch.setattr(time, "monotonic", lambda: clock)
     monkeypatch.setattr(review, "urlopen", healthy)
     options = review.ReviewOptions(mock="Example", changed="The header")
     assert review.main([], options) == int(bool(problem))
@@ -1155,7 +1174,10 @@ def test_ready_cannot_reseal_replaced_capture(
 class FakePage:
     """A live window whose next responses are scripted."""
 
-    def __init__(self, *statuses: int | None, url: str = review.HISTORY) -> None:
+    def __init__(
+        self, *statuses: int | None, url: str = review.HISTORY, size: tuple[int, int] = (5, 5)
+    ) -> None:
+        self.size = size
         self.statuses = list(statuses)
         self.url = url
         self.closed = False
@@ -1183,7 +1205,7 @@ class FakePage:
         pass
 
     def screenshot(self, path: Path, **_: object) -> None:
-        Image.new("RGB", (5, 5)).save(path)
+        Image.new("RGB", self.size).save(path)
 
 
 def as_page(page: FakePage) -> Page:
@@ -1275,6 +1297,52 @@ def test_repeated_ready_keeps_only_an_intact_seal(live: review.LiveReview) -> No
     (live.directory / "evidence.json").write_text("{}")
     live.ready()
     assert live.evidence is None
+
+
+def test_edge_capture_keeps_the_first_window_image(live: review.LiveReview) -> None:
+    main = live.directory / "criterion-view.png"
+    before = main.read_bytes()
+    live.companions = [
+        ("signed-out", as_page(FakePage(size=(9, 9)))),
+    ]
+    live.capture_criterion("view signed-out")
+    assert main.read_bytes() == before
+    edge = live.directory / "criterion-view.signed-out.png"
+    assert edge.read_bytes() != before
+    assert {str(main), str(edge)} <= set(live.files)
+
+
+@pytest.mark.parametrize("action", ["ready", "refresh", "capture view"])
+@pytest.mark.parametrize(
+    "error",
+    [
+        review.ReviewError("History fixture conflict."),
+        AssertionError("cookie=secret"),
+        PlaywrightError("cookie=secret"),
+        RuntimeError("cookie=secret"),
+    ],
+    ids=["review", "assertion", "playwright", "runtime"],
+)
+def test_failed_command_keeps_the_review_and_blocks_approval(
+    live: review.LiveReview,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    action: str,
+    error: Exception,
+) -> None:
+    def fail(*_: object) -> None:
+        raise error
+
+    live.evidence = None
+    monkeypatch.setattr(review, "first_decision", fail)
+    monkeypatch.setattr(review, "capture", fail)
+    review.run_action(live, action)
+    output = capsys.readouterr().out
+    assert "Command failed: " in output
+    assert "secret" not in output
+    assert ("History fixture conflict." in output) == isinstance(error, review.ReviewError)
+    assert live.approve() is None
+    assert live.refresh_required
 
 
 def test_missing_screenshot_blocks_capture_ready_and_approval(live: review.LiveReview) -> None:

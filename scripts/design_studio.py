@@ -1096,7 +1096,12 @@ class _PageLog:
 
     def on_console(self, message: ConsoleMessage) -> None:
         # Chromium also logs the page's own expected status, such as a signed-out 401.
-        expected = self.status is not None and message.location["url"] == self.url
+        expected = (
+            self.status is not None
+            and self.status >= 400
+            and message.location["url"] == self.url
+            and message.text.startswith("Failed to load resource")
+        )
         if message.type == "error" and not expected:
             self.errors.append(message.type)
 

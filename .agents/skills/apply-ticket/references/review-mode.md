@@ -14,6 +14,6 @@ For Codex, follow the Review mode and Evidence and resume sections of [codex-lif
    - `uv --directory <worktree> run alembic heads` (must show one head)
    - regenerate `docs/api/openapi.json` if HTTP changed
    - `make -C <worktree> check`
-   - re-run `references/ui-acceptance.md` if UI behavior changed.
-5. Commit referencing `#<n>` and `git -C <worktree> push`.
+   - re-run `references/ui-acceptance.md` if UI behavior changed. **Codex:** first commit step 3's fixes, this merge and any regenerated file, because approval covers one exact revision. Where that guide points to step 11's rebase, this merge replaces it.
+5. Commit referencing `#<n>` (Codex UI work is already committed: run `--verify-approval` instead, and repeat the gate if it fails) and `git -C <worktree> push`.
 6. Post **one** summary comment with `gh pr comment <pr> --body-file <file>`: each thread, what changed (commit SHA), or why not. Never reply thread by thread (comments appear under the owner's token).

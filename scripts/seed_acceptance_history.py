@@ -128,6 +128,12 @@ async def _ensure_empty_account(db: AsyncSession) -> None:
         raise SeedError("The empty History account is unavailable or already used.")
 
 
+async def seed_empty(factory: Callable[[], AsyncSession]) -> None:
+    """Only the account without workouts, for a review that shows no History account."""
+    async with factory() as db, db.begin():
+        await _ensure_empty_account(db)
+
+
 async def seed_history(factory: Callable[[], AsyncSession]) -> None:
     async with factory() as db, db.begin():
         user = await db.scalar(

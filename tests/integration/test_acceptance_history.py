@@ -61,6 +61,16 @@ async def _sessions(factory: Factory, user_id: UUID) -> dict[date, UUID]:
         return {row.occurred_on: row.id for row in rows}
 
 
+async def test_empty_account_needs_no_history_seed(db_session_factory: Factory) -> None:
+    """A review whose windows never show the History account still gets the empty one."""
+    for _ in range(2):
+        await seed.seed_empty(db_session_factory)
+    empty = await SqlAlchemyUsersRepository(db_session_factory).get_by_sub(seed.EMPTY_SUB)
+    assert empty is not None
+    assert (empty.email, empty.status) == (seed.EMPTY_EMAIL, UserStatus.ACTIVE)
+    assert empty.onboarded_at is not None
+
+
 async def test_acceptance_history_populated_seed_account(
     db_session_factory: Factory, athlete: User
 ) -> None:

@@ -160,6 +160,10 @@ While the browser is open the terminal accepts:
 | `approve` | Accept only sealed, current evidence with every window still live |
 | `cancel`, `rebuild` | End without an approval |
 
+A failed command prints its reason, blocks approval and keeps the window open:
+repair the cause, then `refresh`. With a mock, ending the review can take up to
+a minute while the Studio port frees.
+
 Each round writes its screenshots and `evidence.json` under
 `.acceptance/<n>/live/<session>/<round>/`. After an approved review has released
 its slot, the helper adds `approval.json` with the revision, screenshot digests,
