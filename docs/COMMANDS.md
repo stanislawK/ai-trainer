@@ -210,6 +210,48 @@ a numbered local ticket database or the isolated GitHub Actions job's exact
 loopback database configuration. They skip the local main database. The review
 command always requires a numbered ticket worktree.
 
+## Prove the Codex review handoff (ADR-0035)
+
+An opt-in pilot runs the review helper above in two throwaway worktrees. It covers the
+handoff after a change request, an expired session, a cancelled waiter, a killed helper
+and an external stack. Run it from a ticket worktree with a visible desktop, committed
+changes and nothing else on the stack. It needs `ai-trainer-db-1` running and holds :8000
+and the review queue for several minutes. Without `CODEX_PILOT=1` its tests are skipped.
+
+```bash
+CODEX_PILOT=1 uv run pytest tests/e2e/test_codex_review_pilot.py -n 0 -s
+# Attended: pauses at three points and prints the file to create to go on
+CODEX_PILOT=1 CODEX_PILOT_ATTENDED=1 uv run pytest tests/e2e/test_codex_review_pilot.py -n 0 -s
+```
+
+It creates `../ai-trainer-990001` and `../ai-trainer-990002` from the current commit, with
+their `e2e/99000x-*` branches and `ai_trainer_wt99000x` databases, and never calls GitHub.
+During a pause, look and click but don't edit the November workouts. Results land in
+`.acceptance/776/pilot/<time>/evidence.json`, without sessions or database URLs. The owner's
+answer goes in the [pilot record](../.agents/skills/apply-ticket/references/codex-ui-pilot.md).
+
+A failure, Ctrl-C or SIGTERM cleans up by itself, which can take a few minutes. The pilot
+refuses to start while anything from an earlier run is left. If the pilot itself is killed
+outright, the helpers stop their own stacks once their input closes. Wait for that, then:
+
+1. End any `make start` that still runs in a `99000x` checkout. Then list each checkout's
+   containers with
+   `docker ps -a --filter label=com.docker.compose.project.working_dir=<checkout>` and remove
+   only those. Do this even when `make stack-owner` prints `none`: it looks at the app alone,
+   and `ingest` or `storage` can outlive it. Never use `make stop` for this: it also removes
+   the shared PostgreSQL container.
+2. Look for a `99000x` checkout in `review-queue/queue.json` under
+   `git rev-parse --git-common-dir`. Check that its helper is dead and step 1 is done. Then
+   run `uv run python -m scripts.worktree review-queue release <session>` in that checkout
+   for an owner, or `review-queue cancel <session>` for a waiter. Do this before step 3,
+   because the queue matches the checkout's path.
+3. `make worktree-rm issue=990001` and `issue=990002` remove the worktrees and databases.
+4. `git branch -D <branch>` removes each `e2e/99000x-*` branch.
+
+The pilot leaves the shared app images built from its last worktree, including the changed
+History heading. `make start` always builds first, so it replaces them. `make up` doesn't:
+use `make up-build` after a pilot run.
+
 ## Verify trusted Codex release protection (ADR-0001)
 
 ```bash

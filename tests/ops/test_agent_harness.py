@@ -1039,6 +1039,117 @@ def test_codex_lifecycle_review_mode() -> None:
     )
 
 
+PILOT_RECORD = AGENTS_SKILLS / "apply-ticket/references/codex-ui-pilot.md"
+# What ADR-0035's *Pilot check* asks for. A row dropped from the record blocks delivery too.
+PILOT_CHECKS = {
+    "Fresh worktree opens populated History",
+    "Expired session blocks approval and recovers",
+    "Change request hands the slot over without leaks",
+    "First worktree rejoins with fresh screenshots",
+    "Cancellation keeps the queue order",
+    "Killed controller is recovered in order",
+    "External stack and shared database stay untouched",
+    "Owner used each window without a terminal or sign-in",
+}
+
+
+def _pilot_rows(record: str, heading: str) -> dict[str, list[str]]:
+    body = record.split(f"## {heading}\n", 1)[-1].split("\n## ", 1)[0]
+    rows = [
+        [cell.strip() for cell in line.split("|")[1:-1]]
+        for line in body.splitlines()
+        if line.startswith("|")
+    ]
+    return {name: cells for name, *cells in rows[2:]}
+
+
+def _pilot_result(record: str) -> str:
+    """The `UI pilot complete` evidence: PASS only for a complete record that says `enabled`."""
+    summary = {name: cells[0] for name, cells in _pilot_rows(record, "Status").items()}
+    checks = _pilot_rows(record, "Checks")
+    blockers = _pilot_rows(record, "Compatibility blockers")
+    complete = (
+        summary.get("UI delivery") == "enabled"
+        and re.fullmatch(r"[0-9a-f]{40}", summary.get("Revision", "")) is not None
+        and re.fullmatch(r"\d{4}-\d\d-\d\d", summary.get("Run date", "")) is not None
+        and re.fullmatch(r"yes, \d{4}-\d\d-\d\d", summary.get("Owner confirmation", "")) is not None
+        and checks.keys() == PILOT_CHECKS
+        and all(cells[0] == "PASS" for cells in checks.values())
+        and bool(blockers)
+        and all(cells[0] == "resolved" for cells in blockers.values())
+    )
+    return "PASS" if complete else "FAIL"
+
+
+def _completed_pilot(record: str) -> str:
+    """The committed record, filled in as a passed and confirmed pilot would be."""
+    for name, value in {
+        "UI delivery": "enabled",
+        "Revision": "a" * 40,
+        "Run date": "2026-12-24",
+        "Owner confirmation": "yes, 2026-12-24",
+        **dict.fromkeys(PILOT_CHECKS, "PASS"),
+        **dict.fromkeys(_pilot_rows(record, "Compatibility blockers"), "resolved"),
+    }.items():
+        record = _with_pilot_value(record, name, value)
+    return record
+
+
+def _with_pilot_value(record: str, name: str, value: str) -> str:
+    changed, count = re.subn(
+        rf"^\| {re.escape(name)} \| [^|]+ \|", f"| {name} | {value} |", record, flags=re.M
+    )
+    assert count == 1, name
+    return changed
+
+
+def _pilot_allows_ui(record: str) -> bool:
+    evidence = {
+        item: "PASS" for action in ("push UI", "review UI") for item in _lifecycle_rows()[action][0]
+    } | {"UI pilot complete": _pilot_result(record)}
+    observed = [_run_lifecycle([action], evidence.copy()) for action in ("push UI", "review UI")]
+    assert observed in ([["pushed"], ["review pushed"]], [[], []])
+    return bool(observed[0])
+
+
+def test_codex_ui_pilot_record_gates_delivery() -> None:
+    assert PILOT_RECORD.is_file(), "the pilot record is missing"
+    record = PILOT_RECORD.read_text()
+    assert _pilot_rows(record, "Checks").keys() == PILOT_CHECKS
+    # `enabled` may be written only over a complete record, so the two always agree.
+    says_enabled = _pilot_rows(record, "Status")["UI delivery"][0] == "enabled"
+    assert _pilot_allows_ui(record) == says_enabled
+
+    completed = _completed_pilot(record)
+    assert _pilot_allows_ui(completed)
+    blocker = next(iter(_pilot_rows(record, "Compatibility blockers")))
+    for name, value in (
+        ("UI delivery", "disabled"),
+        ("Revision", "none"),
+        ("Run date", "none"),
+        ("Owner confirmation", "none"),
+        ("Owner confirmation", "no, 2026-12-24"),
+        (blocker, "open"),
+        *((check, result) for check in PILOT_CHECKS for result in ("FAIL", "NOT RUN")),
+    ):
+        assert not _pilot_allows_ui(_with_pilot_value(completed, name, value)), (name, value)
+    dropped = re.sub(r"^\| Killed controller .*\n", "", completed, flags=re.M)
+    assert not _pilot_allows_ui(dropped)
+
+
+def test_codex_ui_pilot_is_read_from_its_record_by_codex_only() -> None:
+    lifecycle = (PILOT_RECORD.parent / "codex-lifecycle.md").read_text()
+    assert "`UI pilot complete` is PASS only when" in lifecycle
+    assert "(codex-ui-pilot.md)" in lifecycle
+    assert _provider_leaks(PILOT_RECORD.read_text()) == []
+    others = [
+        path
+        for path in _instruction_files()
+        if "codex-ui-pilot" in path.read_text() and path.name != "codex-lifecycle.md"
+    ]
+    assert others == []
+
+
 def test_codex_automatic_review_limits() -> None:
     refs = AGENTS_SKILLS / "apply-ticket/references"
     policy = (refs / "codex-review.md").read_text()
