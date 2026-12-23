@@ -2034,6 +2034,16 @@ def test_a_short_real_run_keeps_its_order_and_repeat_rule(skills: Path) -> None:
 
 
 @BOTH_APPLY_TICKET_SKILLS
+def test_a_long_run_without_a_smoke_command_gets_one_first(skills: Path) -> None:
+    _assert_in_order(
+        _long_run_rule(skills, "Smoke run"),
+        "names no `smoke:` command",
+        "add one to the plan",
+        "before the reviews",
+    )
+
+
+@BOTH_APPLY_TICKET_SKILLS
 def test_an_attended_run_replaces_the_full_run(skills: Path) -> None:
     _assert_in_order(
         _long_run_rule(skills, "Attended run"),
