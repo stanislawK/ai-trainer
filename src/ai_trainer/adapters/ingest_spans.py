@@ -5,7 +5,7 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from uuid import UUID
 
-from opentelemetry.trace import Span, Tracer
+from opentelemetry.trace import Span, StatusCode, Tracer
 
 from ai_trainer.application.ports.ingest_spans import (
     IngestSpanName,
@@ -38,6 +38,9 @@ class _OtelIngestSpan:
             "reason": None if reason is None else reason.value,
         }
         self._span.set_attributes({k: v for k, v in fields.items() if v is not None})
+        # So Tempo's error filter finds it. No description: it could quote the file.
+        if outcome in ("failed", "error"):
+            self._span.set_status(StatusCode.ERROR)
 
 
 class OtelIngestSpans:

@@ -13,7 +13,7 @@ from opentelemetry import trace
 from opentelemetry.sdk.trace import ReadableSpan
 from opentelemetry.sdk.trace.export import SpanExporter, SpanExportResult
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
-from opentelemetry.trace import ProxyTracerProvider
+from opentelemetry.trace import ProxyTracerProvider, StatusCode
 from pydantic import PostgresDsn, SecretStr
 
 from ai_trainer import main as main_module
@@ -80,6 +80,10 @@ def _traced() -> Iterator[tuple[IngestSpansPort, InMemorySpanExporter]]:
         spans.close()
 
 
+def _error_spans(exported: Sequence[ReadableSpan]) -> set[str]:
+    return {span.name for span in exported if span.status.status_code is StatusCode.ERROR}
+
+
 def _named(exported: Sequence[ReadableSpan], name: str) -> list[dict[str, object]]:
     """The attributes of each exported span of that name, in the order they ended."""
     return [dict(span.attributes or {}) for span in exported if span.name == name]
@@ -124,6 +128,7 @@ async def test_ingest_worker_traces_one_trace_per_source() -> None:
         {"texts": 1, "attempts": 1, "outcome": "ok"},
     ]
     assert _named(exported, "ingest.write") == [{"chunks": 3, "outcome": "ok"}]
+    assert _error_spans(exported) == set()
 
 
 async def test_ingest_worker_traces_nothing_when_telemetry_is_off(
@@ -259,6 +264,7 @@ async def test_ingest_worker_traces_a_rate_limited_batch_with_its_attempts_and_r
     assert (root["outcome"], root["reason"]) == ("failed", "rate_limited")
     assert "chunks" not in root
     assert _named(exported, "ingest.write") == []
+    assert _error_spans(exported) == {"ingest.embed_batch", "ingest.source"}
 
 
 async def test_ingest_worker_traces_a_file_that_gives_no_chunks() -> None:
@@ -297,6 +303,7 @@ async def test_ingest_worker_traces_a_source_deleted_before_its_write_as_gone() 
     exported = exporter.get_finished_spans()
     assert _named(exported, "ingest.write") == [{"chunks": 3, "outcome": "gone"}]
     assert _named(exported, "ingest.source") == [{"source_id": str(source_id), "outcome": "gone"}]
+    assert _error_spans(exported) == set()
 
 
 async def test_ingest_worker_traces_a_cancelled_source_as_stopped_and_releases_it() -> None:
@@ -331,6 +338,7 @@ async def test_ingest_worker_traces_a_cancelled_source_as_stopped_and_releases_i
     assert _named(exported, "ingest.source") == [
         {"source_id": str(source_id), "outcome": "stopped"}
     ]
+    assert _error_spans(exported) == set()
 
 
 async def test_ingest_worker_traces_a_queue_error_as_error_and_raises_it() -> None:
@@ -350,6 +358,7 @@ async def test_ingest_worker_traces_a_queue_error_as_error_and_raises_it() -> No
     assert _named(exported, "ingest.write") == [{"chunks": 3, "outcome": "error"}]
     (root,) = _named(exported, "ingest.source")
     assert root["outcome"] == "error"
+    assert _error_spans(exported) == {"ingest.write", "ingest.source"}
 
 
 async def test_ingest_worker_traces_no_span_for_an_empty_poll() -> None:
