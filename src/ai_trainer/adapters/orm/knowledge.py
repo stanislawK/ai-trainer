@@ -247,3 +247,35 @@ class AdminTokenOrm(Base):
     expires_at: Mapped[datetime] = mapped_column(TIMESTAMP(timezone=True), nullable=False)
     revoked_at: Mapped[datetime | None] = mapped_column(TIMESTAMP(timezone=True), nullable=True)
     last_used_at: Mapped[datetime | None] = mapped_column(TIMESTAMP(timezone=True), nullable=True)
+
+
+class AdminApiReadOrm(Base):
+    """Structured audit log of admin token GET reads (ADR-0038, #801). Owned by the token's
+    admin and deleted with the user or token (G7)."""
+
+    __tablename__ = "admin_api_reads"
+    __table_args__ = (
+        CheckConstraint("btrim(route) <> ''", name="admin_api_reads_route"),
+        CheckConstraint("jsonb_typeof(parameters) = 'object'", name="admin_api_reads_parameters"),
+        CheckConstraint("row_count IS NULL OR row_count >= 0", name="admin_api_reads_row_count"),
+        CheckConstraint("outcome IN ('ok', 'refused')", name="admin_api_reads_outcome"),
+        Index("ix_admin_api_reads_user_id", "user_id"),
+        Index("ix_admin_api_reads_token_id", "token_id"),
+        Index("ix_admin_api_reads_created_at", "created_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
+    token_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("admin_tokens.id", ondelete="CASCADE"), nullable=False
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    route: Mapped[str] = mapped_column(Text, nullable=False)
+    parameters: Mapped[dict[str, str | list[str]]] = mapped_column(
+        JSONB, nullable=False, server_default=text("'{}'::jsonb")
+    )
+    row_count: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    outcome: Mapped[str] = mapped_column(Text, nullable=False)
+    # timestamptz, UTC (ADR-0004 invariant 5).
+    created_at: Mapped[datetime] = mapped_column(TIMESTAMP(timezone=True), nullable=False)

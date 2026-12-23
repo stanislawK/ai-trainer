@@ -1,0 +1,221 @@
+"""Unit tests for admin API read audit domain, recorder, retention boundary, and settings (#801)."""
+
+from collections.abc import Sequence
+from datetime import UTC, datetime, timedelta
+from uuid import UUID, uuid4
+
+import pytest
+from pydantic import ValidationError
+
+from ai_trainer.application.admin_api_reads import AdminApiReadRecorder
+from ai_trainer.application.retention import purge_expired_admin_api_reads
+from ai_trainer.domain.admin_api_reads import (
+    ADMIN_API_READ_RETENTION_DAYS,
+    AdminApiRead,
+    AdminApiReadOutcome,
+    NewAdminApiRead,
+)
+from ai_trainer.settings import Settings
+
+NOW = datetime(2026, 12, 1, 12, 0, tzinfo=UTC)
+
+
+class _Clock:
+    def __init__(self, at: datetime = NOW) -> None:
+        self.at = at
+
+    def now(self) -> datetime:
+        return self.at
+
+
+class _MemoryAdminApiReadsRepository:
+    def __init__(self, *, fail_on_record: Exception | None = None) -> None:
+        self.rows: list[AdminApiRead] = []
+        self._fail_on_record = fail_on_record
+
+    async def record(self, read: NewAdminApiRead) -> None:
+        if self._fail_on_record is not None:
+            raise self._fail_on_record
+        self.rows.append(
+            AdminApiRead(
+                id=read.id,
+                token_id=read.token_id,
+                user_id=read.user_id,
+                route=read.route,
+                parameters=dict(read.parameters),
+                row_count=read.row_count,
+                outcome=read.outcome,
+                created_at=read.created_at,
+            )
+        )
+
+    async def list_for_user(self, user_id: UUID) -> Sequence[AdminApiRead]:
+        return [row for row in self.rows if row.user_id == user_id]
+
+    async def purge_before(self, cutoff: datetime) -> int:
+        kept = [row for row in self.rows if row.created_at >= cutoff]
+        removed = len(self.rows) - len(kept)
+        self.rows = kept
+        return removed
+
+
+def test_domain_constants_and_valid_read_models() -> None:
+    assert ADMIN_API_READ_RETENTION_DAYS == 90
+    assert AdminApiReadOutcome.OK.value == "ok"
+    assert AdminApiReadOutcome.REFUSED.value == "refused"
+
+    read = NewAdminApiRead(
+        id=uuid4(),
+        token_id=uuid4(),
+        user_id=uuid4(),
+        route="  /api/admin/knowledge/sources  ",
+        parameters={"limit": "20", "tag": ["a", "b"]},
+        row_count=0,
+        outcome=AdminApiReadOutcome.OK,
+        created_at=NOW,
+    )
+    assert read.route == "/api/admin/knowledge/sources"
+    assert read.row_count == 0
+
+    refused = AdminApiRead(
+        id=read.id,
+        token_id=read.token_id,
+        user_id=read.user_id,
+        route="/api/admin/knowledge/sources",
+        parameters={},
+        row_count=None,
+        outcome=AdminApiReadOutcome.REFUSED,
+        created_at=NOW,
+    )
+    assert refused.row_count is None
+    with pytest.raises(ValidationError):
+        refused.route = "/other"  # type: ignore[misc]
+
+
+@pytest.mark.parametrize("bad_route", ["", "   ", "\t\n"], ids=["empty", "spaces", "whitespace"])
+def test_blank_route_is_rejected(bad_route: str) -> None:
+    with pytest.raises(ValidationError):
+        NewAdminApiRead(
+            id=uuid4(),
+            token_id=uuid4(),
+            user_id=uuid4(),
+            route=bad_route,
+            parameters={},
+            row_count=1,
+            outcome=AdminApiReadOutcome.OK,
+            created_at=NOW,
+        )
+
+
+def test_negative_row_count_is_rejected() -> None:
+    with pytest.raises(ValidationError):
+        NewAdminApiRead(
+            id=uuid4(),
+            token_id=uuid4(),
+            user_id=uuid4(),
+            route="/api/admin/knowledge/sources",
+            parameters={},
+            row_count=-1,
+            outcome=AdminApiReadOutcome.OK,
+            created_at=NOW,
+        )
+
+
+async def test_recorder_writes_row_with_clock_timestamp() -> None:
+    repo = _MemoryAdminApiReadsRepository()
+    clock = _Clock(NOW)
+    recorder = AdminApiReadRecorder(reads=repo, clock=clock)
+    token_id = uuid4()
+    user_id = uuid4()
+
+    await recorder.record(
+        token_id=token_id,
+        user_id=user_id,
+        route="/api/admin/knowledge/sources",
+        parameters={"limit": "10"},
+        row_count=3,
+        outcome=AdminApiReadOutcome.OK,
+    )
+
+    assert len(repo.rows) == 1
+    row = repo.rows[0]
+    assert row.token_id == token_id
+    assert row.user_id == user_id
+    assert row.route == "/api/admin/knowledge/sources"
+    assert row.parameters == {"limit": "10"}
+    assert row.row_count == 3
+    assert row.outcome is AdminApiReadOutcome.OK
+    assert row.created_at == NOW
+
+
+async def test_recorder_propagates_storage_failure_fail_closed() -> None:
+    repo = _MemoryAdminApiReadsRepository(fail_on_record=RuntimeError("db down"))
+    recorder = AdminApiReadRecorder(reads=repo, clock=_Clock(NOW))
+
+    with pytest.raises(RuntimeError, match="db down"):
+        await recorder.record(
+            token_id=uuid4(),
+            user_id=uuid4(),
+            route="/api/admin/knowledge/sources",
+            parameters={},
+            row_count=1,
+            outcome=AdminApiReadOutcome.OK,
+        )
+
+
+async def test_purge_expired_admin_api_reads_boundary() -> None:
+    repo = _MemoryAdminApiReadsRepository()
+    clock = _Clock(NOW)
+    user_id = uuid4()
+    token_id = uuid4()
+
+    old_91 = NewAdminApiRead(
+        id=uuid4(),
+        token_id=token_id,
+        user_id=user_id,
+        route="/api/admin/knowledge/sources",
+        parameters={},
+        row_count=1,
+        outcome=AdminApiReadOutcome.OK,
+        created_at=NOW - timedelta(days=91),
+    )
+    exact_90 = NewAdminApiRead(
+        id=uuid4(),
+        token_id=token_id,
+        user_id=user_id,
+        route="/api/admin/knowledge/sources",
+        parameters={},
+        row_count=2,
+        outcome=AdminApiReadOutcome.OK,
+        created_at=NOW - timedelta(days=90),
+    )
+    fresh_89 = NewAdminApiRead(
+        id=uuid4(),
+        token_id=token_id,
+        user_id=user_id,
+        route="/api/admin/knowledge/sources",
+        parameters={},
+        row_count=3,
+        outcome=AdminApiReadOutcome.OK,
+        created_at=NOW - timedelta(days=89),
+    )
+    for item in (old_91, exact_90, fresh_89):
+        await repo.record(item)
+
+    removed = await purge_expired_admin_api_reads(
+        clock=clock,
+        reads=repo,
+        retention_days=ADMIN_API_READ_RETENTION_DAYS,
+    )
+
+    assert removed == 1
+    assert [row.id for row in repo.rows] == [exact_90.id, fresh_89.id]
+
+
+def test_settings_admin_api_read_retention_days_default_and_validation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    assert Settings.model_fields["admin_api_read_retention_days"].default == 90
+    monkeypatch.setenv("ADMIN_API_READ_RETENTION_DAYS", "0")
+    with pytest.raises(ValidationError):
+        Settings()
