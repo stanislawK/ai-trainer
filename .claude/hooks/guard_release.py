@@ -546,17 +546,24 @@ def _check_git(args: list[str], where: _Where = _ANYWHERE) -> str | None:
 
 def _check_push(args: list[str]) -> str | None:
     blocked = f"Pushing a tag is blocked: only the owner tags a release, {ADR_0023}."
+    unreadable = False
     for arg in args:
         if arg.startswith("--"):
             flag = arg.split("=", 1)[0]
             if len(flag) >= 4 and any(name.startswith(flag) for name in _PUSH_ALL_TAGS):
                 return blocked
         elif not arg.startswith("-"):
-            if "$" in arg or "*" in arg:
-                return blocked
             for side in arg.lstrip("+").split(":"):
                 if _TAG_NAME.match(side):
                     return blocked
+            # Decided after the loop, so a real tag later in the command keeps its own message.
+            unreadable = unreadable or "$" in arg or "*" in arg
+    if unreadable:
+        return (
+            "Pushing with a shell variable or wildcard is blocked: the hook can't see what it "
+            "expands to, and it could be a tag. Write the remote and branch names in full, "
+            f"{ADR_0023}."
+        )
     return None
 
 

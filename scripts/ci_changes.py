@@ -21,7 +21,7 @@ JOBS = ("static", "test", "ops", "e2e")
 
 # A pull request touching only these skips every job but the `ci` gate.
 _SKIPPABLE = ("docs/**", "README.md")
-_NOT_SKIPPABLE = ("docs/api/openapi.json",)
+_NOT_SKIPPABLE = ("docs/api/openapi.json", "docs/COMMANDS.md")
 
 _OPS = (
     "deploy/**",

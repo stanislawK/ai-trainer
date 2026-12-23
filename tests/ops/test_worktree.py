@@ -4,11 +4,12 @@ one ticket gets its own checkout at `../ai-trainer-<n>` and its own database `ai
 The script runs against a recording stand-in for git, gh, uv and code, and an in-memory set of
 databases, so no checkout, network or Postgres is touched."""
 
+import contextlib
 import json
 import os
 import subprocess
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -1171,14 +1172,64 @@ def test_review_queue_rejects_bad_state_and_changed_resources(tmp_path: Path) ->
         queue.request(first)
 
 
+_FREE_PORT_ATTEMPTS = 5
+
+
+def _assert_a_released_port_probes_free(
+    probe: Callable[[int], bool], attempts: int = _FREE_PORT_ATTEMPTS
+) -> None:
+    """Another process can take a port between its release and the probe, so retry on a new one."""
+    import socket
+
+    for _ in range(attempts):
+        with socket.socket() as listener:
+            listener.bind(("127.0.0.1", 0))
+            port = listener.getsockname()[1]
+        if probe(port):
+            return
+    raise AssertionError(f"no released port probed free in {attempts} attempts")
+
+
 def test_review_queue_port_probe() -> None:
     import socket
 
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
-        port = listener.getsockname()[1]
-        assert not wt.review_port_free(port)
-    assert wt.review_port_free(port)
+        assert not wt.review_port_free(listener.getsockname()[1])
+    _assert_a_released_port_probes_free(wt.review_port_free)
+
+
+def test_review_queue_port_probe_retries_after_a_collision() -> None:
+    import socket
+
+    results: list[bool] = []
+
+    def collide_once(port: int) -> bool:
+        if results:
+            results.append(wt.review_port_free(port))
+            return results[-1]
+        with socket.socket() as other:
+            # Another process may hold the port already; it is busy either way.
+            with contextlib.suppress(OSError):
+                other.bind(("127.0.0.1", port))
+            results.append(wt.review_port_free(port))
+        return results[-1]
+
+    _assert_a_released_port_probes_free(collide_once)
+    assert results[0] is False
+    assert results[-1] is True
+
+
+def test_review_queue_port_probe_fails_at_the_limit() -> None:
+    probed: list[int] = []
+
+    def always_busy(port: int) -> bool:
+        probed.append(port)
+        return False
+
+    with pytest.raises(AssertionError, match="no released port probed free in 5 attempts"):
+        _assert_a_released_port_probes_free(always_busy)
+    assert len(probed) == 5
 
 
 def test_review_queue_probe_errors(monkeypatch: pytest.MonkeyPatch) -> None:

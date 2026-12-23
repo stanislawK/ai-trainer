@@ -71,6 +71,41 @@ def test_push_tag_denied(command: str) -> None:
 @pytest.mark.parametrize(
     "command",
     [
+        'git push origin "$BRANCH"',
+        "git push origin $TAG",
+        "git push origin HEAD:$BRANCH",
+        'git push origin "v*"',
+        'git push "$REMOTE" infra/1-x',
+    ],
+)
+def test_push_with_a_variable_or_wildcard_asks_for_the_name(command: str) -> None:
+    """The hook can't see what the shell expands, so it says so instead of blaming a tag (#871)."""
+    reason = guard.denial_reason(command)
+    assert reason is not None
+    assert "remote and branch names in full" in reason
+    assert "ADR-0023" in reason
+    assert "Pushing a tag is blocked" not in reason
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "git push origin v0.1.0",
+        "git push origin --tags",
+        'git push "$REMOTE" v0.1.0',
+        'git push "$REMOTE" --tags',
+        'git push origin "refs/tags/$V"',
+    ],
+)
+def test_real_tag_push_keeps_the_tag_message(command: str) -> None:
+    reason = guard.denial_reason(command)
+    assert reason is not None
+    assert reason.startswith("Pushing a tag is blocked")
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
         "git push origin infra/214-stop-agents-tagging-deploying",
         "git push -u origin infra/214-slug",
         "git push",
