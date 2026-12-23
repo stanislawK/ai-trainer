@@ -133,6 +133,124 @@ def test_push_branch_allowed(command: str) -> None:
 @pytest.mark.parametrize(
     "command",
     [
+        "git send-pack origin v1.2.3",
+        "git send-pack origin HEAD:refs/tags/v1.2.3",
+        "git send-pack --mirror origin",
+        "git -c remote.origin.push=v1.2.3 push origin",
+        "git -c remote.origin.push=refs/tags/*:refs/tags/* push",
+        "git -c Remote.origin.Push=HEAD:refs/tags/v1.2.3 push origin infra/1-x",
+        "git -c push.followTags push origin infra/1-x",
+        "git -c push.followTags=true push origin infra/1-x",
+        "git -c push.followtags=Yes push origin infra/1-x",
+        "git -c push.followTags=on push origin infra/1-x",
+        "git -c push.followTags=1 push origin infra/1-x",
+        "git -c push.followTags=$FOLLOW push origin infra/1-x",
+        "git -c remote.origin.mirror push origin",
+        "git -c remote.origin.mirror=true push origin",
+        "git -c remote.origin.mirror=yes push origin",
+        "git -c remote.origin.mirror=on push origin",
+        "git -c remote.origin.mirror=1 push origin",
+    ],
+)
+def test_tag_pushed_another_way_denied(command: str) -> None:
+    """`send-pack` and `-c` settings push a tag as surely as `git push` does (#877)."""
+    reason = guard.denial_reason(command)
+    assert reason is not None
+    assert reason.startswith("Pushing a tag is blocked")
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "git send-pack origin infra/1-x",
+        "git send-pack origin HEAD:refs/heads/infra/1-x",
+        "git -c remote.origin.push=HEAD:refs/heads/infra/1-x push origin",
+        "git -c remote.origin.push=infra/1-x push origin",
+        "git -c push.followTags=false push origin infra/1-x",
+        "git -c push.followTags=no push origin infra/1-x",
+        "git -c push.followTags=0 push origin infra/1-x",
+        "git -c push.followTags= push origin infra/1-x",
+        "git -c remote.origin.mirror=off push origin infra/1-x",
+        "git -c push.followTags=true status",
+    ],
+)
+def test_ticket_branch_pushed_another_way_allowed(command: str) -> None:
+    assert not _denied(command)
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "git push origin {v1.2.3,x}",
+        "git push origin v{1,2}.0.0",
+        "git push origin v{1..3}.0.0",
+        "git push origin {v1.2.3,x{1}}",
+        "git push origin {v1.2.3,`echo x`}",
+        "git push origin infra/{1-x,2-y}",
+        "git push --{tags,dry-run} origin",
+        "git push {origin,v1.2.3}",
+        "git send-pack origin {v1.2.3,x}",
+        "git -c remote.origin.push={v1.2.3,x} push origin",
+        "git -c {remote.origin.push=v1.2.3,x=y} push origin",
+        "git {push,origin,v1.2.3}",
+        "git -C . {send-pack,origin,v1.2.3}",
+    ],
+)
+def test_push_with_brace_expansion_denied(command: str) -> None:
+    """The shell turns one word into several, so the hook can't tell what is pushed (#877)."""
+    reason = guard.denial_reason(command)
+    assert reason is not None
+    assert "brace expansion" in reason
+    assert "in full" in reason
+    assert "ADR-0023" in reason
+
+
+def test_readable_tag_beside_a_brace_expansion_keeps_the_tag_message() -> None:
+    reason = guard.denial_reason("git push origin {a,b} v1.2.3")
+    assert reason is not None
+    assert reason.startswith("Pushing a tag is blocked")
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "git push origin HEAD@{1}:refs/heads/infra/1-x",
+        "git push origin @{u}",
+        "git send-pack origin HEAD@{1}:refs/heads/infra/1-x",
+        "git commit -m 'accept {a,b}'",
+    ],
+)
+def test_reflog_and_upstream_braces_allowed(command: str) -> None:
+    assert not _denied(command)
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "git send-pack origin $TAG",
+        "git -c remote.origin.push=$SPEC push origin",
+        "git -c remote.origin.push=refs/heads/*:refs/heads/* push origin",
+    ],
+)
+def test_variable_or_wildcard_pushed_another_way_asks_for_the_name(command: str) -> None:
+    reason = guard.denial_reason(command)
+    assert reason is not None
+    assert "in full" in reason
+
+
+@pytest.mark.parametrize(
+    "command", ["git send-pack --stdin origin", "git send-pack origin --std < refs.txt"]
+)
+def test_send_pack_reading_refs_from_stdin_denied(command: str) -> None:
+    reason = guard.denial_reason(command)
+    assert reason is not None
+    assert "stdin" in reason
+    assert "ADR-0023" in reason
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
         "gh api repos/stanislawK/ai-trainer/deployments",
         "gh api repos/stanislawK/ai-trainer/rulesets",
         "gh api repos/stanislawK/ai-trainer/rulesets/123 -X PUT",
