@@ -11,6 +11,7 @@ import os
 import sys
 from collections.abc import Callable, Sequence
 from datetime import timedelta
+from pathlib import Path
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -27,6 +28,15 @@ from scripts.seed.writer import write
 
 def _count(number: int, noun: str) -> str:
     return f"{number} {noun}{'' if number == 1 else 's'}"
+
+
+def _check_cookie_path(target: str) -> None:
+    """Before anything is written: a bad path would otherwise fail after the user was rebuilt."""
+    try:
+        Path(target).parent.mkdir(parents=True, exist_ok=True)
+        os.close(os.open(target, os.O_WRONLY | os.O_CREAT, 0o600))
+    except OSError:
+        raise SeedError(f"Can't write the cookie to {target}. Nothing was seeded.") from None
 
 
 def _save_cookie(cookie: str, target: str) -> None:
@@ -48,6 +58,8 @@ async def seed(
     cookie: str | None = None,
 ) -> None:
     """Everything after the guard. A login session is opened only for `cookie`, a path or `-`."""
+    if cookie not in (None, "-"):
+        _check_cookie_path(cookie)
     account, data = combine(chosen, clock.now())
     user = await write(
         factory, clock, account, data, retention_days=settings.conversation_retention_days

@@ -222,6 +222,18 @@ async def test_only_the_cookie_option_outputs_the_cookie(
     assert str(session_id) not in output.err
 
 
+async def test_the_cookie_path_is_checked_before_anything_is_written(
+    db_session_factory: Factory, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    assert await cli.main(["--cookie", str(tmp_path)]) == 1  # a folder, not a file
+    assert f"Can't write the cookie to {tmp_path}" in capsys.readouterr().err
+    assert await SqlAlchemyUsersRepository(db_session_factory).get_by_sub("seed-athlete") is None
+
+    nested = tmp_path / ".acceptance" / "cookie.json"
+    assert await cli.main(["--cookie", str(nested)]) == 0
+    assert json.loads(nested.read_text())["name"] == SESSION_COOKIE_NAME
+
+
 @pytest.mark.parametrize(
     ("sub", "email"),
     [("seed-athlete", "someone@real.example"), ("someone", "seed-athlete@example.com")],
