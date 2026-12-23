@@ -250,3 +250,5 @@ def test_adr_0013_limits_full_coverage_to_src_and_scripts() -> None:
     [bullet] = [line for line in adr.splitlines() if line.startswith("- **Coverage")]
     assert "modules a ticket touches in `src/` and `scripts/`" in bullet
     assert "Helpers under `tests/` are excluded" in bullet
+    exception = "A test helper that deletes data or stops processes gets tests for those paths only"
+    assert exception in bullet
