@@ -51,6 +51,7 @@ from ai_trainer.adapters.exercise_simple_text_repository import (
     SqlAlchemyExerciseSimpleTextRepository,
 )
 from ai_trainer.adapters.feedback_repository import SqlAlchemyFeedbackEventsRepository
+from ai_trainer.adapters.field_chat_repository import SqlAlchemyFieldChatRepository
 from ai_trainer.adapters.google_oauth import AuthlibGoogleOAuthClient
 from ai_trainer.adapters.gym_activity_store import GymActivityStore
 from ai_trainer.adapters.gym_band_order import SqlAlchemyBandOrder
@@ -119,6 +120,7 @@ from ai_trainer.application.exercise_simple_howto import (
     WriteSimpleHowto,
 )
 from ai_trainer.application.feedback import FeedbackRecorder
+from ai_trainer.application.field_export import FieldExport
 from ai_trainer.application.gym_report import GymReportService
 from ai_trainer.application.gym_stats import GymStatsService
 from ai_trainer.application.knowledge_file_staging import FileStaging
@@ -1282,6 +1284,13 @@ def create_app(  # noqa: PLR0915 -- composition root: objects are built only her
                 ops=SqlAlchemyOpsSummaryRepository(session_factory),
                 clock=clock,
                 app_version=settings.app_version,
+            ),
+            field_export=FieldExport(
+                chats=SqlAlchemyFieldChatRepository(session_factory),
+                users=users,
+                clock=clock,
+                retention_days=settings.conversation_retention_days,
+                allowed_user_ids=settings.field_export_user_ids,
             ),
         )
     )

@@ -4,6 +4,7 @@ alone."""
 
 KNOWLEDGE_API_PREFIX = "/api/admin/knowledge"
 OPS_API_PREFIX = "/api/admin/ops"
+FIELD_API_PREFIX = "/api/admin/field"
 
 
 def is_knowledge_api(path: str) -> bool:
@@ -16,6 +17,11 @@ def is_ops_api(path: str) -> bool:
     return path == OPS_API_PREFIX or path.startswith(f"{OPS_API_PREFIX}/")
 
 
+def is_field_api(path: str) -> bool:
+    """The field prefix itself or a path under it; `/api/admin/fieldx` is not."""
+    return path == FIELD_API_PREFIX or path.startswith(f"{FIELD_API_PREFIX}/")
+
+
 def is_token_api(path: str) -> bool:
     """Whether `path` belongs to any bearer-token admin API route."""
-    return is_knowledge_api(path) or is_ops_api(path)
+    return is_knowledge_api(path) or is_ops_api(path) or is_field_api(path)

@@ -34,6 +34,7 @@ from ai_trainer.settings_values import (
     CallTimeout,
     CommaSeparated,
     ExerciseCatalogueSettings,
+    FieldExportSettings,
     GoalKindSettings,
     ObjectStorageSettings,
     ProviderPreferencesSetting,
@@ -44,6 +45,7 @@ from ai_trainer.settings_values import (
 
 class Settings(
     ExerciseCatalogueSettings,
+    FieldExportSettings,
     GoalKindSettings,
     KnowledgeIngestSettings,
     ObjectStorageSettings,
