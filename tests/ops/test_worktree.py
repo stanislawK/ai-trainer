@@ -952,6 +952,17 @@ def test_remove_finds_an_antigravity_worktree_by_its_branch(root: Path) -> None:
     assert databases.names == {"ai_trainer"}
 
 
+def test_remove_is_not_stopped_by_another_tickets_conflict(root: Path) -> None:
+    run, databases = FakeRun(), FakeDatabases(["ai_trainer_wt351"])
+    sibling = _merged_worktree(root, run)
+    for parent in (root.parent, root / ".worktrees"):
+        run.worktrees += _worktree_block(parent / "ai-trainer-352", "infra/352-twice")
+
+    assert wt.remove(351, root=root, run=run, databases=databases, base_url=BASE_URL) == 0
+
+    assert _removals(run) == [["git", "worktree", "remove", str(sibling)]]
+
+
 def test_remove_refuses_two_worktrees_of_one_ticket(
     root: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

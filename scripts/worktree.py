@@ -478,6 +478,7 @@ class _Checkout:
     path: Path
     branch: str  # empty on a detached HEAD
     gone: bool  # git marks it prunable: the folder is no longer there
+    managed: bool  # found by its folder name, where `make worktree` puts it
 
 
 def _ticket_checkouts(root: Path, listing: str) -> list[_Checkout]:
@@ -498,9 +499,9 @@ def _ticket_checkouts(root: Path, listing: str) -> list[_Checkout]:
         if not match:
             continue
         number = int(match[1])
-        if match.re is pattern:
-            _ticket_path(root, number, listing)
-        found.append(_Checkout(number, path, branch, "prunable" in fields))
+        found.append(
+            _Checkout(number, path, branch, "prunable" in fields, managed=match.re is pattern)
+        )
     return found
 
 
@@ -601,7 +602,11 @@ def _remove_merged(
 def prune(*, root: Path, run: Run, databases: Databases, base_url: str) -> int:
     """Removes every ticket worktree whose PR is merged, with its databases and branch."""
     try:
-        claims = _ticket_checkouts(root, run(["git", "worktree", "list", "--porcelain"]))
+        listing = run(["git", "worktree", "list", "--porcelain"])
+        claims = _ticket_checkouts(root, listing)
+        for claim in claims:
+            if claim.managed and claim.branch:
+                _ticket_path(root, claim.number, listing)  # refuses a redirected or doubled one
         listed = json.loads(
             run(["gh", "pr", "list", "--state", "all", "--limit", "5000", "--json", _PR_FIELDS])
         )
