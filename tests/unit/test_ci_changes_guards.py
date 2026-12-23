@@ -240,6 +240,7 @@ def test_e2e_guard_follows_each_way_to_use_a_script(source: str) -> None:
     assert _scripts_used_by(source, ROOT / "tests/e2e/test_x.py") == {
         "scripts/seed_acceptance_history.py",
         "scripts/dev_session.py",
+        "scripts/seed/guard.py",
         "scripts/worktree.py",
     }
 

@@ -22,6 +22,7 @@ from ai_trainer.adapters.users_repository import SqlAlchemyUsersRepository
 from ai_trainer.domain.users import User, UserStatus
 from scripts import dev_session
 from scripts import seed_acceptance_history as seed
+from scripts.seed import guard
 from tests.integration.test_history_route import _client, _session, _user
 
 type Factory = Callable[[], AsyncSession]
@@ -261,7 +262,7 @@ def _checkout(
             "HEAD": branch,
         }[args[-1]]
 
-    monkeypatch.setattr(seed, "subprocess_run", git)
+    monkeypatch.setattr(guard, "subprocess_run", git)
     monkeypatch.delenv("PGHOSTADDR", raising=False)
     monkeypatch.delenv("PGSERVICE", raising=False)
     monkeypatch.delenv("PGPORT", raising=False)

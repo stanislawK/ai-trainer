@@ -1,6 +1,6 @@
 .PHONY: install css design-studio design-studio-css test test-fast test-ops test-unit test-integration test-db-reset coverage lint format format-check \
 	typecheck import-lint squawk uv-pins-check suppressions-check openapi openapi-check check up up-build start stop down logs ps \
-	health smoke-setup smoke-up smoke-down alloy-check cloud-init-check backup-check migrate purge-conversations import-exercises backfill-gym-sessions storage-check import-wger-pictures ingest-once rebuild-knowledge-index search-knowledge llm-report latency-scenario evals e2e-install e2e worktree codex-worktree antigravity-worktree worktree-rm worktree-prune stack-owner next-tickets
+	health smoke-setup smoke-up smoke-down alloy-check cloud-init-check backup-check migrate purge-conversations import-exercises backfill-gym-sessions storage-check import-wger-pictures ingest-once rebuild-knowledge-index search-knowledge llm-report latency-scenario evals e2e-install e2e worktree codex-worktree antigravity-worktree worktree-rm worktree-prune stack-owner next-tickets seed seed-list
 
 # The checkout's own database (ADR-0035): the last path segment of DATABASE_URL in its .env,
 # read by compose.yaml, so `make start` in a ticket's worktree serves `ai_trainer_wt<n>`.
@@ -169,6 +169,12 @@ cloud-init-check: ## Validate deploy/cloud-init.yaml with Debian 13's own cloud-
 backup-check: ## Round-trip deploy/backup.sh and deploy/restore-drill.sh against the local stack with a throwaway key, in Debian 13 with the host's age and rclone (#223, #224; needs `make start`)
 	docker run --rm -e DEBIAN_FRONTEND=noninteractive -v /var/run/docker.sock:/var/run/docker.sock -v "$(CURDIR)/deploy:/src/deploy:ro" -w /src debian:trixie sh -c \
 		'apt-get update -qq >/dev/null && apt-get install -y -qq --no-install-recommends age rclone docker-cli >/dev/null && deploy/backup-check.sh'
+
+seed: ## Rebuild one synthetic local user (seed-athlete or seed-admin) from named scenarios, in this checkout's own database only (ADR-0013, #881; needs `make up`). Usage: make seed [s="admin gym"]
+	uv run python -m scripts.seed $(s)
+
+seed-list: ## Show the seed scenarios and what each combines with (ADR-0013, #881)
+	uv run python -m scripts.seed --list
 
 worktree: ## Start ticket <n> in ../ai-trainer-<n> on its <area>/<n>-<slug> branch with its own migrated database ai_trainer_wt<n> and print its path; /apply-ticket enters it from the same Claude tab (ADR-0035, #366). Needs Postgres up and gh access. Usage: make worktree issue=<n>
 	uv run python -m scripts.worktree create '$(issue)'

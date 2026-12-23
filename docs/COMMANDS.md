@@ -46,6 +46,27 @@ make stack-owner                             # which checkout `make start` serve
 make next-tickets                            # ready, parallel-safe todo tickets against in-flight work (`scripts/next_tickets.py`)
 ```
 
+## Seed a local athlete (ADR-0013)
+
+```bash
+make seed-list                               # every scenario, what it holds and what it combines with
+make seed                                    # an onboarded athlete with no training (scenario `athlete`)
+make seed s="gym"                            # the athlete with gym history
+make seed s="admin gym"                      # the same for seed-admin@example.com
+uv run python -m scripts.seed gym --cookie .acceptance/cookie.json  # also sign in: cookie to a mode-600 file, or `-` for stdout
+```
+
+Each run deletes and rebuilds its one `seed-*` user, which also ends that user's sessions. No
+other user is touched, and no model is called. It needs `make up` and a migrated database, and
+refuses any database but this checkout's own: `ai_trainer` in the main checkout, `ai_trainer_wt<n>`
+in ticket `<n>`'s worktree, with the credentials from `compose.yaml`. The cookie signs the user in,
+so keep it out of commits and chat.
+
+`seed-admin@example.com` has admin rights once `ADMIN_EMAILS` in `.env` lists it. The command
+prints that reminder and never edits the file. With two admins listed, operator commands that
+default to the only admin need `--admin`. A new scenario is an entry in `SCENARIOS` in a module of
+`scripts/seed/scenarios/`, found without registering it.
+
 ## Reserve shared live review resources (ADR-0035)
 
 Run from the ticket checkout when ready for a live review. Use a unique session ID and

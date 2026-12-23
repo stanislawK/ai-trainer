@@ -68,6 +68,10 @@ _OPS = (
     "src/ai_trainer/domain/conversation.py",
     "src/ai_trainer/web/chat/photo_upload.py",
 )
+# Local seed data, which no test in tests/ops reaches, except the guard the review controller
+# shares (#881).
+_NOT_OPS = ("scripts/seed/**",)
+_OPS_ANYWAY = ("scripts/seed/guard.py",)
 _E2E = (
     "src/**",
     "migrations/**",
@@ -91,6 +95,7 @@ _E2E = (
     "scripts/codex_review_browser.py",
     "scripts/design_studio.py",
     "scripts/dev_session.py",
+    "scripts/seed/**",
     "scripts/seed_acceptance_history.py",
     "scripts/worktree.py",
 )
@@ -119,7 +124,8 @@ def flags(paths: Sequence[str]) -> dict[str, bool]:
     for path in paths:
         if _matches(path, _SKIPPABLE) and not _matches(path, _NOT_SKIPPABLE):
             continue
-        ops, e2e = _matches(path, _OPS), _matches(path, _E2E)
+        exempt = _matches(path, _NOT_OPS) and not _matches(path, _OPS_ANYWAY)
+        ops, e2e = _matches(path, _OPS) and not exempt, _matches(path, _E2E)
         if not (ops or e2e or _matches(path, _STATIC_TEST_ONLY)):
             return dict.fromkeys(JOBS, True)
         needed["static"] = needed["test"] = True
