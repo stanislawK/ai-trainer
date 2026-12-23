@@ -4,16 +4,13 @@ Run `uv run python -m scripts.seed_acceptance_history` in the ticket checkout.
 """
 
 import asyncio
-import re
 import sys
 from collections.abc import Callable, Iterator
 from datetime import UTC, datetime
 from decimal import Decimal
-from urllib.parse import urlsplit
 from uuid import UUID, uuid5
 
 from sqlalchemy import select
-from sqlalchemy.engine import URL, make_url
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ai_trainer.adapters.db import build_engine, build_session_factory
@@ -24,9 +21,12 @@ from ai_trainer.adapters.orm import (
     TrainingSessionSourceOrm,
     UserOrm,
 )
-from ai_trainer.settings import Settings
 from scripts import dev_session
-from scripts.worktree import current_checkout, main_checkout, subprocess_run
+
+# Re-exported for scripts/codex_review_browser.py and the e2e specs, which read them from here.
+from scripts.seed.guard import SeedError as SeedError
+from scripts.seed.guard import SeedSettings as SeedSettings
+from scripts.seed.guard import _local_ticket as _local_ticket
 
 EMPTY_SUB = "dev-history-empty"
 EMPTY_EMAIL = "dev-history-empty@example.com"
@@ -78,10 +78,6 @@ def _workout(user_id: UUID, day: int, exercise: str, kg: int) -> Iterator[Histor
             load_kg=Decimal(kg),
             load_original=f"{kg} kg",
         )
-
-
-class SeedError(Exception):
-    """Safe to display, even if a database exception would expose connection details."""
 
 
 async def _ensure_workout(db: AsyncSession, rows: Iterator[HistoryRow]) -> None:
@@ -155,50 +151,6 @@ async def seed_history(factory: Callable[[], AsyncSession]) -> None:
         await _ensure_empty_account(db)
         await _ensure_workout(db, _workout(user.id, 3, "Back squat", 80))
         await _ensure_workout(db, _workout(user.id, 5, "Bench press", 60))
-
-
-class SeedSettings(Settings):
-    # libpq can override the address even with an explicit hostname in DATABASE_URL.
-    pghostaddr: str | None = None
-    pgservice: str | None = None
-    pgport: str | None = None
-
-
-def _matches_checkout(ticket: str, url: URL) -> bool:
-    root = main_checkout(subprocess_run)
-    here = current_checkout(subprocess_run)
-    name = f"{root.name}-{ticket}"
-    branch = subprocess_run(["git", "symbolic-ref", "--quiet", "--short", "HEAD"]).strip()
-    if here not in (root.parent / name, root / ".worktrees" / name) or not re.fullmatch(
-        rf"[^/]+/{ticket}-.+", branch
-    ):
-        return False
-    # worktree_env generates exactly this unquoted key in the selected checkout's .env.
-    # Compare against the file, independently of environment overrides to Settings.
-    configured = [
-        line.removeprefix("DATABASE_URL=")
-        for line in (here / ".env").read_text().splitlines()
-        if line.startswith("DATABASE_URL=")
-    ]
-    return len(configured) == 1 and make_url(configured[0]) == url
-
-
-def _local_ticket(settings: SeedSettings) -> bool:
-    local = {"localhost", "127.0.0.1", "::1"}
-    url = make_url(str(settings.database_url))
-    ticket = re.fullmatch(r"ai_trainer_wt([1-9][0-9]*)", url.database or "")
-    return (
-        ticket is not None
-        and url.drivername == "postgresql+psycopg"
-        and url.host in local
-        and url.port in (None, 5432)  # compose.yaml publishes Postgres on 5432
-        and not url.query
-        and settings.pghostaddr is None
-        and settings.pgservice is None
-        and settings.pgport is None
-        and urlsplit(settings.public_base_url).hostname in local
-        and _matches_checkout(ticket[1], url)
-    )
 
 
 async def main() -> int:
