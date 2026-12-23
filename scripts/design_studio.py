@@ -17,15 +17,15 @@ import re
 import shutil
 import subprocess
 import sys
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Protocol
+from typing import Protocol, cast
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 
 from PIL import Image, ImageDraw
-from playwright.sync_api import Browser, Route, sync_playwright
+from playwright.sync_api import Browser, ConsoleMessage, Page, Response, Route, sync_playwright
 from playwright.sync_api import Error as PlaywrightError
 
 DEFAULT_HOST = "127.0.0.1"
@@ -1028,6 +1028,115 @@ _PROBE_JS = """(element) => {
 }"""
 
 
+# The archived exports render through these pinned files. Native mocks and the app stay local.
+ARCHIVE_DEPENDENCIES = {
+    "unpkg.com": (
+        "/react@18.3.1/umd/react.production.min.js",
+        "/react-dom@18.3.1/umd/react-dom.production.min.js",
+        "/@babel/standalone@7.29.0/babel.min.js",
+    ),
+    "cdn.jsdelivr.net": (
+        "/npm/daisyui@5.7.43",
+        "/npm/@tailwindcss/browser@4.3.3",
+        "/npm/lucide-static@1.47.0/icons/",
+    ),
+}
+
+# `icons.js` fetches each SVG after the frame is already visible.
+_ICONS_READY_JS = """() => [...document.querySelectorAll('lucide-icon')]
+  .filter(el => el.getClientRects().length)
+  .every(el => el.shadowRoot?.querySelector('svg'))"""
+
+
+def _archive_dependency(url: str) -> bool:
+    target = urlsplit(url)
+    return target.scheme == "https" and any(
+        target.path == allowed or (allowed.endswith("/") and target.path.startswith(allowed))
+        for allowed in ARCHIVE_DEPENDENCIES.get(target.netloc, ())
+    )
+
+
+def frame_selector(frame: str | None, device: str, theme: str) -> str | None:
+    """Fill a `--frame` template for one viewport and theme."""
+    if frame is None:
+        return None
+    return frame.format(
+        device=device,
+        device_short={"phone": "mob", "desktop": "desk"}[device],
+        theme=theme.removeprefix("trainer-"),
+    )
+
+
+class _PageLog:
+    """Block and record what one captured page loads and logs."""
+
+    def __init__(self, page: Page, url: str, *, source: str, status: int | None) -> None:
+        self.url = url
+        self.source = source
+        self.status = status
+        self.external: set[str] = set()
+        self.blocked: set[str] = set()
+        self.errors: list[str] = []
+        self.network: list[str] = []
+        page.route("**/*", self.on_request)
+        page.on("console", self.on_console)
+        page.on("pageerror", lambda _: self.errors.append("pageerror"))
+        page.on("requestfailed", lambda request: self.network.append(urlsplit(request.url).path))
+        page.on("response", self.on_response)
+
+    def on_request(self, route: Route) -> None:
+        origin, target = urlsplit(self.url), urlsplit(route.request.url)
+        if target.scheme in {"http", "https"} and target[:2] != origin[:2]:
+            self.external.add(target.netloc)
+            if self.source != "archive" or not _archive_dependency(route.request.url):
+                self.blocked.add(target.netloc)
+                route.abort()
+                return
+        route.continue_()
+
+    def on_console(self, message: ConsoleMessage) -> None:
+        # Chromium also logs the page's own expected status, such as a signed-out 401.
+        expected = self.status is not None and message.location["url"] == self.url
+        if message.type == "error" and not expected:
+            self.errors.append(message.type)
+
+    def on_response(self, response: Response) -> None:
+        if response.status >= 400 and (response.status, response.url) != (self.status, self.url):
+            self.network.append(str(response.status))
+
+    def row(self) -> dict[str, object]:
+        return {
+            "external": sorted(self.external),
+            "blocked": sorted(self.blocked),
+            "console": len(self.errors),
+            "network": len(self.network),
+        }
+
+
+def _probe_and_shoot(
+    page: Page, *, source: str, size: tuple[int, int], theme: str, selector: str | None, path: Path
+) -> dict[str, object]:
+    target = page.locator(selector or "html")
+    target.wait_for(state="visible")
+    if source == "archive":
+        page.wait_for_load_state("networkidle")
+        page.wait_for_function(_ICONS_READY_JS)
+    page.evaluate("document.fonts.ready")
+    result: dict[str, object] = target.evaluate(_PROBE_JS)
+    ready = bool(result["ready"]) and result.get("actual_theme") == theme
+    if selector:
+        ready = ready and cast("list[int]", result["geometry"])[:2] == list(size)
+        target.screenshot(path=path, animations="disabled")
+    else:
+        if source != "app" and page.locator("[data-screen-label]").count() > 1:
+            ready = False
+            result["error"] = "frame selector required"
+        page.screenshot(path=path, animations="disabled")
+    with Image.open(path) as image:
+        result["ready"] = ready and image.size == size
+    return result
+
+
 def _capture_page(
     browser: Browser,
     url: str,
@@ -1037,61 +1146,32 @@ def _capture_page(
     theme: str,
     selector: str | None,
     path: Path,
+    sign_in: Callable[[Page], None] | None = None,
+    status: int | None = None,
 ) -> dict[str, object]:
+    """Capture and probe one page. With `status`, `url` itself must answer with it, unredirected."""
     width, height = size
     context = browser.new_context(
         viewport={"width": width, "height": height}, device_scale_factor=1
     )
-    external: set[str] = set()
-    errors: list[str] = []
-    network: list[str] = []
     try:
         page = context.new_page()
-        page.set_default_timeout(5000)
+        if sign_in is not None:
+            sign_in(page)
+        page.set_default_timeout(15000 if source == "archive" else 5000)
         page.add_init_script(f"localStorage.setItem('theme', {json.dumps(theme)});")
-        origin = urlsplit(url)
-
-        def route_request(route: Route) -> None:
-            request_url = urlsplit(route.request.url)
-            if request_url.scheme in {"http", "https"} and (
-                request_url.scheme,
-                request_url.netloc,
-            ) != (origin.scheme, origin.netloc):
-                external.add(request_url.netloc)
-                route.abort()
-            else:
-                route.continue_()
-
-        page.route("**/*", route_request)
-        page.on(
-            "console",
-            lambda message: errors.append(message.type) if message.type == "error" else None,
-        )
-        page.on("pageerror", lambda _: errors.append("pageerror"))
-        page.on("requestfailed", lambda request: network.append(urlsplit(request.url).path))
-        page.on(
-            "response",
-            lambda response: (
-                network.append(str(response.status)) if response.status >= 400 else None
-            ),
-        )
-        page.goto(url, wait_until="load")
-        page.evaluate("document.fonts.ready")
-        target = page.locator(selector or "html")
-        target.wait_for(state="visible")
-        result = target.evaluate(_PROBE_JS)
-        result["ready"] = result["ready"] and result.get("actual_theme") == theme
-        if selector:
-            result["ready"] = result["ready"] and result["geometry"][:2] == [width, height]
-            target.screenshot(path=path, animations="disabled")
-        else:
-            if source != "app" and page.locator("[data-screen-label]").count() > 1:
-                result.update(ready=False, error="frame selector required")
-            page.screenshot(path=path, animations="disabled")
-        with Image.open(path) as image:
-            result["ready"] = result["ready"] and image.size == (width, height)
-    except PlaywrightError as error:
-        result = {"ready": False, "error": type(error).__name__}
+        log = _PageLog(page, url, source=source, status=status)
+        try:
+            opened = page.goto(url, wait_until="load")
+            result = _probe_and_shoot(
+                page, source=source, size=size, theme=theme, selector=selector, path=path
+            )
+            if status is not None and (
+                opened is None or (opened.status, page.url) != (status, url)
+            ):
+                result.update(ready=False, error="unexpected page")
+        except PlaywrightError as error:
+            result = {"ready": False, "error": type(error).__name__}
     finally:
         context.close()
     return {
@@ -1099,9 +1179,7 @@ def _capture_page(
         "viewport": f"{width}x{height}",
         "theme": theme,
         **result,
-        "external": sorted(external),
-        "console": len(errors),
-        "network": len(network),
+        **log.row(),
     }
 
 
@@ -1174,15 +1252,6 @@ def capture_parity(
                 source, reference = references[device]
                 for theme in _THEMES:
                     suffix = f"{width}x{height}-{theme}.png"
-                    selector = (
-                        frame.format(
-                            device=device,
-                            device_short={"phone": "mob", "desktop": "desk"}[device],
-                            theme=theme.removeprefix("trainer-"),
-                        )
-                        if frame
-                        else None
-                    )
                     mock_url = f"{studio_url.rstrip('/')}{reference}?theme={theme}"
                     rows.append(
                         _capture_page(
@@ -1191,7 +1260,7 @@ def capture_parity(
                             source=source,
                             size=(width, height),
                             theme=theme,
-                            selector=selector,
+                            selector=frame_selector(frame, device, theme),
                             path=parity / f"{prefix}-mock-{suffix}",
                         )
                     )

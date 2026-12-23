@@ -15,10 +15,11 @@ from typing import Any, Protocol, cast
 
 import pytest
 from PIL import Image
-from playwright.sync_api import Browser
+from playwright.sync_api import Browser, Page
 
 from scripts import codex_review_browser as review
 from scripts import design_studio, worktree
+from scripts import seed_acceptance_history as seed
 
 
 def test_review_redacts_cookie_from_failure_output(
@@ -262,6 +263,7 @@ def stack(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> LocalStack:
         raising=False,
     )
     monkeypatch.setattr(review, "open_history", fake.history)
+    monkeypatch.setattr(review, "authenticate", lambda *_: None)
     monkeypatch.setattr(review, "open_scenario", lambda *_: fake.page())
     monkeypatch.setattr(review, "revision", lambda _: "revision")
     monkeypatch.setattr(review, "exercise_history", lambda *_: {})
@@ -686,14 +688,8 @@ def test_review_rejects_missing_evidence(
 
 
 def test_mock_review_requires_four_labeled_comparisons(
-    stack: LocalStack, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    stack: LocalStack, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # The mock CLI option must be recognized and fail closed when no mock exists.
-    monkeypatch.setattr(sys, "argv", ["codex_review_browser.py", "--mock", "missing-screen"])
-    with pytest.raises(SystemExit) as result:
-        runpy.run_path(review.__file__, run_name="__main__")
-    assert result.value.code == 1
-    assert "review failed" in capsys.readouterr().err
     references = {device: ("native", "/mocks/example.html") for device in ("phone", "desktop")}
     monkeypatch.setattr(design_studio, "resolve_design", lambda *_: references)
 
@@ -703,7 +699,7 @@ def test_mock_review_requires_four_labeled_comparisons(
         *args: object, size: tuple[int, int], path: Path, **kwargs: object
     ) -> dict[str, object]:
         if missing and size == (1440, 900) and kwargs["theme"] == "trainer-light":
-            return {"ready": False}
+            return {"ready": False, "source": "native", "error": "TimeoutError"}
         Image.new("RGB", size).save(path)
         return {
             "ready": True,
@@ -713,8 +709,9 @@ def test_mock_review_requires_four_labeled_comparisons(
         }
 
     monkeypatch.setattr(design_studio, "_capture_page", screenshot)
-    monkeypatch.setattr(review, "capture_app", screenshot)
-    options = review.ReviewOptions(mock="Example", frame=".frame-{device_short}-{theme}")
+    options = review.ReviewOptions(
+        mock="Example", frame=".frame-{device_short}-{theme}", changed="The header"
+    )
     request = worktree.ReviewRequest(str(stack.path), "review", 8010)
     paths = review.capture_comparisons(
         cast(Browser, SimpleNamespace()), request, options, review.HISTORY, "777"
@@ -733,7 +730,7 @@ def test_mock_review_requires_four_labeled_comparisons(
         for theme in ("trainer-dark", "trainer-light"):
             assert f"example · {size} · {theme}" in html
     missing = True
-    with pytest.raises(RuntimeError, match="incomplete"):
+    with pytest.raises(review.ReviewError, match=r"incomplete for native.*TimeoutError"):
         review.capture_comparisons(
             cast(Browser, SimpleNamespace()), request, options, review.HISTORY, "777"
         )
@@ -748,14 +745,203 @@ def test_mock_review_requires_four_labeled_comparisons(
         ({"route": "https://example.com"}, "local app route"),
         ({"criteria": ("bad/id",)}, "Invalid criterion"),
         ({"criteria": ("a", "a")}, "Duplicate criterion"),
-        ({"route": "/settings"}, "Supply the criteria"),
+        ({"route": "/settings"}, "--criterion"),
+        ({"route": "/settings", "criteria": ("a",)}, "--expect"),
+        ({"account": "admin"}, "Unknown review account"),
+        ({"account": "empty"}, "specific route"),
+        ({"route": "/onboarding/summary", "criteria": ("a",)}, "starts at /onboarding/sport"),
+        (
+            {"route": "/onboarding/sport", "criteria": ("a",), "account": "history"},
+            "redirected away",
+        ),
+        ({"changed": "The header"}, "need --mock"),
+        ({"differences": ("Shorter title",)}, "need --mock"),
+        ({"mock": "Example"}, "--changed"),
+        ({"mock": "Example", "changed": " "}, "--changed"),
+        ({"mock": "Example", "changed": "Header", "differences": ("",)}, "its reason"),
+        ({"mock": "Example", "changed": "Header", "frame": "#{unknown}"}, "--frame accepts"),
     ],
 )
 def test_review_options_require_local_route_and_distinct_criteria(
     kwargs: dict[str, Any], reason: str
 ) -> None:
-    with pytest.raises(ValueError, match=reason):
+    with pytest.raises(review.ReviewError, match=reason):
         review.ReviewOptions(**kwargs)
+
+
+@pytest.mark.parametrize(
+    ("options", "reason"),
+    [
+        (
+            review.ReviewOptions(route="/settings", criteria=("a",), expected="Settings"),
+            "--edge-expect",
+        ),
+        (review.ReviewOptions(route="/onboarding", criteria=("a",)), "is onboarded"),
+    ],
+    ids=["missing-edge-text", "onboarded-edge"],
+)
+def test_impossible_edge_is_refused_before_anything_starts(
+    stack: LocalStack,
+    capsys: pytest.CaptureFixture[str],
+    options: review.ReviewOptions,
+    reason: str,
+) -> None:
+    assert review.main(["empty"], options) == 1
+    assert reason in capsys.readouterr().err
+    assert stack.events == []
+    assert not list(stack.path.rglob("current.json"))
+
+
+def test_accounts_with_a_fixed_page_need_no_expected_text() -> None:
+    for account in ("pending", "signed-out"):
+        options = review.ReviewOptions(route="/settings", criteria=("a",), account=account)
+        options.check_edges(["pending", "signed-out"])
+        assert options.baseline_account == account
+
+
+def test_unknown_mock_keeps_the_current_approval(
+    stack: LocalStack, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert review.main([]) == 0
+    (path,) = stack.path.rglob("approval.json")
+    stack.events.clear()
+
+    def missing(*_: object) -> None:
+        raise ValueError("design map has no approved reference for 'Typo'")
+
+    monkeypatch.setattr(design_studio, "resolve_design", missing)
+    assert review.main([], review.ReviewOptions(mock="Typo", changed="The header")) == 1
+    assert "no approved reference for 'Typo'" in capsys.readouterr().err
+    assert stack.events == []
+    assert review.verify_approval(path) == 0
+
+
+def test_cli_reports_bad_options_without_a_traceback(capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit) as result:
+        review.cli(["--route", "/settings", "--criterion", "view"])
+    assert result.value.code == 2
+    assert "--expect" in capsys.readouterr().err
+
+
+def test_cli_passes_every_option(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: list[object] = []
+
+    def run(scenarios: list[str], options: review.ReviewOptions) -> int:
+        seen.extend([scenarios, options])
+        return 0
+
+    monkeypatch.setattr(review, "main", run)
+    argv = [
+        "--route",
+        "/settings",
+        "--account",
+        "empty",
+        "--criterion",
+        "a",
+        "--criterion",
+        "b",
+        "--also",
+        "empty",
+    ]
+    argv += ["--expect", "Settings", "--edge-expect", "None yet", "--mock", "Example"]
+    argv += ["--frame", "#{theme}", "--changed", "Header", "--difference", "No icon: G5"]
+    assert review.cli(argv) == 0
+    assert seen == [
+        ["empty"],
+        review.ReviewOptions(
+            route="/settings",
+            mock="Example",
+            frame="#{theme}",
+            criteria=("a", "b"),
+            expected="Settings",
+            edge_expected="None yet",
+            account="empty",
+            changed="Header",
+            differences=("No icon: G5",),
+        ),
+    ]
+
+
+def test_existing_containers_are_named(
+    stack: LocalStack, capsys: pytest.CaptureFixture[str]
+) -> None:
+    stack.storage_owner = Path("/other/checkout")
+    assert review.main([]) == 1
+    assert "ai-trainer-storage-1" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    ("differences", "printed"),
+    [((), "Intended difference: none"), (("No icon: G5",), "Intended difference: No icon: G5")],
+    ids=["none", "one"],
+)
+def test_mock_approval_records_changed_area_and_differences(
+    stack: LocalStack,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    differences: tuple[str, ...],
+    printed: str,
+) -> None:
+    monkeypatch.setattr(design_studio, "resolve_design", lambda *_: {})
+    monkeypatch.setattr(review, "start_studio", lambda: SimpleNamespace())
+    monkeypatch.setattr(review, "wait_studio", lambda _: None)
+    monkeypatch.setattr(review, "stop_studio", lambda _: None)
+    monkeypatch.setattr(worktree, "review_port_free", lambda _: True)
+
+    def comparisons(live: review.LiveReview) -> None:
+        live.compare_link = "http://compare"
+        live.comparison = cast(
+            Page,
+            SimpleNamespace(
+                is_closed=lambda: False,
+                url="http://compare",
+                reload=lambda: SimpleNamespace(status=200),
+                locator=lambda _: None,
+            ),
+        )
+
+    monkeypatch.setattr(review.LiveReview, "prepare_comparisons", comparisons)
+    monkeypatch.setattr(review, "expect", lambda _: SimpleNamespace(to_be_attached=lambda: None))
+    options = review.ReviewOptions(mock="Example", changed="The header", differences=differences)
+    assert review.main([], options) == 0
+    out = capsys.readouterr().out
+    assert "Changed area: The header" in out
+    assert printed in out
+    (path,) = stack.path.rglob("approval.json")
+    record = json.loads(path.read_text())
+    assert record["changed"] == "The header"
+    assert record["differences"] == list(differences)
+    assert review.verify_approval(path) == 0
+    del record["changed"]
+    path.write_text(json.dumps(record))
+    assert review.verify_approval(path) == 1
+
+
+def test_early_approve_keeps_the_round(
+    stack: LocalStack, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(review, "open_review_page", lambda *_, **__: stack.page())
+    monkeypatch.setattr(review, "first_decision", lambda *_: None)
+    monkeypatch.setattr(review, "route_state", lambda *_, **__: True)
+    stack.endings = ["approve", "capture view", "ready", "approve"]
+    options = review.ReviewOptions(route="/settings", criteria=("view",), expected="Settings")
+    assert review.main([], options) == 0
+    assert "capture every criterion" in capsys.readouterr().out
+    assert len(list(stack.path.rglob("approval.json"))) == 1
+
+
+def test_failed_refresh_keeps_the_window_and_blocks_approval(
+    stack: LocalStack, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def conflict(*_: object) -> None:
+        raise review.ReviewError("History fixture conflict.")
+
+    monkeypatch.setattr(review, "first_decision", conflict)
+    stack.endings = ["refresh", "ready", "approve", "cancel"]
+    assert review.main([]) == 0
+    assert stack.endings == []
+    assert "Refresh failed: History fixture conflict." in capsys.readouterr().out
+    assert not list(stack.path.rglob("approval.json"))
 
 
 def test_revision_includes_untracked_and_staged_changes(
@@ -883,7 +1069,8 @@ def test_mock_reserves_studio_with_app_and_releases_owned_processes(
     monkeypatch.setattr(worktree, "review_port_free", studio_free)
     monkeypatch.setattr(time, "sleep", lambda _: None)
     monkeypatch.setattr(review, "urlopen", healthy)
-    assert review.main([], review.ReviewOptions(mock="Example")) == int(bool(problem))
+    options = review.ReviewOptions(mock="Example", changed="The header")
+    assert review.main([], options) == int(bool(problem))
     assert requests[0].studio_port == 8010
     if problem == "occupied":
         assert "studio-start" not in stack.events
@@ -905,40 +1092,35 @@ def test_verify_approval_cli_fails_closed(monkeypatch: pytest.MonkeyPatch, tmp_p
     assert result.value.code == 1
 
 
-def test_app_parity_capture_refuses_external_network(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    aborted = []
+def test_seed_conflict_explains_the_repair(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def conflict() -> None:
+        raise seed.SeedError("History fixture conflict.")
 
-    def install_route(pattern: str, callback: Any) -> None:
-        assert pattern == "**/*"
-        callback(
-            SimpleNamespace(
-                request=SimpleNamespace(url="https://example.test/asset"),
-                abort=lambda: aborted.append(True),
-            )
-        )
+    page = cast(Page, SimpleNamespace(context=SimpleNamespace(browser=object())))
+    monkeypatch.setattr(review, "_managed_browser_ids", {id(page.context.browser)})
+    monkeypatch.setattr(review, "seed_baseline", conflict)
+    with pytest.raises(review.ReviewError, match=r"fixture conflict.*delete it in the app"):
+        review.authenticate(page)
 
-    page = SimpleNamespace(
-        route=install_route,
-        url=review.HISTORY,
-        add_init_script=lambda _: None,
-        on=lambda *_: None,
-        goto=lambda _: SimpleNamespace(status=200),
-        evaluate=lambda _: None,
-        locator=lambda _: SimpleNamespace(
-            evaluate=lambda _: {"ready": True, "actual_theme": "trainer-dark"}
-        ),
-        screenshot=lambda path, **_: Image.new("RGB", (390, 844)).save(path),
-    )
-    context = SimpleNamespace(new_page=lambda: page, close=lambda: None)
-    browser = cast(Browser, SimpleNamespace(new_context=lambda **_: context))
-    monkeypatch.setattr(review, "authenticate", lambda *_: None)
-    row = review.capture_app(
-        browser, review.HISTORY, size=(390, 844), theme="trainer-dark", path=tmp_path / "app.png"
-    )
-    assert aborted == [True]
-    assert row["external"] == ["example.test"]
+
+@pytest.mark.parametrize(
+    ("row", "ok"),
+    [
+        ({"source": "archive", "ready": True, "external": ["unpkg.com"], "blocked": []}, True),
+        ({"source": "archive", "ready": True, "blocked": ["other.test"]}, False),
+        ({"source": "archive", "ready": True, "console": 1}, False),
+        ({"source": "app", "ready": True, "external": ["unpkg.com"]}, False),
+        ({"source": "app", "ready": True, "network": 1}, False),
+        ({"source": "native", "ready": False}, False),
+    ],
+    ids=["pinned", "unpinned", "console", "app-external", "app-network", "not-ready"],
+)
+def test_comparison_side_must_be_complete_and_quiet(row: dict[str, object], ok: bool) -> None:
+    if ok:
+        review.require_capture(row)
+    else:
+        with pytest.raises(review.ReviewError, match="incomplete"):
+            review.require_capture(row)
 
 
 def test_previous_approval_is_superseded_by_cancelled_review(stack: LocalStack) -> None:
@@ -968,3 +1150,194 @@ def test_ready_cannot_reseal_replaced_capture(
     assert review.main([]) == 0
     assert observed == ["ready", "approve", "cancel"]
     assert not list(stack.path.rglob("approval.json"))
+
+
+class FakePage:
+    """A live window whose next responses are scripted."""
+
+    def __init__(self, *statuses: int | None, url: str = review.HISTORY) -> None:
+        self.statuses = list(statuses)
+        self.url = url
+        self.closed = False
+        self.texts: list[str] = []
+
+    def goto(self, url: str) -> SimpleNamespace | None:
+        self.url = url
+        return self.reload()
+
+    def reload(self) -> SimpleNamespace | None:
+        status = self.statuses.pop(0) if self.statuses else 200
+        return None if status is None else SimpleNamespace(status=status)
+
+    def is_closed(self) -> bool:
+        return self.closed
+
+    def bring_to_front(self) -> None:
+        pass
+
+    def get_by_text(self, text: str, **_: object) -> SimpleNamespace:
+        self.texts.append(text)
+        return SimpleNamespace(first=None)
+
+    def locator(self, _: str) -> None:
+        pass
+
+    def screenshot(self, path: Path, **_: object) -> None:
+        Image.new("RGB", (5, 5)).save(path)
+
+
+def as_page(page: FakePage) -> Page:
+    return cast(Page, page)
+
+
+SETTINGS = review.ReviewOptions(route="/settings", criteria=("view",), expected="Settings")
+REQUEST_SESSION = "a" * 32
+
+
+@pytest.fixture
+def visible(monkeypatch: pytest.MonkeyPatch) -> None:
+    passing = SimpleNamespace(to_be_visible=lambda: None, to_be_attached=lambda: None)
+    monkeypatch.setattr(review, "expect", lambda _: passing)
+
+
+@pytest.fixture
+def live(stack: LocalStack, visible: None, monkeypatch: pytest.MonkeyPatch) -> review.LiveReview:
+    """A sealed round for a route with one criterion and a signed-out edge."""
+    monkeypatch.setattr(review, "verify_app", lambda _: None)
+    request = worktree.ReviewRequest(str(stack.path), REQUEST_SESSION, None)
+    edge = FakePage(401, 401, 401)
+    result = review.LiveReview(
+        cast(Browser, SimpleNamespace()),
+        request,
+        SETTINGS,
+        as_page(FakePage(url=f"{review.BASE}/settings")),
+        [("signed-out", as_page(edge))],
+        "777",
+    )
+    review.select_round(request, "777", 0)
+    result.refresh(initial=True)
+    result.capture_criterion("view")
+    result.ready()
+    assert result.evidence is not None
+    return result
+
+
+@pytest.mark.usefixtures("visible")
+def test_route_state_separates_a_lost_session_from_a_broken_page() -> None:
+    assert not review.route_state(as_page(FakePage(401)), SETTINGS, "history")
+    for status in (None, 500):
+        with pytest.raises(RuntimeError, match="Cannot open"):
+            review.route_state(as_page(FakePage(status)), SETTINGS, "history")
+    pending = FakePage(200)
+    assert review.route_state(as_page(pending), SETTINGS, "pending")
+    assert "You're on the list" in pending.texts
+    assert review.route_state(as_page(FakePage(401)), SETTINGS, "signed-out")
+    assert not review.route_state(as_page(FakePage(200)), SETTINGS, "signed-out")
+
+
+@pytest.mark.usefixtures("visible")
+def test_session_lost_twice_fails_the_review(monkeypatch: pytest.MonkeyPatch) -> None:
+    renewed = []
+    monkeypatch.setattr(review, "authenticate", lambda _, account: renewed.append(account))
+    with pytest.raises(RuntimeError, match="expired after retry"):
+        review.verify_route(as_page(FakePage(401, 401)), SETTINGS, "history")
+    monkeypatch.setattr(review, "check_scenario", lambda *_: False)
+    with pytest.raises(RuntimeError, match="expired after retry"):
+        review.verify_scenario(as_page(FakePage()), "empty")
+    assert renewed == ["history", "empty"]
+
+
+def test_fresh_session_must_still_be_open_in_the_app() -> None:
+    assert review.session_open(as_page(FakePage(200, url=f"{review.BASE}/")))
+    assert not review.session_open(as_page(FakePage(401, url=f"{review.BASE}/")))
+    assert not review.session_open(as_page(FakePage(200, url="about:blank")))
+
+
+def test_newer_review_supersedes_a_running_one(live: review.LiveReview) -> None:
+    newer = worktree.ReviewRequest(live.request.checkout, "b" * 32, None)
+    review.select_round(newer, "777", 0)
+    assert live.approve() is None
+    with pytest.raises(review.ReviewError, match="superseded"):
+        live.refresh()
+
+
+def test_evidence_without_a_current_round_is_not_current(live: review.LiveReview) -> None:
+    assert live.evidence is not None
+    assert live.evidence.current()
+    (live.directory.parent.parent / "current.json").unlink()
+    assert not live.evidence.current()
+
+
+def test_repeated_ready_keeps_only_an_intact_seal(live: review.LiveReview) -> None:
+    sealed = live.evidence
+    live.ready()
+    assert live.evidence is sealed
+    (live.directory / "evidence.json").write_text("{}")
+    live.ready()
+    assert live.evidence is None
+
+
+def test_missing_screenshot_blocks_capture_ready_and_approval(live: review.LiveReview) -> None:
+    (live.directory / "criterion-view.png").unlink()
+    live.capture_criterion("view")
+    live.ready()
+    assert live.approve() is None
+    assert live.evidence is None
+
+
+@pytest.mark.parametrize("window", ["baseline", "edge"])
+def test_refresh_reopens_a_closed_window(
+    live: review.LiveReview, monkeypatch: pytest.MonkeyPatch, window: str
+) -> None:
+    closed = live.baseline if window == "baseline" else live.companions[0][1]
+    cast(FakePage, closed).closed = True
+    assert live.approve() is None
+    opened = []
+
+    def reopen(*args: object, edge: bool = False) -> Page:
+        opened.append("edge" if edge else "baseline")
+        return as_page(FakePage(url=f"{review.BASE}/settings"))
+
+    monkeypatch.setattr(review, "open_review_page", reopen)
+    live.refresh()
+    assert opened == [window]
+
+
+def test_approval_needs_a_live_comparison(live: review.LiveReview) -> None:
+    live.compare_link = "http://compare"
+    assert not live.live_valid()
+    comparison = FakePage(500, 200, url="http://compare")
+    live.comparison = as_page(comparison)
+    edge = cast(FakePage, live.companions[0][1])
+    edge.statuses = [401, 401]
+    assert not live.live_valid()
+    assert live.live_valid()
+
+
+def test_broken_first_decision_blocks_approval(live: review.LiveReview) -> None:
+    cast(FakePage, live.baseline).statuses = [500]
+    assert live.approve() is None
+
+
+def test_mock_replaced_before_stitching_is_refused(
+    stack: LocalStack, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        design_studio, "resolve_design", lambda *_: {"phone": ("native", "/mocks/a.html")}
+    )
+
+    def replace(*_: object, source: str, size: tuple[int, int], path: Path, **__: object) -> Any:
+        Image.new("RGB", size).save(path)
+        if source == "app":
+            Image.new("RGB", size, "red").save(Path(str(path).replace("-app-", "-mock-")))
+        return {"ready": True, "source": source}
+
+    monkeypatch.setattr(design_studio, "_capture_page", replace)
+    with pytest.raises(RuntimeError, match="changed before stitching"):
+        review.capture_comparisons(
+            cast(Browser, SimpleNamespace()),
+            worktree.ReviewRequest(str(stack.path), "review", 8010),
+            review.ReviewOptions(mock="Example", changed="The header"),
+            review.HISTORY,
+            "777",
+        )

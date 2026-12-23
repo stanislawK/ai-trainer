@@ -8,7 +8,6 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from PIL import Image
 from playwright.sync_api import Browser, Locator, Page, Playwright, Response, Route, expect
 
 from scripts import codex_review_browser as review
@@ -376,8 +375,16 @@ def test_generic_mock_review_captures_each_criterion_and_reopens_live_decision(
         for size in [(390, 844), (1440, 900)]:
             for theme in ("trainer-dark", "trainer-light"):
                 path = tmp_path / f"compare-{size[0]}-{theme}.png"
-                row = review.capture_app(
-                    browser, f"{BASE_URL}/settings", size=size, theme=theme, path=path
+                row = design_studio._capture_page(
+                    browser,
+                    f"{BASE_URL}/settings",
+                    source="app",
+                    size=size,
+                    theme=theme,
+                    selector=None,
+                    path=path,
+                    sign_in=review.authenticate,
+                    status=200,
                 )
                 assert row["ready"]
                 assert row["console"] == 0
@@ -402,6 +409,7 @@ def test_generic_mock_review_captures_each_criterion_and_reopens_live_decision(
     options = review.ReviewOptions(
         route="/settings",
         mock="Example",
+        changed="The settings list",
         criteria=("view", "edge"),
         expected="Settings",
         edge_expected="Settings",
@@ -466,14 +474,9 @@ def test_archive_capture_allows_required_dependencies_and_renders_slider(
         lambda *_: {"phone": ("archive", reference), "desktop": ("archive", reference)},
     )
 
-    def app(
-        *args: object, size: tuple[int, int], path: Path, **kwargs: object
-    ) -> dict[str, object]:
-        Image.new("RGB", size).save(path)
-        return {"ready": True, "source": "app"}
-
-    monkeypatch.setattr(review, "capture_app", app)
-    options = review.ReviewOptions(mock="Archive fixture", frame=".frame")
+    options = review.ReviewOptions(
+        mock="Archive fixture", frame=".frame", changed="The session detail"
+    )
     paths = review.capture_comparisons(
         browser, worktree.ReviewRequest(str(tmp_path), "test", 8010), options, baseline.url, "775"
     )
@@ -541,3 +544,67 @@ def test_approval_rejects_lost_live_first_decision(
     monkeypatch.setattr("builtins.input", read)
     assert review.preview(["empty"], worktree.ReviewRequest(str(tmp_path), "test", None)) is None
     assert observed == ["approve", "cancel"]
+
+
+def test_fresh_account_can_finish_onboarding_before_approval(
+    browser: Browser, baseline: Page, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(dev_session, "DEV_FRESH_SUB", dev_session.DEV_SESSION_SUB + "-finish")
+    monkeypatch.setattr(dev_session, "DEV_FRESH_EMAIL", "finish-" + dev_session.DEV_SESSION_EMAIL)
+    monkeypatch.setattr(review, "managed_browser", lambda: nullcontext(browser))
+    monkeypatch.setattr(review, "verify_app", lambda _: None)
+    monkeypatch.setattr(review, "revision", lambda _: "revision")
+    monkeypatch.setattr(review, "review_issue", lambda: "775")
+    actions = iter(["capture view", "ready", "expired", "refresh", "capture view", "ready", "done"])
+
+    def read() -> str:
+        action = next(actions)
+        if action not in {"expired", "done"}:
+            return action
+        (page,) = [
+            page
+            for context in browser.contexts
+            for page in context.pages
+            if page.url == f"{BASE_URL}/onboarding/sport"
+            and page.get_by_text("Pick a sport to start with").is_visible()
+        ]
+        if action == "expired":
+            page.context.clear_cookies()
+        else:
+            # Leaving the first card is what a reviewer who tries onboarding does.
+            page.goto(f"{BASE_URL}/settings")
+        return "approve"
+
+    monkeypatch.setattr("builtins.input", read)
+    options = review.ReviewOptions(route="/onboarding", criteria=("view",))
+    approved = review.preview(
+        ["signed-out"], worktree.ReviewRequest(str(tmp_path), "test", None), options
+    )
+    assert approved is not None
+    assert next(actions, None) is None
+
+
+def test_refresh_restores_a_workout_deleted_during_review(baseline: Page) -> None:
+    baseline.get_by_role("button", name="Delete", exact=True).click()
+    baseline.get_by_role("button", name="Delete session").click()
+    expect(baseline).to_have_url(review.HISTORY)
+    expect(baseline.get_by_role("link", name=re.compile(r"Thu\s*5\s*Nov"))).to_have_count(0)
+    review.first_decision(baseline, review.DEFAULT_OPTIONS)
+    detail = baseline.get_by_role("region", name="Saved session")
+    expect(detail).to_contain_text("Bench press")
+
+
+def test_signed_out_page_is_captured_with_its_own_status(
+    browser: Browser, baseline: Page, tmp_path: Path
+) -> None:
+    row = design_studio._capture_page(
+        browser,
+        review.HISTORY,
+        source="app",
+        size=(390, 844),
+        theme="trainer-dark",
+        selector=None,
+        path=tmp_path / "signed-out.png",
+        status=401,
+    )
+    review.require_capture(row)
