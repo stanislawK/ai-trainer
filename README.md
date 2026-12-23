@@ -235,7 +235,7 @@ make next-tickets                    # ready, parallel-safe todo tickets against
 - `make worktree-prune` lists the PRs with one `gh` call. It removes a ticket worktree, its databases and its branch only when all of these hold:
   - its PR is merged;
   - the branch tip is still the merged head;
-  - nothing is uncommitted;
+  - nothing is uncommitted (the `.designs` link that setup made doesn't count);
   - `make start` isn't serving it;
   - its folder is still there.
 
