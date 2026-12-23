@@ -23,12 +23,13 @@ Created {{ token.created_at | shortdate }} ·
 {%- else %} Expires {{ token.expires_at | shortdate }}{% endif -%}
 {%- endmacro %}
 
-{% macro scope_description(scope) -%}
-{%- if scope.value == "knowledge" -%}Stage and list proposed knowledge sources
-{%- elif scope.value == "ops:read" -%}Aggregate diagnostics only, zero user IDs
-{%- else -%}Export your own retained chats only
-{%- endif -%}
-{%- endmacro %}
+{% set _scope_descriptions = {
+  "knowledge": "Stage and list proposed knowledge sources",
+  "ops:read": "Aggregate diagnostics only, zero user IDs",
+  "field:read": "Export your own retained chats only",
+} %}
+
+{% macro scope_description(scope) -%}{{ _scope_descriptions[scope.value] }}{%- endmacro %}
 
 {% macro expiry_chips(lifetime_days, selected_days) -%}
 <input type="hidden" name="days" value="{{ selected_days }}" data-expiry-input />

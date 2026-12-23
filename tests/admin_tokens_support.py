@@ -69,8 +69,26 @@ class MemoryAdminApiReads:
         self.rows.append(AdminApiRead(**read.model_dump()))
 
     async def list_for_user(self, user_id: UUID) -> Sequence[AdminApiRead]:
-        mine = [row for row in self.rows if row.user_id == user_id]
-        return sorted(mine, key=lambda row: (row.created_at, row.id), reverse=True)
+        # Newest first, then by id ascending, matching `SqlAlchemyAdminApiReadsRepository`.
+        mine = sorted(
+            (row for row in self.rows if row.user_id == user_id),
+            key=lambda row: row.id,
+        )
+        return sorted(mine, key=lambda row: row.created_at, reverse=True)
+
+    async def list_recent_for_user(
+        self, user_id: UUID, *, limit_per_token: int
+    ) -> Sequence[AdminApiRead]:
+        if limit_per_token <= 0:
+            return []
+        counts: dict[UUID, int] = {}
+        kept: list[AdminApiRead] = []
+        for row in await self.list_for_user(user_id):
+            seen = counts.get(row.token_id, 0)
+            if seen < limit_per_token:
+                kept.append(row)
+                counts[row.token_id] = seen + 1
+        return kept
 
     async def purge_before(self, cutoff: datetime) -> int:
         kept = [row for row in self.rows if row.created_at >= cutoff]

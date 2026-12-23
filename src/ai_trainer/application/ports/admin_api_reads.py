@@ -19,6 +19,12 @@ class AdminApiReadsRepositoryPort(Protocol):
         """Newest first."""
         ...
 
+    async def list_recent_for_user(
+        self, user_id: UUID, *, limit_per_token: int
+    ) -> Sequence[AdminApiRead]:
+        """At most `limit_per_token` newest reads per token for `user_id`, newest first."""
+        ...
+
     async def purge_before(self, cutoff: datetime) -> int:
         """Hard-deletes rows with `created_at < cutoff` across users and returns how many went."""
         ...

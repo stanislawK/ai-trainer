@@ -67,6 +67,11 @@ class _FailingReadsRepository:
     async def list_for_user(self, user_id: UUID) -> Sequence[AdminApiRead]:
         return []
 
+    async def list_recent_for_user(
+        self, user_id: UUID, *, limit_per_token: int
+    ) -> Sequence[AdminApiRead]:
+        return []
+
     async def purge_before(self, cutoff: datetime) -> int:
         return 0
 
@@ -457,3 +462,77 @@ async def test_authenticated_get_422_writes_refused_audit_row_without_invalid_va
     assert rows[0].outcome is AdminApiReadOutcome.REFUSED
     assert rows[0].row_count is None
     assert rows[0].parameters == {}
+
+
+async def test_list_recent_for_user_caps_per_token_orders_ties_by_id_asc_and_scopes_user(
+    db_session_factory: Callable[[], AsyncSession],
+) -> None:
+    api = await _api(db_session_factory)
+    other = await _user(db_session_factory, prefix="audit-other")
+    token_a = await api.issuer.issue(api.admin.id, days=7, scopes=[TokenScope.KNOWLEDGE])
+    token_b = await api.issuer.issue(api.admin.id, days=7, scopes=[TokenScope.OPS_READ])
+    other_token = await api.issuer.issue(other.id, days=7, scopes=[TokenScope.KNOWLEDGE])
+
+    tie_low = UUID("00000000-0000-0000-0000-000000000001")
+    tie_high = UUID("00000000-0000-0000-0000-000000000002")
+    older = UUID("00000000-0000-0000-0000-000000000003")
+    for read in (
+        NewAdminApiRead(
+            id=tie_high,
+            token_id=token_a.token.id,
+            user_id=api.admin.id,
+            route=SOURCES,
+            parameters={},
+            row_count=2,
+            outcome=AdminApiReadOutcome.OK,
+            created_at=NOW,
+        ),
+        NewAdminApiRead(
+            id=tie_low,
+            token_id=token_a.token.id,
+            user_id=api.admin.id,
+            route=SOURCES,
+            parameters={},
+            row_count=1,
+            outcome=AdminApiReadOutcome.OK,
+            created_at=NOW,
+        ),
+        NewAdminApiRead(
+            id=older,
+            token_id=token_a.token.id,
+            user_id=api.admin.id,
+            route=SOURCES,
+            parameters={},
+            row_count=0,
+            outcome=AdminApiReadOutcome.OK,
+            created_at=NOW - timedelta(minutes=5),
+        ),
+        NewAdminApiRead(
+            id=uuid4(),
+            token_id=token_b.token.id,
+            user_id=api.admin.id,
+            route="/ops/diagnostics/summary",
+            parameters={},
+            row_count=1,
+            outcome=AdminApiReadOutcome.OK,
+            created_at=NOW - timedelta(minutes=1),
+        ),
+        NewAdminApiRead(
+            id=uuid4(),
+            token_id=other_token.token.id,
+            user_id=other.id,
+            route=SOURCES,
+            parameters={},
+            row_count=9,
+            outcome=AdminApiReadOutcome.OK,
+            created_at=NOW,
+        ),
+    ):
+        await api.reads.record(read)
+
+    assert await api.reads.list_recent_for_user(api.admin.id, limit_per_token=0) == []
+    recent = await api.reads.list_recent_for_user(api.admin.id, limit_per_token=2)
+
+    assert [row.id for row in recent if row.token_id == token_a.token.id] == [tie_low, tie_high]
+    assert [row.token_id for row in recent].count(token_b.token.id) == 1
+    assert all(row.user_id == api.admin.id for row in recent)

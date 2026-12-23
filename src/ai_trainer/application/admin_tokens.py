@@ -101,13 +101,13 @@ class AdminTokens:
         self, user_id: UUID, *, limit_per_token: int = RECENT_READS_PER_TOKEN
     ) -> dict[UUID, builtins.list[AdminApiRead]]:
         """User-scoped recent GET reads grouped by `token_id`, newest first, capped per token."""
-        if self._reads is None:
+        if self._reads is None or limit_per_token <= 0:
             return {}
         grouped: dict[UUID, builtins.list[AdminApiRead]] = {}
-        for read in await self._reads.list_for_user(user_id):
-            bucket = grouped.setdefault(read.token_id, [])
-            if len(bucket) < limit_per_token:
-                bucket.append(read)
+        for read in await self._reads.list_recent_for_user(
+            user_id, limit_per_token=limit_per_token
+        ):
+            grouped.setdefault(read.token_id, []).append(read)
         return grouped
 
     async def revoke(self, user_id: UUID, token_id: UUID) -> AdminToken | None:
