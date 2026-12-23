@@ -70,6 +70,7 @@ from ai_trainer.adapters.media_repository import SqlAlchemyExerciseMediaReposito
 from ai_trainer.adapters.metrics import OtelMetrics
 from ai_trainer.adapters.object_storage import ObstoreObjectStorage
 from ai_trainer.adapters.onboarding_repository import SqlAlchemyOnboardingRepository
+from ai_trainer.adapters.ops_summary_repository import SqlAlchemyOpsSummaryRepository
 from ai_trainer.adapters.picture_subject_repository import SqlAlchemyPictureSubjectsRepository
 from ai_trainer.adapters.pillow_photos import PillowPhotoReencoder
 from ai_trainer.adapters.pmc import PmcCloudFiles, PmcCloudMetadata
@@ -135,6 +136,7 @@ from ai_trainer.application.media_quarantine import MediaQuarantine, MediaTakedo
 from ai_trainer.application.metered_calls import MeteredLlmCallsRepository
 from ai_trainer.application.model_budget import ModelCallBudget
 from ai_trainer.application.operator_admin import resolve_active_admin
+from ai_trainer.application.ops import OpsSummaries
 from ai_trainer.application.pmc_source_file import PmcSourceFile
 from ai_trainer.application.ports.clock import ClockPort
 from ai_trainer.application.ports.conversation import ConversationModelPort
@@ -1276,6 +1278,11 @@ def create_app(  # noqa: PLR0915 -- composition root: objects are built only her
                 sports=[sport.id for sport in sport_registry.all()],
             ),
             read_audit=AdminApiReadRecorder(reads=admin_api_reads, clock=clock),
+            ops=OpsSummaries(
+                ops=SqlAlchemyOpsSummaryRepository(session_factory),
+                clock=clock,
+                app_version=settings.app_version,
+            ),
         )
     )
     gym_sessions = SqlAlchemyGymSessionReader(session_factory)

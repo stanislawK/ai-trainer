@@ -41,6 +41,7 @@ _TOKEN = Settings.model_fields["token_requests_per_minute"].default
 _TOKEN_A = "atk_" + "A" * 43
 _TOKEN_B = "atk_" + "B" * 43
 _API = "/api/admin/knowledge/sources"
+_OPS_API = "/api/admin/ops/version"
 _WAIT = "You've sent a lot in the last hour."
 
 
@@ -759,3 +760,37 @@ def test_an_oversized_bearer_is_keyed_by_its_first_200_characters() -> None:
 
     assert _hit(client, _API, headers=_bearer(head + "a" * 8000)) == 200
     assert _hit(client, _API, headers=_bearer(head + "b")) == 429
+
+
+def test_ops_api_rate_limited_by_token() -> None:
+    """ADR-0038 and ADR-0029: `/api/admin/ops` shares per-token and failing-auth limits."""
+    clock = FakeClock()
+    inner = StatusApp()
+    client = _failures_app(clock, inner, failures=2)
+
+    statuses = [client.get(_OPS_API, headers=_bearer(_TOKEN_A)).status_code for _ in range(_TOKEN)]
+    limited = client.get(_OPS_API, headers=_bearer(_TOKEN_A))
+
+    assert statuses == [200] * _TOKEN
+    assert limited.status_code == 429
+    assert limited.json() == {"detail": "Too many requests."}
+    assert int(limited.headers["Retry-After"]) >= 1
+    assert client.get(_OPS_API, headers=_bearer(_TOKEN_B)).status_code == 200
+    assert (
+        client.get(
+            f"{_OPS_API}?401", headers={**_bearer("atk_bad1"), "CF-Connecting-IP": "1.2.3.4"}
+        ).status_code
+        == 401
+    )
+    assert (
+        client.get(
+            f"{_OPS_API}?401", headers={**_bearer("atk_bad2"), "CF-Connecting-IP": "1.2.3.4"}
+        ).status_code
+        == 401
+    )
+    assert (
+        client.get(
+            f"{_OPS_API}?401", headers={**_bearer("atk_bad3"), "CF-Connecting-IP": "1.2.3.4"}
+        ).status_code
+        == 429
+    )
