@@ -134,6 +134,7 @@ Run `make` targets from the repo root; see the [Makefile](Makefile) for the comp
 | `make test-db-reset` | Rebuild the test suite's own `<db>_test` from `migrations/`; the app's database is untouched |
 | `make coverage` | Line coverage on `src/ai_trainer` and `scripts` |
 | `make migrate` | Apply database migrations (Alembic) |
+| `make seed s="<names>"` / `make seed-list` | Rebuild one synthetic local user from named scenarios (`make seed s="gym"`), or list them. It writes only to this checkout's own local database — see [Seed a local athlete](docs/COMMANDS.md#seed-a-local-athlete-adr-0013) |
 | `make worktree issue=<n>` / `make antigravity-worktree issue=<n>` / `make worktree-rm issue=<n>` / `make worktree-prune` / `make stack-owner` / `make next-tickets` | Start a ticket in its own checkout and database, initialize an Antigravity worktree in place, remove them, remove every merged one, see which checkout `make start` serves, or list ready parallel-safe tickets — see [One ticket per worktree](#one-ticket-per-worktree) |
 | `make lint` / `make format` / `make typecheck` | ruff / ruff format / mypy --strict |
 | `make import-lint` | Check layer boundaries (import-linter, ADR-0003) |
