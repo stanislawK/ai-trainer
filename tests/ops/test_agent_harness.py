@@ -1939,3 +1939,27 @@ def test_the_cost_budget_adds_no_critic_item_or_maintenance_step() -> None:
         AGENTS_SKILLS / "apply-ticket/references/codex-maintenance.md",
     ):
         assert "Cost:" not in reference.read_text(), reference
+
+
+def _coverage_step_1(skills: Path) -> str:
+    [step] = re.findall(r"^1\. .*$", (skills / "coverage/SKILL.md").read_text(), re.M)
+    return str(step)
+
+
+@BOTH_APPLY_TICKET_SKILLS
+def test_coverage_lists_touched_modules_in_src_and_scripts(skills: Path) -> None:
+    """Without `:(glob)`, git's `scripts/**/*.py` skips the files directly in `scripts/`."""
+    [command] = re.findall(r"`(git diff [^`]*)`", _coverage_step_1(skills))
+    paths = shlex.split(command.split(" -- ", 1)[1])
+    assert paths == [":(glob)src/**/*.py", ":(glob)scripts/**/*.py"]
+
+
+@BOTH_APPLY_TICKET_SKILLS
+def test_coverage_excludes_test_helpers(skills: Path) -> None:
+    assert "Helpers under `tests/` are excluded" in _coverage_step_1(skills)
+
+
+@BOTH_APPLY_TICKET_SKILLS
+def test_coverage_still_tests_destructive_helper_paths(skills: Path) -> None:
+    exception = "A test helper that deletes data or stops processes gets tests for those paths only"
+    assert exception in _coverage_step_1(skills)
