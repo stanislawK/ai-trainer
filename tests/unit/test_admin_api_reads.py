@@ -2,10 +2,12 @@
 
 from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 from uuid import UUID, uuid4
 
 import pytest
 from pydantic import ValidationError
+from starlette.requests import Request
 
 from ai_trainer.application.admin_api_reads import AdminApiReadRecorder
 from ai_trainer.application.retention import purge_expired_admin_api_reads
@@ -16,6 +18,7 @@ from ai_trainer.domain.admin_api_reads import (
     NewAdminApiRead,
 )
 from ai_trainer.settings import Settings
+from ai_trainer.web.api.auth import extract_read_parameters, read_route_path
 
 NOW = datetime(2026, 12, 1, 12, 0, tzinfo=UTC)
 
@@ -219,3 +222,51 @@ def test_settings_admin_api_read_retention_days_default_and_validation(
     monkeypatch.setenv("ADMIN_API_READ_RETENTION_DAYS", "0")
     with pytest.raises(ValidationError):
         Settings()
+
+
+def _make_request(
+    *,
+    path: str = "/api/admin/knowledge/sources",
+    query_string: bytes = b"",
+    path_params: dict[str, object] | None = None,
+    route_path: str | None = "/api/admin/knowledge/sources",
+) -> Request:
+    scope: dict[str, object] = {
+        "type": "http",
+        "method": "GET",
+        "path": path,
+        "query_string": query_string,
+        "headers": [(b"authorization", b"Bearer atk_secret")],
+        "path_params": path_params or {},
+    }
+    if route_path is not None:
+        scope["route"] = SimpleNamespace(path=route_path)
+    return Request(scope)
+
+
+def test_read_route_path_prefers_route_template_and_falls_back_to_url_path() -> None:
+    with_template = _make_request(
+        path="/api/admin/items/123",
+        route_path="/api/admin/items/{item_id}",
+    )
+    without_route = _make_request(path="/api/admin/fallback", route_path=None)
+    blank_route = _make_request(path="/api/admin/fallback", route_path="   ")
+
+    assert read_route_path(with_template) == "/api/admin/items/{item_id}"
+    assert read_route_path(without_route) == "/api/admin/fallback"
+    assert read_route_path(blank_route) == "/api/admin/fallback"
+
+
+def test_extract_read_parameters_allow_lists_path_and_query_and_handles_repeated_keys() -> None:
+    request = _make_request(
+        path="/api/admin/items/42",
+        query_string=b"limit=10&tag=a&tag=b&tag=c&email=secret@example.com&api_key=k",
+        path_params={"item_id": 42, "hidden": "nope"},
+    )
+
+    extracted = extract_read_parameters(
+        request, allowed_params=frozenset({"item_id", "limit", "tag"})
+    )
+
+    assert extracted == {"item_id": "42", "limit": "10", "tag": ["a", "b", "c"]}
+    assert extract_read_parameters(request, allowed_params=frozenset()) == {}

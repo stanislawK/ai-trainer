@@ -89,6 +89,7 @@ import httpx2
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ai_trainer import cli_media, cli_media_wger
+from ai_trainer.adapters.admin_api_read_repository import SqlAlchemyAdminApiReadsRepository
 from ai_trainer.adapters.catalogue_knowledge_repository import SqlAlchemyCatalogueSources
 from ai_trainer.adapters.clock import UtcClock
 from ai_trainer.adapters.conversation_repository import SqlAlchemyConversationRepository
@@ -102,6 +103,7 @@ from ai_trainer.adapters.log_records import configure_logging
 from ai_trainer.application.exercise_catalogue import CatalogueQueueing, import_catalogue
 from ai_trainer.application.feedback import count_signals
 from ai_trainer.application.gym_backfill import backfill_gym_sessions as run_gym_backfill
+from ai_trainer.application.ports.admin_api_reads import AdminApiReadsRepositoryPort
 from ai_trainer.application.ports.chat import ConversationRepositoryPort
 from ai_trainer.application.ports.clock import ClockPort
 from ai_trainer.application.ports.exercises import (
@@ -110,7 +112,10 @@ from ai_trainer.application.ports.exercises import (
 )
 from ai_trainer.application.ports.feedback import FeedbackEventsPort
 from ai_trainer.application.ports.gym_backfill import GymBackfillPort
-from ai_trainer.application.retention import purge_expired_conversations
+from ai_trainer.application.retention import (
+    purge_expired_admin_api_reads,
+    purge_expired_conversations,
+)
 from ai_trainer.cli_knowledge import (
     INGEST_WORKER,
     REBUILD_KNOWLEDGE_INDEX,
@@ -121,6 +126,7 @@ from ai_trainer.cli_knowledge import (
     rebuild_knowledge_index,
     storage_check,
 )
+from ai_trainer.domain.admin_api_reads import ADMIN_API_READ_RETENTION_DAYS
 from ai_trainer.domain.exercises import ExerciseCatalogueError, ExerciseDatasetError
 from ai_trainer.llm.debug_report import report
 from ai_trainer.main import build_knowledge_ingestion, build_uploads_storage
@@ -205,10 +211,18 @@ async def purge_conversations(
     conversations: ConversationRepositoryPort,
     retention_days: int,
     output: TextIO,
+    admin_api_reads: AdminApiReadsRepositoryPort | None = None,
+    admin_api_read_retention_days: int = ADMIN_API_READ_RETENTION_DAYS,
 ) -> None:
     deleted = await purge_expired_conversations(
         clock=clock, conversations=conversations, retention_days=retention_days
     )
+    if admin_api_reads is not None:
+        await purge_expired_admin_api_reads(
+            clock=clock,
+            reads=admin_api_reads,
+            retention_days=admin_api_read_retention_days,
+        )
     output.write(f"purge: result=ok deleted={deleted}\n")
 
 
@@ -371,15 +385,18 @@ async def run(
                 since=args.since,
                 output=output,
             )
+        session_factory = build_session_factory(engine)
         clock = UtcClock()
         await purge_conversations(
             clock=clock,
             conversations=SqlAlchemyConversationRepository(
-                build_session_factory(engine),
+                session_factory,
                 clock=clock,
                 retention_days=settings.conversation_retention_days,
             ),
             retention_days=settings.conversation_retention_days,
+            admin_api_reads=SqlAlchemyAdminApiReadsRepository(session_factory),
+            admin_api_read_retention_days=settings.admin_api_read_retention_days,
             output=output,
         )
     finally:

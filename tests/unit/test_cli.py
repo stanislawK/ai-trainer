@@ -10,6 +10,11 @@ from uuid import uuid4
 import pytest
 
 from ai_trainer import cli, cli_knowledge
+from ai_trainer.domain.admin_api_reads import (
+    AdminApiRead,
+    AdminApiReadOutcome,
+    NewAdminApiRead,
+)
 from tests.chat_support import FROZEN_NOW, FixedClock, InMemoryChatRepository
 
 
@@ -41,6 +46,65 @@ async def test_a_second_run_prints_zero() -> None:
         "purge: result=ok deleted=1\n",
         "purge: result=ok deleted=0\n",
     )
+
+
+class _MemoryAdminApiReads:
+    def __init__(self) -> None:
+        self.rows: list[AdminApiRead] = []
+
+    async def record(self, read: NewAdminApiRead) -> None:
+        self.rows.append(AdminApiRead.model_validate(read.model_dump()))
+
+    async def list_for_user(self, user_id: object) -> list[AdminApiRead]:
+        return [row for row in self.rows if row.user_id == user_id]
+
+    async def purge_before(self, cutoff: datetime) -> int:
+        kept = [row for row in self.rows if row.created_at >= cutoff]
+        removed = len(self.rows) - len(kept)
+        self.rows = kept
+        return removed
+
+
+async def test_purge_conversations_also_purges_expired_admin_api_reads() -> None:
+    chat = InMemoryChatRepository()
+    reads = _MemoryAdminApiReads()
+    user_id = uuid4()
+    token_id = uuid4()
+    old = NewAdminApiRead(
+        id=uuid4(),
+        token_id=token_id,
+        user_id=user_id,
+        route="/api/admin/knowledge/sources",
+        parameters={},
+        row_count=1,
+        outcome=AdminApiReadOutcome.OK,
+        created_at=FROZEN_NOW - timedelta(days=91),
+    )
+    fresh = NewAdminApiRead(
+        id=uuid4(),
+        token_id=token_id,
+        user_id=user_id,
+        route="/api/admin/knowledge/sources",
+        parameters={},
+        row_count=2,
+        outcome=AdminApiReadOutcome.OK,
+        created_at=FROZEN_NOW - timedelta(days=89),
+    )
+    await reads.record(old)
+    await reads.record(fresh)
+    output = io.StringIO()
+
+    await cli.purge_conversations(
+        clock=FixedClock(),
+        conversations=chat.conversations,
+        retention_days=14,
+        admin_api_reads=reads,
+        admin_api_read_retention_days=90,
+        output=output,
+    )
+
+    assert output.getvalue() == "purge: result=ok deleted=0\n"
+    assert [row.id for row in reads.rows] == [fresh.id]
 
 
 def test_the_parser_knows_purge_conversations() -> None:
