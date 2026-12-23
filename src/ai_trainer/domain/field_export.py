@@ -100,6 +100,10 @@ _PLAIN_LETTERS = str.maketrans(
     }
 )
 _MIN_NAME_LETTERS = 2
+# Name particles that are also ordinary words: replaced inside the whole name, never alone.
+_NAME_PARTICLES = frozenset(
+    "af al av bin da das de del della den der des di do dos du el la le ten ter van von zu".split()
+)
 
 
 def scrub_personal_data(text: str, *, name: str | None) -> str:
@@ -127,7 +131,13 @@ def _name_pattern(name: str) -> re.Pattern[str] | None:
     parts = re.findall(r"[^\W_]+", "".join(map(_folded, name)))
     if sum(char.isalpha() for part in parts for char in part) < _MIN_NAME_LETTERS:
         return None
-    long_parts = [p for p in parts if sum(map(str.isalpha, p)) >= _MIN_NAME_LETTERS]
+    long_parts = [
+        part
+        for position, part in enumerate(parts)
+        if sum(map(str.isalpha, part)) >= _MIN_NAME_LETTERS
+        # In first place it is a given name ("Al").
+        and (position == 0 or part not in _NAME_PARTICLES)
+    ]
     # The whole name first, then longer parts, so one name is one `[name]`.
     choices = [r"[\W_]+".join(parts), *sorted(long_parts, key=len, reverse=True)]
     return re.compile(rf"(?<![^\W_])(?:{'|'.join(choices)})(?![^\W_])")
