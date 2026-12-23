@@ -25,7 +25,12 @@ from ai_trainer.adapters.sessions_repository import SqlAlchemySessionsRepository
 from ai_trainer.application.ports.clock import ClockPort
 from ai_trainer.domain.sessions import NewSession
 from scripts.dev_session import build_cookie_payload
-from scripts.seed.browser import ensure_served_checkout, landing_url, open_signed_in_browser
+from scripts.seed.browser import (
+    ensure_browser_installed,
+    ensure_served_checkout,
+    landing_url,
+    open_signed_in_browser,
+)
 from scripts.seed.guard import SeedError, SeedSettings, local_checkout
 from scripts.seed.scenario import Account, Scenario, SeedData, combine, describe, discover, select
 from scripts.seed.writer import write
@@ -96,6 +101,7 @@ async def seed(
     *,
     cookie: str | None = None,
     open_browser: bool = False,
+    anchor: datetime | None = None,
 ) -> tuple[dict[str, object], str] | None:
     """Everything after the guard. A login session is opened for `cookie` or `open_browser`."""
     if cookie not in (None, "-"):
@@ -131,6 +137,18 @@ async def seed(
     print(f"{origin}/history  {origin}/stats", file=out)
     if account.hint is not None:
         print(account.hint, file=out)
+    if (
+        anchor is not None
+        and data.sessions
+        and anchor < clock.now() - timedelta(days=settings.conversation_retention_days)
+    ):
+        print(
+            f"Warning: --today {anchor.date().isoformat()} is older than "
+            f"CONVERSATION_RETENTION_DAYS ({settings.conversation_retention_days}); "
+            "seeded chat conversations are hidden from chat and eligible for purge, "
+            "though training history stays visible.",
+            file=out,
+        )
     return browser_target
 
 
@@ -178,6 +196,7 @@ async def _run(args: argparse.Namespace) -> None:
     account = _apply_as(chosen, known, account, args.as_name)
     if args.open:
         ensure_served_checkout(_served_checkout(subprocess_run), current_checkout(subprocess_run))
+        await asyncio.to_thread(ensure_browser_installed)
     browser_target: tuple[dict[str, object], str] | None = None
     try:
         settings = SeedSettings()
@@ -195,6 +214,7 @@ async def _run(args: argparse.Namespace) -> None:
                 settings,
                 cookie=args.cookie,
                 open_browser=args.open,
+                anchor=anchor if args.today is not None else None,
             )
         finally:
             await engine.dispose()

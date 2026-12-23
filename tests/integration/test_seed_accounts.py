@@ -12,6 +12,7 @@ from ai_trainer.adapters.orm import SessionOrm, TrainingSessionOrm
 from ai_trainer.adapters.users_repository import SqlAlchemyUsersRepository
 from ai_trainer.domain.users import User, UserStatus
 from scripts.seed import __main__ as cli
+from scripts.seed.guard import SeedError
 from tests.chat_support import FROZEN_NOW, FixedClock
 
 type Factory = Callable[[], AsyncSession]
@@ -130,6 +131,7 @@ async def test_open_with_matching_checkout_creates_session_and_opens_browser(
     monkeypatch.setenv("PUBLIC_BASE_URL", "http://127.0.0.1:8000")
     monkeypatch.setattr(cli, "current_checkout", lambda _: tmp_path)
     monkeypatch.setattr(cli, "_served_checkout", lambda _: str(tmp_path))
+    monkeypatch.setattr(cli, "ensure_browser_installed", lambda: None)
     monkeypatch.setattr(cli, "open_signed_in_browser", fake_open)
 
     assert await cli.main(["fresh", "--open"]) == 0
@@ -167,3 +169,34 @@ async def test_same_today_gives_same_dates_on_different_days(
     assert second.onboarded_at == datetime(2027, 1, 20, 9, 0, tzinfo=UTC)
     assert all(day < date(2026, 9, 15) for day in first_dates)
     assert second.onboarded_at - FROZEN_NOW > timedelta(days=30)
+
+
+async def test_open_with_missing_browser_writes_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
+    monkeypatch.setattr(cli, "current_checkout", lambda _: tmp_path)
+    monkeypatch.setattr(cli, "_served_checkout", lambda _: str(tmp_path))
+
+    def missing() -> None:
+        raise SeedError(
+            "Playwright Chromium is not installed. Run `make e2e-install` first. Nothing seeded."
+        )
+
+    monkeypatch.setattr(cli, "ensure_browser_installed", missing)
+    monkeypatch.setattr(cli, "build_engine", lambda _: pytest.fail("engine created"))
+
+    assert await cli.main(["gym", "--open"]) == 1
+    output = capsys.readouterr()
+    assert "make e2e-install" in output.err
+    assert "Nothing seeded" in output.err
+
+
+async def test_today_older_than_retention_warns(
+    db_session_factory: Factory,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    assert await cli.main(["gym", "--today", "2020-01-01"]) == 0
+    output = capsys.readouterr()
+    assert "Warning: --today 2020-01-01 is older than CONVERSATION_RETENTION_DAYS" in output.out

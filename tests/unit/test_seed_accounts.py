@@ -218,3 +218,53 @@ def test_open_signed_in_browser_sets_cookie_and_navigates(
     assert ("browser_close", None) in events
     captured = capsys.readouterr()
     assert "secret-token" not in captured.out + captured.err
+
+
+def test_ensure_browser_installed_checks_executable(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from scripts.seed.browser import ensure_browser_installed
+
+    binary = tmp_path / "chrome"
+    binary.write_text("")
+
+    class FakePlaywrightCM:
+        def __init__(self, path: Path) -> None:
+            self._path = path
+
+        def __enter__(self) -> SimpleNamespace:
+            return SimpleNamespace(chromium=SimpleNamespace(executable_path=str(self._path)))
+
+        def __exit__(self, *args: object) -> None:
+            return None
+
+    import playwright.sync_api as sync_api
+
+    monkeypatch.setattr(sync_api, "sync_playwright", lambda: FakePlaywrightCM(binary))
+    ensure_browser_installed()
+
+    missing = tmp_path / "missing-chrome"
+    monkeypatch.setattr(sync_api, "sync_playwright", lambda: FakePlaywrightCM(missing))
+    with pytest.raises(SeedError, match=r"make e2e-install.*Nothing seeded"):
+        ensure_browser_installed()
+
+
+def test_open_signed_in_browser_wraps_launch_error_as_seed_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import playwright.sync_api as sync_api
+
+    class FailingChromium:
+        def launch(self, *, headless: bool) -> None:
+            raise RuntimeError("Executable doesn't exist")
+
+    class FakePlaywrightCM:
+        def __enter__(self) -> SimpleNamespace:
+            return SimpleNamespace(chromium=FailingChromium())
+
+        def __exit__(self, *args: object) -> None:
+            return None
+
+    monkeypatch.setattr(sync_api, "sync_playwright", FakePlaywrightCM)
+    with pytest.raises(SeedError, match=r"make e2e-install.*already seeded"):
+        open_signed_in_browser({"name": "session_id", "value": "tok"}, "http://localhost:8000/")

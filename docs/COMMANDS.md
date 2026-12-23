@@ -71,9 +71,13 @@ so keep it out of commits and chat.
 overwrite each other; reserved account names (including `admin`) are refused, and `admin` cannot be
 combined with `as=`. `fresh` and `pending` are empty accounts and reject training scenarios.
 `today=YYYY-MM-DD` fixes the scenario data anchor for repeatable dates while keeping the real clock
-for `onboarded_at` and session expiry. `open=1` verifies `_served_checkout` matches this checkout
+for `onboarded_at` and session expiry. If the anchor is older than `CONVERSATION_RETENTION_DAYS`
+(default 14), the command warns because seeded chat conversations are hidden from chat and eligible
+for purge, though training history stays visible. `open=1` is for humans: it verifies
+`_served_checkout` matches this checkout and Playwright Chromium (`make e2e-install`) is installed
 before any delete or write, opens a signed-in Playwright browser window without printing the cookie,
-and waits until it is closed; `--open` cannot be combined with `--cookie`.
+and waits until it is closed; `--open` cannot be combined with `--cookie`. For agents and E2E specs,
+use `uv run python -m scripts.seed <scenario> --cookie <path|->` instead.
 
 `seed-admin@example.com` has admin rights once `ADMIN_EMAILS` in `.env` lists it. The command
 prints that reminder and never edits the file. With two admins listed, operator commands that
