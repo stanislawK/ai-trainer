@@ -846,12 +846,15 @@ class Pilot:
         def owned() -> list[review.Container]:
             return owned_containers(review.containers(), target.path, markers)
 
+        # A one-off container removes itself once it stops, so Docker may no longer know one that
+        # was just listed. It still handles the others, and only what stays is a failure.
         if active := sorted(row.id for row in owned() if row.active):
-            self.run(["docker", "stop", *active])
-        # Again: a one-off container removes itself once it stops.
+            with suppress(worktree.CommandError):
+                self.run(["docker", "stop", *active])
         if stopped := sorted(row.id for row in owned()):
-            self.run(["docker", "rm", *stopped])
-        if owned():
+            with suppress(worktree.CommandError):
+                self.run(["docker", "rm", *stopped])
+        if not self._wait(lambda: not owned(), 10):
             raise PilotError("the stack's containers are still there")
 
     # Teardown

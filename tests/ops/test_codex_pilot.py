@@ -95,7 +95,7 @@ class World:
         self.commands.append(command)
         text = " ".join(command)
         if self.fails and text.startswith(self.fails):
-            raise worktree.WorktreeError("refused for synthetic-password")
+            raise worktree.CommandError(args, "refused for synthetic-password")
         if command[0] == "ps":
             return "\n".join(
                 f"{p.pid} {p.parent} {p.group} {p.started} {p.command}" for p in self.processes
@@ -994,6 +994,24 @@ def test_services_that_stay_are_reported(
         pilot._remove_containers(pilot.alpha, {SESSION})
 
 
+@pytest.mark.parametrize("refused", ["docker stop", "docker rm"])
+def test_a_container_that_removes_itself_is_no_failure(
+    pilot: cp.Pilot, world: World, clock: Clock, monkeypatch: pytest.MonkeyPatch, refused: str
+) -> None:
+    """A one-off container can go between the listing and the command that names it."""
+    world.containers = [container(pilot.alpha.path)]
+    world.fails = refused
+    world.stuck = True
+
+    def sleep(seconds: float) -> None:
+        clock.now += seconds
+        world.containers = []
+
+    monkeypatch.setattr(clock, "sleep", sleep)
+    pilot._remove_containers(pilot.alpha, {SESSION})
+    assert world.containers == []
+
+
 class External:
     def __init__(self, command: list[str], **options: Any) -> None:
         self.command, self.options = command, options
@@ -1097,7 +1115,7 @@ def test_close_goes_on_after_a_failed_step_and_hides_driver_messages(
     with pytest.raises(cp.PilotError) as raised:
         pilot.close()
     message = str(raised.value)
-    assert "remove a worktree (WorktreeError)" in message
+    assert "remove a worktree (CommandError)" in message
     assert "check for leftovers (PilotError: something is left behind)" in message
     assert "synthetic-password" not in message
     assert world.worktrees == {str(pilot.alpha.path)}
