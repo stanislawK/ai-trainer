@@ -7,12 +7,15 @@ Antigravity truncation limits. They validate the shared routing contract and rol
 
 import difflib
 import re
+import shlex
 import shutil
 import subprocess
 import tomllib
 from pathlib import Path, PurePosixPath
 
 import pytest
+
+from scripts.codex_review_browser import build_parser, parse_options
 
 ROOT = Path(__file__).resolve().parent.parent.parent
 CLAUDE_MD = ROOT / "CLAUDE.md"
@@ -1238,12 +1241,63 @@ def test_review_gate_preserves_commit_and_publication_order() -> None:
     ticket = (AGENTS_SKILLS / "apply-ticket/SKILL.md").read_text()
     acceptance = (AGENTS_SKILLS / "apply-ticket/references/ui-acceptance.md").read_text()
     standalone = (AGENTS_SKILLS / "implement-design/SKILL.md").read_text()
-    for workflow in (ticket, standalone):
-        assert "approval.json" in workflow
-    assert ticket.index("approval.json") < ticket.index("git push -u origin")
+    # A ticket's approval covers one revision: settle it, approve it, verify it, then publish.
+    gate = ticket.index("11. **")
+    rereview = ticket.index("12. **Re-review", gate)
+    finish = ticket.index("13. **", rereview)
+    step = ticket[gate:rereview]
+    order = ["git rebase origin/main", "`make check`", "last commit", "start the handoff"]
+    positions = [step.index(text) for text in order]
+    assert positions == sorted(positions)
+    assert "repeat step 11" in ticket[rereview:finish]
+    verify = ticket.index("--verify-approval <path-to-approval.json>")
+    assert finish < verify < ticket.index("git push -u origin", finish)
+    # Standalone work is approved before its commit.
     assert standalone.index("approval.json") < standalone.index("**Do not commit**")
-    assert "Evidence ready" in acceptance
-    assert "Approve" in acceptance
-    assert "Request changes" in acceptance
-    assert "release" in acceptance
-    assert "revision" in acceptance
+    assert "Codex commits and rebases first" in standalone
+    for text in ("Evidence ready", "Approve", "Request changes", "release", "revision"):
+        assert text in acceptance
+
+
+def test_codex_handoff_documents_every_option_and_only_real_ones() -> None:
+    acceptance = (AGENTS_SKILLS / "apply-ticket/references/ui-acceptance.md").read_text()
+    handoff = acceptance.split("## Codex live handoff", 1)[1].split("\n## ", 1)[0]
+    commands = (ROOT / "docs/COMMANDS.md").read_text()
+    reference = commands.split("## Hand off a populated History review in Codex", 1)[1]
+    reference = reference.split("\n## ", 1)[0]
+    options = {option for action in build_parser()._actions for option in action.option_strings} - {
+        "-h",
+        "--help",
+    }
+    documented = {
+        name: set(re.findall(r"(?<![\w-])--[a-z][a-z-]*", text))
+        for name, text in (("handoff", handoff), ("reference", reference))
+    }
+    assert documented["reference"] >= options
+    # `--verify-approval` is a publication step, so the ticket skill owns it.
+    assert documented["handoff"] >= options - {"--verify-approval"}
+    for flags in documented.values():
+        # `--no-up` belongs to Compose.
+        assert flags - options <= {"--no-up"}
+
+
+def test_codex_handoff_examples_are_accepted() -> None:
+    """Each documented command passes the controller's own option checks."""
+    commands = (ROOT / "docs/COMMANDS.md").read_text().replace("\\\n", " ")
+    examples = re.findall(r"(?m)^uv run python -m scripts\.codex_review_browser (.+)$", commands)
+    handoff = (AGENTS_SKILLS / "apply-ticket/references/ui-acceptance.md").read_text()
+    examples += re.findall(r"(?m)^   \| [^|]+ \| `(--[^`]+)` \|$", handoff)
+    examples = [example for example in examples if "--verify-approval" not in example]
+    assert len(examples) >= 7
+    for example in examples:
+        args = build_parser().parse_args(shlex.split(example))
+        parse_options(args).check_edges(args.also)
+
+
+def test_antigravity_handoff_owns_its_sections() -> None:
+    acceptance = (AGENTS_SKILLS / "apply-ticket/references/ui-acceptance.md").read_text()
+    headings = re.findall(r"(?m)^(#{2,3}) (\w+)", acceptance)
+    top = [title for level, title in headings if level == "##"]
+    assert top[-2:] == ["Codex", "Antigravity"]
+    nested = [title for level, title in headings if level == "###"]
+    assert nested == ["Stack", "Click", "Parity", "Ask"]

@@ -1271,23 +1271,27 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def parse_options(args: argparse.Namespace) -> ReviewOptions:
+    return ReviewOptions(
+        route=args.route,
+        mock=args.mock,
+        frame=args.frame,
+        criteria=tuple(args.criterion),
+        expected=args.expect,
+        edge_expected=args.edge_expect,
+        account=args.account,
+        changed=args.changed,
+        differences=tuple(args.difference),
+    )
+
+
 def cli(argv: Sequence[str]) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
     if args.verify_approval is not None:
         return verify_approval(args.verify_approval)
     try:
-        options = ReviewOptions(
-            route=args.route,
-            mock=args.mock,
-            frame=args.frame,
-            criteria=tuple(args.criterion),
-            expected=args.expect,
-            edge_expected=args.edge_expect,
-            account=args.account,
-            changed=args.changed,
-            differences=tuple(args.difference),
-        )
+        options = parse_options(args)
     except ReviewError as error:
         parser.error(str(error))
     return main(args.also, options)

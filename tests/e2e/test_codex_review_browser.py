@@ -1,8 +1,10 @@
 """Real History handoff against the numbered ticket app or the isolated CI stack."""
 
+import asyncio
 import os
 import re
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext
 from pathlib import Path
 from types import SimpleNamespace
@@ -10,6 +12,10 @@ from types import SimpleNamespace
 import pytest
 from playwright.sync_api import Browser, Locator, Page, Playwright, Response, Route, expect
 
+from ai_trainer.adapters.clock import UtcClock
+from ai_trainer.adapters.db import build_engine, build_session_factory
+from ai_trainer.adapters.onboarding_repository import SqlAlchemyOnboardingRepository
+from ai_trainer.adapters.users_repository import SqlAlchemyUsersRepository
 from scripts import codex_review_browser as review
 from scripts import design_studio, dev_session, worktree
 from scripts import seed_acceptance_history as seed
@@ -546,6 +552,18 @@ def test_approval_rejects_lost_live_first_decision(
     assert observed == ["approve", "cancel"]
 
 
+async def finish_onboarding() -> None:
+    """What completing the last card stores for the fresh account."""
+    engine = build_engine(str(review.ticket_settings().database_url))
+    try:
+        factory = build_session_factory(engine)
+        user = await SqlAlchemyUsersRepository(factory).get_by_sub(dev_session.DEV_FRESH_SUB)
+        assert user is not None
+        await SqlAlchemyOnboardingRepository(factory).set_onboarded_at(user.id, UtcClock().now())
+    finally:
+        await engine.dispose()
+
+
 def test_fresh_account_can_finish_onboarding_before_approval(
     browser: Browser, baseline: Page, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -571,8 +589,10 @@ def test_fresh_account_can_finish_onboarding_before_approval(
         if action == "expired":
             page.context.clear_cookies()
         else:
-            # Leaving the first card is what a reviewer who tries onboarding does.
-            page.goto(f"{BASE_URL}/settings")
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                pool.submit(asyncio.run, finish_onboarding()).result()
+            page.reload()
+            expect(page).to_have_url(f"{BASE_URL}/")
         return "approve"
 
     monkeypatch.setattr("builtins.input", read)
