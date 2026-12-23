@@ -74,11 +74,19 @@ async def test_list_shows_each_scenario_and_what_it_combines_with(
     monkeypatch.setattr(cli, "build_engine", lambda _: pytest.fail("engine created"))
     assert await cli.main(["--list"]) == 0
     blocks = dict(block.split("\n", 1) for block in capsys.readouterr().out.strip().split("\n\n"))
-    assert list(blocks) == ["admin (account)", "athlete (account, default)", "gym (training)"]
+    assert list(blocks) == [
+        "admin (account)",
+        "athlete (account, default)",
+        "fresh (account)",
+        "gym (training)",
+        "pending (account)",
+    ]
     assert "no training" in blocks["athlete (account, default)"]
     assert "8 gym sessions" in blocks["gym (training)"]
     assert "Combines with: gym" in blocks["admin (account)"]
     assert "Combines with: admin, athlete" in blocks["gym (training)"]
+    assert "Combines with: none" in blocks["fresh (account)"]
+    assert "Combines with: none" in blocks["pending (account)"]
 
 
 def _scenario(name: str) -> Scenario:
