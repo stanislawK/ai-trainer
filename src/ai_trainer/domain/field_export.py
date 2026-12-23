@@ -65,18 +65,25 @@ class ChatExport(_ChatText):
 _EMAIL = re.compile(
     r"(?<![\w.!#$%&'*+/=?^`{|}~-])[\w.!#$%&'*+/=?^`{|}~-]+@[\w-]+(?:\.[\w-]+)*\.[^\W\d_][\w-]+"
 )
+# A hyphen, or a dash a keyboard or a contact card puts in its place.
+_DASHES = r"\-\u2010-\u2015\u2212"
 # What may stand between two digits of one number: "600 000 123", "+44 (0)20 7946", "171/123".
-_GAP = r"[ \t\u00a0\u202f.\-/()]{0,3}"
-_GROUP_GAP = r"[ \t\u00a0\u202f.\-()]{1,3}"
+_GAP = rf"[ \t\u00a0\u202f./(){_DASHES}]{{0,3}}"
+_GROUP_GAP = rf"[ \t\u00a0\u202f./(){_DASHES}]{{1,3}}"
 # "01.12.2026", or "01.12.26" when no further group follows it, as in "06.12.34.56.78".
-_DATE = r"\d{2}([./-])\d{2}\1(?:(?:19|20)\d{2}(?!\d)|\d{2}(?![\d./-]))"
+_DATE = (
+    rf"\d{{2}}([./{_DASHES}])\d{{2}}\1"
+    rf"(?:(?:19|20)\d{{2}}(?!\d)|\d{{2}}(?![\d./{_DASHES}]))"
+)
 # Over-removal is the safe side: the set list "100 100 100" reads as a number and is replaced.
 _PHONE = re.compile(
     rf"(?<!\d)(?:\+|00){_GAP}\d(?:{_GAP}\d){{7,14}}(?!\d)"  # international
-    rf"|(?<!\d)(?<!\d[./-])(?!{_DATE})0(?:{_GAP}\d){{8,10}}(?!\d)"  # national, from 0
+    rf"|(?<!\d)(?<!\d[./{_DASHES}])(?!{_DATE})0(?:{_GAP}\d){{8,10}}(?!\d)"  # national, from 0
     r"|(?<!\d)\d{9,11}(?!\d)"
     rf"|(?<!\d)\d{{3}}{_GROUP_GAP}\d{{3}}{_GROUP_GAP}\d{{3}}(?!\d)"
     rf"|(?<!\d)\d{{2}}{_GROUP_GAP}\d{{3}}{_GROUP_GAP}\d{{2}}{_GROUP_GAP}\d{{2}}(?!\d)"
+    # "600 00 01 23", from 6 to 9 only: "100 12 10 10" is a load and its reps.
+    rf"|(?<!\d)[6-9]\d{{2}}(?:{_GROUP_GAP}\d{{2}}){{3}}(?!\d)"
 )
 # Letters whose stroke or ligature NFKD keeps.
 _PLAIN_LETTERS = str.maketrans(
