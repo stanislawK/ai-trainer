@@ -1593,6 +1593,9 @@ def test_a_ticket_without_ui_or_real_run_gains_no_step(skills: Path) -> None:
         _ticket_step(skills, gate), "UI tickets only", "Non-UI tickets", "skip this gate"
     )
     if skills == CLAUDE_SKILLS:
+        # Only the gate reads the reviewed commit, so only a UI ticket records it.
+        assert "For a UI ticket only, once the fixes are committed, append `reviewed=" in text
+        assert text.count("reviewed=") == 1
         # The second review hangs on the gate, and is described only in the file a UI ticket reads.
         assert "`/code-review medium` once more" not in text
         assert text.count("After Pass") == 1
