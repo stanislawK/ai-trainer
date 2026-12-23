@@ -41,6 +41,11 @@ def test_fresh_worktree_opens_history_and_recovers_expiry(pilot: cp.Pilot) -> No
         pilot.pause("first-worktree")
 
         with pilot.check("expired session blocks approval") as facts:
+            # The owner may have moved around or closed the window. Start from a valid review, so
+            # the expired session is the only thing left that can block the approval.
+            mark = alpha.mark()
+            alpha.send("refresh")
+            alpha.expect("History refreshed.", after=mark)
             first = pilot.evidence_of(alpha)
             session = pilot.open_session(pilot.alpha)
             cp.check_accepted(session)
