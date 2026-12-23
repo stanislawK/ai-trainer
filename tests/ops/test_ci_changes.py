@@ -315,8 +315,9 @@ def test_every_file_the_ops_tests_read_or_import_runs_ops() -> None:
 def test_ops_guard_reports_a_skipped_file(monkeypatch: pytest.MonkeyPatch) -> None:
     """Being on `_OPS` is not enough: the skip rule runs first (#871)."""
     monkeypatch.setattr(cc, "_NOT_SKIPPABLE", ("docs/api/openapi.json",))
-    assert "docs/COMMANDS.md" in cc._OPS
-    assert without("ops", _ops_test_dependencies()) == ["docs/COMMANDS.md"]
+    skipped = ["docs/COMMANDS.md", "docs/adr/0035-parallel-agent-delivery.md"]
+    assert set(skipped) <= set(cc._OPS)
+    assert without("ops", _ops_test_dependencies()) == skipped
     assert without("ops", {"README.md", "deploy"}) == ["README.md"]
 
 
