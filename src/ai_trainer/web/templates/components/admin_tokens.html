@@ -1,7 +1,7 @@
 {% from "components/icon.html" import icon %}
-{#- The pieces of the tokens page and their copy (ADR-0036, #455; the Admin Staging mock from
-    #454, options 1B and 2B). A token is listed by its display prefix only; its full value is in
-    `created_dialog` once, in the response that created it. -#}
+{#- The pieces of the tokens page and their copy (ADR-0036, ADR-0038, #455, #802; the Option B
+    mock in docs/design/mocks/admin-tokens.html from #799). A token is listed by its display prefix
+    only; its full value is in `created_dialog` once, in the response that created it. -#}
 
 {% macro state_of(token) -%}{{ token.state_at(now).value }}{%- endmacro %}
 
@@ -15,72 +15,171 @@
 
 {% macro prefix(token) -%}{{ token.display_prefix }}…{%- endmacro %}
 
-{% macro last_used(token) -%}{% if token.last_used_at %}{{ token.last_used_at | shortdate }}{% else %}never{% endif %}{%- endmacro %}
-
-{#- Expires, or Revoked with its date (the design README's "Admin: tokens" row). -#}
-{% macro ends(token) -%}
-{%- if token.revoked_at %}Revoked {{ token.revoked_at | shortdate }}{% else %}{{ token.expires_at | shortdate }}{% endif -%}
-{%- endmacro %}
-
-{% macro card_line(token) -%}
+{% macro card_dates(token) -%}
 {%- set state = state_of(token) -%}
 Created {{ token.created_at | shortdate }} ·
 {%- if state == "revoked" %} Revoked {{ token.revoked_at | shortdate }}
 {%- elif state == "expired" %} Expired {{ token.expires_at | shortdate }}
-{%- else %} Expires {{ token.expires_at | shortdate }}{% endif %} · last used {{ last_used(token) }}
+{%- else %} Expires {{ token.expires_at | shortdate }}{% endif -%}
 {%- endmacro %}
 
-{#- The expiry select and Create token. The server takes 1 to 30 days and refuses anything else,
-    whatever the select offered. -#}
-{% macro create_form(lifetime_days, lifetime_refused, wrap="flex items-center gap-2") -%}
-<form class="flex flex-col gap-1" hx-post="/admin/tokens" hx-target="#tokens" hx-swap="outerHTML">
-  <div class="{{ wrap }}">
-    <select name="days" class="lg-field lg-select w-auto" aria-label="Expires in"{% if lifetime_refused %} aria-invalid="true" aria-describedby="token-lifetime-error"{% endif %}>
-      {%- for days in lifetime_days %}
-      <option value="{{ days }}">Expires in {{ days }} {{ "day" if days == 1 else "days" }}</option>
-      {%- endfor %}
-    </select>
-    <button type="submit" class="lg lg-tinted">{{ icon("key-round", "size-4") }}Create token</button>
+{% macro scope_description(scope) -%}
+{%- if scope.value == "knowledge" -%}Stage and list proposed knowledge sources
+{%- elif scope.value == "ops:read" -%}Aggregate diagnostics only, zero user IDs
+{%- else -%}Export your own retained chats only
+{%- endif -%}
+{%- endmacro %}
+
+{% macro expiry_chips(lifetime_days, selected_days) -%}
+<input type="hidden" name="days" value="{{ selected_days }}" data-expiry-input />
+<div class="flex flex-wrap gap-2" role="radiogroup" aria-label="Token expiry" data-expiry-group>
+  {%- for days in lifetime_days %}
+  {%- set active = days == selected_days %}
+  <button
+    type="button"
+    role="radio"
+    aria-checked="{{ 'true' if active else 'false' }}"
+    data-expiry="{{ days }}"
+    class="lg {{ 'lg-clear' if active else 'lg-ghost' }} lg-chip relative"
+  ><span aria-hidden="true" class="absolute inset-x-0 -inset-y-1.5"></span><span class="contents" data-expiry-icon{% if not active %} hidden{% endif %}>{{ icon("calendar", "size-3.5 text-primary") }}</span>{{ days }} {{ "day" if days == 1 else "days" }}</button>
+  {%- endfor %}
+</div>
+{%- endmacro %}
+
+{#- The mint form: single-scope radio rows (none pre-selected by default, honouring ADR-0038's
+    one-scope-per-token rule), Liquid Glass v4 expiry chip selector, and inline error alert. -#}
+{% macro mint_form(scopes, selected_scope, lifetime_days, selected_days, scope_refused, lifetime_refused, max_days, embedded=false) -%}
+<form
+  class="{% if not embedded %}mat-content rounded-box p-4 lg:p-5 {% endif %}flex flex-col gap-3 lg:gap-4"
+  hx-post="/admin/tokens"
+  hx-target="#tokens"
+  hx-swap="outerHTML"
+  data-mint-form
+>
+  {%- if scope_refused or lifetime_refused %}
+  <div role="alert" class="flex items-start gap-2.5 rounded-2xl border border-error/40 bg-error/10 p-3 text-[13px] text-error" data-token-error>
+    {{ icon("circle-alert", "mt-0.5 size-4 shrink-0") }}
+    <span>
+      {%- if scope_refused -%}
+      Select a scope before creating a token.
+      {%- else -%}
+      A token lasts 1 to {{ max_days }} days. Pick one of the expiries offered.
+      {%- endif -%}
+    </span>
   </div>
-  {%- if lifetime_refused %}
-  <p id="token-lifetime-error" class="text-[13px] text-error px-1" role="alert" data-token-error>A token lasts 1 to {{ max_days }} days. Pick one of the expiries offered.</p>
+  {%- endif %}
+
+  <fieldset class="flex flex-col gap-2">
+    <legend class="lbl-3 mb-2 text-[11px] font-medium uppercase tracking-wider{% if embedded %} lg:sr-only{% else %} lg:sr-only{% endif %}">Scope</legend>
+    <div class="grid grid-cols-1 lg:grid-cols-3 gap-2 lg:gap-3">
+      {%- for scope in scopes %}
+      <label class="flex min-h-11 cursor-pointer items-start gap-3 rounded-2xl bg-base-content/5 p-3 lg:p-3.5">
+        <input
+          type="radio"
+          name="scope"
+          value="{{ scope.value }}"
+          class="radio radio-sm mt-0.5"
+          {%- if selected_scope == scope.value %} checked{% endif %}
+        />
+        <div class="min-w-0">
+          <span class="lbl-1 font-mono text-[13px] font-medium lg:font-semibold">{{ scope.value }}</span>
+          <p class="lbl-2 mt-0.5 text-[12px]">{{ scope_description(scope) }}</p>
+        </div>
+      </label>
+      {%- endfor %}
+    </div>
+  </fieldset>
+
+  {%- if embedded %}
+  <div class="flex flex-col gap-3 lg:flex-row lg:flex-wrap lg:items-center lg:justify-center">
+    {{ expiry_chips(lifetime_days, selected_days) }}
+    <button type="submit" class="lg lg-tinted w-full lg:w-auto">{{ icon("key-round", "size-4") }}Create token</button>
+  </div>
+  {%- else %}
+  <div class="flex flex-col gap-3 pt-1 lg:flex-row lg:flex-wrap lg:items-center lg:justify-between lg:border-t lg:border-base-content/10 lg:pt-3">
+    <div class="flex flex-col gap-2 lg:flex-row lg:flex-wrap lg:items-center">
+      <span class="lbl-3 lg:mr-1 text-[11px] font-medium uppercase tracking-wider">Expires in</span>
+      {{ expiry_chips(lifetime_days, selected_days) }}
+    </div>
+    <button type="submit" class="lg lg-tinted mt-1 w-full lg:mt-0 lg:w-auto">{{ icon("key-round", "size-4") }}Create token</button>
+  </div>
   {%- endif %}
 </form>
 {%- endmacro %}
 
-{% macro revoke_button(token, phone) -%}
+{% macro revoke_button(token) -%}
 {%- if state_of(token) == "active" -%}
-<button type="button" class="lg lg-quiet lg-sm relative{% if phone %} self-start{% endif %}" data-token-revoke="token-revoke-{{ token.id }}"><span class="absolute inset-x-0 -inset-y-1" aria-hidden="true"></span>{% if phone %}{{ icon("ban", "size-4") }}{% endif %}Revoke</button>
+<button type="button" class="lg lg-quiet lg-sm relative" data-token-revoke="token-revoke-{{ token.id }}"><span class="absolute inset-x-0 -inset-y-1" aria-hidden="true"></span>{{ icon("ban", "size-4") }}Revoke</button>
 {%- endif -%}
 {%- endmacro %}
 
-{% macro token_card(token) -%}
-{%- set dim = "" if state_of(token) == "active" else " lbl-2" -%}
-<li class="mat-content rounded-box p-4 flex flex-col gap-2" data-token-id="{{ token.id }}">
-  <div class="flex items-center gap-3"><span class="font-mono text-[15px] flex-1{{ dim }}">{{ prefix(token) }}</span>{{ state_badge(token) }}</div>
-  <span class="text-[13px] lbl-2">{{ card_line(token) }}</span>
-  {{ revoke_button(token, true) }}
-</li>
+{% macro read_meta(read) -%}
+{{ read.created_at | shortdatetime }} · {% if read.outcome.value == "refused" %}refused{% elif read.row_count == 1 %}1 row{% else %}{{ read.row_count or 0 }} rows{% endif %}
 {%- endmacro %}
 
-{% macro token_row(token) -%}
-{%- set dim = "" if state_of(token) == "active" else "lbl-2" -%}
-<tr class="border-base-content/10" data-token-id="{{ token.id }}">
-  <td class="font-mono {{ dim }}">{{ prefix(token) }}</td>
-  <td>{{ state_badge(token, "whitespace-nowrap") }}</td>
-  <td class="{{ dim }}">{{ token.created_at | shortdate }}</td>
-  <td class="{{ dim }}">{{ ends(token) }}</td>
-  <td class="{{ dim }}">{{ last_used(token) }}</td>
-  <td><div class="flex justify-end">{{ revoke_button(token, false) }}</div></td>
-</tr>
+{% macro token_card(token, reads) -%}
+{%- set state = state_of(token) -%}
+{%- set active = state == "active" -%}
+<article class="mat-content flex flex-col gap-3 rounded-box p-4 lg:p-5" data-token-id="{{ token.id }}">
+  <div class="flex items-start justify-between gap-2 lg:gap-3">
+    <div class="min-w-0">
+      <p class="{{ 'lbl-1' if active else 'lbl-2' }} truncate font-mono text-[14px] lg:text-[15px] font-medium lg:font-semibold">{{ prefix(token) }}</p>
+      <p class="lbl-2 text-[12px]">{{ card_dates(token) }}</p>
+    </div>
+    {{ state_badge(token, "shrink-0") }}
+  </div>
+
+  <div class="flex flex-wrap gap-1.5{% if not active %} opacity-75{% endif %}">
+    {%- for scope in token.scopes | sort %}
+    <span class="badge {{ 'badge-soft' if active else 'badge-outline' }} font-mono text-[11px]">{{ scope.value }}</span>
+    {%- endfor %}
+  </div>
+
+  {%- if reads %}
+  <div class="flex-1 border-t border-base-content/10 pt-2.5 lg:pt-3">
+    <p class="lbl-3 mb-2 text-[11px] font-medium uppercase tracking-wider">
+      {%- if state == "revoked" -%}Last reads before revoke
+      {%- elif state == "expired" -%}Last reads before expiry
+      {%- else -%}Recent reads
+      {%- endif -%}
+    </p>
+    <ul class="flex flex-col divide-y divide-base-content/10 lg:divide-y-0 lg:gap-2">
+      {%- for read in reads %}
+      <li class="flex flex-col gap-0.5 py-1.5 lg:flex-row lg:items-center lg:justify-between lg:gap-2 lg:py-0 text-[12px] lg:text-[13px]">
+        <span class="{{ 'lbl-1' if active else 'lbl-2' }} min-w-0 truncate font-mono">GET {{ read.route }}</span>
+        <span class="lbl-2 shrink-0">{{ read_meta(read) }}</span>
+      </li>
+      {%- endfor %}
+    </ul>
+  </div>
+  {%- elif active %}
+  <div class="flex flex-1 items-center gap-2.5 rounded-xl bg-base-content/5 px-3 py-3 lg:flex-col lg:justify-center lg:rounded-2xl lg:p-6 lg:text-center">
+    {{ icon("clock", "size-4 shrink-0 lbl-3 lg:mb-2 lg:size-6") }}
+    <div class="min-w-0">
+      <p class="lbl-1 text-[13px] lg:text-[14px] font-medium">No reads yet</p>
+      <p class="lbl-2 text-[12px] lg:mt-0.5 lg:max-w-[34ch]">Calls made with this token will show route, time, and row count here.</p>
+    </div>
+  </div>
+  {%- else %}
+  <div class="flex-1 border-t border-base-content/10 pt-2.5 lg:pt-3">
+    <p class="lbl-3 text-[12px]">No reads recorded.</p>
+  </div>
+  {%- endif %}
+
+  {%- if active %}
+  <div class="flex justify-end border-t border-base-content/10 pt-2 lg:pt-3">
+    {{ revoke_button(token) }}
+  </div>
+  {%- endif %}
+</article>
 {%- endmacro %}
 
 {#- Asks before a revoke, which can't be undone. -#}
 {% macro revoke_dialog(token) -%}
 <dialog id="token-revoke-{{ token.id }}" class="modal bg-base-300/60" aria-label="Revoke {{ prefix(token) }}?">
-  <div class="modal-box lgs lgs-thick relative w-[92%] max-w-[480px] p-5 flex flex-col gap-3">
-    <h3 class="text-[17px] font-semibold">Revoke {{ prefix(token) }}?</h3>
-    <p class="text-[14px]">Anything using this token stops working at once. Sources it already staged stay as they are. This can't be undone.</p>
+  <div class="modal-box lgs lgs-thick relative flex w-[92%] max-w-[480px] flex-col gap-3 rounded-3xl p-5">
+    <h3 class="lbl-1 text-[17px] font-semibold">Revoke {{ prefix(token) }}?</h3>
+    <p class="lbl-2 text-[14px]">Anything using this token stops working at once. Sources it already staged stay as they are. Read history remains visible. This can't be undone.</p>
     <div class="flex justify-end gap-2">
       <form method="dialog"><button class="lg lg-ghost relative"><span class="absolute inset-x-0 -inset-y-0.5" aria-hidden="true"></span>Cancel</button></form>
       <button
@@ -96,13 +195,18 @@ Created {{ token.created_at | shortdate }} ·
 </dialog>
 {%- endmacro %}
 
-{#- The new token, shown once (option 2B). `static/js/admin_tokens.js` opens it, copies the value,
+{#- The new token, shown once. `static/js/admin_tokens.js` opens it, copies the value,
     and removes the dialog with its value when it closes. -#}
 {% macro created_dialog(created) -%}
 <dialog id="token-created" class="modal bg-base-300/60" aria-label="Copy your new token" data-token-created>
-  <div class="modal-box lgs lgs-thick relative w-[92%] max-w-[480px] p-5 flex flex-col gap-3">
-    <h3 class="text-[17px] font-semibold">Copy your new token</h3>
-    <p class="text-[14px]">This is the only time it's shown. After you close this, the list shows only its prefix, {{ created.token.display_prefix }}. Put it in the environment that runs /stage-knowledge.</p>
+  <div class="modal-box lgs lgs-thick relative flex w-[92%] max-w-[480px] flex-col gap-3 rounded-3xl p-5">
+    <h3 class="lbl-1 text-[17px] font-semibold">Copy your new token</h3>
+    <p class="lbl-2 text-[14px]">This is the only time it's shown. After you close this, the list shows only its prefix, <code class="font-mono">{{ created.token.display_prefix }}</code>.</p>
+    <div class="flex flex-wrap gap-1.5">
+      {%- for scope in created.token.scopes | sort %}
+      <span class="badge badge-soft font-mono text-[11px]">{{ scope.value }}</span>
+      {%- endfor %}
+    </div>
     <div class="flex items-center gap-2">
       <input class="lg-field font-mono text-[13px] flex-1 min-w-0" value="{{ created.secret }}" readonly aria-label="New token" autocomplete="off" spellcheck="false" data-token-value />
       <button type="button" class="lg lg-clear shrink-0" data-token-copy>

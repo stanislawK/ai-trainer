@@ -15,12 +15,20 @@ from fastapi.responses import HTMLResponse, Response
 from starlette.templating import Jinja2Templates
 
 from ai_trainer.application.admin_tokens import AdminTokens, IssuedToken
-from ai_trainer.domain.admin_tokens import MAX_TOKEN_DAYS, InvalidTokenLifetimeError
+from ai_trainer.domain.admin_tokens import (
+    MAX_TOKEN_DAYS,
+    InvalidTokenLifetimeError,
+    InvalidTokenScopesError,
+    TokenScope,
+)
 from ai_trainer.web.admin.access import forbidden, is_admin, is_htmx, not_found
 
-# The lifetimes the form offers (the Admin Staging mock); the server takes any whole number of
-# days from 1 to `MAX_TOKEN_DAYS`.
+# The lifetimes the form offers (the Admin Tokens mock, #799); the server takes any whole number
+# of days from 1 to `MAX_TOKEN_DAYS`.
 LIFETIME_DAYS = (30, 14, 7, 1)
+DEFAULT_LIFETIME_DAYS = LIFETIME_DAYS[0]
+SCOPES = tuple(TokenScope)
+_KNOWN_SCOPE_VALUES = frozenset(scope.value for scope in SCOPES)
 
 
 def _days(raw: object) -> int | None:
@@ -29,6 +37,12 @@ def _days(raw: object) -> int | None:
     if not isinstance(raw, str) or not raw.isascii() or not raw.isdigit() or len(raw) > 2:
         return None
     return int(raw)
+
+
+def _selected_scope(raw_scopes: list[str]) -> str | None:
+    if len(raw_scopes) == 1 and raw_scopes[0] in _KNOWN_SCOPE_VALUES:
+        return raw_scopes[0]
+    return None
 
 
 class _TokenRoutes:
@@ -42,12 +56,21 @@ class _TokenRoutes:
         *,
         status_code: int = 200,
         created: IssuedToken | None = None,
+        selected_days: int = DEFAULT_LIFETIME_DAYS,
+        selected_scope: str | None = None,
+        scope_refused: bool = False,
         lifetime_refused: bool = False,
     ) -> HTMLResponse:
+        user_id = request.state.user.id
         context = {
-            "tokens": await self._tokens.list(request.state.user.id),
+            "tokens": await self._tokens.list(user_id),
+            "reads_by_token": await self._tokens.list_recent_reads(user_id),
             "now": self._tokens.now(),
             "created": created,
+            "scopes": SCOPES,
+            "selected_days": selected_days,
+            "selected_scope": selected_scope,
+            "scope_refused": scope_refused,
             "lifetime_refused": lifetime_refused,
             "lifetime_days": LIFETIME_DAYS,
             "max_days": MAX_TOKEN_DAYS,
@@ -69,14 +92,25 @@ class _TokenRoutes:
     async def create(self, request: Request) -> Response:
         if not is_admin(request):
             return forbidden(request, self._templates)
-        async with request.form(max_files=0, max_fields=4) as form:
+        async with request.form(max_files=0, max_fields=8) as form:
             days = _days(form.get("days"))
+            raw_scopes = [item for item in form.getlist("scope") if isinstance(item, str)]
+        selected_scope = _selected_scope(raw_scopes)
         if days is None:
-            return await self._region(request, status_code=422, lifetime_refused=True)
+            return await self._region(
+                request, status_code=422, selected_scope=selected_scope, lifetime_refused=True
+            )
         try:
-            issued = await self._tokens.issue(request.state.user.id, days=days)
+            issued = await self._tokens.issue(request.state.user.id, days=days, scopes=raw_scopes)
         except InvalidTokenLifetimeError:
-            return await self._region(request, status_code=422, lifetime_refused=True)
+            return await self._region(
+                request, status_code=422, selected_scope=selected_scope, lifetime_refused=True
+            )
+        except InvalidTokenScopesError:
+            kept_days = days if days in LIFETIME_DAYS else DEFAULT_LIFETIME_DAYS
+            return await self._region(
+                request, status_code=422, selected_days=kept_days, scope_refused=True
+            )
         return await self._region(request, created=issued)
 
     async def revoke(self, request: Request, token_id: str) -> Response:

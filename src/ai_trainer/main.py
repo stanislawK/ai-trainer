@@ -1230,6 +1230,7 @@ def create_app(  # noqa: PLR0915 -- composition root: objects are built only her
     )
     knowledge = build_knowledge_sources(settings, session_factory, clock, sport_registry)
     admin_tokens = SqlAlchemyAdminTokensRepository(session_factory)
+    admin_api_reads = SqlAlchemyAdminApiReadsRepository(session_factory)
     app.include_router(
         build_admin_router(
             templates=templates,
@@ -1237,7 +1238,7 @@ def create_app(  # noqa: PLR0915 -- composition root: objects are built only her
             sessions=sessions,
             status_changer=status_changer,
             knowledge=knowledge,
-            tokens=AdminTokens(tokens=admin_tokens, clock=clock),
+            tokens=AdminTokens(tokens=admin_tokens, clock=clock, reads=admin_api_reads),
             exercise_media=build_exercise_media_review(settings, session_factory, clock),
             exercise_howtos=HowtoReview(
                 texts=SqlAlchemyExerciseSimpleTextRepository(session_factory),
@@ -1274,9 +1275,7 @@ def create_app(  # noqa: PLR0915 -- composition root: objects are built only her
                 max_upload_bytes=settings.knowledge_max_upload_mb * 1024 * 1024,
                 sports=[sport.id for sport in sport_registry.all()],
             ),
-            read_audit=AdminApiReadRecorder(
-                reads=SqlAlchemyAdminApiReadsRepository(session_factory), clock=clock
-            ),
+            read_audit=AdminApiReadRecorder(reads=admin_api_reads, clock=clock),
         )
     )
     gym_sessions = SqlAlchemyGymSessionReader(session_factory)
