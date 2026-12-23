@@ -218,7 +218,7 @@ After the first push:
 
 **Amended 2026-12-23 at the owner's direction (#890): a plan states its cost and keeps to a budget.**
 - **Why.** #776's plan was approved without a cost, then took 2,653 lines and six live runs.
-- **What changed.** The *Plan step*'s `Cost:` line, budget and smaller version (item 6), checked under `plan-critic`'s existing size item. A plan that fails only on budget skips the re-check, because only the owner can accept the cost: they approve the full plan, or request changes to get the smaller one.
+- **What changed.** The *Plan step*'s `Cost:` line, budget and smaller version (item 6), checked under `plan-critic`'s existing size item. A plan that fails only on budget skips the re-check, because only the owner can accept the cost: they approve the full plan, or request changes to get the smaller one. The ACs it leaves out come off the issue, and it returns to the gate after its own critic check.
 - **Every gate and invariant stays.** The critic keeps five items and the plan gate its four choices. `lightweight` and `hybrid` maintenance post no plan, so they gain no step.
 
 ### Codex repair evidence (2026-12-21)
