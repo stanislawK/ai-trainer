@@ -30,7 +30,7 @@ Never use `swarm` for Phase B coding (ADR-0035 invariant 7).
        - `code-reviewer` (`risk:low` combined): *"First read `<worktree>/.agents/plugins/ai-trainer-agents/agents/code-reviewer.md` and follow its **Combined two-pass mode (Pass 1 AC skepticism + Pass 2 code review)** rules and exact reply format."*
        - `code-reviewer` (`risk:high` split): *"First read `<worktree>/.agents/plugins/ai-trainer-agents/agents/code-reviewer.md` and follow its **Code review only** rules and exact reply format."*
      - **Inputs:** exact absolute paths:
-       - `plan-critic`: issue `#<n>`, issue body, `<worktree>/.acceptance/<n>/plan.md`.
+       - `plan-critic`: issue `#<n>`, issue body, `size:` label, `<worktree>/.acceptance/<n>/plan.md`.
        - `code-reviewer` (`risk:low` combined): `<worktree>/.acceptance/<n>/diff.patch`, `<worktree>/.acceptance/<n>/acs.md`, and `<worktree>`.
        - `code-reviewer` (`risk:high` split): `<worktree>/.acceptance/<n>/diff.patch` and `<worktree>`.
      - **Completion:** *"Inspect any referenced repo/ADR/rule files needed to verify suspected issues, then reply to `@coordinator` on the board in the rubric's exact format and stop."*

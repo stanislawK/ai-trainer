@@ -46,12 +46,12 @@ The files under `references/` hold the parts only some runs need. Read one when 
    - file-level steps and any docs to touch;
    - **UI: yes/no**. Yes when the diff will touch `src/ai_trainer/web/templates/`, `src/ai_trainer/web/static/`, a route that renders HTML, or runs `/implement-design`;
    - **Real run**: `Real run: <command, expected result, paths it exercises>` or `Real run: none — <reason>`. Required when the ticket changes tooling (`scripts/`, `deploy/`, the `Makefile`, a compose file, a hook) that, when run, drives a browser, Docker, ports, the network or a non-test database. A run that needs production, a release or paid model calls is `none — needs <which>` and keeps its existing owner gate.
-   - **Cost**: `Cost: size <S|M|L>; code <n> new lines; tests <n> new lines; live runs <n>, <length each>; owner pauses <n>; agent <n> min`. Budget: S 300 new code lines, M 800; at most one live run over 2 minutes. Helpers under `tests/` count as code; `test_*.py`, `conftest.py` and generated files don't. Over budget, add a `Smaller version:` paragraph saying what it leaves out, with its own `Cost:` line.
+   - **Cost**: `Cost: size <S|M|L>; code <n> new lines; tests <n> new lines; live runs <n>, <length each>; owner pauses <n>; agent <n> min`, where the size is the issue's `size:` label. Budget: S 300 new code lines, M 800; at most one live run over 2 minutes. Helpers under `tests/` count as code; `test_*.py`, `conftest.py` and generated files don't. Over budget, add a `Smaller version:` paragraph saying what it leaves out, with its own `Cost:` line.
 
    If the change touches `migrations/`, add a **data-safety** paragraph (ADR-0024): expand or contract, what happens to existing rows, and which backfill.
 
    Post the plan on the issue with `gh issue comment <n> --body-file .acceptance/<n>/plan.md`, so the owner can stop it later.
-5. **Plan critic.** Spawn the `plan-critic` agent with the issue number and the plan path. Pass `model: opus` when the ticket is `risk:high`; otherwise it runs on its default (Sonnet).
+5. **Plan critic.** Spawn the `plan-critic` agent with the issue number, body and `size:` label, and the plan path. Pass `model: opus` when the ticket is `risk:high`; otherwise it runs on its default (Sonnet).
    - **PASS** → step 7.
    - **FAIL** → when the only failure is `4 Size: FAIL (budget)`, go to step 6 without a retry. Otherwise fix the failed items, a missing `Cost:` line or smaller version included, and run it once more. A second FAIL goes to the human plan gate with both verdicts.
 6. **HUMAN GATE (plan)**, only when one of these holds:
