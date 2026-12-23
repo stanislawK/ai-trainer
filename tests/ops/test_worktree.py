@@ -963,6 +963,18 @@ def test_remove_ignores_a_stale_entry_beside_the_live_worktree(root: Path) -> No
     assert _removals(run) == [["git", "worktree", "remove", str(sibling)]]
 
 
+def test_prune_never_reads_a_dated_docs_branch_as_a_ticket(root: Path) -> None:
+    run, dated = FakeRun(), "docs/2026-12-23-seed-plan"
+    path = _antigravity(root)
+    run.worktrees = _worktree_block(root, "main") + _worktree_block(path, dated)
+    run.prs = [_merged_pr() | {"headRefName": dated}]
+    run.tips[dated] = TIP
+
+    assert _prune(root, run, FakeDatabases()) == 0
+
+    assert _removals(run) == []
+
+
 def test_remove_finds_an_antigravity_worktree_by_its_branch(root: Path) -> None:
     run = FakeRun()
     databases = FakeDatabases(["ai_trainer", "ai_trainer_wt351", "ai_trainer_wt351_test"])

@@ -50,7 +50,7 @@ from ai_trainer.settings import Settings
 # `start-stack-with-docker-compose`, leaves out only the articles.
 _ARTICLES = frozenset({"a", "an", "the"})
 _SLUG_WORDS = 5
-_TICKET_BRANCH = re.compile(r"[^/]+/(\d+)-.+")
+_TICKET_BRANCH = re.compile(r"[^/]+/(?!\d{4}-\d{2}-\d{2})(\d+)-.+")  # not a dated docs/ branch
 
 _SUITE_SUFFIX = "_test"
 _LOOPBACK = frozenset({"localhost", "127.0.0.1", "::1"})
