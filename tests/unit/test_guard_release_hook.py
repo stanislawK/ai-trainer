@@ -203,6 +203,7 @@ def test_ticket_branch_pushed_another_way_allowed(command: str) -> None:
         "{git,push,origin,v1.2.3}",
         "env {git,send-pack,origin,v1.2.3}",
         "git p{ush,} origin infra/1-x",
+        "git {-C,.} push origin infra/1-x",
     ],
 )
 def test_push_with_brace_expansion_denied(command: str) -> None:
@@ -230,7 +231,8 @@ def test_readable_tag_beside_a_brace_expansion_keeps_the_tag_message(command: st
         "git push origin @{u}",
         "git send-pack origin HEAD@{1}:refs/heads/infra/1-x",
         "git commit -m 'accept {a,b}'",
-        "git -c format.pretty='{a,b}' log",
+        "git -c format.pretty='{a,b}' log --grep=push",
+        "git -c format.pretty='{a,b}' log origin/infra/1-push",
         "{ git push origin infra/1-x; }",
         "cp notes/{a,b} /tmp/push",
     ],

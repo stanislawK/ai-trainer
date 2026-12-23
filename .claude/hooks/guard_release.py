@@ -523,8 +523,9 @@ def _check_shell(args: list[str], where: _Where = _ANYWHERE) -> str | None:
 def _braces_hide_a_push(leading: list[str], words: list[str]) -> bool:
     """True when the shell expands a word before the push arguments, so git's own words can't be
     told apart: `git -C {.,push} origin …` or `{git,push,origin,…}`."""
-    return any(_BRACE_EXPANSION.search(word) for word in leading) and any(
-        push in word for word in words for push in _PUSHES
+    return any(_BRACE_EXPANSION.search(word) for word in leading) and (
+        any(push in word for word in leading for push in _PUSHES)
+        or any(word in _PUSHES for word in words)
     )
 
 
