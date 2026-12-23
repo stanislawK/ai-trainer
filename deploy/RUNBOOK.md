@@ -790,7 +790,7 @@ Its lines also reach Grafana Cloud as `{service="ingest"}`, through Alloy's disc
 - `result=failed reason=<reason>`: the admin page words the reason.
 - `result=gone`: deleted while it was read.
 
-**Its traces** (ticket #826) show where a slow or failed source spent its time. In Grafana Cloud → Explore → **Tempo**, `{resource.service.name="ai-trainer-ingest"}` lists them, and `{span.source_id="<id>"}` finds one source by the ID in its log line. Each source is one trace, `ingest.source`, holding `ingest.parse`, an `ingest.embed_batch` per batch (`attempts` above 1 means OpenRouter rate-limited it) and `ingest.write`. They carry IDs, counts and outcomes, never a title, a file name or text.
+**Its traces** (ticket #826) show where a slow or failed source spent its time. In Grafana Cloud → Explore → **Tempo**, `{resource.service.name="ai-trainer-ingest"}` lists them, and `{span.source_id="<id>"}` finds one source by the ID in its log line. Each source is one trace, `ingest.source`, holding `ingest.parse`, an `ingest.embed_batch` per batch (`attempts` above 1 means OpenRouter rate-limited it) and `ingest.write`. A failed one has an error status, so `{resource.service.name="ai-trainer-ingest" && status=error}` lists those. They carry IDs, counts and outcomes, never a title, a file name or text. With `OTEL_TRACES_SAMPLER_RATIO` below 1, which the worker shares with the app, some sources have no trace; their log line is still there.
 
 The worker's telemetry settings and network are in `compose.prod.yaml`, which reaches the host only through [`install.sh`](install.sh) ([section 8.4](#84-install-on-the-server)). Run `deploy/install.sh <ip>` before approving the first release that carries #826. Until then the worker ingests as before and sends no traces.
 
