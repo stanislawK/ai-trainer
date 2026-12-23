@@ -431,10 +431,16 @@ def _drop_databases(number: int, *, databases: Databases, base_url: str) -> str:
     suite_url = suite_database_url(url)
     database, suite = (make_url(each).database or "" for each in (url, suite_url))
     databases.drop(database)
-    if reason := undroppable_reason(suite_url):
+    reason = undroppable_reason(suite_url)
+    if not reason:
+        try:
+            databases.drop(suite)
+        except WorktreeError as error:
+            # The worktree is already gone, so no rerun would get here: finish and name what stays.
+            reason = str(error)
+    if reason:
         print(f"worktree: kept {suite}: {reason}", file=sys.stderr)
         return database
-    databases.drop(suite)
     return f"{database} and {suite}"
 
 

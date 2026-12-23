@@ -519,6 +519,27 @@ def test_prune_removes_a_merged_worktree_its_databases_and_branch(
     assert "ai_trainer_wt351_test" in out
 
 
+def test_prune_still_deletes_the_branch_when_the_test_database_cannot_be_dropped(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    class RefusesTestDatabase(FakeDatabases):
+        def drop(self, name: str) -> None:
+            if name.endswith("_test"):
+                raise wt.DatabaseUnavailableError("the server closed the connection")
+            super().drop(name)
+
+    run, databases = FakeRun(), RefusesTestDatabase(["ai_trainer_wt351", "ai_trainer_wt351_test"])
+    _merged_worktree(root, run)
+
+    assert _prune(root, run, databases) == 0
+
+    assert ["git", "branch", "-D", BRANCH] in run.commands()
+    assert databases.names == {"ai_trainer_wt351_test"}
+    captured = capsys.readouterr()
+    assert "kept ai_trainer_wt351_test: the server closed the connection" in captured.err
+    assert "ai_trainer_wt351_test" not in captured.out
+
+
 def test_prune_keeps_an_open_pr(root: Path, capsys: pytest.CaptureFixture[str]) -> None:
     run, databases = FakeRun(), FakeDatabases(["ai_trainer_wt351"])
     run.worktrees = _worktree_block(root.parent / "ai-trainer-351", BRANCH)
