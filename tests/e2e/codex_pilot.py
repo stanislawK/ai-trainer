@@ -772,13 +772,17 @@ class Pilot:
 
     def recover(self, dead: Stack) -> None:
         """What ADR-0035 asks before a reservation is taken over: the owner is dead, and the
-        services are proven to be its own. Only then are they stopped."""
+        services are proven to be its own. Only then are they stopped.
+
+        The queue stays locked throughout: a stopped container already frees the slot, but a
+        waiter that takes it then fails on the container that is still there."""
         assert dead.controller is not None
-        owner = self.queue().owner
-        if dead.controller.running or owner is None or owner.session != dead.marker:
-            raise PilotError("the reservation's owner is alive or another one")
-        self._stop_processes(dead.processes)
-        self._remove_containers(dead.target, {dead.marker})
+        with worktree.ReviewQueue(self.queue_directory(), review.available).transaction() as state:
+            owner = state.owner
+            if dead.controller.running or owner is None or owner.session != dead.marker:
+                raise PilotError("the reservation's owner is alive or another one")
+            self._stop_processes(dead.processes)
+            self._remove_containers(dead.target, {dead.marker})
 
     def start_external(self, target: Disposable) -> Stack:
         """A plain `make start`, which knows nothing of the queue."""

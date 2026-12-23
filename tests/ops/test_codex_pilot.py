@@ -4,6 +4,7 @@ The pilot itself is opt-in, so these tests prove its checks can fail: each one i
 the wrong container or the stale round it is there to catch.
 """
 
+import fcntl
 import json
 import os
 import signal
@@ -917,6 +918,34 @@ def test_crash_then_recovery_stops_only_the_dead_reviews_services(
     assert [row.id for row in world.containers] == [OTHER_APP]
     assert ["docker", "stop", APP] in world.commands
     assert pilot.stacks == []
+
+
+def test_no_waiter_can_take_the_slot_during_recovery(
+    pilot: cp.Pilot, world: World, killed: list[tuple[str, int]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    dead = crashed(pilot, world)
+    write_queue(world, SESSION, "9" * 32)
+    held: dict[str, bool] = {}
+    plain = world.run
+
+    def watched(args: Sequence[str], **options: Any) -> str:
+        with (world.root / ".git/review-queue/queue.lock").open("a") as lock:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                held[" ".join(args[:2])] = False
+            except BlockingIOError:
+                held[" ".join(args[:2])] = True
+        return plain(args, **options)
+
+    monkeypatch.setattr(pilot, "run", watched)
+    pilot.recover(dead)
+    # A stopped container frees the slot but blocks the next start until it is removed.
+    assert held["docker stop"]
+    assert held["docker rm"]
+    state = pilot.queue()
+    assert state.owner is not None
+    assert state.owner.session == SESSION
+    assert [waiter.session for waiter in state.waiters] == ["9" * 32]
 
 
 def test_crash_is_refused_without_proven_services(pilot: cp.Pilot, world: World) -> None:
