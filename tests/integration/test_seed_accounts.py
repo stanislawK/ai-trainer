@@ -127,6 +127,7 @@ async def test_open_with_matching_checkout_creates_session_and_opens_browser(
     def fake_open(cookie: dict[str, object], url: str) -> None:
         opened.append((dict(cookie), url))
 
+    monkeypatch.setenv("PUBLIC_BASE_URL", "http://127.0.0.1:8000")
     monkeypatch.setattr(cli, "current_checkout", lambda _: tmp_path)
     monkeypatch.setattr(cli, "_served_checkout", lambda _: str(tmp_path))
     monkeypatch.setattr(cli, "open_signed_in_browser", fake_open)
@@ -139,7 +140,8 @@ async def test_open_with_matching_checkout_creates_session_and_opens_browser(
     assert len(opened) == 1
     cookie, url = opened[0]
     assert cookie["value"] == str(session.id)
-    assert url.endswith("/onboarding/sport")
+    assert cookie["domain"] == "127.0.0.1"
+    assert url == "http://127.0.0.1:8000/onboarding/sport"
     assert str(session.id) not in "".join(capsys.readouterr())
 
 

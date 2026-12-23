@@ -15,6 +15,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
 from datetime import UTC, date, datetime, time, timedelta
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -114,6 +115,9 @@ async def seed(
         if cookie is not None:
             _save_cookie(json.dumps(payload), cookie)
         else:
+            host = urlsplit(settings.public_base_url).hostname
+            if host is not None:
+                payload = {**payload, "domain": host}
             browser_target = (payload, landing_url(settings.public_base_url, account))
     # With `--cookie -` stdout holds the cookie's JSON alone, ready for a pipe.
     out = sys.stderr if cookie == "-" else sys.stdout
