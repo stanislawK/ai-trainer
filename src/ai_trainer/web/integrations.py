@@ -65,7 +65,8 @@ def build_integrations_router(
         user: User = request.state.user
         # Authlib's state proves the same browser started the flow, not the same user: after a
         # sign-out and sign-in in between, one athlete's account would land under another.
-        if request.session.pop(_STARTED_BY, None) != str(user.id):
+        if request.session.get(_STARTED_BY) != str(user.id):
+            request.session.pop(_STARTED_BY, None)
             logger.warning("intervals.icu connection failed: not started by this user")
             return _back_to_settings("failed")
         try:
@@ -74,6 +75,9 @@ def build_integrations_router(
             # The code only, escaped and capped: on a GET callback it comes from the URL.
             logger.warning("intervals.icu connection failed: %.80r", exc.error)
             return _back_to_settings("denied" if exc.error == "access_denied" else "failed")
+        # A failed exchange doesn't spend it: another site can send the browser here with a junk
+        # state while the athlete is still on the consent screen.
+        request.session.pop(_STARTED_BY, None)
         await connect_external_account(user.id, grant, connections=connections, clock=clock)
         return _back_to_settings("connected")
 

@@ -272,14 +272,16 @@ async def test_no_token_reaches_logs_or_spans(
     disconnect."""
     athlete = await add_athlete()
     exporter = InMemorySpanExporter()
-    intervals = FakeIntervals()
+    refresh_token = "fake-intervals-refresh-token"
+    tokens = {"access_token": ACCESS_TOKEN, "refresh_token": refresh_token}
+    intervals = FakeIntervals(lambda: httpx2.Response(200, json=TOKEN_RESPONSE | tokens))
 
     with (
         caplog.at_level(logging.DEBUG),
         _browser(intervals, athlete, exporter=exporter) as client,
     ):
         _connect(client)
-        intervals.answer = lambda: httpx2.Response(200, json={"access_token": ACCESS_TOKEN})
+        intervals.answer = lambda: httpx2.Response(200, json=tokens)
         assert _outcome(_finish(client, _start(client)["state"])) == "failed"
         assert _post(client, DISCONNECT, athlete).status_code == 303
         provider = trace.get_tracer_provider()
@@ -289,7 +291,7 @@ async def test_no_token_reaches_logs_or_spans(
     spans = "\n".join(span.to_json() for span in exporter.get_finished_spans())
     assert TOKEN_URL in spans
     assert "intervals.icu connection failed" in caplog.text
-    for secret in (ACCESS_TOKEN, CLIENT_SECRET, ENCRYPTION_KEY):
+    for secret in (ACCESS_TOKEN, refresh_token, CLIENT_SECRET, ENCRYPTION_KEY):
         assert secret not in caplog.text
         assert secret not in spans
 
@@ -418,6 +420,21 @@ async def test_a_mismatched_state_stores_nothing(
     assert _outcome(response) == "failed"
     assert intervals.requests == []
     assert await _rows(engine, athlete) == []
+
+
+async def test_a_stray_callback_leaves_the_flow_in_progress_working(
+    add_athlete: AddAthlete, engine: AsyncEngine
+) -> None:
+    """Another site can send this browser to the callback while the consent screen is open."""
+    athlete = await add_athlete()
+
+    with _browser(FakeIntervals(), athlete) as client:
+        state = _start(client)["state"]
+        assert _outcome(_finish(client, "forged-state")) == "failed"
+        response = _finish(client, state)
+
+    assert _outcome(response) == "connected"
+    assert [row["user_id"] for row in await _rows(engine, athlete)] == [athlete.user_id]
 
 
 async def test_a_callback_nobody_started_stores_nothing(
