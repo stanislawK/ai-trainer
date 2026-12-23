@@ -234,6 +234,20 @@ async def test_the_cookie_path_is_checked_before_anything_is_written(
     assert json.loads(nested.read_text())["name"] == SESSION_COOKIE_NAME
 
 
+@pytest.mark.parametrize("argv", [["--list"], ["gym"]])
+async def test_a_broken_scenario_shows_its_own_error(
+    monkeypatch: pytest.MonkeyPatch, argv: list[str]
+) -> None:
+    """It holds no credentials, and "check the database" would send its author the wrong way."""
+
+    def broken() -> None:
+        raise ImportError("no SCENARIOS in cycling")
+
+    monkeypatch.setattr(cli, "discover", broken)
+    with pytest.raises(ImportError, match="cycling"):
+        await cli.main(argv)
+
+
 @pytest.mark.parametrize(
     ("sub", "email"),
     [("seed-athlete", "someone@real.example"), ("someone", "seed-athlete@example.com")],

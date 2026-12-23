@@ -22,7 +22,7 @@ from ai_trainer.application.ports.clock import ClockPort
 from ai_trainer.domain.sessions import NewSession
 from scripts.dev_session import build_cookie_payload
 from scripts.seed.guard import SeedError, SeedSettings, local_checkout
-from scripts.seed.scenario import Scenario, combine, describe, discover, select
+from scripts.seed.scenario import Account, SeedData, combine, describe, discover, select
 from scripts.seed.writer import write
 
 
@@ -52,7 +52,8 @@ def _save_cookie(cookie: str, target: str) -> None:
 async def seed(
     factory: Callable[[], AsyncSession],
     clock: ClockPort,
-    chosen: Sequence[Scenario],
+    account: Account,
+    data: SeedData,
     settings: SeedSettings,
     *,
     cookie: str | None = None,
@@ -60,7 +61,6 @@ async def seed(
     """Everything after the guard. A login session is opened only for `cookie`, a path or `-`."""
     if cookie not in (None, "-"):
         _check_cookie_path(cookie)
-    account, data = combine(chosen, clock.now())
     user = await write(
         factory, clock, account, data, retention_days=settings.conversation_retention_days
     )
@@ -101,14 +101,15 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
-async def main(argv: Sequence[str] | None = None) -> int:
-    args = _parse_args(argv)
+async def _run(args: argparse.Namespace) -> None:
+    known = discover()
+    if args.list:
+        print(describe(known))
+        return
+    chosen = select(args.names, known)
+    clock = UtcClock()
+    account, data = combine(chosen, clock.now())
     try:
-        known = discover()
-        if args.list:
-            print(describe(known))
-            return 0
-        chosen = select(args.names, known)
         settings = SeedSettings()
         if not local_checkout(settings):
             raise SeedError(
@@ -117,16 +118,24 @@ async def main(argv: Sequence[str] | None = None) -> int:
         engine = build_engine(str(settings.database_url))
         try:
             await seed(
-                build_session_factory(engine), UtcClock(), chosen, settings, cookie=args.cookie
+                build_session_factory(engine), clock, account, data, settings, cookie=args.cookie
             )
         finally:
             await engine.dispose()
+    except SeedError:
+        raise
+    except Exception:
+        # Settings, Git and driver errors can contain credentials. A broken scenario holds none,
+        # so its own error was left to show above.
+        raise SeedError("Seeding failed. Check the local database and .env.") from None
+
+
+async def main(argv: Sequence[str] | None = None) -> int:
+    args = _parse_args(argv)
+    try:
+        await _run(args)
     except SeedError as error:
         print(error, file=sys.stderr)
-        return 1
-    except Exception:
-        # CLI boundary: settings, Git and driver errors can contain credentials.
-        print("Seeding failed. Check the local database and .env.", file=sys.stderr)
         return 1
     return 0
 
