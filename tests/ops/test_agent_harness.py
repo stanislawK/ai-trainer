@@ -1640,6 +1640,19 @@ def test_a_shared_stack_real_run_names_each_providers_procedure() -> None:
     assert "## Reserve shared live review resources" in (ROOT / "docs/COMMANDS.md").read_text()
 
 
+@BOTH_APPLY_TICKET_SKILLS
+def test_review_mode_repeats_a_real_run_whose_paths_changed(skills: Path) -> None:
+    review = " ".join((skills / "apply-ticket/references/review-mode.md").read_text().split())
+    _assert_in_order(
+        review,
+        "merge origin/main",
+        "repeat the plan's real run if its paths changed",
+        "real-run.md",
+        "**one** summary comment",
+        "the real run's new commit and output, if it was repeated",
+    )
+
+
 def test_codex_handoff_documents_every_option_and_only_real_ones() -> None:
     acceptance = (AGENTS_SKILLS / "apply-ticket/references/ui-acceptance.md").read_text()
     handoff = acceptance.split("## Codex live handoff", 1)[1].split("\n## ", 1)[0]

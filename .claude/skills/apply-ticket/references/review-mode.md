@@ -10,7 +10,8 @@ Run in a fresh Claude tab after the owner left review comments on the PR. Enter 
 4. `git fetch origin && git merge origin/main`. **Never rebase after the first push**: that would need a force push, which is denied (ADR-0035). Then:
    - `uv run alembic heads` must show one head;
    - regenerate the OpenAPI snapshot if HTTP changed;
+   - commit, then repeat the plan's real run if its paths changed, through a fix or the merge (`.claude/skills/apply-ticket/references/real-run.md`);
    - run `make check`;
    - re-run the acceptance gate if a UI behavior changed.
 5. Commit referencing `#<n>` and `git push`.
-6. Post **one** summary comment with `gh pr comment <pr> --body-file <file>`: each thread, what changed (commit SHA) or why not. Don't reply thread by thread; the comments would appear as the owner's.
+6. Post **one** summary comment with `gh pr comment <pr> --body-file <file>`: each thread, what changed (commit SHA) or why not, and the real run's new commit and output, if it was repeated. Don't reply thread by thread; the comments would appear as the owner's.
