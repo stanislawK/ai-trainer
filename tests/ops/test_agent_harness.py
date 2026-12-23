@@ -1455,6 +1455,212 @@ def test_review_gate_preserves_commit_and_publication_order() -> None:
         assert text in acceptance
 
 
+BOTH_APPLY_TICKET_SKILLS = pytest.mark.parametrize(
+    "skills", [CLAUDE_SKILLS, AGENTS_SKILLS], ids=["claude", "agents"]
+)
+
+
+def _ticket_step(skills: Path, number: int) -> str:
+    """One numbered step of `apply-ticket`, up to the next step or section, on single spaces."""
+    text = (skills / "apply-ticket/SKILL.md").read_text()
+    step = re.search(rf"^{number}\. \*\*.*?(?=^\d+\. \*\*|^## |\Z)", text, re.M | re.S)
+    assert step, f"no step {number}"
+    return " ".join(step.group().split())
+
+
+def _bullet(path: Path, title: str) -> str:
+    """The top-level `- **<title>` bullet of a file with its nested lines, on single spaces."""
+    bullet = re.search(rf"^- \*\*{title}.*?(?=^\S|\Z)", path.read_text(), re.M | re.S)
+    assert bullet, f"no {title} bullet in {path}"
+    return " ".join(bullet.group().split())
+
+
+def _assert_in_order(text: str, *parts: str) -> None:
+    """Each part appears after the one before it."""
+    position = 0
+    for part in parts:
+        found = text.find(part, position)
+        assert found >= 0, f"{part!r} is missing or out of order"
+        position = found + len(part)
+
+
+@BOTH_APPLY_TICKET_SKILLS
+def test_apply_ticket_plans_a_real_run_and_runs_it_before_review(skills: Path) -> None:
+    plan = _ticket_step(skills, 4)
+    # The line is part of the plan before the plan is posted.
+    _assert_in_order(
+        plan,
+        "`Real run: <command, expected result, paths it exercises>`",
+        "`Real run: none — <reason>`",
+        "gh issue comment",
+    )
+    required = plan.split("Required when", 1)[1].split("gh issue comment", 1)[0]
+    for trigger in ("tooling", "browser", "Docker", "ports", "network", "non-test database"):
+        assert trigger in required
+    # A run that needs an owner-only permission keeps its own gate.
+    for owner_only in ("production", "release", "paid model calls"):
+        assert owner_only in required
+    reviewer = "spawn **one** `ac-skeptic`" if skills == CLAUDE_SKILLS else "automated review:"
+    _assert_in_order(
+        _ticket_step(skills, 10),
+        "**Real run first**",
+        "committed code",
+        "before any reviewer",
+        "evidence",
+        "diff.patch",
+        reviewer,
+    )
+
+
+def test_claude_reviews_the_code_before_the_acceptance_gate() -> None:
+    review, gate = _ticket_step(CLAUDE_SKILLS, 11), _ticket_step(CLAUDE_SKILLS, 12)
+    assert "HUMAN GATE" not in review
+    # The marker is the commit that already holds the review's fixes.
+    _assert_in_order(review, "`/code-review medium`", "commit", "`reviewed=<commit>`", "`state.md`")
+    _assert_in_order(gate, "**HUMAN GATE (acceptance)**", "**UI tickets only**", "ui-acceptance.md")
+    description = _frontmatter(CLAUDE_SKILLS / "apply-ticket/SKILL.md")["description"]
+    _assert_in_order(description, "automated review", "acceptance gate", "draft pull request")
+
+    acceptance = CLAUDE_SKILLS / "apply-ticket/references/ui-acceptance.md"
+    text = acceptance.read_text()
+    assert re.findall(r"step (\d+)", text.split("\n- **", 1)[0]) == ["12", "12"]
+    loop = _bullet(acceptance, "Loop")
+    _assert_in_order(loop, "Fail, Blocked or Request changes", "commit", "re-verify every AC")
+    _assert_in_order(
+        loop, "re-verify every AC", "fresh evidence", "real run", "run this gate again"
+    )
+    assert "Don't repeat `ac-skeptic` or `/code-review`" in loop
+    passed = _bullet(acceptance, "After Pass")
+    _assert_in_order(
+        passed,
+        "code changed since `reviewed=`",
+        "`/code-review medium` once more",
+        "changed paths",
+        "returns to this gate",
+        "once per ticket",
+        "not re-reviewed",
+    )
+    assert text.index("- **Loop") < text.index("- **After Pass")
+
+
+@BOTH_APPLY_TICKET_SKILLS
+def test_apply_ticket_states_evidence_reuse_and_fix_commits(skills: Path) -> None:
+    verify, finish = _ticket_step(skills, 10), _ticket_step(skills, 13)
+    _assert_in_order(
+        verify,
+        "output",
+        "the commit it ran on",
+        "Repeat it only when",
+        "`git diff <that commit>..HEAD -- <its paths>`",
+        "not empty",
+    )
+    assert "Commit each review fix before the next review starts" in verify
+    # The rebase can change the run's paths, so the check comes after it and before publication.
+    _assert_in_order(finish, "git rebase origin/main", "real run", "`make check`", "git push -u")
+    _assert_in_order(finish, "after the last code change", "only exception", "real run", "step 10")
+    reference = " ".join((skills / "apply-ticket/references/real-run.md").read_text().split())
+    for rule in ("git diff <that commit>..HEAD -- <its paths>", "rebase", "shut", "failure path"):
+        assert rule in reference
+
+
+def test_claude_enters_a_ticket_worktree_wherever_it_lives() -> None:
+    step = _ticket_step(CLAUDE_SKILLS, 2)
+    _assert_in_order(
+        step,
+        "`make worktree-prune`",
+        "`git worktree list --porcelain`",
+        "`<area>/<n>-",
+        "`.worktrees/ai-trainer-<n>`",
+        "ask the owner once",
+        "session is closed",
+        "`EnterWorktree`",
+        "Only when there is none",
+        "`make worktree issue=<n>`",
+    )
+
+
+@BOTH_APPLY_TICKET_SKILLS
+def test_a_ticket_without_ui_or_real_run_gains_no_step(skills: Path) -> None:
+    text = (skills / "apply-ticket/SKILL.md").read_text()
+    numbers = [int(number) for number in re.findall(r"^(\d+)\. \*\*", text, re.M)]
+    assert numbers == list(range(1, 14))
+    # The run and its reference file both hang on the plan line.
+    condition = "**Real run first**, only when the plan's `Real run:` line names a command"
+    _assert_in_order(_ticket_step(skills, 10), condition, "references/real-run.md")
+    assert text.count("references/real-run.md") == 1
+    gate = 12 if skills == CLAUDE_SKILLS else 11
+    _assert_in_order(
+        _ticket_step(skills, gate), "UI tickets only", "Non-UI tickets", "skip this gate"
+    )
+    if skills == CLAUDE_SKILLS:
+        # Only the gate reads the reviewed commit, so only a UI ticket records it.
+        assert "For a UI ticket only, once the fixes are committed, append `reviewed=" in text
+        assert text.count("`reviewed=") == 1
+        # The second review hangs on the gate, and is described only in the file a UI ticket reads.
+        assert "`/code-review medium` once more" not in text
+        assert text.count("After Pass") == 1
+        _assert_in_order(_ticket_step(skills, gate), "After Pass", "Non-UI tickets")
+
+
+def test_claude_reports_a_worktree_prune_does_not_manage() -> None:
+    cleanup = CLAUDE_SKILLS / "apply-ticket/references/worktree-cleanup.md"
+    _assert_in_order(
+        " ".join(cleanup.read_text().split()),
+        "`make worktree-prune`",
+        "not named `ai-trainer-<n>`",
+        "prints no line",
+        "the folder, `ai_trainer_wt<n>` and the branch",
+    )
+
+
+def test_claude_finds_a_detached_ticket_worktree() -> None:
+    # `git worktree list --porcelain` prints no branch line during a stopped rebase.
+    _assert_in_order(
+        _ticket_step(CLAUDE_SKILLS, 2),
+        "`git worktree list --porcelain`",
+        "or whose folder is named `ai-trainer-<n>`",
+        "`detached`",
+        "`git status`",
+        "Only when there is none",
+    )
+
+
+def test_a_shared_stack_real_run_names_each_providers_procedure() -> None:
+    reference = AGENTS_SKILLS / "apply-ticket/references/real-run.md"
+    _assert_in_order(
+        " ".join(reference.read_text().split()),
+        "**Codex:**",
+        "review-queue acquire",
+        "docs/COMMANDS.md",
+        "**Antigravity:**",
+        "`make stack-owner`",
+        "shut down cleanly",
+        "release the reservation",
+    )
+    assert "## Reserve shared live review resources" in (ROOT / "docs/COMMANDS.md").read_text()
+
+
+@BOTH_APPLY_TICKET_SKILLS
+def test_review_mode_repeats_a_real_run_whose_paths_changed(skills: Path) -> None:
+    review = " ".join((skills / "apply-ticket/references/review-mode.md").read_text().split())
+    _assert_in_order(
+        review,
+        "merge origin/main",
+        "repeat the plan's real run if its paths changed",
+        "real-run.md",
+        "**one** summary comment",
+        "the real run's new commit and output, if it was repeated",
+    )
+
+
+def test_code_left_without_a_second_review_reaches_the_pr() -> None:
+    passed = _bullet(CLAUDE_SKILLS / "apply-ticket/references/ui-acceptance.md", "After Pass")
+    _assert_in_order(passed, "once per ticket", "`not-re-reviewed=<paths>`", "`state.md`")
+    _assert_in_order(
+        _ticket_step(CLAUDE_SKILLS, 13), "gh pr create", "`not-re-reviewed=`", "`Closes #<n>`"
+    )
+
+
 def test_codex_handoff_documents_every_option_and_only_real_ones() -> None:
     acceptance = (AGENTS_SKILLS / "apply-ticket/references/ui-acceptance.md").read_text()
     handoff = acceptance.split("## Codex live handoff", 1)[1].split("\n## ", 1)[0]

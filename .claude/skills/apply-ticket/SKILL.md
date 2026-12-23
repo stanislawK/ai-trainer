@@ -1,6 +1,6 @@
 ---
 name: apply-ticket
-description: Deliver one GitHub issue in its own worktree through the TDD delivery loop — plan checked by a critic (human plan gate when risky), tests first, implement against the docs, verify, acceptance gate for UI tickets, automated review, draft pull request. `--review` handles the PR's review comments.
+description: Deliver one GitHub issue in its own worktree through the TDD delivery loop — plan checked by a critic (human plan gate when risky), tests first, implement against the docs, verify, automated review, acceptance gate for UI tickets, draft pull request. `--review` handles the PR's review comments.
 argument-hint: "[issue-number] [--review]"
 disable-model-invocation: true
 ---
@@ -23,8 +23,10 @@ The files under `references/` hold the parts only some runs need. Read one when 
    - **Already in that worktree** (`git branch --show-current` is the ticket's branch): continue.
    - **In the main checkout (`main`):**
      1. Run `make worktree-prune`. It removes worktrees whose PR is merged and keeps the rest, with a line for each. Report those lines in one sentence.
-     2. If `git worktree list` shows `../ai-trainer-<n>`, enter it with `EnterWorktree` (`path`, absolute).
-     3. Otherwise:
+     2. Look in `git worktree list --porcelain` for a worktree whose branch is `<area>/<n>-…`, or whose folder is named `ai-trainer-<n>`, wherever it is: `../ai-trainer-<n>`, `.worktrees/ai-trainer-<n>` (Codex) or Antigravity's folder.
+        - If it isn't `../ai-trainer-<n>`, another agent made it: ask the owner once whether that agent's session is closed (ADR-0035 invariant 7). Stop if it isn't. Record the answer as a `decision:` line in that worktree's `state.md`, and don't ask again when the line is there.
+        - Enter it with `EnterWorktree` (`path`, absolute). If it was listed as `detached`, a rebase probably stopped there: read `git status` and finish that first.
+     3. Only when there is none:
         - if `make worktree` reports Postgres unreachable, run `docker compose up -d --wait db` and retry once;
         - run `make worktree issue=<n>`;
         - enter the printed path with `EnterWorktree`.
@@ -42,7 +44,8 @@ The files under `references/` hold the parts only some runs need. Read one when 
    - effort S / M / L;
    - the AC → test mapping, one named test per AC;
    - file-level steps and any docs to touch;
-   - **UI: yes/no**. Yes when the diff will touch `src/ai_trainer/web/templates/`, `src/ai_trainer/web/static/`, a route that renders HTML, or runs `/implement-design`.
+   - **UI: yes/no**. Yes when the diff will touch `src/ai_trainer/web/templates/`, `src/ai_trainer/web/static/`, a route that renders HTML, or runs `/implement-design`;
+   - **Real run**: `Real run: <command, expected result, paths it exercises>` or `Real run: none — <reason>`. Required when the ticket changes tooling (`scripts/`, `deploy/`, the `Makefile`, a compose file, a hook) that, when run, drives a browser, Docker, ports, the network or a non-test database. A run that needs production, a release or paid model calls is `none — needs <which>` and keeps its existing owner gate.
 
    If the change touches `migrations/`, add a **data-safety** paragraph (ADR-0024): expand or contract, what happens to existing rows, and which backfill.
 
@@ -67,16 +70,19 @@ The files under `references/` hold the parts only some runs need. Read one when 
    - "If the plan contradicts a doc, needs a decision no doc records, or needs a prompt, model or router change (`/tune-prompt`), stop and return the question with the options. Don't guess";
    - "Finish by appending `phase=B done <UTC time>` to `state.md`, then return at most 350 words: the commits; for each AC, its test and the one-line failure that test gave before the implementation existed; the coverage, ruff and mypy results; and anything left open. If a test passed before its implementation, say so, since it doesn't prove the AC."
 9. **Back in the tab.** Read the summary, not the diff. An AC whose test never failed first goes back to B. An open question from B becomes an `AskUserQuestion` card or an `/update-docs` proposal. Record the answer as a `decision:` line, then spawn B again with the same prompt plus the answer; it continues from its commits. `/tune-prompt` runs here in the tab. Phase C starts at step 10.
-10. **Verify** every AC with evidence: test names, command output, a browser check for web tickets, the smoke run for llm tickets.
+10. **Real run first**, only when the plan's `Real run:` line names a command: read `.claude/skills/apply-ticket/references/real-run.md` and run the command on committed code, before any reviewer is spawned. Save the output with the commit it ran on. Repeat it only when `git diff <that commit>..HEAD -- <its paths>` is not empty, whatever changed them (a review fix, the gate, the rebase).
+
+    **Verify** every AC with evidence: test names, command output, a browser check for web tickets, the smoke run for llm tickets.
     - From here to the PR, run pytest, ruff, mypy and `make` checks without a pipe into `tail`, `head` or `grep`. A pipe hides the exit code, and the exit code is the evidence. Shorten output with flags (`-q --no-header --tb=short`) instead.
     - A visual/design check (`/implement-design`'s parity screenshots, or any other Playwright screenshot comparison) is never self-certified. Its screenshots are saved under `.acceptance/<n>/` and a human confirms the match at the acceptance gate (ADR-0019).
     - Then commit, write the diff with `git diff origin/main...HEAD > .acceptance/<n>/diff.patch` and the AC list to `.acceptance/<n>/acs.md`, and spawn **one** `ac-skeptic` agent with both paths. It tries to disprove each "this AC is done" claim from the diff and the AC text alone.
     - Fix every AC it successfully challenges. The challenge and its fix go in the PR body.
+    - Commit each review fix before the next review starts, one commit per fix, with a message naming the finding. This covers step 11 too.
     - For every AC it answers `NEEDS RUN`, do that run now and keep its output for the PR's evidence table. It needs no code change.
-11. **HUMAN GATE (acceptance)** — **UI tickets only** (the plan's `UI: yes`, or the diff touched templates, static files or a rendered route). A human tries the change before the PR opens (ADR-0001 invariant 10, ADR-0035 invariant 4). Never self-certify it. Read `.claude/skills/apply-ticket/references/ui-acceptance.md` now and follow all of it: serve this worktree on `make start`, write the step-by-step click-through script, list any screenshots, ask Pass / Fail / Blocked, and loop until Pass.
+11. **Automated review.** Run `/code-review medium` on the branch. Never pass `--comment`: agents post with the owner's token. Fix what holds. Record each finding with its outcome (fixed / not a bug, and why) for the PR body. For a UI ticket only, once the fixes are committed, append `reviewed=<commit>` (the current `HEAD`) to `state.md`.
+12. **HUMAN GATE (acceptance)** — **UI tickets only** (the plan's `UI: yes`, or the diff touched templates, static files or a rendered route). A human tries the change before the PR opens (ADR-0001 invariant 10, ADR-0035 invariant 4). Never self-certify it. Read `.claude/skills/apply-ticket/references/ui-acceptance.md` now and follow all of it: serve this worktree on `make start`, write the step-by-step click-through script, list any screenshots, ask Pass / Fail / Blocked, loop until Pass, then do its *After Pass* check.
 
     **Non-UI tickets** skip this gate. They instead write an **Acceptance** section for the PR: each command a human can run, with its captured output.
-12. **Automated review.** Run `/code-review medium` on the branch. Never pass `--comment`: agents post with the owner's token. Fix what holds. Record each finding with its outcome (fixed / not a bug, and why) for the PR body.
 13. **Finish**, all on the ticket branch:
     - If stack or workflow changed, run `/update-docs` so the doc change ships in the same PR.
     - If the ticket changed how to build, run or operate the app, update `README.md` and the `Makefile` in the same change (`.claude/rules/operability.md`).
@@ -84,14 +90,16 @@ The files under `references/` hold the parts only some runs need. Read one when 
     - Then:
       - `uv run alembic heads` must show one head;
       - regenerate the OpenAPI snapshot if HTTP changed;
+      - repeat the real run if the rebase changed its paths (step 10);
       - `make check`.
     - Commit with a message referencing `#<n>`, then `git push -u origin <area>/<n>-<slug>`.
-    - `gh pr create --draft --base main --title "<issue title> (#<n>)" --body-file <file>`. Every number and every output in the body is pasted from a command run after the last code change, never written from memory; a claim with no run or test behind it is left out. The body holds:
+    - `gh pr create --draft --base main --title "<issue title> (#<n>)" --body-file <file>`. Every number and every output in the body is pasted from a command run after the last code change, never written from memory; a claim with no run or test behind it is left out. The only exception is the real run's output, which stays valid until its paths change (step 10). The body holds:
       - the summary;
       - the AC → evidence table, with the run for each `NEEDS RUN` AC;
       - the plan critic's verdict (and the human plan answer, if asked);
       - the skeptic's challenges and their fixes;
-      - the `/code-review` findings with their outcomes;
+      - the `/code-review` findings with their outcomes, and any `not-re-reviewed=` paths in `state.md`;
+      - the real run's command, commit and output, if the plan names one;
       - an **Acceptance** section: the script, the answer and any failed rounds for a UI ticket, or the commands and their output otherwise;
       - the data-safety paragraph with the squawk and upgrade-with-data results when `migrations/` changed (ADR-0024);
       - `Closes #<n>`.

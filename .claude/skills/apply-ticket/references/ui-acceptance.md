@@ -1,6 +1,6 @@
-# UI acceptance gate (`apply-ticket` step 11)
+# UI acceptance gate (`apply-ticket` step 12)
 
-Read at step 11 of a UI ticket (the plan's `UI: yes`, or the diff touched templates, static files or a rendered route). A human tries the change before the PR opens (ADR-0001 invariant 10, ADR-0035 invariant 4). Never self-certify it. Step numbers below are those of `.claude/skills/apply-ticket/SKILL.md`.
+Read at step 12 of a UI ticket, once `/code-review` and its fixes are done. A UI ticket is one with the plan's `UI: yes`, or whose diff touched templates, static files or a rendered route. A human tries the change before the PR opens (ADR-0001 invariant 10, ADR-0035 invariant 4). Never self-certify it. Step numbers below are those of `.claude/skills/apply-ticket/SKILL.md`.
 
 - **Stack.** One `make start` serves one worktree at a time on :8000 (ADR-0035). The agent runs it.
   1. Run `make stack-owner`. If it prints `other <path>`, ask with `AskUserQuestion` (Replace / Wait) before running `make stop`. That stack is another tab's acceptance gate.
@@ -24,5 +24,14 @@ Read at step 11 of a UI ticket (the plan's `UI: yes`, or the diff touched templa
 - **Ask.** Make one `AskUserQuestion` call with:
   - the click-through question: Pass / Fail / Blocked;
   - when screenshots exist, "Screenshots match the mock": Approve / Request changes.
-- **Loop.** On Fail, Blocked or Request changes, ask what went wrong if the answer doesn't say. Fix it in the tab when it's a few lines. For anything larger, spawn phase B again with the failure as its task (step 8). Then re-verify (step 10) and run this gate again with an updated script. Record every round.
+- **Loop.** On Fail, Blocked or Request changes, ask what went wrong if the answer doesn't say. Fix it in the tab when it's a few lines. For anything larger, spawn phase B again with the failure as its task (step 8). Then:
+  1. commit the fix;
+  2. re-verify every AC the fix can affect with fresh evidence: its tests, and the real run if its paths changed (step 10);
+  3. run this gate again with an updated script.
+
+  Don't repeat `ac-skeptic` or `/code-review` in a failed round; the check after Pass covers the code. Record every round.
+- **After Pass.** If code changed since `reviewed=` in `state.md` (`git diff --name-only <reviewed>..HEAD`) and there is no `re-reviewed=` line yet, run `/code-review medium` once more, on the changed paths only. Never pass `--comment`.
+  - Fix what holds, commit each fix, and append `re-reviewed=<commit>` (the current `HEAD`) to `state.md`.
+  - A fix from that review returns to this gate, through the same three steps as a failed round.
+  - This happens once per ticket. Code changed after it is named in the PR as not re-reviewed: append `not-re-reviewed=<paths>` to `state.md`.
 - Keep `.acceptance/<n>/` after the gate, and never commit it.
