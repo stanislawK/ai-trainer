@@ -952,6 +952,17 @@ def test_prune_drops_databases_when_only_a_stale_entry_shares_the_ticket(root: P
     assert databases.names == set()
 
 
+def test_remove_ignores_a_stale_entry_beside_the_live_worktree(root: Path) -> None:
+    run, databases = FakeRun(), FakeDatabases(["ai_trainer_wt351"])
+    sibling = _merged_worktree(root, run)
+    stale = _worktree_block(_antigravity(root, "gone"), "docs/351-follow-up").rstrip("\n")
+    run.worktrees += stale + "\nprunable gitdir file points to non-existent location\n\n"
+
+    assert wt.remove(351, root=root, run=run, databases=databases, base_url=BASE_URL) == 0
+
+    assert _removals(run) == [["git", "worktree", "remove", str(sibling)]]
+
+
 def test_remove_finds_an_antigravity_worktree_by_its_branch(root: Path) -> None:
     run = FakeRun()
     databases = FakeDatabases(["ai_trainer", "ai_trainer_wt351", "ai_trainer_wt351_test"])

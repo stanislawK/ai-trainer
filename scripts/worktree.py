@@ -509,7 +509,8 @@ def remove(number: int, *, root: Path, run: Run, databases: Databases, base_url:
     try:
         listing = run(["git", "worktree", "list", "--porcelain"])
         path = _ticket_path(root, number, listing)
-        claims = [c.path for c in _ticket_checkouts(root, listing) if c.number == number]
+        found = [c for c in _ticket_checkouts(root, listing) if c.number == number]
+        claims = [c.path for c in found if not c.gone] or [c.path for c in found]
         if len(claims) > 1:
             raise WorktreeError(f"conflicting worktrees for #{number}")
         path = claims[0] if claims else path
