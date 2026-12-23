@@ -1254,6 +1254,10 @@ def test_review_gate_preserves_commit_and_publication_order() -> None:
     assert finish < verify < ticket.index("git push -u origin", finish)
     # Standalone work is approved before its commit.
     assert standalone.index("approval.json") < standalone.index("**Do not commit**")
+    # Later steps edit tracked files, which would void an approval given before them.
+    codex = standalone.split("\n6. **", 1)[1].split("- **Codex:**", 1)[1].split("\n", 1)[0]
+    settle = codex.index("finish steps 8 and 9 first")
+    assert settle < codex.index("Complete the shared live handoff")
     assert "Codex commits and rebases first" in standalone
     for text in ("Evidence ready", "Approve", "Request changes", "release", "revision"):
         assert text in acceptance
