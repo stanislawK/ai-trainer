@@ -2,15 +2,14 @@
 ADR-0013 "Parallel, path-aware CI"): docs skip everything, `ops` and `e2e` run on their lists, and
 a path no rule names runs every job."""
 
-import ast
 import re
 import subprocess
-from collections.abc import Iterable
 from pathlib import Path
 
 import pytest
 
 from scripts import ci_changes as cc
+from tests.ci_changes_support import ROOT, without
 
 ALL = {"static": True, "test": True, "ops": True, "e2e": True}
 NONE = {"static": False, "test": False, "ops": False, "e2e": False}
@@ -280,7 +279,6 @@ def test_css_scripts_the_image_builds_with_run_e2e(path: str) -> None:
     assert cc.flags([path])["e2e"]
 
 
-ROOT = Path(__file__).resolve().parents[2]
 _IMPORT = re.compile(r"^\s*from ai_trainer((?:\.\w+)+) import", re.MULTILINE)
 _ROOT_READ = re.compile(r"ROOT / \"([^\"]+)\"")
 _SRC_LITERAL = re.compile(r"\"(src/[^\"]+)\"")
@@ -305,32 +303,20 @@ def _ops_test_dependencies() -> set[str]:
     return found
 
 
-def _without(job: str, paths: Iterable[str]) -> list[str]:
-    """The paths for which `flags()` leaves `job` off.
-
-    A directory is judged by a file inside it, a file only by its own path: `README.md/x` matches
-    no rule, so it would run every job and hide that `README.md` is skipped."""
-    return [
-        path
-        for path in sorted(paths)
-        if not cc.flags([f"{path}/x" if (ROOT / path).is_dir() else path])[job]
-    ]
-
-
 def test_every_file_the_ops_tests_read_or_import_runs_ops() -> None:
     """A new `from ai_trainer…` import or `ROOT / "…"` read in tests/ops fails here until a change
     to it runs `ops`, so a pull request touching it can't skip the tests that check it."""
     dependencies = _ops_test_dependencies()
     assert {"src/ai_trainer/cli.py", "docs/COMMANDS.md"} <= dependencies
-    assert _without("ops", dependencies) == []
+    assert without("ops", dependencies) == []
 
 
 def test_ops_guard_reports_a_skipped_file(monkeypatch: pytest.MonkeyPatch) -> None:
     """Being on `_OPS` is not enough: the skip rule runs first (#871)."""
     monkeypatch.setattr(cc, "_NOT_SKIPPABLE", ("docs/api/openapi.json",))
     assert "docs/COMMANDS.md" in cc._OPS
-    assert _without("ops", _ops_test_dependencies()) == ["docs/COMMANDS.md"]
-    assert _without("ops", {"README.md", "deploy"}) == ["README.md"]
+    assert without("ops", _ops_test_dependencies()) == ["docs/COMMANDS.md"]
+    assert without("ops", {"README.md", "deploy"}) == ["README.md"]
 
 
 def _dockerfile_copy_sources() -> set[str]:
@@ -348,182 +334,3 @@ def test_every_file_the_dockerfile_copies_runs_e2e() -> None:
     sources = _dockerfile_copy_sources()
     assert "scripts/build_css.sh" in sources
     assert [path for path in sorted(sources) if not _covered(path, cc._E2E)] == []
-
-
-_ROOT_NAME = re.compile(r"_?(?:REPO_)?ROOT|_?REPO")
-_SCRIPT_LITERAL = re.compile(r"scripts/[\w./-]+\.(?:py|sh)")
-
-
-class _RepoPaths:
-    """The repository paths a module builds from its own location or from a root constant."""
-
-    def __init__(self, source: str, module: Path) -> None:
-        self._module = module
-        self._names: dict[str, Path] = {}
-        self.found: set[str] = set()
-        tree = ast.parse(source)
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Assign) and (path := self._resolve(node.value)):
-                self._names.update({t.id: path for t in node.targets if isinstance(t, ast.Name)})
-        self._collect(tree)
-
-    def _resolve(self, node: ast.AST) -> Path | None:
-        match node:
-            case ast.Name(id=name):
-                # A root constant imported from another module has no assignment here.
-                return self._names.get(name) or (ROOT if _ROOT_NAME.fullmatch(name) else None)
-            case ast.Call(func=ast.Name(id="Path"), args=[ast.Name(id="__file__")]):
-                return self._module
-            case ast.Call(func=ast.Attribute(value=value, attr="resolve")):
-                return self._resolve(value)
-            case ast.Attribute(value=value, attr="parent"):
-                path = self._resolve(value)
-                return path and path.parent
-            case ast.Subscript(
-                value=ast.Attribute(value=value, attr="parents"), slice=ast.Constant(value=int(up))
-            ):
-                path = self._resolve(value)
-                return path and path.parents[up]
-            case ast.BinOp(left=left, op=ast.Div(), right=right):
-                path = self._resolve(left)
-                if path and isinstance(right, ast.Constant) and isinstance(right.value, str):
-                    return path / right.value
-                return path  # `ROOT / "docs" / name` still reads something under `docs`
-            case _:
-                return None
-
-    def _collect(self, node: ast.AST) -> None:
-        """Keep the outermost path only: `ROOT / "docs"` is part of `ROOT / "docs" / "prd"`."""
-        path = self._resolve(node) if isinstance(node, ast.BinOp) else None
-        if path is None:
-            for child in ast.iter_child_nodes(node):
-                self._collect(child)
-        elif path.is_relative_to(ROOT):
-            self.found.add(path.relative_to(ROOT).as_posix())
-
-
-def _docs_read_by(source: str, module: Path) -> set[str]:
-    return {
-        path
-        for path in _RepoPaths(source, module).found
-        if path in {"docs", "README.md"} or path.startswith("docs/")
-    }
-
-
-def _docs_the_other_tests_read() -> set[str]:
-    """What the `test` job's modules read: not tests/ops and not tests/e2e."""
-    found: set[str] = set()
-    for module in (ROOT / "tests").rglob("*.py"):
-        if module.relative_to(ROOT / "tests").parts[0] not in {"ops", "e2e"}:
-            found |= _docs_read_by(module.read_text(), module)
-    return found
-
-
-def test_every_doc_the_other_tests_read_runs_test() -> None:
-    """A test that starts reading a doc fails here until a change to that doc runs `test`."""
-    docs = _docs_the_other_tests_read()
-    assert {"docs/adr/0013-testing-and-quality.md", "docs/prd"} <= docs
-    assert _without("test", docs) == []
-
-
-def test_docs_guard_reports_a_skipped_doc(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Both path forms are seen: the ADR is one string, the PRD directory is joined from two."""
-    monkeypatch.setattr(cc, "_NOT_SKIPPABLE", ("docs/api/openapi.json", "docs/COMMANDS.md"))
-    assert _without("test", _docs_the_other_tests_read()) == [
-        "docs/adr/0013-testing-and-quality.md",
-        "docs/prd",
-    ]
-
-
-@pytest.mark.parametrize(
-    ("source", "expected"),
-    [
-        ('(ROOT / "docs/adr/README.md").read_text()', "docs/adr/README.md"),
-        ('(ROOT / "docs" / "adr").glob("*.md")', "docs/adr"),
-        ('ROOT / "docs" / "adr" / name', "docs/adr"),
-        ('ROOT / "README.md"', "README.md"),
-        ('Path(__file__).resolve().parents[2] / "docs" / "adr"', "docs/adr"),
-        ('TESTS = Path(__file__).parent.parent\nTESTS.parent / "docs" / "adr"', "docs/adr"),
-    ],
-)
-def test_docs_guard_sees_each_way_to_build_a_path(source: str, expected: str) -> None:
-    docs = _docs_read_by(source, ROOT / "tests/unit/test_x.py")
-    assert docs == {expected}
-    assert _without("test", docs) == [expected]
-
-
-def test_docs_guard_ignores_a_temporary_directory() -> None:
-    assert _docs_read_by('tmp_path / "docs" / "a.md"', ROOT / "tests/unit/test_x.py") == set()
-
-
-def _scripts_imported_by(source: str) -> set[str]:
-    dotted: set[str] = set()
-    for node in ast.walk(ast.parse(source)):
-        if isinstance(node, ast.Import):
-            dotted.update(alias.name for alias in node.names)
-        elif isinstance(node, ast.ImportFrom) and node.module:
-            # The imported name is a module (`from scripts import a`) or something inside one.
-            dotted.add(node.module)
-            dotted.update(f"{node.module}.{alias.name}" for alias in node.names)
-    files = {f"{name.replace('.', '/')}.py" for name in dotted if name.startswith("scripts.")}
-    return {path for path in files if (ROOT / path).is_file()}
-
-
-def _scripts_used_by(source: str, module: Path) -> set[str]:
-    """The scripts a spec imports or names as a path, and those they import in turn."""
-    literals = {
-        node.value
-        for node in ast.walk(ast.parse(source))
-        if isinstance(node, ast.Constant)
-        and isinstance(node.value, str)
-        and _SCRIPT_LITERAL.fullmatch(node.value)
-    }
-    built = {path for path in _RepoPaths(source, module).found if path.startswith("scripts/")}
-    pending = _scripts_imported_by(source) | literals | built
-    used: set[str] = set()
-    while pending:
-        script = pending.pop()
-        used.add(script)
-        if script.endswith(".py"):
-            pending |= _scripts_imported_by((ROOT / script).read_text()) - used
-    return used
-
-
-def _scripts_the_e2e_specs_use() -> set[str]:
-    return {
-        script
-        for module in (ROOT / "tests/e2e").rglob("*.py")
-        for script in _scripts_used_by(module.read_text(), module)
-    }
-
-
-def test_every_script_the_e2e_specs_use_runs_e2e() -> None:
-    """A spec that starts using a script fails here until a change to that script runs `e2e`."""
-    scripts = _scripts_the_e2e_specs_use()
-    assert {"scripts/dev_session.py", "scripts/worktree.py"} <= scripts
-    assert _without("e2e", scripts) == []
-    assert _without("ops", scripts) == []
-
-
-def test_e2e_guard_reports_a_script_left_off(monkeypatch: pytest.MonkeyPatch) -> None:
-    left_off = "scripts/dev_session.py"
-    monkeypatch.setattr(cc, "_E2E", tuple(path for path in cc._E2E if path != left_off))
-    assert _without("e2e", _scripts_the_e2e_specs_use()) == [left_off]
-
-
-@pytest.mark.parametrize(
-    "source",
-    [
-        "from scripts import seed_acceptance_history",
-        "from scripts.seed_acceptance_history import main",
-        "import scripts.seed_acceptance_history",
-        'REPO_ROOT / "scripts" / "seed_acceptance_history.py"',
-        'run(["python", "scripts/seed_acceptance_history.py"])',
-    ],
-)
-def test_e2e_guard_follows_each_way_to_use_a_script(source: str) -> None:
-    assert _scripts_used_by(source, ROOT / "tests/e2e/test_x.py") == {
-        "scripts/seed_acceptance_history.py",
-        "scripts/dev_session.py",
-        "scripts/worktree.py",
-    }

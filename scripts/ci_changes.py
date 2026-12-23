@@ -21,7 +21,8 @@ JOBS = ("static", "test", "ops", "e2e")
 
 # A pull request touching only these skips every job but the `ci` gate.
 _SKIPPABLE = ("docs/**", "README.md")
-# Docs that tests or checks read; the guards in test_ci_changes.py keep this current.
+# Docs that tests or checks read; the guards in tests/ops/test_ci_changes.py and
+# tests/unit/test_ci_changes_guards.py keep this current.
 _NOT_SKIPPABLE = (
     "docs/api/openapi.json",
     "docs/COMMANDS.md",
@@ -82,7 +83,7 @@ _E2E = (
     "scripts/build_css.sh",
     "scripts/css_versions.sh",
     "scripts/css_tools.sh",
-    # The specs import or run these; another guard in test_ci_changes.py keeps them covered.
+    # The specs import or run these; test_ci_changes_guards.py keeps them covered.
     "scripts/codex_review_browser.py",
     "scripts/design_studio.py",
     "scripts/dev_session.py",
