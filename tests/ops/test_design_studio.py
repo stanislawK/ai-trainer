@@ -1054,3 +1054,31 @@ def test_capture_counts_the_page_own_console_errors(
             status=status,
         )
     assert row["console"] == 1
+
+
+@pytest.mark.usefixtures("codex_parity_chromium")
+def test_real_exports_log_placeholders_and_sit_between_pixels(
+    codex_parity_workspace: Path, codex_parity_server: str
+) -> None:
+    """History v4 parses `{{ m.pts }}` before its script fills it, at a fractional offset."""
+    (codex_parity_workspace / "docs/design/mocks/export.html").write_text(
+        '<html data-theme="trainer-dark"><body style="margin:0"><div style="height:31.17px"></div>'
+        '<div data-screen-label="Open" style="width:390px;height:844px;background:#123"></div>'
+        '<svg><polyline points="{{ m.pts }}"></polyline></svg></body></html>'
+    )
+    with sync_playwright() as playwright, playwright.chromium.launch() as browser:
+        archive, native = (
+            ds._capture_page(
+                browser,
+                f"{codex_parity_server}/mocks/export.html",
+                source=source,
+                size=(390, 844),
+                theme="trainer-dark",
+                selector='[data-screen-label="Open"]',
+                path=codex_parity_workspace / f"{source}.png",
+            )
+            for source in ("archive", "native")
+        )
+    assert (archive["ready"], archive["console"]) == (True, 0)
+    # A committed native mock has no such script, so its error stays an error.
+    assert (native["ready"], native["console"]) == (True, 1)

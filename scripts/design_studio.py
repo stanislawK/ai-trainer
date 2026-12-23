@@ -1067,6 +1067,19 @@ def frame_selector(frame: str | None, device: str, theme: str) -> str | None:
     )
 
 
+_PLACEHOLDER_ERROR = re.compile(r'Error: <\w+> attribute [\w-]+: Expected .*"\{\{[^{}]*\}\}"\.')
+
+# A frame at a fractional offset is shot one pixel row or column too large.
+_ALIGN_JS = """(element) => {
+  const box = element.getBoundingClientRect();
+  const root = document.documentElement;
+  const shift = at => `${Math.ceil(at) - at}px`;
+  root.style.position = 'relative';
+  root.style.left = shift(box.left + scrollX);
+  root.style.top = shift(box.top + scrollY);
+}"""
+
+
 class _PageLog:
     """Block and record what one captured page loads and logs."""
 
@@ -1102,7 +1115,9 @@ class _PageLog:
             and message.location["url"] == self.url
             and message.text.startswith("Failed to load resource")
         )
-        if message.type == "error" and not expected:
+        # An export's SVG is parsed once before its script fills the `{{ … }}` placeholders.
+        unfilled = self.source == "archive" and _PLACEHOLDER_ERROR.fullmatch(message.text)
+        if message.type == "error" and not expected and not unfilled:
             self.errors.append(message.type)
 
     def on_response(self, response: Response) -> None:
@@ -1131,6 +1146,7 @@ def _probe_and_shoot(
     ready = bool(result["ready"]) and result.get("actual_theme") == theme
     if selector:
         ready = ready and cast("list[int]", result["geometry"])[:2] == list(size)
+        target.evaluate(_ALIGN_JS)
         target.screenshot(path=path, animations="disabled")
     else:
         if source != "app" and page.locator("[data-screen-label]").count() > 1:
