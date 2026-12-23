@@ -2044,6 +2044,16 @@ def test_a_long_run_without_a_smoke_command_gets_one_first(skills: Path) -> None
 
 
 @BOTH_APPLY_TICKET_SKILLS
+def test_an_ac_that_needs_the_full_run_waits_for_it(skills: Path) -> None:
+    _assert_in_order(
+        _long_run_rule(skills, "Full run"),
+        "An AC that only this run can prove",
+        "`NEEDS RUN`",
+        "stays open until then",
+    )
+
+
+@BOTH_APPLY_TICKET_SKILLS
 def test_an_attended_run_replaces_the_full_run(skills: Path) -> None:
     _assert_in_order(
         _long_run_rule(skills, "Attended run"),
