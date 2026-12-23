@@ -17,6 +17,7 @@ import os
 import re
 import shutil
 import signal
+import subprocess
 import threading
 import time
 from collections.abc import Callable, Coroutine, Iterator, Mapping, Sequence
@@ -973,6 +974,35 @@ def terminated_as_interrupt() -> Iterator[None]:
         signal.signal(signal.SIGTERM, previous)
 
 
+def detached_run(
+    args: Sequence[str], *, cwd: Path | None = None, env: Mapping[str, str] | None = None
+) -> str:
+    """`worktree.subprocess_run` in a session of its own, out of reach of the terminal's Ctrl-C."""
+    done = subprocess.run(
+        list(args),
+        cwd=cwd,
+        env=os.environ | dict(env or {}),
+        capture_output=True,
+        text=True,
+        check=False,
+        start_new_session=True,
+    )
+    if done.returncode != 0:
+        raise worktree.CommandError(args, done.stderr or done.stdout, stdout=done.stdout)
+    return done.stdout
+
+
+@contextmanager
+def detached_commands(pilot: Pilot) -> Iterator[None]:
+    """For the cleanup only. The review and worktree scripts look their runner up on each call."""
+    previous = worktree.subprocess_run
+    pilot.run = worktree.subprocess_run = detached_run
+    try:
+        yield
+    finally:
+        worktree.subprocess_run = previous
+
+
 @contextmanager
 def running_pilot(*, attended: bool) -> Iterator[Pilot]:
     run = worktree.subprocess_run
@@ -993,5 +1023,5 @@ def running_pilot(*, attended: bool) -> Iterator[Pilot]:
             yield pilot
         finally:
             # A second Ctrl-C waits until the cleanup is done.
-            with review.defer_cancellation():
+            with review.defer_cancellation(), detached_commands(pilot):
                 pilot.close()

@@ -1158,6 +1158,28 @@ def test_a_terminated_run_still_cleans_up(whole_run: list[str]) -> None:
     assert signal.getsignal(signal.SIGTERM) == before
 
 
+def test_cleanup_commands_survive_a_second_interrupt(
+    whole_run: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Ctrl-C reaches the terminal's whole process group, so they run outside it."""
+    script = "import os; print(os.getpgrp())"
+    groups: list[str] = []
+
+    def close(pilot: cp.Pilot) -> None:
+        for run in (pilot.run, worktree.subprocess_run):
+            groups.append(run([sys.executable, "-c", script]).strip())
+        with pytest.raises(worktree.CommandError, match="synthetic failure"):
+            pilot.run([sys.executable, "-c", "raise SystemExit('synthetic failure')"])
+
+    monkeypatch.setattr(cp.Pilot, "close", close)
+    before = worktree.subprocess_run
+    with cp.running_pilot(attended=False):
+        pass
+    assert len(groups) == 2
+    assert str(os.getpgrp()) not in groups
+    assert worktree.subprocess_run is before
+
+
 def test_an_interrupted_creation_is_cleaned_up_and_a_refusal_is_not(
     whole_run: list[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
