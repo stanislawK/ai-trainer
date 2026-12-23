@@ -314,6 +314,11 @@ class Controller:
             raise PilotError(f"no line starting with {prefix!r}; the last ones:\n  {printed}")
         return line
 
+    def check_no_failure(self, *, after: int) -> None:
+        """A command that failed also blocks the approval, whatever it failed on."""
+        if self.printed("Command failed:", after=after):
+            raise PilotError("a review command failed")
+
     def send(self, command: str) -> None:
         assert self.process.stdin is not None
         self.process.stdin.write(command + "\n")

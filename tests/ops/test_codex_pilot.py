@@ -338,6 +338,15 @@ def test_controller_talks_line_by_line(started: Callable[..., cp.Controller]) ->
         controller.expect("never")
 
 
+def test_controller_reports_a_command_that_failed(started: Callable[..., cp.Controller]) -> None:
+    controller = started(ECHO.replace("got ", "Command failed: "))
+    controller.send("approve")
+    controller.expect("Command failed: approve")
+    with pytest.raises(cp.PilotError, match="a review command failed"):
+        controller.check_no_failure(after=0)
+    controller.check_no_failure(after=controller.mark())
+
+
 def test_controller_survives_input_nobody_read(started: Callable[..., cp.Controller]) -> None:
     controller = started("import time; time.sleep(60)")
     controller.signal(signal.SIGKILL)

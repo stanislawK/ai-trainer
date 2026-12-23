@@ -54,6 +54,7 @@ def test_fresh_worktree_opens_history_and_recovers_expiry(pilot: cp.Pilot) -> No
             mark = alpha.mark()
             alpha.send("approve")
             alpha.expect("Approval blocked: missing or stale evidence", after=mark)
+            alpha.check_no_failure(after=mark)
             cp.check_no_approval(pilot.alpha.path)
             facts["revision"] = first.revision
 
