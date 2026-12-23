@@ -144,8 +144,11 @@ _XDIST_GROUPS = {
         # (#643).
         "tests/integration/test_media_repository_card_picture.py",
     ),
-    # Every test creates the same `seed-*` users in its own transaction (#881).
-    "seed_users": ("tests/integration/test_seed_command.py",),
+    # Every test creates the same `seed-*` users in its own transaction (#881, #882).
+    "seed_users": (
+        "tests/integration/test_seed_command.py",
+        "tests/integration/test_seed_accounts.py",
+    ),
     # `test_xdist_groups` runs this group in a subprocess, so it must not overlap the outer one.
     "src_tree": (
         "tests/unit/test_import_boundaries.py",
