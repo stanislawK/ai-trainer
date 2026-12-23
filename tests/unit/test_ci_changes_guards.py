@@ -55,6 +55,10 @@ class _RepoPaths:
             ):
                 path = self._resolve(value)
                 return path and path.parents[up]
+            case ast.Call(func=ast.Attribute(value=value, attr="joinpath"), args=args):
+                path = self._resolve(value)
+                parts = [a.value for a in args if isinstance(a, ast.Constant)]
+                return path and path.joinpath(*map(str, parts))
             case ast.BinOp(left=left, op=ast.Div(), right=right):
                 path = self._resolve(left)
                 if path and isinstance(right, ast.Constant) and isinstance(right.value, str):
@@ -125,6 +129,7 @@ def test_docs_guard_reports_a_skipped_doc(monkeypatch: pytest.MonkeyPatch) -> No
         ('TESTS = Path(__file__).parent.parent\nTESTS.parent / "docs" / "adr"', "docs/adr"),
         ('Path("docs/adr/README.md").read_text()', "docs/adr/README.md"),
         ('Path("docs") / "adr"', "docs/adr"),
+        ('ROOT.joinpath("docs", "adr").glob("*.md")', "docs/adr"),
         ('open("docs/adr/README.md")', "docs/adr/README.md"),
     ],
 )
@@ -179,15 +184,20 @@ def _scripts_named_in(source: str) -> set[str]:
 
 
 def _scripts_used_by(source: str, module: Path) -> set[str]:
-    """The scripts a spec imports or names as a path, and those they import in turn."""
-    built = {path for path in _RepoPaths(source, module).found if path.startswith("scripts/")}
-    pending = _scripts_imported_by(source) | _scripts_named_in(source) | built
+    """The scripts a spec imports or names, and those they use in turn. What a shell script runs
+    isn't followed."""
+
+    def direct(text: str, path: Path) -> set[str]:
+        built = {p for p in _RepoPaths(text, path).found if p.startswith("scripts/")}
+        return _scripts_imported_by(text) | _scripts_named_in(text) | built
+
+    pending = direct(source, module)
     used: set[str] = set()
     while pending:
         script = pending.pop()
         used.add(script)
         if script.endswith(".py"):
-            pending |= _scripts_imported_by((ROOT / script).read_text()) - used
+            pending |= direct((ROOT / script).read_text(), ROOT / script) - used
     return used
 
 
@@ -237,3 +247,18 @@ def test_e2e_guard_follows_each_way_to_use_a_script(source: str) -> None:
 def test_e2e_guard_ignores_a_script_only_named_in_a_docstring() -> None:
     source = '"""Seeds like `scripts/dev_session.py`."""'
     assert _scripts_used_by(source, ROOT / "tests/e2e/test_x.py") == set()
+
+
+def test_e2e_guard_follows_a_script_another_script_runs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "scripts").mkdir()
+    (tmp_path / "scripts/a.py").write_text('run(["python", "scripts/b.py"])')
+    (tmp_path / "scripts/b.py").write_text('run([ROOT / "scripts" / "c.sh"])')
+    (tmp_path / "scripts/c.sh").write_text("true")
+    monkeypatch.setattr(sys.modules[__name__], "ROOT", tmp_path)
+    assert _scripts_used_by("from scripts import a", tmp_path / "tests/e2e/test_x.py") == {
+        "scripts/a.py",
+        "scripts/b.py",
+        "scripts/c.sh",
+    }
