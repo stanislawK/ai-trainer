@@ -31,7 +31,8 @@ def test_open_lands_signed_in_on_history_stats_and_chat(context: BrowserContext)
 
         page.goto(f"{BASE_URL}/stats")
         expect(page).to_have_url(f"{BASE_URL}/stats")
-        expect(page.locator("h1")).to_be_visible()
+        expect(page.locator("h1")).to_have_text("Statistics")
+        expect(page.locator("body")).to_contain_text("Volume, sessions, and training load")
 
         page.goto(f"{BASE_URL}/")
         expect(page.locator("#chat-content")).to_be_visible()
