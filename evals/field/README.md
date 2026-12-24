@@ -30,6 +30,26 @@ Good to know:
 - Every run deletes inbox transcripts whose last message is over 14 days old. A file you moved out is never touched, and neither is an inbox file without its `field-export` comment: keep the comment until you move the file.
 - A chat you moved out or renamed comes back on the next run while it is still inside `--since`. Delete that copy.
 
+## Candidate cases
+
+The same run also drafts an eval case for every message whose draft you confirmed, in `inbox/candidates/<template-id>.yaml`. The input is your message with your earlier ones in that chat, and the expected output is the draft as you confirmed it, never the model's proposal. Imported rides and photo messages give none. Each case is `review: pending`, and a test refuses a pending case under `evals/smoke/` or `evals/datasets/`. Only the owner reviews and promotes one, never an agent.
+
+1. Move its transcript out of the inbox first, as above.
+2. Check the case. `worth_a_look` marks a draft you edited, or a message that also had a draft you discarded.
+3. Correct what a confirmed draft can't tell:
+   - The timezone is always `Europe/Warsaw`, because the export has none. If you were elsewhere, correct `timezone`, `today` and `now_local`.
+   - A time is in seconds and a distance in metres, even if you typed minutes or kilometres. "1 set" looks the same as no set count.
+   - A machine you named, your recent sessions and your answer to a question card are missing.
+   - A value you added on the card is expected too, though the message doesn't say it. Remove it.
+4. Copy the case into `evals/smoke/<template-id>.yaml`. Drop `review`, `sent_at` and `worth_a_look`, and set `metadata.field` to the transcript's new path.
+5. Run `uv run ai-trainer-evals smoke <template-id>`. It calls a real model and costs cents.
+
+Good to know:
+
+- A run never changes a case that is already in the file, so your edits stay. Comments you add are lost when the file is rewritten. Keep each case's `name` and the file's first line.
+- A case you delete or promote comes back while its message is still inside `--since`.
+- Every run deletes the cases whose message is over 14 days old, by their `sent_at`. A case without one, or a file without its first line, is never cleaned up; the run names it.
+
 ## From transcript to eval case
 
 1. Pick the messages that show a behaviour worth keeping, or a bug.
