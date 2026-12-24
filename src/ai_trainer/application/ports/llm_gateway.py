@@ -1,4 +1,4 @@
-from collections.abc import AsyncGenerator, Sequence
+from collections.abc import AsyncGenerator, Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Protocol
 from uuid import UUID
@@ -36,12 +36,23 @@ class StreamEnd:
 type LlmStreamEvent = TextChunk | StreamEnd
 
 
+class ToolCallObserver(Protocol):
+    """Told which tools a reply calls and whether each succeeded, never their arguments or
+    results (ADR-0039 invariant 4)."""
+
+    def tool_started(self, name: str) -> Callable[[bool], None]:
+        """Returns what to call with the tool's `success` once it answered; never called for a
+        tool that raised or was cut off."""
+        ...
+
+
 @dataclass(frozen=True, slots=True)
 class ToolLoop:
     """A streamed reply that may call the gateway's tools before it answers (ADR-0010):
     `max_requests` caps its model requests. Past the cap the call fails like any other."""
 
     max_requests: int
+    observer: ToolCallObserver | None = None
 
 
 @dataclass(frozen=True, slots=True)

@@ -29,7 +29,7 @@ class JevSafetyScreen:
             SAFETY_SCREEN_ID, SAFETY_SCREEN_VERSION, questions={_PAIN}
         )
 
-    async def finds_pain(self, user_id: UUID, message: str) -> bool:
+    async def finds_pain(self, user_id: UUID, message: str) -> bool | None:
         try:
             result = await self._decisions.decide(
                 user_id=user_id,
@@ -41,8 +41,8 @@ class JevSafetyScreen:
         except Exception:
             # The gateway maps model failures to outcomes; this catches the rest (its row
             # write failing, say), so the second line of defence never fails the reply.
-            return False
+            return None
         if result.outcome is not LlmCallOutcome.SUCCESS or result.output is None:
-            return False
+            return None
         pain: float = getattr(result.output, _PAIN)
         return pain >= self._threshold

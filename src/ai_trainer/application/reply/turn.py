@@ -15,7 +15,7 @@ from ai_trainer.application.ports.conversation import ReplyContext
 from ai_trainer.application.reply.clarification import ask_sport
 from ai_trainer.application.reply.extract import draft_failed, extract, save
 from ai_trainer.application.reply.photo_turn import run_photo_turn
-from ai_trainer.application.reply.route import question_sport, route_message
+from ai_trainer.application.reply.route import question_sport, routed_message, screened_message
 from ai_trainer.application.reply.shared import (
     _QUESTION_KINDS,
     PART_BREAK,
@@ -36,6 +36,7 @@ from ai_trainer.application.reply.shared import (
     stream_reply_part,
     with_screened_safety,
 )
+from ai_trainer.application.routing_decisions import TurnDecisions
 from ai_trainer.domain.chat import ChatMessage
 from ai_trainer.domain.conversation import LOG_KIND
 from ai_trainer.domain.llm_calls import LlmCallOutcome
@@ -86,9 +87,11 @@ async def _reply(
                 return
             continue
         failure: ReplyFailed | None = None
+        log = services.decisions
+        decisions = log.open(user_id) if log is not None else TurnDecisions(keep=False)
         try:
             async with aclosing(
-                _fresh_reply(user_id, message, timezone, services, turn=turn)
+                _fresh_reply(user_id, message, timezone, services, turn=turn, decisions=decisions)
             ) as events:
                 async for event in events:
                     if isinstance(event, ReplyDone) and event.drafts:
@@ -100,6 +103,8 @@ async def _reply(
                     yield event
         finally:
             services.turn_locks.finish(user_id, message.id, turn, failure=failure)
+            if log is not None:
+                log.store(user_id, message, decisions)
         return
 
 
@@ -121,11 +126,20 @@ async def _fresh_reply(
     services: ReplyServices,
     *,
     turn: InFlightTurn,
+    decisions: TurnDecisions,
 ) -> AsyncGenerator[ReplyEvent]:
     pending, cached = _pop_photo_input(user_id, message, services)
     if pending is not None or cached is not None:
         async with aclosing(
-            run_photo_turn(user_id, message, timezone, services, pending=pending, cached=cached)
+            run_photo_turn(
+                user_id,
+                message,
+                timezone,
+                services,
+                pending=pending,
+                cached=cached,
+                decisions=decisions,
+            )
         ) as photo_events:
             async for photo_event in photo_events:
                 yield photo_event
@@ -133,13 +147,13 @@ async def _fresh_reply(
     if is_photo_message(message.text):
         yield ReplyFailed(outcome=LlmCallOutcome.ERROR, photo_lost=True)
         return
-    context = await reply_context(user_id, message, timezone, services)
+    context = await reply_context(user_id, message, timezone, services, tool_calls=decisions)
     # Started before the router is awaited, so the screen adds no wait when the router is
     # slower; cancelled with the reply if the reader leaves while routing.
-    screening = asyncio.ensure_future(services.safety_screen.finds_pain(user_id, message.text))
+    screening = asyncio.ensure_future(screened_message(user_id, message.text, services, decisions))
     try:
         yield ReplyPhase("routing")
-        routing = await route_message(context, services)
+        routing = await routed_message(context, services, decisions)
         # Awaited even when routing failed, so the screen's call is recorded as it ended.
         pain = await screening
     finally:

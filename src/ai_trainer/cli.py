@@ -12,7 +12,8 @@
     uv run ai-trainer import-wger-pictures [--limit N] [--admin <email>]
 
 `purge-conversations` hard-deletes conversations past `CONVERSATION_RETENTION_DAYS` (cascading
-messages) and `admin_api_reads` rows past `ADMIN_API_READ_RETENTION_DAYS` (ADR-0021, ADR-0038).
+messages) and `admin_api_reads` rows past `ADMIN_API_READ_RETENTION_DAYS` (ADR-0021, ADR-0038),
+and the routing decisions of accounts no longer in `ROUTING_DECISION_USER_IDS` (ADR-0039).
 Prints `purge: result=ok deleted=<n>` and no content; run daily from the host scheduler (ADR-0023).
 
 `llm-debug-report` summarizes `LLM_DEBUG_LOG_DIR` per template/model (#179); exits 1 if empty.
@@ -98,7 +99,12 @@ from ai_trainer.cli_knowledge import (
 from ai_trainer.domain.admin_api_reads import ADMIN_API_READ_RETENTION_DAYS
 from ai_trainer.domain.exercises import ExerciseCatalogueError, ExerciseDatasetError
 from ai_trainer.llm.debug_report import report
-from ai_trainer.main import build_ingest_spans, build_knowledge_ingestion, build_uploads_storage
+from ai_trainer.main import (
+    build_ingest_spans,
+    build_knowledge_ingestion,
+    build_routing_decisions,
+    build_uploads_storage,
+)
 from ai_trainer.settings import Settings
 
 PURGE_CONVERSATIONS = "purge-conversations"
@@ -366,6 +372,7 @@ async def run(
             )
         session_factory = build_session_factory(engine)
         clock = UtcClock()
+        await build_routing_decisions(settings, session_factory).sync_accounts()
         await purge_conversations(
             clock=clock,
             conversations=SqlAlchemyConversationRepository(

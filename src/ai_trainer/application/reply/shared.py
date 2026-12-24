@@ -24,13 +24,14 @@ from ai_trainer.application.ports.conversation import (
 from ai_trainer.application.ports.draft_settling import DraftSettlerPort
 from ai_trainer.application.ports.drafts import SessionDraftRepositoryPort
 from ai_trainer.application.ports.fast_router import FastRouterPort
-from ai_trainer.application.ports.llm_gateway import LlmStreamEvent, StreamEnd
+from ai_trainer.application.ports.llm_gateway import LlmStreamEvent, StreamEnd, ToolCallObserver
 from ai_trainer.application.ports.machine_reader import MachineReaderPort
 from ai_trainer.application.ports.metrics import NO_METRICS, MetricsPort
 from ai_trainer.application.ports.onboarding import OnboardingRepositoryPort
 from ai_trainer.application.ports.question_sport import NO_QUESTION_SPORT, QuestionSportPort
 from ai_trainer.application.ports.safety_screen import SafetyScreenPort
 from ai_trainer.application.ports.training import TrainingSessionRepositoryPort
+from ai_trainer.application.routing_decisions import RoutingDecisionLog
 from ai_trainer.domain.chat import ChatMessage, ChatRole
 from ai_trainer.domain.clarification import READING_PURPOSE, Clarification, StoredClarification
 from ai_trainer.domain.conversation import LOG_KIND, Intent, IntentKind
@@ -192,6 +193,8 @@ class ReplyServices:
     machine_resolver: MachineResolverPort | None = None
     # One in-process hold per `(user_id, message_id)` so two tabs answer a message once (#825).
     turn_locks: ReplyTurnLocks = field(default_factory=ReplyTurnLocks)
+    # Stores what each attempt decided, for allow-listed accounts only (ADR-0039).
+    decisions: RoutingDecisionLog | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -220,10 +223,10 @@ class ReplyPart:
     sports: tuple[str, ...] = ()
 
 
-def with_screened_safety(intents: Sequence[Intent], *, pain: bool) -> list[Intent]:
+def with_screened_safety(intents: Sequence[Intent], *, pain: bool | None) -> list[Intent]:
     """The router's intents, plus the safety intent when the screen found pain the router
-    missed. The screen only ever adds it, never removes or reorders an intent (ADR-0020
-    invariant 5); `plan_reply` puts it first."""
+    missed; a screen that failed (`None`) found none. The screen only ever adds it, never removes
+    or reorders an intent (ADR-0020 invariant 5); `plan_reply` puts it first."""
     if pain and all(intent.kind != _SAFETY_KIND for intent in intents):
         return [*intents, Intent(kind=_SAFETY_KIND)]
     return list(intents)
@@ -321,7 +324,12 @@ async def find_message(
 
 
 async def reply_context(
-    user_id: UUID, message: ChatMessage, timezone: str, services: ReplyServices
+    user_id: UUID,
+    message: ChatMessage,
+    timezone: str,
+    services: ReplyServices,
+    *,
+    tool_calls: ToolCallObserver | None = None,
 ) -> ReplyContext:
     profile = await services.profile.get_profile(user_id)
     return ReplyContext(
@@ -334,4 +342,5 @@ async def reply_context(
         now=services.clock.now(),
         timezone=timezone,
         limits=profile.limits if profile is not None else None,
+        tool_calls=tool_calls,
     )

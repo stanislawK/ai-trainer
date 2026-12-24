@@ -3,6 +3,7 @@ specialist, each sport's extraction and answer templates, and the fixed replies 
 
 import hashlib
 from collections.abc import AsyncGenerator, Sequence
+from dataclasses import replace
 from pathlib import Path
 from uuid import UUID
 
@@ -235,7 +236,7 @@ class LlmConversation:
             model_id=self._answer_model,
             instructions=self._registry.render_instructions(template.id, template.version, deps),
             prompt=context.message,
-            tool_loop=self._answer_loop,
+            tool_loop=replace(self._answer_loop, observer=context.tool_calls),
             provider=self._answer_provider,
             reasoning_effort=self._answer_reasoning_effort,
             session_id=session_id(context.conversation_id),

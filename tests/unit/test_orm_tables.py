@@ -34,6 +34,8 @@ EXPECTED_TABLES = {
     "admin_api_reads",
     "external_connections",
     "knowledge_chunks",
+    "routing_decision_accounts",
+    "routing_decisions",
 }
 
 

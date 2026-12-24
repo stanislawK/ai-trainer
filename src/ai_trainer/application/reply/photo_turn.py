@@ -31,6 +31,7 @@ from ai_trainer.application.reply.shared import (
     reply_context,
     stream_reply_part,
 )
+from ai_trainer.application.routing_decisions import TurnDecisions
 from ai_trainer.domain.chat import ChatMessage
 from ai_trainer.domain.clarification import MACHINE_PURPOSE
 from ai_trainer.domain.llm_calls import LlmCallOutcome
@@ -81,11 +82,6 @@ def format_machine_reading(reading: MachineReading) -> str:
     if reading.likely_exercises:
         parts.append(f"Likely exercises: {', '.join(reading.likely_exercises)}")
     return " — ".join(parts)
-
-
-def _with_reading(text: str, reading: MachineReading) -> str:
-    summary = format_machine_reading(reading)
-    return f"{text}\n{summary}" if text else summary
 
 
 def _context_message(user_text: str | None, reading: MachineReading) -> str:
@@ -188,7 +184,7 @@ def machine_draft_answer(
     )
     intro = services.conversation.draft_ready()
     return Answer(
-        _with_reading(intro.text, reading),
+        _context_message(intro.text, reading),
         extracted.template,
         (GYM_SPORT_ID,),
         draft=(GYM_SPORT_ID, draft, extracted.payload_version),
@@ -229,7 +225,7 @@ async def resolve_photo_log(
             else resolved.clarification
         )
         return Answer(
-            _with_reading(fixed.text, reading),
+            _context_message(fixed.text, reading),
             fixed.template,
             (GYM_SPORT_ID,),
             question=question,
@@ -246,14 +242,14 @@ async def _fixed_photo_part(
     if part.specialist == "not_yet":
         fixed = services.conversation.not_yet()
         return (
-            Answer(_with_reading(fixed.text, photo.reading), fixed.template, part.sports),
+            Answer(_context_message(fixed.text, photo.reading), fixed.template, part.sports),
             None,
             False,
         )
     result = await resolve_photo_log(photo.context, photo.reading, photo.user_text, services)
     if isinstance(result, ReplyFailed):
         failed = draft_failed(GYM_SPORT_ID, services)
-        return replace(failed, text=_with_reading(failed.text, photo.reading)), result, False
+        return replace(failed, text=_context_message(failed.text, photo.reading)), result, False
     return result, None, True
 
 
@@ -279,7 +275,9 @@ async def _run_streaming_part(
         async for event in stream:
             if isinstance(event, Answer):
                 state.answered = state.came_through = True
-                state.answers.append(replace(event, text=_with_reading(event.text, photo.reading)))
+                state.answers.append(
+                    replace(event, text=_context_message(event.text, photo.reading))
+                )
             elif isinstance(event, ReplyFailed):
                 _cache_reading(
                     services, photo.user_id, photo.message.id, photo.reading, photo.user_text
@@ -352,6 +350,7 @@ async def run_photo_turn(
     *,
     pending: AcceptedPhoto | None = None,
     cached: CachedMachineReading | None = None,
+    decisions: TurnDecisions | None = None,
 ) -> AsyncGenerator[ReplyEvent]:
     """Runs a machine photo reply turn: reads the image once (dropping bytes immediately),
     routes directly to gym without asking, executes the planned parts, and records the text
@@ -374,8 +373,8 @@ async def run_photo_turn(
         yield ReplyFailed(outcome=LlmCallOutcome.ERROR)
         return
 
-    context = await reply_context(user_id, message, timezone, services)
-    routing = await route_photo_message(user_text, context, services)
+    context = await reply_context(user_id, message, timezone, services, tool_calls=decisions)
+    routing = await route_photo_message(user_text, context, services, decisions)
     if routing.outcome is not LlmCallOutcome.SUCCESS:
         _cache_reading(services, user_id, message.id, reading, user_text)
         yield ReplyFailed(outcome=routing.outcome)

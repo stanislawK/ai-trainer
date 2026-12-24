@@ -16,7 +16,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from ai_trainer.domain.knowledge_document import EMBEDDING_DIMENSIONS
 from ai_trainer.domain.llm_calls import ReasoningEffort
-from ai_trainer.settings_field import FieldExportSettings
+from ai_trainer.settings_field import FieldExportSettings, RoutingDecisionSettings
 from ai_trainer.settings_integrations import IntegrationSettings
 from ai_trainer.settings_knowledge import KnowledgeIngestSettings
 from ai_trainer.settings_values import (
@@ -51,6 +51,7 @@ class Settings(
     IntegrationSettings,
     KnowledgeIngestSettings,
     ObjectStorageSettings,
+    RoutingDecisionSettings,
     BaseSettings,
 ):
     """All configuration; the only reader of the environment (ADR-0002)."""

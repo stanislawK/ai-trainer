@@ -98,6 +98,9 @@ _XDIST_GROUPS = {
         "tests/integration/test_vector_round_trip.py",
         "tests/integration/test_dev_session_script.py",
         "tests/integration/test_purge_conversations_cli.py",
+        # Commits a listed athlete for two real connections, and enters the app's lifespan, which
+        # deletes every other account's routing decisions (#812).
+        "tests/integration/test_routing_decisions.py",
         "tests/integration/test_latency_scenario_script.py",
         "tests/integration/test_clarification_repository.py",
         "tests/integration/test_session_draft_repository.py",

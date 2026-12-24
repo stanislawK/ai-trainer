@@ -945,16 +945,17 @@ class ScriptedConversation:
 
 @dataclass
 class ScriptedSafetyScreen:
-    """Answers every message with `pain` after `delay` seconds. Records each message it saw,
-    sets `started` once screening begins, and counts the screens cancelled before answering."""
+    """Answers every message with `pain` (`None`: the screen failed) after `delay` seconds.
+    Records each message it saw, sets `started` once screening begins, and counts the screens
+    cancelled before answering."""
 
-    pain: bool = False
+    pain: bool | None = False
     delay: float = 0.0
     screened: list[str] = field(default_factory=list)
     started: asyncio.Event = field(default_factory=asyncio.Event)
     cancelled: int = 0
 
-    async def finds_pain(self, user_id: UUID, message: str) -> bool:
+    async def finds_pain(self, user_id: UUID, message: str) -> bool | None:
         self.screened.append(message)
         self.started.set()
         try:

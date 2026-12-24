@@ -60,17 +60,17 @@ async def test_pain_at_or_above_the_threshold_is_found(pain: float, found: bool)
 @pytest.mark.parametrize(
     "outcome", [LlmCallOutcome.TIMEOUT, LlmCallOutcome.ERROR, LlmCallOutcome.CANCELLED]
 )
-async def test_a_screen_that_did_not_succeed_finds_no_pain(outcome: LlmCallOutcome) -> None:
+async def test_a_screen_that_did_not_succeed_has_no_answer(outcome: LlmCallOutcome) -> None:
     screen = JevSafetyScreen(FakeDecisions(pain=1.0, outcome=outcome), threshold=0.3)
 
-    assert await screen.finds_pain(uuid4(), "my knee hurts") is False
+    assert await screen.finds_pain(uuid4(), "my knee hurts") is None
 
 
-async def test_a_gateway_that_raises_finds_no_pain_rather_than_failing_the_reply() -> None:
+async def test_a_gateway_that_raises_gives_no_answer_rather_than_failing_the_reply() -> None:
     """E.g. the `llm_calls` row write failing after a successful call."""
     decisions = FakeDecisions(pain=1.0, error=RuntimeError("database is down"))
 
-    assert await JevSafetyScreen(decisions, threshold=0.3).finds_pain(uuid4(), "ouch") is False
+    assert await JevSafetyScreen(decisions, threshold=0.3).finds_pain(uuid4(), "ouch") is None
 
 
 async def test_it_asks_only_the_pain_question_of_the_bare_message_for_the_acting_user() -> None:

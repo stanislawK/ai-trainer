@@ -5,6 +5,7 @@ to ask between when the log's sport stays split (B23, ADR-0015)."""
 import asyncio
 from collections.abc import Sequence
 from dataclasses import replace
+from uuid import UUID
 
 from ai_trainer.application.chat import normalize_photo_text
 from ai_trainer.application.ports.conversation import ReplyContext, Routing
@@ -14,6 +15,7 @@ from ai_trainer.application.reply.shared import (
     extractable,
     with_screened_safety,
 )
+from ai_trainer.application.routing_decisions import TurnDecisions
 from ai_trainer.domain.chat import ChatRole
 from ai_trainer.domain.conversation import LOG_KIND, Intent
 from ai_trainer.domain.llm_calls import LlmCallOutcome
@@ -60,6 +62,27 @@ async def route_message(context: ReplyContext, services: ReplyServices) -> Routi
         # Jev gave none, or a floor above every sport left nothing in play.
         return replace(routed, plausible_sports=_logged_sports(routed.intents))
     return replace(routed, plausible_sports=fast.plausible_sports)
+
+
+async def routed_message(
+    context: ReplyContext, services: ReplyServices, decisions: TurnDecisions
+) -> Routing:
+    """`route_message`, with what it returned noted (ADR-0039): the routing only reads, so the
+    note is taken here."""
+    decisions.router_started()
+    routing = await route_message(context, services)
+    decisions.routed(routing)
+    return routing
+
+
+async def screened_message(
+    user_id: UUID, text: str, services: ReplyServices, decisions: TurnDecisions
+) -> bool | None:
+    """The safety screen's answer, noted as `routed_message` notes the router's."""
+    decisions.safety_started()
+    pain = await services.safety_screen.finds_pain(user_id, text)
+    decisions.screened(pain)
+    return pain
 
 
 async def question_sport(context: ReplyContext, services: ReplyServices) -> str | None:
@@ -138,12 +161,15 @@ def _logged_sports(intents: Sequence[Intent]) -> tuple[str, ...]:
 
 
 async def route_photo_message(
-    user_text: str | None, context: ReplyContext, services: ReplyServices
+    user_text: str | None,
+    context: ReplyContext,
+    services: ReplyServices,
+    decisions: TurnDecisions | None = None,
 ) -> Routing:
     """Routes a machine photo turn directly to gym without asking which sport (ADR-0008,
     ADR-0037). With no visible text, skips router and safety screen; with text, runs safety
     screen and router on a gym-scoped context, coercing any `log_session` sport to `gym` and
-    clearing `sport_choice`."""
+    clearing `sport_choice`. The decisions noted are the router's own, before that."""
     clean_text = normalize_photo_text(user_text)
     if clean_text is None:
         return Routing(
@@ -151,12 +177,13 @@ async def route_photo_message(
             outcome=LlmCallOutcome.SUCCESS,
             plausible_sports=(GYM_SPORT_ID,),
         )
+    noted = decisions or TurnDecisions(keep=False)
     gym_context = replace(context, message=clean_text, athlete_sports=(GYM_SPORT_ID,))
     screening = asyncio.ensure_future(
-        services.safety_screen.finds_pain(context.user_id, clean_text)
+        screened_message(context.user_id, clean_text, services, noted)
     )
     try:
-        routed = await route_message(gym_context, services)
+        routed = await routed_message(gym_context, services, noted)
         pain = await screening
     finally:
         screening.cancel()

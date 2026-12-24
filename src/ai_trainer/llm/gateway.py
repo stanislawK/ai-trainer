@@ -26,6 +26,7 @@ from ai_trainer.application.ports.llm_gateway import (
     LlmStreamEvent,
     StreamEnd,
     TextChunk,
+    ToolCallObserver,
     ToolLoop,
 )
 from ai_trainer.domain.knowledge_search import CitedSource
@@ -56,10 +57,11 @@ _DONE = _Done()
 
 @dataclass(frozen=True, slots=True)
 class _ToolDeps:
-    """What a tool loop's run carries: the user its tools act for, read by the host's
-    `process_tool_call` hook, and nothing else (ADR-0010)."""
+    """What a tool loop's run carries, read by the host's `process_tool_call` hook: the user its
+    tools act for (ADR-0010) and who watches the calls (ADR-0039)."""
 
     user_id: UUID
+    tool_calls: ToolCallObserver | None = None
 
 
 @dataclass
@@ -324,7 +326,7 @@ class OpenRouterGateway:
             model=OpenRouterModel(call.model_id, provider=self._provider),
             instructions=call.instructions,
             model_settings=call.model_settings,
-            deps=_ToolDeps(call.user_id),
+            deps=_ToolDeps(call.user_id, loop.observer),
             toolsets=[self._toolset],
             usage_limits=UsageLimits(request_limit=loop.max_requests),
             capabilities=[call.recorder] if call.recorder is not None else None,

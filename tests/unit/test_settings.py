@@ -143,6 +143,24 @@ def test_an_invalid_field_export_user_id_stops_startup(monkeypatch: pytest.Monke
         Settings(_env_file=None)
 
 
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [(None, []), ("", []), (f" {FIELD_USER} ,", [UUID(FIELD_USER)])],
+    ids=["unset", "blank", "one"],
+)
+def test_routing_decision_user_ids_parses_a_comma_separated_list(
+    monkeypatch: pytest.MonkeyPatch, value: str | None, expected: list[UUID]
+) -> None:
+    """Its own setting (ADR-0039): the chat export's list does not turn it on."""
+    _set_required_keys(monkeypatch)
+    monkeypatch.setenv("FIELD_EXPORT_USER_IDS", FIELD_USER)
+    monkeypatch.delenv("ROUTING_DECISION_USER_IDS", raising=False)
+    if value is not None:
+        monkeypatch.setenv("ROUTING_DECISION_USER_IDS", value)
+
+    assert Settings(_env_file=None).routing_decision_user_ids == expected
+
+
 OBJECT_STORAGE_KEYS = {
     "OBJECT_STORAGE_ENDPOINT": "https://account.r2.cloudflarestorage.com",
     "OBJECT_STORAGE_ACCESS_KEY_ID": "access-key-id-value",
