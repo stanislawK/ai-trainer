@@ -53,6 +53,11 @@ make seed-list                               # every scenario, what it holds and
 make seed                                    # an onboarded athlete with no training (scenario `athlete`)
 make seed s="gym"                            # the athlete with gym history
 make seed s="admin gym"                      # the same for seed-admin@example.com
+make seed s="fresh" open=1                   # active un-onboarded empty account (lands on onboarding); rejects training scenarios
+make seed s="pending" open=1                 # pending empty account (lands on waiting page); rejects training scenarios
+make seed s="gym" as=review-12               # separate user seed-review-12@example.com (refuses reserved names incl. `admin`, and `admin` with `as=`)
+make seed s="gym" today=2026-09-15           # fix data anchor date (YYYY-MM-DD); keeps real clock for onboarded_at and session expiry
+make seed s="gym" today=2026-09-15 open=1    # check `_served_checkout` before any delete/write, open signed-in Playwright window, wait until closed
 uv run python -m scripts.seed gym --cookie .acceptance/cookie.json  # also sign in: cookie to a mode-600 file, or `-` for stdout
 ```
 
@@ -61,6 +66,18 @@ other user is touched, and no model is called. It needs `make up` and a migrated
 refuses any database but this checkout's own: `ai_trainer` in the main checkout, `ai_trainer_wt<n>`
 in ticket `<n>`'s worktree, with the credentials from `compose.yaml`. The cookie signs the user in,
 so keep it out of commits and chat.
+
+`as=<name>` seeds a separate `seed-<name>@example.com` user so parallel reviews or checks do not
+overwrite each other; reserved account names (including `admin`) are refused, and `admin` cannot be
+combined with `as=`. `fresh` and `pending` are empty accounts and reject training scenarios.
+`today=YYYY-MM-DD` fixes the scenario data anchor for repeatable dates while keeping the real clock
+for `onboarded_at` and session expiry. If the anchor is older than `CONVERSATION_RETENTION_DAYS`
+(default 14), the command warns because seeded chat conversations are hidden from chat and eligible
+for purge, though training history stays visible. `open=1` is for humans: it verifies
+`_served_checkout` matches this checkout and Playwright Chromium (`make e2e-install`) is installed
+before any delete or write, opens a signed-in Playwright browser window without printing the cookie,
+and waits until it is closed; `--open` cannot be combined with `--cookie`. For agents and E2E specs,
+use `uv run python -m scripts.seed <scenario> --cookie <path|->` instead.
 
 `seed-admin@example.com` has admin rights once `ADMIN_EMAILS` in `.env` lists it. The command
 prints that reminder and never edits the file. With two admins listed, operator commands that

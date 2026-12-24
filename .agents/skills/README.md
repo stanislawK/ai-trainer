@@ -20,6 +20,7 @@ Skills are step-by-step checklists for complex, recurring tasks. Invoke with `/s
 | [prod-logs](prod-logs/SKILL.md) | Map a production telemetry question to one `scripts/prod/obs.py` subcommand and the narrowest window | When asked about production errors, jobs, deploys, alerts, a request/trace ID, or a metric (read-only, ADR-0038) | `/prod-logs` |
 | [coverage](coverage/SKILL.md) | Raise line coverage to 100% in touched modules | After tests pass, before committing | `/coverage` |
 | [run-tdd](run-tdd/SKILL.md) | Test-first development loop | When coding features with TDD (red → green → refactor) | `/run-tdd` |
+| [seed-data](seed-data/SKILL.md) | Seed local synthetic athletes and open a signed-in browser (ADR-0013) | Setting up repeatable local data or opening a seeded account (`make seed-list` lists scenarios) | `/seed-data` |
 | [audit-token-usage](audit-token-usage/SKILL.md) | OpenAI Codex ticket delivery and automatic approval usage | Compare workflow cost from local telemetry | `/audit-token-usage` |
 | [explain](explain/SKILL.md) | Plain-language explanation of a ticket, PR, commit, branch, or code area | Onboarding to a change or area with a worked ai-trainer example and doc citations; read-only | `/explain [#<n> \| <commit> \| <branch> \| <path-or-topic>]` |
 
