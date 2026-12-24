@@ -62,13 +62,14 @@ def _operations(source: str) -> list[tuple[int, str]]:
 
 
 def _imported_names(tree: ast.Module) -> dict[str, str]:
-    """Each name bound by a `from` import, with the dotted name it stands for."""
-    return {
-        alias.asname or alias.name: f"{node.module}.{alias.name}"
-        for node in ast.walk(tree)
-        if isinstance(node, ast.ImportFrom)
-        for alias in node.names
-    }
+    """Each name a `from` import or an `import ... as` binds, with the dotted name it stands for."""
+    imported: dict[str, str] = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom):
+            imported |= {a.asname or a.name: f"{node.module}.{a.name}" for a in node.names}
+        elif isinstance(node, ast.Import):
+            imported |= {a.asname: a.name for a in node.names if a.asname}
+    return imported
 
 
 def _resolve(name: str, imported: Mapping[str, str]) -> str:

@@ -22,6 +22,7 @@ SAMPLES = {
     "subprocess": 'subprocess.run([python, "-m", "alembic", "-c", str(ini), "upgrade", "head"])\n',
     "shell": 'subprocess.run("alembic downgrade base", shell=True)\n',
     "f-string": 'conn.exec_driver_sql(f"create database {name}")\n',
+    "module alias": 'import alembic.command as ac\nac.upgrade(config, "head")\n',
     "handed to a thread": (
         'from alembic import command\nawait asyncio.to_thread(command.upgrade, config, "head")\n'
     ),
