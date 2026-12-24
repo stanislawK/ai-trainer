@@ -222,6 +222,8 @@ __marimo__/
 # ai-trainer
 data/corpus/
 evals/reports/
+# The owner's exported chats, not yet reviewed (scripts/prod/field_export.py, ADR-0038).
+evals/field/inbox/
 CLAUDE.local.md
 .claude/settings.local.json
 

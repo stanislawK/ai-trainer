@@ -28,6 +28,9 @@ scripts
 # Local LLM traffic log (ADR-0018): prompts and replies never go into an image.
 .llm-debug
 
+# The owner's exported chats (ADR-0038) never go into an image.
+evals/field/inbox
+
 # Local state: `make smoke-setup` writes test keys and env files here (#221), acceptance
 # screenshots and Playwright MCP output stay on the developer's machine.
 .smoke

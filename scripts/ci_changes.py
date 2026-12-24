@@ -58,6 +58,7 @@ _OPS = (
     ".env.example",
     "docs/COMMANDS.md",
     "docs/adr/0035-parallel-agent-delivery.md",
+    "evals/field/gym/2026-10-28-first-gym-session.md",
     "src/ai_trainer/cli.py",
     "src/ai_trainer/settings.py",
     "src/ai_trainer/adapters/log_records.py",

@@ -143,6 +143,7 @@ def test_secret_guard_looks_for_env_files_and_private_keys(
         ".smoke",
         ".acceptance",
         ".playwright-mcp",
+        "evals/field/inbox",
     ],
 )
 def test_dockerignore_keeps_secrets_and_local_state_out_of_the_build_context(
