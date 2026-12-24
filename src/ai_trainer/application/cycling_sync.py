@@ -57,7 +57,7 @@ class SyncCyclingRides:
         self._reply = reply
         # No further back than a conversation lives (ADR-0021): a discarded ride has left the
         # window before the draft that remembers the discard is purged (ADR-0040 amendment).
-        self._recent_days = min(RECENT_DAYS, retention_days)
+        self.recent_days = min(RECENT_DAYS, retention_days)
 
     async def __call__(self, user_id: UUID, *, timezone: str) -> SyncResult:
         """Raises `NotConnectedError`, `PlatformReconnectError` or `PlatformUnavailableError`,
@@ -67,7 +67,7 @@ class SyncCyclingRides:
         if connection is None:
             raise NotConnectedError
         now = self._clock.now()
-        oldest = now.astimezone(ZoneInfo(timezone)).date() - timedelta(days=self._recent_days - 1)
+        oldest = now.astimezone(ZoneInfo(timezone)).date() - timedelta(days=self.recent_days - 1)
         found = await self._platform.completed_rides(connection.access_token, oldest)
         rides = [
             RideImport(external_id=ride.external_id, draft=draft)

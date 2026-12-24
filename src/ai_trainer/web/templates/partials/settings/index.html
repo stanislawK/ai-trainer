@@ -23,6 +23,7 @@
       </div>
     </div>
   </section>
+  {%- if cycling is defined and cycling %}{% include "partials/settings/cycling_sync.html" %}{% endif %}
   {#- Add to home screen (PRD 0009 F22, #307, the "Add to home screen" mock): every state rendered
   hidden, per device where the mock differs; `static/js/install.js` shows the section and the one
   card that fits the browser. #}
@@ -130,4 +131,5 @@
     <button>close</button>
   </form>
 </dialog>
+{% if cycling is defined and cycling %}<script src="/static/js/cycling_sync.js" defer></script>{% endif %}
 <script src="/static/js/delete_account.js" defer></script>

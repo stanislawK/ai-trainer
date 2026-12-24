@@ -5,6 +5,7 @@ from authlib.integrations.base_client import OAuthError
 from fastapi import APIRouter, HTTPException, Request, Response
 from fastapi.responses import RedirectResponse
 from pydantic import BaseModel
+from starlette.templating import Jinja2Templates
 
 from ai_trainer.application.cycling_sync import NotConnectedError, SyncCyclingRides
 from ai_trainer.application.external_connections import (
@@ -20,6 +21,7 @@ from ai_trainer.application.ports.cycling_platform import (
 from ai_trainer.application.ports.external_connections import ExternalConnectionsPort
 from ai_trainer.domain.external_connections import ExternalGrant, ExternalProvider
 from ai_trainer.domain.users import User
+from ai_trainer.web.cycling_card import CYCLING_CARD_TEMPLATE, CyclingCard, connected_athlete_id
 
 logger = logging.getLogger(__name__)
 
@@ -52,32 +54,84 @@ def _back_to_settings(
     return RedirectResponse(url=f"{_SETTINGS_PATH}?intervals={outcome}", status_code=303)
 
 
-def _add_sync(router: APIRouter, sync_rides: SyncCyclingRides) -> None:
-    @router.post("/sync")
-    async def intervals_sync(request: Request) -> RideSyncCounts:
-        """Imports recent rides as pending drafts (B52). A failure writes nothing and names what
-        the athlete can do as a code, `connect`, `reconnect` or `retry`: Settings has the words
-        (#856)."""
+_SyncCode = Literal["connect", "reconnect", "retry"]
+
+
+class _SyncFailedError(HTTPException):
+    """A sync that wrote nothing; `code` is the `detail`, typed."""
+
+    def __init__(
+        self, status_code: int, code: _SyncCode, headers: dict[str, str] | None = None
+    ) -> None:
+        super().__init__(status_code=status_code, detail=code, headers=headers)
+        self.code = code
+
+
+def _add_sync(
+    router: APIRouter,
+    templates: Jinja2Templates,
+    *,
+    sync_rides: SyncCyclingRides,
+    connections: ExternalConnectionsPort,
+) -> None:
+    async def card(
+        request: Request, *, failure: _SyncFailedError | None, imported: int
+    ) -> Response:
         user: User = request.state.user
-        try:
-            result = await sync_rides(user.id, timezone=user.timezone)
-        except NotConnectedError:
-            raise HTTPException(status_code=409, detail="connect") from None
-        except PlatformReconnectError as exc:
-            logger.warning("intervals.icu sync refused: %s", exc)
-            raise HTTPException(status_code=409, detail="reconnect") from None
-        except PlatformUnavailableError as exc:
-            logger.warning("intervals.icu sync failed: %s", exc)
-            headers = None if exc.retry_after is None else {"Retry-After": exc.retry_after}
-            raise HTTPException(status_code=503, detail="retry", headers=headers) from None
-        return RideSyncCounts(
-            imported=result.imported,
-            already_imported=result.already_imported,
-            skipped=result.skipped,
+        athlete_id = await connected_athlete_id(user.id, connections=connections)
+        window = sync_rides.recent_days
+        state = (
+            CyclingCard(athlete_id=athlete_id, sync_window_days=window, imported=imported)
+            if failure is None
+            else CyclingCard(athlete_id=athlete_id, sync_window_days=window, error=failure.code)
         )
+        return templates.TemplateResponse(
+            request,
+            CYCLING_CARD_TEMPLATE,
+            {"cycling": state},
+            status_code=200 if failure is None else failure.status_code,
+            headers=None if failure is None else failure.headers,
+        )
+
+    @router.post("/sync", response_model=RideSyncCounts)
+    async def intervals_sync(request: Request) -> RideSyncCounts | Response:
+        """Imports recent rides as pending drafts (B52). A failure writes nothing and names what
+        the athlete can do as a code, `connect`, `reconnect` or `retry`. An htmx request gets the
+        Settings card back instead, with the same status (#856)."""
+        user: User = request.state.user
+        is_htmx = request.headers.get("HX-Request") == "true"
+        try:
+            counts = await _sync(sync_rides, user)
+        except _SyncFailedError as failure:
+            if is_htmx:
+                return await card(request, failure=failure, imported=0)
+            raise
+        if is_htmx:
+            return await card(request, failure=None, imported=counts.imported)
+        return counts
+
+
+async def _sync(sync_rides: SyncCyclingRides, user: User) -> RideSyncCounts:
+    try:
+        result = await sync_rides(user.id, timezone=user.timezone)
+    except NotConnectedError:
+        raise _SyncFailedError(409, "connect") from None
+    except PlatformReconnectError as exc:
+        logger.warning("intervals.icu sync refused: %s", exc)
+        raise _SyncFailedError(409, "reconnect") from None
+    except PlatformUnavailableError as exc:
+        logger.warning("intervals.icu sync failed: %s", exc)
+        headers = None if exc.retry_after is None else {"Retry-After": exc.retry_after}
+        raise _SyncFailedError(503, "retry", headers) from None
+    return RideSyncCounts(
+        imported=result.imported,
+        already_imported=result.already_imported,
+        skipped=result.skipped,
+    )
 
 
 def build_integrations_router(
+    templates: Jinja2Templates,
     *,
     intervals: IntervalsOAuthClient | None,
     connections: ExternalConnectionsPort,
@@ -90,7 +144,7 @@ def build_integrations_router(
     `intervals` is None while its settings are incomplete. The active-user gate answers 403 here,
     not 200, to a pending or disabled user."""
     router = APIRouter(prefix="/integrations/intervals")
-    _add_sync(router, sync_rides)
+    _add_sync(router, templates, sync_rides=sync_rides, connections=connections)
 
     @router.get("/connect")
     async def intervals_connect(request: Request) -> RedirectResponse:

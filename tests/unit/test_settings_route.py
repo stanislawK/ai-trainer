@@ -3,6 +3,7 @@
 `static/js/theme.js`; `GET /settings` itself carries no theme state (nothing is stored
 server-side)."""
 
+from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
@@ -16,6 +17,7 @@ from ai_trainer.web.active_user_gate import ActiveUserGateMiddleware
 from ai_trainer.web.auth import SESSION_COOKIE_NAME
 from ai_trainer.web.settings import build_settings_router
 from ai_trainer.web.templating import STATIC_DIR, build_templates
+from tests.unit.test_external_connections import FakeConnections
 
 FROZEN_NOW = datetime(2026, 9, 25, 12, 0, tzinfo=UTC)
 
@@ -64,6 +66,14 @@ class FakeSessionsRepository:
         raise NotImplementedError
 
 
+class FakeSports:
+    def __init__(self, *sports: str) -> None:
+        self.sports = sports
+
+    async def list_sports(self, user_id: UUID) -> Sequence[str]:
+        return list(self.sports)
+
+
 def _user() -> User:
     return User(
         id=uuid4(),
@@ -85,13 +95,6 @@ def _session(user: User) -> Session:
     )
 
 
-def _client() -> TestClient:
-    app = FastAPI()
-    app.include_router(build_settings_router(build_templates(), users=FakeUsersRepository()))
-    app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
-    return TestClient(app)
-
-
 def _authenticated_client() -> tuple[TestClient, User, FakeUsersRepository]:
     """A client behind `ActiveUserGateMiddleware`, so `request.state.user` is set the same
     way it is in production, and a fake `UsersRepositoryPort` whose `delete` calls are
@@ -102,7 +105,16 @@ def _authenticated_client() -> tuple[TestClient, User, FakeUsersRepository]:
     sessions = FakeSessionsRepository(session)
     app = FastAPI()
     templates = build_templates()
-    app.include_router(build_settings_router(templates, users=users))
+    app.include_router(
+        build_settings_router(
+            templates,
+            users=users,
+            profile=FakeSports(),
+            connections=FakeConnections(),
+            sync_window_days=14,
+        )
+    )
+    app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
     app.add_middleware(
         ActiveUserGateMiddleware,
         users=users,
@@ -114,6 +126,10 @@ def _authenticated_client() -> tuple[TestClient, User, FakeUsersRepository]:
     client = TestClient(app)
     client.cookies.set(SESSION_COOKIE_NAME, str(session.id))
     return client, user, users
+
+
+def _client() -> TestClient:
+    return _authenticated_client()[0]
 
 
 def test_get_settings_returns_full_page_with_appearance_section() -> None:
