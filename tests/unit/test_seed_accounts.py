@@ -159,6 +159,9 @@ def test_landing_url_for_account_types() -> None:
     assert landing_url(origin, athlete) == "http://localhost:8000/history"
     assert landing_url(origin, fresh) == "http://localhost:8000/onboarding/sport"
     assert landing_url(origin, pending) == "http://localhost:8000/history"
+    # History reads only gym sessions, so anything else a run seeded is in Chat.
+    assert landing_url(origin, athlete, in_chat=True) == "http://localhost:8000/"
+    assert landing_url(origin, fresh, in_chat=True) == "http://localhost:8000/onboarding/sport"
 
 
 def test_open_signed_in_browser_sets_cookie_and_navigates(

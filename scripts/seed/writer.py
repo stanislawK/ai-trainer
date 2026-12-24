@@ -2,7 +2,10 @@
 chat's path of message, reply, draft and confirm, with no model call (ADR-0013, #881)."""
 
 from collections.abc import Callable
-from datetime import timedelta
+from datetime import datetime, timedelta
+from pathlib import Path
+from uuid import UUID
+from zoneinfo import ZoneInfo
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -13,17 +16,23 @@ from ai_trainer.adapters.session_draft_repository import SqlAlchemySessionDraftR
 from ai_trainer.adapters.users_repository import SqlAlchemyUsersRepository
 from ai_trainer.application.ports.clock import ClockPort
 from ai_trainer.application.ports.drafts import ReplyLine
+from ai_trainer.domain import clarification
 from ai_trainer.domain.athlete_profile import AthleteProfile
-from ai_trainer.domain.chat import ChatRole
+from ai_trainer.domain.chat import ChatRole, conversation_title
+from ai_trainer.domain.clarification import ChoiceOption, Clarification
+from ai_trainer.domain.conversation import LOG_KIND
 from ai_trainer.domain.sports.registry import default_sport_registry
+from ai_trainer.domain.training import StoredDraft
 from ai_trainer.domain.users import NewUser, User
+from ai_trainer.llm import conversation as llm_conversation
 from ai_trainer.main import build_activity_stores
 from scripts.seed.guard import SeedError
-from scripts.seed.scenario import Account, SeedData, SeedSession
+from scripts.seed.scenario import Account, SeedChat, SeedData, SeedDraft, SeedSession
 
 # After the log, never at the same instant: on a tie the chat can read the log as unanswered.
 _REPLY_AFTER = timedelta(seconds=1)
 _CONFIRM_AFTER = timedelta(minutes=1)
+_PROMPTS = Path(llm_conversation.__file__).parent / "prompts"
 
 
 async def _rebuild_user(users: SqlAlchemyUsersRepository, account: Account) -> User:
@@ -50,11 +59,73 @@ class _SessionWriter:
             factory, self._sports, stores=build_activity_stores(self._sports, clock=clock)
         )
 
-    async def save(self, user: User, session: SeedSession) -> None:
+    async def save(self, user: User, session: SeedSession) -> StoredDraft:
+        """One workout, logged and confirmed."""
+        draft = await self._log(user, session)
+        return await self._drafts.confirm(
+            user.id, draft.id, confirmed_at=session.logged_at + _CONFIRM_AFTER
+        )
+
+    async def save_pending(self, user: User, pending: SeedDraft) -> None:
+        """A log left as a draft, after the session its card asks about, when it has one."""
+        asks = None
+        if pending.asks_about is not None:
+            earlier = await self.save(user, pending.asks_about)
+            assert earlier.session_id is not None  # just confirmed
+            asks = self._same_session_question(
+                earlier.session_id, pending.asks_about.logged_at, pending.session.draft.timezone
+            )
+        await self._log(user, pending.session, asks=asks)
+
+    async def save_chat(self, user: User, chat: SeedChat) -> None:
+        first = chat.turns[0]
+        conversation = await self._conversations.create(
+            user.id, conversation_title(first.question), first.asked_at
+        )
+        for turn in chat.turns:
+            replied = turn.asked_at + _REPLY_AFTER
+            for role, text, when in (
+                (ChatRole.USER, turn.question, turn.asked_at),
+                (ChatRole.ASSISTANT, turn.answer, replied),
+            ):
+                await self._chat.add(user.id, conversation.id, role, text, when)
+            await self._conversations.touch(user.id, conversation.id, replied)
+
+    def _same_session_question(
+        self, session_id: UUID, first_logged_at: datetime, timezone: str
+    ) -> Clarification:
+        """The question `application/reply/save.py` asks, in the app's own words."""
+        text = llm_conversation.build_prompt_registry(_PROMPTS, self._sports).load_fixed_reply(
+            llm_conversation.SAME_SESSION_QUESTION_REPLY_ID, 1
+        )
+        started = first_logged_at.astimezone(ZoneInfo(timezone))
+        return Clarification(
+            question=text,
+            options=(
+                ChoiceOption(
+                    id=str(session_id),
+                    copy_key=clarification.SAME_SESSION_ADD_COPY_KEY,
+                    params={"time": f"{started:%H:%M}"},
+                ),
+                ChoiceOption(
+                    id=clarification.NEW_SESSION_OPTION,
+                    copy_key=clarification.SAME_SESSION_NEW_COPY_KEY,
+                ),
+            ),
+            allow_free_text=False,
+            pending=LOG_KIND,
+        )
+
+    async def _log(
+        self, user: User, session: SeedSession, *, asks: Clarification | None = None
+    ) -> StoredDraft:
+        """The message, the reply and the pending draft, as the chat saves them."""
         extraction = self._sports.get(session.sport_id).extraction
         assert extraction is not None  # a sport without one has no sessions to seed
         logged, replied = session.logged_at, session.logged_at + _REPLY_AFTER
-        conversation = await self._conversations.create(user.id, None, logged)
+        conversation = await self._conversations.create(
+            user.id, conversation_title(session.text), logged
+        )
         log = await self._chat.add(user.id, conversation.id, ChatRole.USER, session.text, logged)
         draft, _ = await self._drafts.add_with_reply(
             user.id,
@@ -71,11 +142,12 @@ class _SessionWriter:
                 template_id=extraction.template_id,
                 template_version=extraction.version,
             ),
+            asks=asks,
             template_id=extraction.template_id,
             template_version=extraction.version,
         )
         await self._conversations.touch(user.id, conversation.id, replied)
-        await self._drafts.confirm(user.id, draft.id, confirmed_at=logged + _CONFIRM_AFTER)
+        return draft
 
 
 async def write(
@@ -103,4 +175,8 @@ async def write(
     sessions = _SessionWriter(factory, clock, retention_days)
     for session in data.sessions:
         await sessions.save(user, session)
+    for pending in data.drafts:
+        await sessions.save_pending(user, pending)
+    for chat in data.chats:
+        await sessions.save_chat(user, chat)
     return user

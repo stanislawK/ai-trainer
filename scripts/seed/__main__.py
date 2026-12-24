@@ -92,6 +92,15 @@ def _parse_anchor(today_arg: str | None, clock: ClockPort) -> datetime:
     return datetime.combine(chosen_date, time(12, 0), tzinfo=UTC)
 
 
+def _oldest_chat_only(data: SeedData, anchor: datetime) -> datetime:
+    """The anchor, or the oldest thing dated before it that only Chat shows. Gym sessions are
+    left out: History keeps showing them."""
+    logs = [s for s in data.sessions if s.sport_id != "gym"]
+    logs += [d.session for d in data.drafts] + [d.asks_about for d in data.drafts if d.asks_about]
+    asked = [turn.asked_at for chat in data.chats for turn in chat.turns]
+    return min([anchor, *(log.logged_at for log in logs), *asked])
+
+
 async def seed(
     factory: Callable[[], AsyncSession],
     clock: ClockPort,
@@ -124,29 +133,40 @@ async def seed(
             host = urlsplit(settings.public_base_url).hostname
             if host is not None:
                 payload = {**payload, "domain": host}
-            browser_target = (payload, landing_url(settings.public_base_url, account))
+            # History reads only gym sessions, so anything else the run seeded is in Chat.
+            in_chat = bool(data.drafts or data.chats) or any(
+                s.sport_id != "gym" for s in data.sessions
+            )
+            url = landing_url(settings.public_base_url, account, in_chat=in_chat)
+            browser_target = (payload, url)
     # With `--cookie -` stdout holds the cookie's JSON alone, ready for a pipe.
     out = sys.stderr if cookie == "-" else sys.stdout
-    counts = (
-        _count(len(data.sessions), "session"),
+    # A draft-question's earlier session is saved as a session too.
+    sessions = len(data.sessions) + sum(d.asks_about is not None for d in data.drafts)
+    counts = [
+        _count(sessions, "session"),
         _count(len(data.sport_profiles), "sport"),
         _count(len(data.goals), "goal"),
-    )
+    ]
+    for items, noun in ((data.drafts, "draft"), (data.chats, "chat")):
+        if items:
+            counts.append(_count(len(items), noun))
     origin = settings.public_base_url
     print(f"Seeded {account.email}: {', '.join(counts)}", file=out)
-    print(f"{origin}/history  {origin}/stats", file=out)
+    print(f"{origin}/  {origin}/history  {origin}/stats", file=out)
     if account.hint is not None:
         print(account.hint, file=out)
+    cutoff = clock.now() - timedelta(days=settings.conversation_retention_days)
     if (
         anchor is not None
-        and data.sessions
-        and anchor < clock.now() - timedelta(days=settings.conversation_retention_days)
+        and (data.sessions or data.drafts or data.chats)
+        and _oldest_chat_only(data, anchor) < cutoff
     ):
         print(
-            f"Warning: --today {anchor.date().isoformat()} is older than "
+            f"Warning: --today {anchor.date().isoformat()} dates chats older than "
             f"CONVERSATION_RETENTION_DAYS ({settings.conversation_retention_days}); "
-            "seeded chat conversations are hidden from chat and eligible for purge, "
-            "though training history stays visible.",
+            "they are hidden from chat and eligible for purge. Only gym sessions "
+            "stay visible, in History.",
             file=out,
         )
     return browser_target

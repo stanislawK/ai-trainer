@@ -48,12 +48,39 @@ class SeedSession:
 
 
 @dataclass(frozen=True)
+class SeedDraft:
+    """A log left pending. With `asks_about`, an earlier session of the same day saved first, its
+    card asks whether this log belongs to it (B16)."""
+
+    session: SeedSession
+    asks_about: SeedSession | None = None
+
+
+@dataclass(frozen=True)
+class SeedTurn:
+    """One message and the reply to it."""
+
+    asked_at: datetime
+    question: str
+    answer: str
+
+
+@dataclass(frozen=True)
+class SeedChat:
+    """A conversation with no session."""
+
+    turns: tuple[SeedTurn, ...]
+
+
+@dataclass(frozen=True)
 class SeedData:
     account: Account | None = None
     sport_profiles: Mapping[str, SportProfile] = field(default_factory=dict)
     goals: tuple[Goal, ...] = ()
     profile: AthleteProfile | None = None
     sessions: tuple[SeedSession, ...] = ()
+    drafts: tuple[SeedDraft, ...] = ()
+    chats: tuple[SeedChat, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -114,6 +141,8 @@ def combine(chosen: Sequence[Scenario], anchor: datetime) -> tuple[Account, Seed
         goals=tuple(goal for part in parts for goal in part.goals),
         profile=next((part.profile for part in parts if part.profile is not None), None),
         sessions=tuple(session for part in parts for session in part.sessions),
+        drafts=tuple(draft for part in parts for draft in part.drafts),
+        chats=tuple(chat for part in parts for chat in part.chats),
     )
 
 
