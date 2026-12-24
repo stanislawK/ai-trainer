@@ -1137,11 +1137,13 @@ Not verified yet: whether Cloudflare lets the script through to production. ADR-
 
 ## 18. Routing decisions
 
-Source: ADR-0039 (per-message routing decisions), ADR-0021 (14-day retention). Ticket #812.
+Source: ADR-0039 (per-message routing decisions), ADR-0021 (14-day retention). Tickets #812, #813.
 
 For the accounts you list, the app stores what it decided for each message. It is off until you list one, and changing it is yours, never an agent's.
 
 **What is stored**, in `routing_decisions`: the user, conversation and message IDs, and one row per step in order. A row holds the step (`router`, `safety`, `tool`), whether it was `completed`, `skipped` or `failed`, and its result: an intent and a sport, `pain` or `no_pain`, or a tool's name and whether it succeeded. A retried message adds its new attempt after the first. No message text, tool arguments, tool results, scores or model reasoning. `routing_decision_accounts` holds the listed IDs.
+
+**Where you see it.** `GET /api/admin/field/chats` (section 17's export) returns the intents, sports, safety result and tool names of the last attempt at each message, on the reply to it. You must be in both `ROUTING_DECISION_USER_IDS` and `FIELD_EXPORT_USER_IDS`; otherwise those fields are `null`.
 
 **Turn on.** Find your `users.id` as in 17.1, add it to `/opt/ai-trainer/.env`, unquoted (comma-separated for more than one), then recreate the app. `FIELD_EXPORT_USER_IDS` is a separate list.
 
