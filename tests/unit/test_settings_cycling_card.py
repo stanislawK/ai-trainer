@@ -286,3 +286,13 @@ async def test_card_never_holds_the_token() -> None:
 
     assert "i48291" in page
     assert TOKEN not in page + partial
+
+
+async def test_a_failed_disconnect_swaps_nothing_into_the_button() -> None:
+    user = _cyclist()
+
+    page = _client(user, await _connections(user.id)).get("/settings").text
+
+    button = page[page.index(DISCONNECT) :].split(">", 1)[0]
+    assert 'hx-status:4xx="swap:none"' in button
+    assert 'hx-status:5xx="swap:none"' in button

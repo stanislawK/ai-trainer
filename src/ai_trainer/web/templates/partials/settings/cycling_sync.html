@@ -141,7 +141,7 @@
         {%- else %}
         <button type="button" class="lg lg-tinted flex-1 min-w-[140px] lg:flex-none lg:min-w-0" {{ sync_attrs }}><span class="loading loading-spinner loading-xs hidden group-[.htmx-request]/cycling:inline-block" aria-hidden="true"></span><span class="contents group-[.htmx-request]/cycling:hidden">{{ icon("refresh-cw", "size-4") }}<span>Sync rides</span></span><span class="hidden group-[.htmx-request]/cycling:inline">Syncing…</span></button>
         {%- endif %}
-        <button type="button" class="lg lg-quiet" hx-post="/integrations/intervals/disconnect" hx-disable="#cycling-sync button">Disconnect</button>
+        <button type="button" class="lg lg-quiet" hx-post="/integrations/intervals/disconnect" hx-disable="#cycling-sync button" hx-status:4xx="swap:none" hx-status:5xx="swap:none">Disconnect</button>
       </div>
     </div>
     {%- endif %}
