@@ -13,6 +13,7 @@ Use the managed review controller from the isolated, numbered worktree. It takes
    | History (populated, opens the bench press detail) | `--also empty` |
    | Any other signed-in route | `--route /settings --criterion view --criterion edge --expect 'Appearance'` |
    | The same with an empty account as the edge | add `--also empty --edge-expect '<text the empty account sees>'` |
+   | A route that needs training data | `--route / --account seed:cycling --criterion view --expect '<ride title>'` |
    | Onboarding | `--route /onboarding/sport --criterion view --criterion edge` |
    | Pending or signed-out first decision | `--route /settings --account pending --criterion view` |
    | Any of these against a mock | add `--mock '<screen name in the design map>' --changed '<changed area>'` |
@@ -20,7 +21,7 @@ Use the managed review controller from the isolated, numbered worktree. It takes
    - `--criterion <id>`: once per AC or behavior, including the edge. Required for every route except History.
    - `--expect` and `--edge-expect`: exact text that only this page shows, not a menu label. `--expect` is required unless the route is History or onboarding, or the account is `pending` or `signed-out`. `--edge-expect` is required with `--also empty` outside History.
    - `--also empty|pending|signed-out`: repeatable edge windows. The default is `empty` for History and `signed-out` elsewhere.
-   - `--account history|fresh|empty|pending|signed-out`: the first window's account. The default is `fresh` for onboarding and `history` elsewhere. The fresh account always starts at `/onboarding/sport`; walk to later cards from there.
+   - `--account history|fresh|empty|pending|signed-out|seed:<scenario>[,<scenario>]`: the first window's account. The default is `fresh` for onboarding and `history` elsewhere. The fresh account always starts at `/onboarding/sport`; walk to later cards from there. A seed account is the user `make seed` rebuilds from those scenarios (`make seed-list`), not `fresh` or `pending`. It needs `--criterion` and `--expect` on History too, which shows gym sessions only: review rides and climbs in Chat (`/`). `ready` and `refresh` rebuild the user, so record IDs in URLs change.
    - `--changed` is required with `--mock`. Repeat `--difference '<what differs>: <why>'` for each intended difference. Both are printed and stored in the approval.
    - `--frame '<selector>'` picks one frame of a reference that holds several, with the `{device}` (`phone`, `desktop`), `{device_short}` and `{theme}` (`dark`, `light`) substitutions. For History v4: `--mock 'History (F3, B4)' --frame '[data-screen-label="Session open · {device} · {theme}"]'`.
 

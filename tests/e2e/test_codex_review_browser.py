@@ -6,15 +6,18 @@ import re
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 from playwright.sync_api import Browser, Locator, Page, Playwright, Response, Route, expect
+from sqlalchemy import delete
 
 from ai_trainer.adapters.clock import UtcClock
 from ai_trainer.adapters.db import build_engine, build_session_factory
 from ai_trainer.adapters.onboarding_repository import SqlAlchemyOnboardingRepository
+from ai_trainer.adapters.orm import ConversationOrm
 from ai_trainer.adapters.users_repository import SqlAlchemyUsersRepository
 from scripts import codex_review_browser as review
 from scripts import design_studio, dev_session, worktree
@@ -652,3 +655,138 @@ def test_signed_in_account_is_read_from_the_sidebar(baseline: Page) -> None:
     )
     options = review.ReviewOptions(route="/admin/users", criteria=("view",), expected="People")
     assert review.route_state(baseline, options, "history")
+
+
+# The newest seeded ride. Chat lists a conversation by its first message.
+RIDE = "Long one: 94 km, 3 h 35, 980 m, Z2 and some Z3"
+SEED = "seed:cycling"
+
+
+@pytest.fixture
+def seeded(baseline: Page, monkeypatch: pytest.MonkeyPatch, worker_id: str) -> review.ReviewOptions:
+    """A review of Chat as this worker's own seed user, never the developer's `seed-athlete`."""
+    if os.getenv("GITHUB_ACTIONS") == "true":
+        # `baseline` accepted the disposable runner. Its checkout is no ticket worktree.
+        monkeypatch.setattr(review, "local_checkout", lambda *_, **__: True)
+    plan = review.seed_plan
+
+    def own(account: str) -> tuple[object, object]:
+        user, data = plan(account)
+        sub = f"seed-e2e-codex-review-{worker_id}"
+        return replace(user, sub=sub, email=f"{sub}@example.com"), data
+
+    monkeypatch.setattr(review, "seed_plan", own)
+    monkeypatch.setattr(review, "verify_app", lambda _: None)
+    monkeypatch.setattr(review, "revision", lambda _: "revision")
+    monkeypatch.setattr(review, "review_issue", lambda: "885")
+    return review.ReviewOptions(route="/", criteria=("view",), expected=RIDE, account=SEED)
+
+
+def own_email() -> str:
+    return review.seed_plan(SEED)[0].email
+
+
+async def delete_seed_chats() -> None:
+    engine = build_engine(str(review.ticket_settings().database_url))
+    try:
+        factory = build_session_factory(engine)
+        user = await SqlAlchemyUsersRepository(factory).get_by_sub(review.seed_plan(SEED)[0].sub)
+        assert user is not None
+        async with factory() as session:
+            await session.execute(delete(ConversationOrm).where(ConversationOrm.user_id == user.id))
+            await session.commit()
+    finally:
+        await engine.dispose()
+
+
+def test_seed_account_opens_with_its_rides(browser: Browser, seeded: review.ReviewOptions) -> None:
+    page = review.open_review_page(browser, seeded, SEED)
+    expect(page).to_have_url(f"{BASE_URL}/")
+    sidebar = page.get_by_role("complementary", name="Primary")
+    expect(sidebar.get_by_text(own_email(), exact=True)).to_be_visible()
+    for title in (RIDE, "Easy spin 25 km in an hour, 110 m, all Z1"):
+        expect(page.get_by_text(title, exact=True).first).to_be_visible()
+
+
+def test_seed_account_check_rejects_another_account(
+    browser: Browser, baseline: Page, seeded: review.ReviewOptions
+) -> None:
+    options = replace(seeded, route="/settings", expected="Appearance")
+    page = review.open_review_page(browser, options, SEED)
+    assert review.route_state(page, options, SEED)
+    # The same page, signed in as the controller's own account.
+    assert review.route_state(baseline, options, "history")
+    with pytest.raises(AssertionError):
+        review.route_state(baseline, options, SEED)
+
+
+def test_refresh_restores_seed_data_and_session(
+    browser: Browser, seeded: review.ReviewOptions, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(review, "managed_browser", lambda: nullcontext(browser))
+    actions = iter(["lose", "capture view", "ready", "approve"])
+
+    def read() -> str:
+        action = next(actions)
+        if action != "lose":
+            return action
+        (page,) = [
+            page
+            for context in browser.contexts
+            for page in context.pages
+            if page.url == f"{BASE_URL}/" and page.get_by_text(RIDE, exact=True).count()
+        ]
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            pool.submit(asyncio.run, delete_seed_chats()).result()
+        page.reload()
+        expect(page.get_by_text(RIDE, exact=True)).to_have_count(0)
+        page.context.clear_cookies()
+        return "refresh"
+
+    monkeypatch.setattr("builtins.input", read)
+    request = worktree.ReviewRequest(str(tmp_path), "test", None)
+    approved = review.preview(["signed-out"], request, seeded)
+    assert approved is not None
+    assert approved.directory.name == "2"
+
+
+def test_renewed_seed_session_keeps_the_open_window(
+    browser: Browser, seeded: review.ReviewOptions
+) -> None:
+    first = review.open_review_page(browser, seeded, SEED)
+    second = browser.new_context().new_page()
+    review.authenticate(second, SEED)
+    assert review.route_state(second, seeded, SEED)
+    assert review.route_state(first, seeded, SEED)
+
+
+def test_seed_review_never_exposes_the_cookie(
+    browser: Browser,
+    seeded: review.ReviewOptions,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capfd: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setattr(review, "managed_browser", lambda: nullcontext(browser))
+    actions = iter(["capture view", "ready", "refresh", "capture view", "ready", "approve"])
+    sessions: set[str] = set()
+
+    def read() -> str:
+        for context in browser.contexts:
+            sessions.update(
+                cookie["value"] for cookie in context.cookies() if cookie["name"] == "session_id"
+            )
+        return next(actions)
+
+    monkeypatch.setattr("builtins.input", read)
+    request = worktree.ReviewRequest(str(tmp_path), "test", None)
+    assert review.preview(["signed-out"], request, seeded) is not None
+    out, err = capfd.readouterr()
+    written = [path.read_bytes() for path in tmp_path.rglob("*") if path.is_file()]
+    assert out.count("Evidence ready") == 2
+    assert len(sessions) >= 4  # each restore signs in again
+    assert len(written) >= 4
+    leaked = any(
+        value in out + err or any(value.encode() in data for data in written) for value in sessions
+    )
+    assert not leaked

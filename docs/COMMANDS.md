@@ -171,6 +171,9 @@ uv run python -m scripts.codex_review_browser --route /settings \
   --criterion view --criterion edge --expect 'Appearance'
 # Onboarding, with a fresh account
 uv run python -m scripts.codex_review_browser --route /onboarding/sport --criterion view
+# Chat with seeded rides, as seed-athlete@example.com
+uv run python -m scripts.codex_review_browser --route / --account seed:cycling \
+  --criterion view --expect 'Long one: 94 km, 3 h 35, 980 m, Z2 and some Z3'
 # History against its mock, which also reserves and starts Design Studio on :8010
 uv run python -m scripts.codex_review_browser --mock 'History (F3, B4)' \
   --frame '[data-screen-label="Session open · {device} · {theme}"]' \
@@ -180,11 +183,11 @@ uv run python -m scripts.codex_review_browser --mock 'History (F3, B4)' \
 | Option | Meaning |
 |---|---|
 | `--route` | Local app route. Default `/history` |
-| `--criterion` | Criterion ID, repeatable. Required outside `/history` |
-| `--expect` | Exact text at the first decision that only this page shows, not a menu label. Required outside `/history` and onboarding, unless the account is `pending` or `signed-out` |
-| `--account` | `history`, `fresh`, `empty`, `pending` or `signed-out`. Default `fresh` for onboarding, else `history`. `fresh` opens only onboarding, Settings and Admin |
+| `--criterion` | Criterion ID, repeatable. Required outside `/history`, and there with a seed account |
+| `--expect` | Exact text at the first decision that only this page shows, not a menu label. Required outside `/history` and onboarding, and on `/history` with a seed account, unless the account is `pending` or `signed-out` |
+| `--account` | `history`, `fresh`, `empty`, `pending` or `signed-out`. Default `fresh` for onboarding, else `history`. `fresh` opens only onboarding, Settings and Admin. `seed:<scenario>[,<scenario>]` signs in as the user those `make seed-list` scenarios rebuild, except `fresh` and `pending`, which have their own accounts. History shows gym sessions only, so review rides and climbs in Chat (`/`) |
 | `--also` | Edge window: `empty`, `pending` or `signed-out`, repeatable. Default `empty` for `/history`, else `signed-out` |
-| `--edge-expect` | Exact text for `--also empty`. Required with it outside `/history` |
+| `--edge-expect` | Exact text for `--also empty`. Required with it outside `/history`, and there with a seed account |
 | `--mock` | Screen name in the [design map](design/README.md) |
 | `--frame` | Selector for one frame, with `{device}`, `{device_short}` and `{theme}` |
 | `--changed` | What changed. Required with `--mock` |
@@ -196,8 +199,8 @@ While the browser is open the terminal accepts:
 | Command | Effect |
 |---|---|
 | `capture <criterion> [<edge scenario>]` | Screenshot the first window, or an edge window, for that criterion |
-| `ready` | Restore the first decision and seal the evidence once every criterion is captured |
-| `refresh` | Start a new round: renew sessions, restore seeded data and recapture |
+| `ready` | Restore the first decision, rebuilding a seed user, and seal the evidence once every criterion is captured |
+| `refresh` | Start a new round: renew sessions, restore seeded data (a seed user is rebuilt, which ends its sessions in other browsers) and recapture |
 | `approve` | Accept only sealed, current evidence with every window still live |
 | `cancel`, `rebuild` | End without an approval |
 

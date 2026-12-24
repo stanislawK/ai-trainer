@@ -25,8 +25,5 @@ make seed s="gym" today=2026-09-15 open=1    # check running checkout, open sign
 - `today=YYYY-MM-DD` fixes scenario dates while keeping the real clock for `onboarded_at` and session expiry; a date older than `CONVERSATION_RETENTION_DAYS` prints a warning because chat conversations are hidden from chat and eligible for purge (training history stays visible).
 - `open=1` is for humans: it verifies this checkout is the served stack and Playwright Chromium (`make e2e-install`) before any delete or write, never prints the cookie, and blocks until closed. Agents and E2E specs use `uv run python -m scripts.seed <scenario> --cookie <path|->` (with `--as e2e-<name>` in E2E) instead.
 - `scripts/dev_session.py` stays for the default dev user.
+- A Codex UI review signs in as a seed user with `--account seed:<scenario>[,<scenario>]`.
 - Full reference: [docs/COMMANDS.md](../../../docs/COMMANDS.md#seed-a-local-athlete-adr-0013).
-
-## Known limit
-
-Codex UI reviews sign in only as the review controller's own accounts and can't use seed users yet.

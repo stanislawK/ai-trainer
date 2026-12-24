@@ -1493,3 +1493,191 @@ def test_mock_replaced_before_stitching_is_refused(
             review.HISTORY,
             "777",
         )
+
+
+def seeded_options(**overrides: Any) -> review.ReviewOptions:
+    kept = {"route": "/", "criteria": ("view",), "expected": "A ride", "account": "seed:cycling"}
+    return review.ReviewOptions(**{**kept, **overrides})
+
+
+# The `stack` fixture replaces it.
+AUTHENTICATE = review.authenticate
+
+
+def test_unknown_seed_scenario_is_refused_before_reservation(
+    stack: LocalStack, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert review.main([]) == 0
+    (approval,) = stack.path.rglob("approval.json")
+    stack.events.clear()
+    argv = ["--route", "/", "--criterion", "view", "--expect", "x", "--account", "seed:nope"]
+    with pytest.raises(SystemExit) as result:
+        review.cli(argv)
+    assert result.value.code == 2
+    assert "Unknown scenario: nope" in capsys.readouterr().err
+    assert stack.events == []
+    assert review.verify_approval(approval) == 0
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "reason"),
+    [
+        ({"account": "seed:fresh"}, "--account fresh or pending"),
+        ({"account": "seed:pending"}, "--account fresh or pending"),
+        ({"account": "seed:fresh,gym"}, "cannot be combined"),
+        ({"account": "seed:athlete,admin"}, "one account"),
+        ({"account": "seed:"}, "Unknown scenario"),
+        ({"account": "seed"}, "Unknown review account"),
+        ({"route": "/onboarding/sport"}, "redirected away"),
+        ({"route": "/history", "criteria": ()}, "--criterion"),
+        ({"route": "/history", "expected": None}, "--expect"),
+    ],
+)
+def test_seed_accounts_a_review_cannot_open_are_refused(
+    kwargs: dict[str, Any], reason: str
+) -> None:
+    assert seeded_options(account="seed:gym,cycling").baseline_account == "seed:gym,cycling"
+    with pytest.raises(review.ReviewError, match=reason):
+        seeded_options(**kwargs)
+
+
+@pytest.mark.usefixtures("visible")
+def test_route_state_expects_the_seed_email() -> None:
+    page = FakePage(200)
+    assert review.route_state(as_page(page), seeded_options(), "seed:cycling")
+    assert page.texts == ["A ride", "seed-athlete@example.com"]
+
+
+@pytest.fixture
+def seed_calls(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """Records which of the two ways into a seed account ran, with no database behind either."""
+    calls: list[str] = []
+
+    def record(name: str) -> None:
+        async def setup(account: str) -> dict[str, str]:
+            calls.append(f"{name} {account}")
+            return {}
+
+        monkeypatch.setattr(review, name, setup)
+
+    record("seed_account")
+    record("renew_seed_session")
+    return calls
+
+
+def signed_in(monkeypatch: pytest.MonkeyPatch, page: FakePage) -> Page:
+    """`page` in a managed browser whose context takes any cookie."""
+    owner = object()
+    context = SimpleNamespace(browser=owner, add_cookies=lambda _: None)
+    monkeypatch.setattr(page, "context", context, raising=False)
+    monkeypatch.setattr(review, "_managed_browser_ids", {id(owner)})
+    return as_page(page)
+
+
+@pytest.mark.usefixtures("visible")
+def test_only_a_restore_rebuilds_the_seed_user(
+    monkeypatch: pytest.MonkeyPatch, seed_calls: list[str]
+) -> None:
+    """A rebuild ends the open window's session, so a 401 or a mock capture must not cause one."""
+    review.first_decision(signed_in(monkeypatch, FakePage(200)), seeded_options())
+    assert seed_calls == ["seed_account seed:cycling"]
+    seed_calls.clear()
+    review.verify_route(
+        signed_in(monkeypatch, FakePage(401, 200)), seeded_options(), "seed:cycling"
+    )
+    assert seed_calls == ["renew_seed_session seed:cycling"]
+
+
+def test_mock_captures_only_renew_the_seed_session(
+    stack: LocalStack, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    signed: list[tuple[object, ...]] = []
+    monkeypatch.setattr(
+        review,
+        "authenticate",
+        lambda page, scenario, restore=False: signed.append((scenario, restore)),
+    )
+    monkeypatch.setattr(
+        design_studio,
+        "resolve_design",
+        lambda *_: {device: ("native", "/a.html") for device in ("phone", "desktop")},
+    )
+
+    def shoot(
+        *_: object, source: str, size: tuple[int, int], path: Path, sign_in: Any = None, **__: Any
+    ) -> dict[str, object]:
+        Image.new("RGB", size).save(path)
+        if sign_in is not None:
+            sign_in(None)
+        return {"ready": True, "source": source}
+
+    monkeypatch.setattr(design_studio, "_capture_page", shoot)
+    monkeypatch.setattr(design_studio, "_write_capture_probes", lambda *_: None)
+    review.capture_comparisons(
+        cast(Browser, SimpleNamespace()),
+        worktree.ReviewRequest(str(stack.path), "review", 8010),
+        seeded_options(mock="Example", changed="The header"),
+        f"{review.BASE}/",
+        "777",
+    )
+    assert signed == [("seed:cycling", False)] * 4
+
+
+@pytest.mark.parametrize("allowed", [False, True], ids=["wrong-checkout", "database-error"])
+def test_seed_failure_output_has_no_credentials(
+    live: review.LiveReview,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    allowed: bool,
+) -> None:
+    reached = []
+
+    async def fail(*_: object, **__: object) -> None:
+        reached.append("seed")
+        raise RuntimeError("postgresql://user:secret@host cookie=secret")
+
+    def checkout(_: object, *, allow_main: bool) -> bool:
+        assert not allow_main
+        return allowed
+
+    monkeypatch.setattr(review, "local_checkout", checkout)
+    monkeypatch.setattr(review, "seed_user", fail)
+    page = signed_in(monkeypatch, FakePage())
+    monkeypatch.setattr(
+        review, "first_decision", lambda *_: AUTHENTICATE(page, "seed:cycling", True)
+    )
+    review.run_action(live, "refresh")
+    out, err = capsys.readouterr()
+    assert "Command failed: " in out
+    assert "secret" not in out + err
+    assert live.refresh_required
+    assert reached == (["seed"] if allowed else [])
+
+
+@pytest.mark.parametrize("found", ["missing", "changed"])
+async def test_renewal_rebuilds_only_a_missing_seed_user(
+    stack: LocalStack, monkeypatch: pytest.MonkeyPatch, found: str
+) -> None:
+    rebuilt: list[str] = []
+
+    async def get_by_sub(sub: str) -> SimpleNamespace | None:
+        assert sub == "seed-athlete"
+        if found == "missing":
+            return None
+        return SimpleNamespace(email="someone-else@example.com", status="active")
+
+    async def rebuild(account: str) -> dict[str, str]:
+        rebuilt.append(account)
+        return {}
+
+    monkeypatch.setattr(review, "local_checkout", lambda *_, **__: True)
+    monkeypatch.setattr(review, "seed_account", rebuild)
+    users = SimpleNamespace(get_by_sub=get_by_sub)
+    monkeypatch.setattr(review, "SqlAlchemyUsersRepository", lambda _: users)
+    if found == "missing":
+        await review.renew_seed_session("seed:cycling")
+        assert rebuilt == ["seed:cycling"]
+    else:
+        with pytest.raises(ValueError, match="Unexpected review identity"):
+            await review.renew_seed_session("seed:cycling")
+        assert rebuilt == []

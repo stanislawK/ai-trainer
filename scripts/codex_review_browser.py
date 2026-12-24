@@ -46,6 +46,9 @@ from ai_trainer.domain.users import NewUser, UserAlreadyExistsError, UserStatus
 from ai_trainer.web import active_user_gate
 from scripts import design_studio, dev_session, worktree
 from scripts import seed_acceptance_history as seed
+from scripts.seed.__main__ import seed as seed_user
+from scripts.seed.guard import local_checkout
+from scripts.seed.scenario import Account, SeedData, combine, discover, select
 
 BASE = "http://localhost:8000"
 HISTORY = f"{BASE}/history"
@@ -57,10 +60,28 @@ PROJECT = "ai-trainer"
 REVIEW_SERVICES = {"app", "ingest", "migrate", "storage", "storage-init"}
 SERVICE_NAMES = {f"{PROJECT}-{name}-1" for name in REVIEW_SERVICES}
 STUDIO = "http://127.0.0.1:8010"
+ACCOUNTS = ("history", "fresh", "empty", "pending", "signed-out")
+SEED_PREFIX = "seed:"
 
 
 class ReviewError(ValueError):
     """A refusal written here, free of session or database details, so it is safe to print."""
+
+
+def is_seed(account: str | None) -> bool:
+    return account is not None and account.startswith(SEED_PREFIX)
+
+
+def seed_plan(account: str) -> tuple[Account, SeedData]:
+    """The user and data that `seed:<scenario>[,<scenario>]` names, dated from now."""
+    try:
+        chosen = select(account.removeprefix(SEED_PREFIX).split(","), discover())
+        user, data = combine(chosen, UtcClock().now())
+    except seed.SeedError as error:
+        raise ReviewError(str(error)) from None
+    if user.status is not UserStatus.ACTIVE or not user.onboarded:
+        raise ReviewError("Use --account fresh or pending instead of a seed account like them")
+    return user, data
 
 
 @dataclass(frozen=True)
@@ -87,9 +108,13 @@ class ReviewOptions:
         self._check_mock()
 
     def _check_account(self) -> None:
-        if self.account not in {None, "history", "fresh", "empty", "pending", "signed-out"}:
-            raise ReviewError("Unknown review account")
-        if self.route == "/history":
+        if self.account is not None and is_seed(self.account):
+            seed_plan(self.account)
+        elif self.account not in {None, *ACCOUNTS}:
+            raise ReviewError(
+                f"Unknown review account. Use {', '.join(ACCOUNTS)} or seed:<scenario>[,<scenario>]"
+            )
+        if self.guided_history:
             if self.account not in {None, "history"}:
                 raise ReviewError(
                     "Use a specific route and criterion for a different History account"
@@ -132,7 +157,7 @@ class ReviewOptions:
 
     def check_edges(self, scenarios: Sequence[str]) -> None:
         """Refuse an edge that could only fail after the whole stack has started."""
-        if self.route == "/history" or "empty" not in scenarios:
+        if self.guided_history or "empty" not in scenarios:
             return
         if self.onboarding:
             raise ReviewError("The empty account is onboarded. Use another --also for onboarding")
@@ -142,6 +167,11 @@ class ReviewOptions:
     @property
     def path(self) -> str:
         return urlsplit(self.route).path
+
+    @property
+    def guided_history(self) -> bool:
+        """The handoff of the two November workouts, which only the controller's accounts hold."""
+        return self.route == "/history" and not is_seed(self.account)
 
     @property
     def signed_out_status(self) -> int:
@@ -355,6 +385,55 @@ async def seed_baseline() -> SetCookieParam:
     return cookie
 
 
+def seed_settings() -> seed.SeedSettings:
+    """The controller's own check and the seed command's, because a seed run deletes a user."""
+    settings = ticket_settings()
+    if not local_checkout(settings, allow_main=False):
+        raise ReviewError("Seeding needs this worktree's own local development database")
+    return settings
+
+
+async def seed_account(account: str) -> SetCookieParam:
+    """Rebuild the seed user, which ends its open sessions, and sign it in."""
+    settings = seed_settings()
+    user, data = seed_plan(account)
+    engine = build_engine(str(settings.database_url))
+    try:
+        signed_in = await seed_user(
+            build_session_factory(engine), UtcClock(), user, data, settings, open_browser=True
+        )
+    finally:
+        await engine.dispose()
+    assert signed_in is not None, "open_browser returns the cookie"
+    return cast(SetCookieParam, signed_in[0])
+
+
+async def renew_seed_session(account: str) -> SetCookieParam:
+    """Sign the seed user in again and keep its data and other sessions."""
+    settings = seed_settings()
+    expected, _ = seed_plan(account)
+    engine = build_engine(str(settings.database_url))
+    try:
+        factory = build_session_factory(engine)
+        user = await SqlAlchemyUsersRepository(factory).get_by_sub(expected.sub)
+        if user is None:
+            return await seed_account(account)
+        if (user.email, user.status) != (expected.email, expected.status):
+            raise ValueError("Unexpected review identity")
+        session = await SqlAlchemySessionsRepository(factory).create(
+            NewSession(
+                user_id=user.id,
+                expires_at=UtcClock().now() + timedelta(days=settings.session_ttl_days),
+            )
+        )
+        return cast(
+            SetCookieParam,
+            dev_session.build_cookie_payload(session, secure=settings.session_cookie_secure),
+        )
+    finally:
+        await engine.dispose()
+
+
 _managed_browser_ids: set[int] = set()
 
 
@@ -372,7 +451,8 @@ def quiet_transport() -> None:
         os.environ.pop(key, None)
 
 
-def authenticate(page: Page, scenario: str = "history") -> None:
+def authenticate(page: Page, scenario: str = "history", restore: bool = False) -> None:
+    """Sign `scenario` in. Only `restore` rebuilds a seed user: that ends its other sessions."""
     if id(page.context.browser) not in _managed_browser_ids:
         raise RuntimeError("Review sessions require a managed browser")
     # Sync Playwright owns the caller's event loop. Keep the async DB work off it.
@@ -381,6 +461,8 @@ def authenticate(page: Page, scenario: str = "history") -> None:
             setup = seed_baseline()
         elif scenario == "fresh":
             setup = seed_fresh()
+        elif is_seed(scenario):
+            setup = seed_account(scenario) if restore else renew_seed_session(scenario)
         else:
             setup = scenario_session(scenario)
         try:
@@ -729,6 +811,12 @@ def exercise_history(page: Page, directory: Path) -> dict[Path, str]:
     return captures
 
 
+def account_email(account: str) -> str:
+    if is_seed(account):
+        return seed_plan(account)[0].email
+    return seed.EMPTY_EMAIL if account == "empty" else dev_session.DEV_SESSION_EMAIL
+
+
 def route_state(page: Page, options: ReviewOptions, account: str, *, edge: bool = False) -> bool:
     """Verify the requested route using the chosen account, without repairing a lost session."""
     url = f"{BASE}{options.first_route}"
@@ -757,10 +845,9 @@ def route_state(page: Page, options: ReviewOptions, account: str, *, edge: bool 
         assert marker, "ReviewOptions requires the text"
         expect(page.get_by_text(marker, exact=True).first).to_be_visible()
         if account != "fresh":
-            email = seed.EMPTY_EMAIL if account == "empty" else dev_session.DEV_SESSION_EMAIL
             # A page may also list the account, as the admin's own people table does.
             sidebar = page.get_by_role("complementary", name="Primary")
-            expect(sidebar.get_by_text(email, exact=True)).to_be_visible()
+            expect(sidebar.get_by_text(account_email(account), exact=True)).to_be_visible()
     return True
 
 
@@ -774,11 +861,11 @@ def verify_route(page: Page, options: ReviewOptions, account: str, *, edge: bool
 def open_review_page(
     browser: Browser, options: ReviewOptions, account: str, *, edge: bool = False
 ) -> Page:
-    if options.route == "/history":
+    if options.guided_history:
         return open_scenario(browser, account) if edge else open_history(browser)
     page = browser.new_context().new_page()
     if account != "signed-out":
-        authenticate(page, account)
+        authenticate(page, account, True)
     verify_route(page, options, account, edge=edge)
     return page
 
@@ -786,8 +873,8 @@ def open_review_page(
 def first_decision(page: Page, options: ReviewOptions) -> None:
     """Restore the starting data and session, whatever the reviewer changed while trying it."""
     if options.baseline_account != "signed-out":
-        authenticate(page, options.baseline_account)
-    if options.route == "/history":
+        authenticate(page, options.baseline_account, True)
+    if options.guided_history:
         verify_history(page)
     else:
         verify_route(page, options, options.baseline_account)
@@ -802,7 +889,7 @@ def session_open(page: Page) -> bool:
 
 
 def verify_edge(page: Page, options: ReviewOptions, account: str) -> None:
-    if options.route == "/history":
+    if options.guided_history:
         verify_scenario(page, account)
     else:
         verify_route(page, options, account, edge=True)
@@ -941,7 +1028,7 @@ class LiveReview:
         self.files: dict[str, str] = {}
         if not initial:
             self.reopen_live_pages()
-        if self.options.route == "/history":
+        if self.options.guided_history:
             for path, digest in exercise_history(self.baseline, self.directory).items():
                 self.files[str(path)] = digest
         self.shot(self.baseline, self.directory / "first-decision.png")
@@ -954,7 +1041,7 @@ class LiveReview:
         self.captured: set[str] = set()
         if not self.options.criteria:
             self.ready()
-            if self.options.route == "/history":
+            if self.options.guided_history:
                 print("History ready." if initial else "History refreshed.", flush=True)
         else:
             print("Exercise and capture every criterion, then enter ready.", flush=True)
@@ -1062,7 +1149,7 @@ class LiveReview:
         ):
             return False
         try:
-            if self.options.route == "/history":
+            if self.options.guided_history:
                 valid = check_history(self.baseline) and all(
                     check_scenario(page, name) for name, page in self.companions
                 )
@@ -1138,7 +1225,7 @@ def preview(
 ) -> ReviewEvidence | None:
     with managed_browser() as browser:
         baseline = open_review_page(browser, options, options.baseline_account)
-        default_edge = "empty" if options.route == "/history" else "signed-out"
+        default_edge = "empty" if options.guided_history else "signed-out"
         companions = [
             (name, open_review_page(browser, options, name, edge=True))
             for name in (scenarios or [default_edge])
@@ -1321,7 +1408,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--also", action="append", choices=SCENARIOS, default=[])
     parser.add_argument("--route", default="/history")
-    parser.add_argument("--account", choices=("history", "fresh", "empty", "pending", "signed-out"))
+    parser.add_argument("--account", help=f"{', '.join(ACCOUNTS)} or seed:<scenario>[,<scenario>]")
     parser.add_argument("--criterion", action="append", default=[], help="one per AC, repeatable")
     parser.add_argument("--expect", help="exact text visible at the first decision")
     parser.add_argument("--edge-expect", help="exact text visible with --also empty")

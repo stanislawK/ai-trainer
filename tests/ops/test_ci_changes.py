@@ -165,12 +165,13 @@ def test_ops_only_paths_skip_e2e(path: str) -> None:
     assert not cc.flags([path])["e2e"]
 
 
-def test_seed_scenarios_skip_ops_and_the_seed_guard_runs_every_job() -> None:
-    """The review controller, which tests/ops checks, reaches `guard.py` and no scenario (#881)."""
-    for path in ("scenarios/gym.py", "builders/gym.py", "writer.py", "__main__.py"):
+def test_seed_scenarios_skip_ops_and_the_seeder_itself_runs_every_job() -> None:
+    """The review controller, which tests/ops checks, imports the seeder but no scenario (#885)."""
+    for path in ("scenarios/gym.py", "builders/gym.py"):
         flags = cc.flags([f"scripts/seed/{path}"])
         assert flags == {"static": True, "test": True, "ops": False, "e2e": True}
-    assert cc.flags(["scripts/seed/guard.py"]) == ALL
+    for path in ("guard.py", "scenario.py", "writer.py", "__main__.py"):
+        assert cc.flags([f"scripts/seed/{path}"]) == ALL
     assert cc.flags(["scripts/seed/scenarios/gym.py", "scripts/seed/guard.py"]) == ALL
 
 
