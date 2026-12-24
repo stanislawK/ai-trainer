@@ -1,6 +1,6 @@
 import uuid
 
-from sqlalchemy import CheckConstraint, ForeignKey, ForeignKeyConstraint
+from sqlalchemy import BigInteger, CheckConstraint, ForeignKey, ForeignKeyConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from ai_trainer.adapters.orm.base import Base
@@ -62,7 +62,7 @@ class RoutingDecisionOrm(Base):
 
     message_id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
     # From 1 within the message; a retried message continues it.
-    sequence: Mapped[int] = mapped_column(primary_key=True, autoincrement=False)
+    sequence: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=False)
     user_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("users.id", ondelete="CASCADE"),
         ForeignKey("routing_decision_accounts.user_id", ondelete="CASCADE"),

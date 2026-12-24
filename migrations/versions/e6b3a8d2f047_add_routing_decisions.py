@@ -31,7 +31,7 @@ def upgrade() -> None:
     op.create_table(
         "routing_decisions",
         sa.Column("message_id", sa.Uuid(), nullable=False),
-        sa.Column("sequence", sa.Integer(), autoincrement=False, nullable=False),
+        sa.Column("sequence", sa.BigInteger(), autoincrement=False, nullable=False),
         sa.Column("user_id", sa.Uuid(), nullable=False),
         sa.Column("conversation_id", sa.Uuid(), nullable=False),
         sa.Column("stage", sa.String(), nullable=False),
