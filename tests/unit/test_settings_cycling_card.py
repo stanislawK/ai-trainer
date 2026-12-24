@@ -320,3 +320,12 @@ async def test_card_carries_a_hidden_alert_for_a_request_with_no_answer_to_show(
     assert "hidden" in alert[1].split(">", 1)[0]
     assert "That didn&#39;t work." in page or "That didn't work." in page
     assert "/static/js/cycling_sync.js" in page
+
+
+async def test_no_card_until_onboarding_is_finished() -> None:
+    # `/integrations/...` would send them to `/onboarding`, so its buttons would not work.
+    user = _user()
+
+    page = _client(user, FakeConnections()).get("/settings").text
+
+    assert "Cycling sync" not in page

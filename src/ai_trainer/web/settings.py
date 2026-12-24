@@ -32,7 +32,8 @@ def build_settings_router(
         template_name = "partials/settings/index.html" if is_htmx else "pages/settings/index.html"
         user: User = request.state.user
         cycling = None
-        if CYCLING_SPORT_ID in await profile.list_sports(user.id):
+        # Before onboarding ends the gate would send the card's requests to `/onboarding`.
+        if user.onboarded_at and CYCLING_SPORT_ID in await profile.list_sports(user.id):
             cycling = CyclingCard(
                 athlete_id=await connected_athlete_id(user.id, connections=connections),
                 outcome=request.query_params.get("intervals"),
