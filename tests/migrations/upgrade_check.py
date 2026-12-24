@@ -58,6 +58,9 @@ BACKFILLED: Mapping[tuple[str, str], object] = {
     # Every exercise row, catalogue or custom, reads `strength` until the import says otherwise
     # (ADR-0031, #623).
     ("exercises", "category"): "strength",
+    # No original is left to copy, and an old event names no draft (ADR-0022, ADR-0034, #806).
+    ("session_drafts", "proposed_draft"): None,
+    ("feedback_events", "draft_id"): None,
 }
 
 _VERSIONS = "migrations/versions"

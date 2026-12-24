@@ -77,6 +77,7 @@ class SqlAlchemySessionDraftRepository:
                 message_id=message_id,
                 sport_id=sport_id,
                 draft=draft.model_dump(mode="json"),
+                proposed_draft=draft.model_dump(mode="json"),
                 payload_version=payload_version,
                 status=PENDING,
                 extends_session_id=extends_session_id,
@@ -126,6 +127,7 @@ class SqlAlchemySessionDraftRepository:
                 message_id=message_id,
                 sport_id=sport_id,
                 draft=draft.model_dump(mode="json"),
+                proposed_draft=draft.model_dump(mode="json"),
                 payload_version=payload_version,
                 status=PENDING,
                 extends_session_id=extends_session_id,
@@ -225,6 +227,7 @@ class SqlAlchemySessionDraftRepository:
                 raise DraftDiscardedError(draft_id)
             row.sport_id = sport_id
             row.draft = draft.model_dump(mode="json")
+            row.proposed_draft = draft.model_dump(mode="json")
             row.payload_version = payload_version
             row.template_id = template_id
             row.template_version = template_version

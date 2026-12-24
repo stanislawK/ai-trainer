@@ -5,16 +5,20 @@ from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
+import pytest
 from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ai_trainer.adapters.feedback_repository import SqlAlchemyFeedbackEventsRepository
+from ai_trainer.adapters.session_draft_repository import SqlAlchemySessionDraftRepository
 from ai_trainer.application.drafts import edit_draft
 from ai_trainer.application.feedback import FeedbackRecorder
 from ai_trainer.domain.feedback import FeedbackKind, NewFeedbackEvent
 from ai_trainer.domain.sports.registry import default_sport_registry
-from ai_trainer.domain.training import SessionDraft
-from tests.chat_support import FROZEN_NOW, FixedClock, InMemoryDraftRepository
+from ai_trainer.domain.training import SessionDraft, StoredDraft
+from tests.activity_support import STORES
+from tests.chat_support import FROZEN_NOW, FixedClock
 
 _INSERT_USER = text("INSERT INTO users (id, sub, email) VALUES (:id, :sub, :email)")
 _DELETE_USER = text("DELETE FROM users WHERE id = :id")
@@ -44,6 +48,88 @@ def _event(user_id: UUID, **overrides: object) -> NewFeedbackEvent:
     }
     values.update(overrides)
     return NewFeedbackEvent.model_validate(values)
+
+
+async def _draft(
+    session_factory: Callable[[], AsyncSession], user_id: UUID
+) -> tuple[SqlAlchemySessionDraftRepository, StoredDraft]:
+    """The user's stored gym draft, in a conversation of its own."""
+    conversation_id, message_id = uuid4(), uuid4()
+    async with session_factory() as session:
+        await session.execute(
+            text(
+                "INSERT INTO conversations (id, user_id, created_at, last_message_at)"
+                " VALUES (:id, :user_id, :at, :at)"
+            ),
+            {"id": conversation_id, "user_id": user_id, "at": _NOW},
+        )
+        await session.execute(
+            text(
+                "INSERT INTO chat_messages (id, user_id, conversation_id, role, text, created_at)"
+                " VALUES (:id, :user_id, :conversation_id, 'user', 'squat 5x5', :at)"
+            ),
+            {
+                "id": message_id,
+                "user_id": user_id,
+                "conversation_id": conversation_id,
+                "at": _NOW,
+            },
+        )
+        await session.commit()
+    drafts = SqlAlchemySessionDraftRepository(session_factory, stores=STORES)
+    draft = await drafts.add(
+        user_id,
+        conversation_id,
+        message_id,
+        "gym",
+        SessionDraft(
+            occurred_on=FROZEN_NOW.date(),
+            date_source="assumed_today",
+            timezone="Europe/Warsaw",
+            payload={
+                "sport": "gym",
+                "activities": [{"name": "squat", "sets": 5, "reps": 5, "load": None, "rir": None}],
+            },
+        ),
+        payload_version=1,
+        created_at=FROZEN_NOW,
+        template_id="gym.extract",
+        template_version=3,
+    )
+    return drafts, draft
+
+
+async def test_an_event_names_its_draft_until_the_conversation_is_purged(
+    db_session_factory: Callable[[], AsyncSession],
+) -> None:
+    """Ticket #806: the event outlives the draft for the monthly report, with no link."""
+    user_id = await _user(db_session_factory)
+    _, draft = await _draft(db_session_factory, user_id)
+    repository = SqlAlchemyFeedbackEventsRepository(db_session_factory)
+    recorder = FeedbackRecorder(repository, clock=FixedClock())
+
+    await recorder.record_for_draft(user_id, FeedbackKind.DRAFT_DISCARDED, draft)
+
+    [event] = await repository.list_for_user(user_id)
+    assert event.draft_id == draft.id
+    async with db_session_factory() as session:
+        await session.execute(
+            text("DELETE FROM conversations WHERE id = :id"), {"id": draft.conversation_id}
+        )
+        await session.commit()
+    [kept] = await repository.list_for_user(user_id)
+    assert kept == event.model_copy(update={"draft_id": None})
+
+
+async def test_an_event_cannot_name_another_users_draft(
+    db_session_factory: Callable[[], AsyncSession],
+) -> None:
+    mine, theirs = await _user(db_session_factory), await _user(db_session_factory)
+    _, draft = await _draft(db_session_factory, theirs)
+    repository = SqlAlchemyFeedbackEventsRepository(db_session_factory)
+
+    with pytest.raises(IntegrityError, match="feedback_events_draft_id_user_id_fkey"):
+        await repository.record(_event(mine, draft_id=draft.id))
 
 
 async def test_a_recorded_event_reads_back_with_its_fields(
@@ -147,26 +233,7 @@ async def test_no_column_holds_message_text_or_a_typed_value(
     user_id = await _user(db_session_factory)
     repository = SqlAlchemyFeedbackEventsRepository(db_session_factory)
     # A real edit that types text into the exercise name, recorded into the real table.
-    drafts = InMemoryDraftRepository()
-    draft = await drafts.add(
-        user_id,
-        uuid4(),
-        uuid4(),
-        "gym",
-        SessionDraft(
-            occurred_on=FROZEN_NOW.date(),
-            date_source="assumed_today",
-            timezone="Europe/Warsaw",
-            payload={
-                "sport": "gym",
-                "activities": [{"name": "squat", "sets": 5, "reps": 5, "load": None, "rir": None}],
-            },
-        ),
-        payload_version=1,
-        created_at=FROZEN_NOW,
-        template_id="gym.extract",
-        template_version=3,
-    )
+    drafts, draft = await _draft(db_session_factory, user_id)
 
     await edit_draft(
         user_id,
@@ -204,6 +271,7 @@ async def test_no_column_holds_message_text_or_a_typed_value(
             "kind",
             "template_id",
             "template_version",
+            "draft_id",
             "fields",
             "created_at",
         }

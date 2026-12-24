@@ -66,6 +66,7 @@ The envelope's single `raw_text` and `source` from ADR-0006 become this child ta
 | `message_id` | uuid NOT NULL | FK `chat_messages` CASCADE, the log it came from |
 | `sport_id` | text NOT NULL | |
 | `draft` | jsonb NOT NULL | the validated `SessionDraft`: envelope fields, `date_source` (ADR-0014) and payload |
+| `proposed_draft` | jsonb NULL | the `SessionDraft` as the extraction first made it (#806); NULL for a draft made before it existed |
 | `payload_version` | smallint NOT NULL | |
 | `template_id`, `template_version` | text NULL, bigint NULL | the extraction template the draft came from (ADR-0034); NULL for a draft made before they existed |
 | `extends_session_id` | uuid NULL | FK `training_sessions` `ON DELETE SET NULL`, the session B16 offers to add this to |
@@ -136,3 +137,4 @@ Index: `(user_id, conversation_id, status)`.
 - Amended by [ADR-0027](0027-venues-gym-grading-and-device-location.md), accepted 2026-10-25: `training_sessions` and `session_drafts` gain a nullable `athlete_venue_id`, keyed with `user_id` as the 2026-10-13 amendment requires, with `ON DELETE SET NULL (athlete_venue_id)`. Adding it is an expand-only migration (ADR-0024).
 - Owner-directed 2026-10-31, at #394: `session_drafts` gains nullable `template_id` and `template_version`, set when the draft is stored and again when a sport change re-extracts it, so a feedback event can name the template the athlete corrected ([ADR-0034](0034-lean-evaluation.md)). Existing rows keep NULL; no backfill. Adding them is an expand-only migration (ADR-0024).
 - Superseded in part by [ADR-0032](0032-per-sport-activity-tables.md), accepted 2026-10-31: "Inside the payload" no longer applies to gym, whose activities live in typed tables, and neither does the ⚠ above about JSON path queries. Climbing and cycling keep their payloads until a ticket moves each.
+- Owner-approved amendment, 2026-12-24, at [#806](https://github.com/stanislawK/ai-trainer/issues/806)'s plan gate: `session_drafts` gains nullable `proposed_draft`, the draft as the extraction first made it. It is set when the draft is stored, and again when a sport change re-extracts it. An edit, a choice answer, a photo fill and a confirm change only `draft`. It goes with its conversation, like the rest of the row, and only the self-chat export reads it ([ADR-0038](0038-agent-production-read-access.md)). Existing rows keep NULL, with no backfill: the original is gone, and a copy of the current draft would label an edit as a proposal. Adding it is an expand-only migration (ADR-0024).

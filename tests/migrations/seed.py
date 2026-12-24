@@ -124,6 +124,7 @@ def _rows() -> dict[str, tuple[Row, ...]]:
                 "message_id": message,
                 "sport_id": "climbing" if a else "cycling",
                 "draft": Jsonb({"duration_min": 91, "rpe": None} if a else {"distance_km": 40.5}),
+                "proposed_draft": Jsonb({"duration_min": 90, "rpe": None}) if a else None,
                 "payload_version": 1 if a else 2,
                 "template_id": "climbing.extract" if a else None,
                 "template_version": 2 if a else None,
@@ -175,6 +176,7 @@ def _rows() -> dict[str, tuple[Row, ...]]:
                 "kind": "draft_edited" if a else "draft_discarded",
                 "template_id": "gym.extract" if a else None,
                 "template_version": 3 if a else None,
+                "draft_id": draft if a else None,
                 "fields": ["reps", "sets"] if a else [],
                 "created_at": _at(n, 14),
             }

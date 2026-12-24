@@ -1,7 +1,8 @@
-"""Use case for exporting the token owner's own chats (ADR-0038, #805)."""
+"""Use case for exporting the token owner's own chats (ADR-0038, #805, #806)."""
 
 import asyncio
-from collections.abc import Collection, Sequence
+from collections import defaultdict
+from collections.abc import Collection, Mapping, Sequence
 from datetime import UTC, date, datetime, time, timedelta
 from itertools import groupby
 from uuid import UUID
@@ -13,11 +14,15 @@ from ai_trainer.application.ports.users import UsersRepositoryPort
 from ai_trainer.domain.chat import ChatRole
 from ai_trainer.domain.field_export import (
     FIELD_MAX_CONVERSATIONS,
+    FIELD_MAX_DRAFTS,
     FIELD_MAX_TURNS,
     ChatExport,
     ExportedConversation,
+    ExportedDraft,
     ExportedTurn,
+    StoredFieldDraft,
     StoredTurn,
+    scrub_draft,
     scrub_personal_data,
 )
 
@@ -43,7 +48,8 @@ class FieldExport:
 
     async def chats(self, user_id: UUID, *, since: date) -> ChatExport:
         """The user's conversations with a message on or after `since`, 00:00 UTC, each one
-        whole. A user who isn't listed gets none, and their chats are not read."""
+        whole, with the drafts made from its turns. A user who isn't listed gets none, and their
+        chats are not read."""
         if user_id not in self._allowed_user_ids:
             return ChatExport()
         user = await self._users.get(user_id)
@@ -58,28 +64,63 @@ class FieldExport:
             conversation_limit=FIELD_MAX_CONVERSATIONS + 1,
             turn_limit=FIELD_MAX_TURNS + 1,
         )
+        conversations, turns_cut = _within_caps(rows)
+        drafts = await self._chats.list_drafts(
+            user_id,
+            [turn.id for turns in conversations for turn in turns],
+            limit=FIELD_MAX_DRAFTS + 1,
+        )
         # In a thread: a full export takes seconds to scrub, and other requests must not wait.
-        return await asyncio.to_thread(_within_caps, rows, name=user.name)
+        exported = await asyncio.to_thread(
+            _exported, conversations, drafts[:FIELD_MAX_DRAFTS], name=user.name
+        )
+        return ChatExport(
+            conversations=exported, truncated=turns_cut or len(drafts) > FIELD_MAX_DRAFTS
+        )
 
 
-def _within_caps(rows: Sequence[StoredTurn], *, name: str | None) -> ChatExport:
-    """The newest conversations that fit whole. One that doesn't is left out, with every older
-    one, unless it is the newest: that one keeps its latest turns."""
-    exported: list[ExportedConversation] = []
+def _within_caps(rows: Sequence[StoredTurn]) -> tuple[list[list[StoredTurn]], bool]:
+    """The newest conversations that fit whole, and whether any was cut. One that doesn't fit is
+    left out, with every older one, unless it is the newest: that one keeps its latest turns."""
+    kept: list[list[StoredTurn]] = []
     room = FIELD_MAX_TURNS
     for _, group in groupby(rows, key=lambda row: row.conversation_id):
         turns = list(group)
         fits = len(turns) <= room
-        if len(exported) == FIELD_MAX_CONVERSATIONS or (exported and not fits):
-            return ChatExport(conversations=tuple(exported), truncated=True)
-        exported.append(_exported(turns[:room], name=name))
+        if len(kept) == FIELD_MAX_CONVERSATIONS or (kept and not fits):
+            return kept, True
+        kept.append(turns[:room])
         if not fits:
-            return ChatExport(conversations=tuple(exported), truncated=True)
+            return kept, True
         room -= len(turns)
-    return ChatExport(conversations=tuple(exported))
+    return kept, False
 
 
-def _exported(newest_first: Sequence[StoredTurn], *, name: str | None) -> ExportedConversation:
+def _exported(
+    conversations: Sequence[Sequence[StoredTurn]],
+    drafts: Sequence[StoredFieldDraft],
+    *,
+    name: str | None,
+) -> tuple[ExportedConversation, ...]:
+    by_turn: defaultdict[UUID, list[ExportedDraft]] = defaultdict(list)
+    for draft in reversed(drafts):
+        by_turn[draft.message_id].append(
+            ExportedDraft(
+                proposed_payload=scrub_draft(draft.proposed, name=name),
+                confirmed_payload=scrub_draft(draft.confirmed, name=name),
+                edited=draft.edited,
+                discarded=draft.discarded,
+            )
+        )
+    return tuple(_exported_conversation(turns, by_turn, name=name) for turns in conversations)
+
+
+def _exported_conversation(
+    newest_first: Sequence[StoredTurn],
+    drafts: Mapping[UUID, Sequence[ExportedDraft]],
+    *,
+    name: str | None,
+) -> ExportedConversation:
     latest = newest_first[0]
     return ExportedConversation(
         id=latest.conversation_id,
@@ -93,6 +134,7 @@ def _exported(newest_first: Sequence[StoredTurn], *, name: str | None) -> Export
                 template_id=turn.template_id,
                 template_version=turn.template_version,
                 created_at=turn.created_at,
+                drafts=tuple(drafts.get(turn.id, ())),
             )
             for turn in reversed(newest_first)
         ),

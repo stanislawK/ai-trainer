@@ -158,6 +158,11 @@ class SessionDraftOrm(Base):
     sport_id: Mapped[str] = mapped_column(nullable=False)
     # The validated `SessionDraft`: envelope fields, `date_source` and payload.
     draft: Mapped[dict[str, JsonValue]] = mapped_column(JSONB, nullable=False)
+    # The `SessionDraft` as its extraction first made it, which no edit, answer or confirm
+    # touches (ADR-0022, #806); NULL for a draft made before.
+    proposed_draft: Mapped[dict[str, JsonValue] | None] = mapped_column(
+        JSONB(none_as_null=True), nullable=True
+    )
     payload_version: Mapped[int] = mapped_column(SmallInteger, nullable=False)
     # The extraction template the draft came from (ADR-0034); NULL for a draft made before.
     template_id: Mapped[str | None] = mapped_column(nullable=True)

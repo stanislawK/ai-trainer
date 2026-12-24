@@ -1,6 +1,6 @@
 """Feedback events (ADR-0034, PRD-0010 G6): one content-free row per signal that an athlete
 corrected or declined what the app made. A row holds the kind, the template it concerns and
-the names of the fields involved, never a message or a value."""
+the names of the fields involved, never a message or a value; `draft_id` is an opaque link."""
 
 from collections.abc import Sequence
 from datetime import datetime
@@ -28,7 +28,8 @@ class FeedbackKind(StrEnum):
 class NewFeedbackEvent(BaseModel):
     """What a signal records. `fields` are field names (`reps`, `rpe`) or, for a choice, the
     question's purpose; the template is that of the draft or reply the athlete answered, `None`
-    for a draft made before drafts kept theirs."""
+    for a draft made before drafts kept theirs. `draft_id` is the draft the event is about, while
+    it exists (#806)."""
 
     model_config = ConfigDict(frozen=True)
 
@@ -36,6 +37,7 @@ class NewFeedbackEvent(BaseModel):
     kind: FeedbackKind
     template_id: str | None = None
     template_version: int | None = None
+    draft_id: UUID | None = None
     fields: Sequence[str] = ()
     created_at: datetime
 

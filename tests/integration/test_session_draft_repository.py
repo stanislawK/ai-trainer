@@ -19,8 +19,10 @@ from ai_trainer.adapters.conversation_repository import SqlAlchemyConversationRe
 from ai_trainer.adapters.db import build_engine
 from ai_trainer.adapters.session_draft_repository import SqlAlchemySessionDraftRepository
 from ai_trainer.adapters.users_repository import SqlAlchemyUsersRepository
+from ai_trainer.application.ports.drafts import ReplyLine
 from ai_trainer.application.retention import purge_expired_conversations
 from ai_trainer.domain.chat import ChatRole
+from ai_trainer.domain.clarification import KEEP_NAME_OPTION, ChoiceOption, Clarification
 from ai_trainer.domain.sports.cycling.extraction import CyclingExtraction
 from ai_trainer.domain.sports.cycling.payload import CYCLING_PAYLOAD_VERSION
 from ai_trainer.domain.sports.gym.extraction import GymExtraction
@@ -1028,6 +1030,95 @@ async def test_a_changed_draft_extends_the_session_given_and_no_longer_the_old_o
     rehooked = await _change_to_ride(drafts, user_id, near.id, climbed.session_id)
     assert rehooked.extends is not None
     assert rehooked.extends.id == climbed.session_id
+
+
+async def _proposed(factory: Callable[[], AsyncSession], draft_id: UUID) -> SessionDraft:
+    async with factory() as db:
+        stored = await db.scalar(
+            text("SELECT proposed_draft FROM session_drafts WHERE id = :id"), {"id": draft_id}
+        )
+    return SessionDraft.model_validate(stored)
+
+
+async def test_the_proposal_survives_an_edit_a_choice_answer_and_a_confirm(
+    db_session_factory: Callable[[], AsyncSession],
+) -> None:
+    """Ticket #806: only `draft` follows the athlete."""
+    drafts = SqlAlchemySessionDraftRepository(db_session_factory, stores=STORES)
+    user_id, conversation_id, message_id = await _log(db_session_factory, "proposed-kept")
+    draft = await drafts.add(
+        user_id,
+        conversation_id,
+        message_id,
+        "climbing",
+        _DRAFT,
+        payload_version=1,
+        created_at=_START,
+        asks=Clarification(
+            question="Which boulder?",
+            options=(ChoiceOption(id=KEEP_NAME_OPTION, copy_key="keep"),),
+            pending="exercise",
+            subject="6A",
+        ),
+    )
+    async with db_session_factory() as db:
+        question_id = await db.scalar(
+            text("SELECT id FROM clarifications WHERE draft_id = :id"), {"id": draft.id}
+        )
+    assert isinstance(question_id, UUID)
+
+    await drafts.update(user_id, draft.id, _YESTERDAY_EDIT, payload_version=1)
+    assert await _proposed(db_session_factory, draft.id) == _DRAFT
+    settled = await drafts.settle_name(
+        user_id,
+        draft.id,
+        question_id,
+        option_id=KEEP_NAME_OPTION,
+        settle=lambda payload: {**payload, "activities": [{"kind": "boulder", "count": 1}]},
+        asks=None,
+        answered_at=_START,
+    )
+    assert settled.draft.payload["activities"] == [{"kind": "boulder", "count": 1}]
+    assert await _proposed(db_session_factory, draft.id) == _DRAFT
+    await drafts.confirm(user_id, draft.id, confirmed_at=_START)
+    assert await _proposed(db_session_factory, draft.id) == _DRAFT
+
+
+async def test_a_sport_change_replaces_the_proposal(
+    db_session_factory: Callable[[], AsyncSession],
+) -> None:
+    drafts, user_id, draft = await _pending(db_session_factory, "proposed-sport")
+    await drafts.update(user_id, draft.id, _YESTERDAY_EDIT, payload_version=1)
+
+    await _change_to_ride(drafts, user_id, draft.id)
+
+    assert await _proposed(db_session_factory, draft.id) == _RIDE_DRAFT
+
+
+async def test_a_draft_added_with_its_reply_keeps_its_proposal(
+    db_session_factory: Callable[[], AsyncSession],
+) -> None:
+    drafts = SqlAlchemySessionDraftRepository(db_session_factory, stores=STORES)
+    user_id, conversation_id, message_id = await _log(db_session_factory, "proposed-reply")
+
+    draft, _ = await drafts.add_with_reply(
+        user_id,
+        conversation_id,
+        message_id,
+        "climbing",
+        _DRAFT,
+        payload_version=1,
+        created_at=_START,
+        reply=ReplyLine(
+            text="Logged.",
+            created_at=_START,
+            sports=("climbing",),
+            template_id="climbing.extract",
+            template_version=2,
+        ),
+    )
+
+    assert await _proposed(db_session_factory, draft.id) == _DRAFT
 
 
 async def test_changing_another_users_or_an_unknown_drafts_sport_is_not_found(
