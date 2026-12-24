@@ -62,7 +62,8 @@ def _draft(anchor: datetime) -> SeedData:
     )
     log = session(
         "cycling",
-        "Rode 45.5 km in 1 h 40, 420 m up, 186 W average, HR 142",
+        "Rode 45.5 km in 1 h 40, 420 m up, 186 W average, 204 W weighted, HR 142, "
+        "load 96.5. Z2 60 min, Z3 30 min, Z4 10 min",
         logged,
         cycling_session(logged.astimezone(ZONE).date(), one, timezone=ZONE.key),
     )
@@ -73,13 +74,13 @@ def _draft_question(anchor: datetime) -> SeedData:
     day = local_day(anchor, 1)
     earlier = session(
         "cycling",
-        "Commute to work, 12 km in 35 min",
+        "Commute to work, 12 km in 35 min, 80 m up, Z2 35 min",
         at(anchor, 1, time(8)),
         cycling_session(day, ride(km=12, minutes=35, climb_m=80, zones={2: 35}), timezone=ZONE.key),
     )
     later = session(
         "cycling",
-        "Rode home the long way, 21 km in 55 min",
+        "Rode home the long way, 21 km in 55 min, 160 m up, Z2 55 min",
         at(anchor, 1, time(18)),
         cycling_session(
             day, ride(km=21, minutes=55, climb_m=160, zones={2: 55}), timezone=ZONE.key
