@@ -3,6 +3,7 @@
 from datetime import date
 
 from ai_trainer.domain.sport_profile import SportProfile
+from ai_trainer.domain.sports.base import DateSource
 from ai_trainer.domain.sports.gym.payload import Exercise, GymPayload, GymSet, Load, measure_of
 from ai_trainer.domain.training import SessionDraft
 
@@ -61,11 +62,12 @@ def gym_session(
     timezone: str = "Europe/Warsaw",
     duration_min: int | None = None,
     rpe: int | None = None,
+    date_source: DateSource = "stated",
 ) -> SessionDraft:
     """The draft of one workout on the athlete's local `day`."""
     return SessionDraft(
         occurred_on=day,
-        date_source="stated",
+        date_source=date_source,
         timezone=timezone,
         duration_min=duration_min,
         rpe=rpe,

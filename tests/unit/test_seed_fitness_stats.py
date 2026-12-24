@@ -105,6 +105,11 @@ def test_a_pending_draft_is_newer_than_todays_confirmed_session(name: str) -> No
     )
 
 
+def test_a_circuit_whose_message_names_no_day_is_assumed_today() -> None:
+    (pending,) = discover()["circuit-draft"].build(_ANCHOR).drafts
+    assert pending.session.draft.date_source == "assumed_today"
+
+
 def test_combine_keeps_every_other_name_of_an_exercise() -> None:
     known = discover()
     _, data = combine([known["athlete"], known["two-names"], known["gym"]], _ANCHOR)

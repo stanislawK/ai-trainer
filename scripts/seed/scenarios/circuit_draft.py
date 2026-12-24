@@ -18,6 +18,7 @@ def _build(anchor: datetime) -> SeedData:
             *circuit(3, ("burpees", 10), ("squats", 15)),
             hold("plank", seconds=45),
             timezone=ZONE.key,
+            date_source="assumed_today",
         ),
     )
     return SeedData(sport_profiles={"gym": GYM_PROFILE}, drafts=(SeedDraft(log),))
