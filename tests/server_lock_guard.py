@@ -50,9 +50,10 @@ def _operations(source: str) -> list[tuple[int, str]]:
         if not isinstance(call, ast.Call):
             continue
         name = _dotted_name(call.func)
-        head, dot, rest = name.partition(".")
         words = [word for argument in _arguments(call) for word in _strings(argument)]
-        if imported.get(head, head) + dot + rest in _ALEMBIC_CALLS or _runs_alembic(words):
+        # The command may be called, or handed to `asyncio.to_thread` and the like.
+        named = [name, *(_dotted_name(argument) for argument in _arguments(call))]
+        if any(_resolve(n, imported) in _ALEMBIC_CALLS for n in named) or _runs_alembic(words):
             found.add((call.lineno, "runs an Alembic migration"))
         sql_call = name.rpartition(".")[2] in _SQL_CALLS
         if sql_call and "CREATE DATABASE" in " ".join(words).upper():
@@ -68,6 +69,11 @@ def _imported_names(tree: ast.Module) -> dict[str, str]:
         if isinstance(node, ast.ImportFrom)
         for alias in node.names
     }
+
+
+def _resolve(name: str, imported: Mapping[str, str]) -> str:
+    head, dot, rest = name.partition(".")
+    return imported.get(head, head) + dot + rest
 
 
 def _dotted_name(node: ast.expr) -> str:
