@@ -1695,3 +1695,16 @@ async def test_seed_cookie_is_for_the_host_the_review_browses(
     monkeypatch.setattr(review, "seed_user", seed_user)
     cookie = await review.seed_account("seed:cycling")
     assert cookie["domain"] == "localhost"
+
+
+def test_refused_seed_database_keeps_the_current_approval(
+    stack: LocalStack, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert review.main([]) == 0
+    (approval,) = stack.path.rglob("approval.json")
+    stack.events.clear()
+    monkeypatch.setattr(review, "local_checkout", lambda *_, **__: False)
+    assert review.main([], seeded_options()) == 1
+    assert "own local development database" in capsys.readouterr().err
+    assert stack.events == []
+    assert review.verify_approval(approval) == 0

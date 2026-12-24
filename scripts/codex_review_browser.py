@@ -1279,7 +1279,10 @@ def check_mock(checkout: Path, mock: str | None) -> None:
 def run_review(scenarios: list[str], options: ReviewOptions = DEFAULT_OPTIONS) -> None:
     # Refuse bad options before superseding an approval, queueing or starting anything.
     options.check_edges(scenarios)
-    ticket_settings()
+    if is_seed(options.account):
+        seed_settings()
+    else:
+        ticket_settings()
     run = worktree.subprocess_run
     checkout = worktree.current_checkout(run).resolve()
     check_mock(checkout, options.mock)
