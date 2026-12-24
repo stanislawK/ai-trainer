@@ -6,18 +6,18 @@ another. No model is called: the draft is stored by the seeder."""
 import json
 import re
 from datetime import date, timedelta
+from zoneinfo import ZoneInfo
 
 from playwright.sync_api import Page, expect
 
 from ai_trainer.adapters.clock import UtcClock
-from scripts.seed.builders.chat import ZONE
 from tests.e2e.conftest import BASE_URL
 
 ROWER = "Rowing machine"
 SWING = "Kettlebell swing"
 # The scenario dates the draft today, as Chat opens only today's conversation, and the earlier
 # rower a week before.
-_TODAY = UtcClock().now().astimezone(ZONE).date()
+_TODAY = UtcClock().now().astimezone(ZoneInfo("Europe/Warsaw")).date()
 
 
 def _listed(day: date) -> str:
