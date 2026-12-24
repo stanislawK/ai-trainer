@@ -68,9 +68,11 @@ class _FakeApp:
     raw: bytes | None = None
     status: int = 200
     requests: list[Request] = field(default_factory=list)
+    timeouts: list[float] = field(default_factory=list)
 
     def urlopen(self, request: Request, timeout: float) -> io.BytesIO:
         self.requests.append(request)
+        self.timeouts.append(timeout)
         body = {"conversations": self.conversations, "truncated": self.truncated}
         raw = self.raw if self.raw is not None else json.dumps(body).encode()
         if self.status != 200:
@@ -407,6 +409,8 @@ def test_since_is_sent_as_a_date(app: _FakeApp, inbox: Path, since: str, sent: s
     [request] = app.requests
     assert request.full_url == f"{LOCAL_URL}/api/admin/field/chats?since={sent}"
     assert request.get_method() == "GET"
+    # The app scrubs up to 1,000 turns before it answers.
+    assert app.timeouts == [60]
     assert request.get_header("Authorization") == f"Bearer {LOCAL_TOKEN}"
 
 

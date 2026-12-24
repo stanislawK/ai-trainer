@@ -212,12 +212,17 @@ def _build_request(
 
 
 def fetch_ops_json(
-    request: Request, *, token: str, scope: str = OPS_READ_SCOPE, api_name: str = "ops API"
+    request: Request,
+    *,
+    token: str,
+    scope: str = OPS_READ_SCOPE,
+    api_name: str = "ops API",
+    timeout: float = TIMEOUT_SECONDS,
 ) -> dict[str, Any]:
     """Perform a single GET request and return its JSON object body without leaking `token`.
     Errors name `api_name`, and a 403 the `scope` the token needs."""
     try:
-        with urlopen(request, timeout=TIMEOUT_SECONDS) as response:
+        with urlopen(request, timeout=timeout) as response:
             body: bytes = response.read()
     except HTTPError as error:
         code = error.code

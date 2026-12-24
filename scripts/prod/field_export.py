@@ -42,6 +42,8 @@ LOCAL_TOKEN_VARIABLE = "FIELD_API_TOKEN"
 FIELD_READ_SCOPE = "field:read"
 API_NAME = "field API"
 RETENTION_DAYS = 14
+# The app scrubs up to 1,000 turns before it answers, which takes seconds.
+TIMEOUT_SECONDS = 60
 
 _DAYS = re.compile(r"([1-9][0-9]*)d")
 _SPORT = re.compile(r"[a-z][a-z0-9_-]*")
@@ -218,7 +220,9 @@ def _export(base_url: str, since: date, *, inbox: Path, cutoff: datetime) -> Non
         f"{base_url.rstrip('/')}{CHATS_PATH}?{urlencode({'since': since.isoformat()})}",
         headers={"Authorization": f"Bearer {token}"},
     )
-    payload = api.fetch_ops_json(request, token=token, scope=FIELD_READ_SCOPE, api_name=API_NAME)
+    payload = api.fetch_ops_json(
+        request, token=token, scope=FIELD_READ_SCOPE, api_name=API_NAME, timeout=TIMEOUT_SECONDS
+    )
     chats = _parse_chats(payload)
     recent = [chat for chat in chats if chat.last_message_at >= cutoff]
     if len(recent) < len(chats):
