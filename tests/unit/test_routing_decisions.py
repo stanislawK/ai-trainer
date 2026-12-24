@@ -1,14 +1,20 @@
 """What one attempt at a reply is recorded as, and what a stored row may hold (ADR-0039, #812)."""
 
+import asyncio
+from collections.abc import Sequence
+from uuid import UUID, uuid4
+
 import pytest
 from pydantic import ValidationError
 
 from ai_trainer.application.ports.conversation import Routing
-from ai_trainer.application.routing_decisions import TurnDecisions
+from ai_trainer.application.routing_decisions import RoutingDecisionLog, TurnDecisions
+from ai_trainer.domain.chat import ChatMessage, ChatRole
 from ai_trainer.domain.conversation import Intent
 from ai_trainer.domain.llm_calls import LlmCallOutcome
 from ai_trainer.domain.routing_decisions import TOOL_NAMES, RoutingDecision
 from ai_trainer.domain.sports.registry import default_sport_registry
+from tests.chat_support import FROZEN_NOW
 from tests.mcp_support import knowledge_server
 
 
@@ -108,3 +114,44 @@ def test_an_account_that_is_not_listed_has_no_rows() -> None:
     decisions.tool_started("query_sessions")(True)
 
     assert decisions.rows() == ()
+
+
+class _StalledRepository:
+    """A database that never answers."""
+
+    def __init__(self) -> None:
+        self.cancelled = False
+
+    async def sync_accounts(self, user_ids: Sequence[UUID]) -> None:
+        raise NotImplementedError
+
+    async def append(
+        self,
+        user_id: UUID,
+        conversation_id: UUID,
+        message_id: UUID,
+        decisions: Sequence[RoutingDecision],
+    ) -> None:
+        try:
+            await asyncio.Event().wait()
+        except asyncio.CancelledError:
+            self.cancelled = True
+            raise
+
+
+async def test_shutdown_gives_up_on_a_write_that_does_not_end() -> None:
+    repository, user_id = _StalledRepository(), uuid4()
+    log = RoutingDecisionLog(repository, user_ids=[user_id], sports=default_sport_registry())
+    message = ChatMessage(
+        id=uuid4(),
+        conversation_id=uuid4(),
+        role=ChatRole.USER,
+        text="hi",
+        created_at=FROZEN_NOW,
+    )
+    log.store(user_id, message, log.open(user_id))
+
+    async with asyncio.timeout(5):
+        await log.drain(timeout_seconds=0.01)
+
+    assert repository.cancelled

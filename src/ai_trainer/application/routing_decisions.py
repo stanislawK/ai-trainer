@@ -17,6 +17,9 @@ from ai_trainer.domain.sports.registry import SportRegistry
 
 logger = logging.getLogger(__name__)
 
+# Within the 15 s the production container has to clean up in (`stop_grace_period`).
+DRAIN_SECONDS = 5.0
+
 
 class TurnDecisions:
     """One attempt at a reply, as it happens. A stage noted as started counts as failed until
@@ -131,10 +134,14 @@ class RoutingDecisionLog:
             self._repository.sync_accounts(self._user_ids), "routing decision accounts not synced"
         )
 
-    async def drain(self) -> None:
-        """Waits for the writes under way, at shutdown."""
-        while self._writes:
-            await asyncio.wait(self._writes)
+    async def drain(self, *, timeout_seconds: float = DRAIN_SECONDS) -> None:
+        """Waits for the writes under way, at shutdown; one that takes longer is given up."""
+        if not self._writes:
+            return
+        _, late = await asyncio.wait(self._writes, timeout=timeout_seconds)
+        for write in late:
+            write.cancel()
+        await asyncio.gather(*late, return_exceptions=True)
 
     @staticmethod
     async def _logged(work: Awaitable[None], failure: str) -> bool:
