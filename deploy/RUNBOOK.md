@@ -1072,6 +1072,7 @@ Run these from the main checkout, never from a ticket's worktree, whose inbox is
 1. Fill in the two placeholders of [`docs/field-export.plist.example`](../docs/field-export.plist.example) and check the result, which must print `OK`:
 
    ```sh
+   mkdir -p ~/Library/LaunchAgents
    sed -e "s|__REPO__|$PWD|" -e "s|__APP_URL__|https://<domain>|" docs/field-export.plist.example > ~/Library/LaunchAgents/ai-trainer.field-export.plist
    plutil -lint ~/Library/LaunchAgents/ai-trainer.field-export.plist
    ```
