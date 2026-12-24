@@ -2157,3 +2157,36 @@ def test_adr_0035_states_the_long_run_order() -> None:
     _assert_in_order(review, "Rebase on `origin/main`", "full run", "full checks", "draft")
     _assert_in_order(review, "- **Real run.**", "over 2 minutes", "smoke run", "full run")
     _assert_in_order(adr, "(#890)", "(#892)", "smoke run, reviews, rebase, one full run")
+
+
+@BOTH_APPLY_TICKET_SKILLS
+def test_apply_ticket_runs_check_quick_after_review_fixes(skills: Path) -> None:
+    command = "make check-quick"
+    _assert_in_order(_ticket_step(skills, 10), "review fix", command)
+    _assert_in_order(_ticket_step(skills, 13), f"`{command}`", "`make check`")
+    review_mode = (skills / "apply-ticket/references/review-mode.md").read_text()
+    _assert_in_order(review_mode, "3. Fix" if skills == CLAUDE_SKILLS else "3. Implement", command)
+    # The Antigravity copy passes `-C <worktree>`, so only the target names are matched.
+    _assert_in_order(review_mode.partition("\n4. ")[2], " check-quick`", " check`")
+    codex = "codex_verify <n> fresh make check-quick"
+    lifecycle = AGENTS_SKILLS / "apply-ticket/references/codex-lifecycle.md"
+    assert codex in _section(lifecycle, "Phase C")
+    assert codex in SKILL_INDEX.read_text()
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        CLAUDE_SKILLS / "run-tdd/SKILL.md",
+        AGENTS_SKILLS / "run-tdd/SKILL.md",
+        CLAUDE_RULES / "tests.md",
+        AGENTS_DIR / "rules/tests.md",
+    ],
+    ids=["claude-run-tdd", "agents-run-tdd", "claude-rule", "agents-rule"],
+)
+def test_run_tdd_and_test_rules_point_at_the_change_classifier(path: Path) -> None:
+    """The sentence that says when to run the ops tests, not the whole file: CI's jobs name the
+    script too."""
+    sentences = re.split(r"(?<=\.)\s", path.read_text())
+    [when] = [text for text in sentences if re.search(r"run `make test-ops`", text)]
+    assert "scripts/ci_changes.py" in when

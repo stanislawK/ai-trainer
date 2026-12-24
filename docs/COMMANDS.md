@@ -15,6 +15,8 @@ uv run mypy                                  # strict type check
 uv run lint-imports                          # layer-boundary check (ADR-0003)
 make squawk                                  # squawk on SQL of migration revisions new since origin/main (ADR-0024)
 uv run python scripts/generate_openapi.py    # regenerate docs/api/openapi.json (never hand-edit it)
+make check-quick                             # after a review fix: lint, format, types, imports, suppressions, module size; test-ops when scripts/ci_changes.py says so
+make module-size-check                       # modules under src/ stay within 400 lines (ADR-0003)
 make check                                   # everything CI runs
 uv run alembic upgrade head                  # apply database migrations
 docker compose up -d                         # app + postgres

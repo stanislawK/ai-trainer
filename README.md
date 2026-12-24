@@ -176,6 +176,8 @@ Run `make` targets from the repo root; see the [Makefile](Makefile) for the comp
 | `make suppressions-check` | Fail on a `type: ignore`, `noqa` or `pragma: no cover` in `src/` or `scripts/` without a code and a reason (ADR-0002, #440); CI runs it too |
 | `make openapi` | Regenerate the OpenAPI snapshot (`docs/api/openapi.json`) |
 | `make openapi-check` | Regenerate, then fail if the committed snapshot drifted (what CI runs) |
+| `make check-quick` | Cheap checks after a fix: lint, format, types, import boundaries, suppressions, module size, plus `make test-ops` when `scripts/ci_changes.py` says the diff (uncommitted and untracked files included) needs it |
+| `make module-size-check` | Fail on a module under `src/` over 400 lines without an exemption (ADR-0003) |
 | `make check` | Everything CI runs: lint, format check, typecheck, import-lint, squawk, uv-pins-check, suppressions-check, openapi-check, cloud-init-check, alloy-check, tests |
 | `make purge-conversations` | Hard-delete conversations (and their messages) last active more than `CONVERSATION_RETENTION_DAYS` ago and print how many (ADR-0021); safe to repeat |
 | `make storage-check` | Prove the local buckets work: put, read back and delete a probe object in `uploads`, check an anonymous read of it is refused, try a short presigned link, then read a media probe anonymously from `MEDIA_PUBLIC_BASE_URL`. Needs `make start`, no R2 account (ADR-0033, #553) |

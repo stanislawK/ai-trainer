@@ -7,6 +7,9 @@ Run by the `changes` job in `ci.yml` as
 
 The rules name what is safe to skip, not what triggers a run, so a path no rule names runs every
 job. An empty diff runs every job too.
+
+`make check-quick` passes `--worktree` with `--base origin/main` (#922), so uncommitted and
+untracked files count. With it, a base that can't be resolved runs every job and says why.
 """
 
 import argparse
@@ -144,16 +147,33 @@ def flags(paths: Sequence[str]) -> dict[str, bool]:
     return needed
 
 
-def changed_paths(base: str, repo_root: Path = _REPO_ROOT) -> list[str]:
-    """Paths changed on this branch since it left `base`, both sides of a rename included."""
+def _git_lines(repo_root: Path, *args: str) -> list[str]:
     out = subprocess.run(
-        ["git", "diff", "--name-only", "--no-renames", f"{base}...HEAD"],
-        cwd=repo_root,
-        check=True,
-        capture_output=True,
-        text=True,
+        ["git", *args], cwd=repo_root, check=True, capture_output=True, text=True
     ).stdout
     return [line for line in out.splitlines() if line]
+
+
+def changed_paths(base: str, repo_root: Path = _REPO_ROOT) -> list[str]:
+    """Paths changed on this branch since it left `base`, both sides of a rename included."""
+    return _git_lines(repo_root, "diff", "--name-only", "--no-renames", f"{base}...HEAD")
+
+
+def worktree_paths(base: str, repo_root: Path = _REPO_ROOT) -> list[str]:
+    """What `changed_paths` lists, plus what is staged, unstaged or untracked in the checkout."""
+    [merge_base] = _git_lines(repo_root, "merge-base", base, "HEAD")
+    tracked = _git_lines(repo_root, "diff", "--name-only", "--no-renames", merge_base)
+    return tracked + _git_lines(repo_root, "ls-files", "--others", "--exclude-standard")
+
+
+def _worktree_flags(base: str, repo_root: Path) -> dict[str, bool]:
+    try:
+        paths = worktree_paths(base, repo_root)
+    except subprocess.CalledProcessError as error:
+        reason = error.stderr.strip() or f"git exited {error.returncode}"
+        print(f"can't compare with {base}, so every job is needed: {reason}", file=sys.stderr)
+        return dict.fromkeys(JOBS, True)
+    return flags(paths)
 
 
 def output_lines(needed: dict[str, bool]) -> list[str]:
@@ -165,9 +185,17 @@ def main(argv: Sequence[str] | None = None) -> int:
     which = parser.add_mutually_exclusive_group(required=True)
     which.add_argument("--base", help="the pull request's base ref, e.g. origin/main")
     which.add_argument("--all", action="store_true", help="run every job (a push to main)")
+    parser.add_argument(
+        "--worktree", action="store_true", help="with --base, count uncommitted and untracked files"
+    )
     parser.add_argument("--root", type=Path, default=_REPO_ROOT)
     args = parser.parse_args(argv)
-    needed = dict.fromkeys(JOBS, True) if args.all else flags(changed_paths(args.base, args.root))
+    if args.all:
+        needed = dict.fromkeys(JOBS, True)
+    elif args.worktree:
+        needed = _worktree_flags(args.base, args.root)
+    else:
+        needed = flags(changed_paths(args.base, args.root))
     print("\n".join(output_lines(needed)))
     return 0
 

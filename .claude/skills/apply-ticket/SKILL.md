@@ -80,6 +80,7 @@ The files under `references/` hold the parts only some runs need. Read one when 
     - Then commit, write the diff with `git diff origin/main...HEAD > .acceptance/<n>/diff.patch` and the AC list to `.acceptance/<n>/acs.md`, and spawn **one** `ac-skeptic` agent with both paths. It tries to disprove each "this AC is done" claim from the diff and the AC text alone.
     - Fix every AC it successfully challenges. The challenge and its fix go in the PR body.
     - Commit each review fix before the next review starts, one commit per fix, with a message naming the finding. This covers step 11 too.
+    - Run `make check-quick` after each review fix, step 11's included.
     - For every AC it answers `NEEDS RUN`, do that run now and keep its output for the PR's evidence table. It needs no code change.
 11. **Automated review.** Run `/code-review medium` on the branch. Never pass `--comment`: agents post with the owner's token. Fix what holds. Record each finding with its outcome (fixed / not a bug, and why) for the PR body. For a UI ticket only, once the fixes are committed, append `reviewed=<commit>` (the current `HEAD`) to `state.md`.
 12. **HUMAN GATE (acceptance)** — **UI tickets only** (the plan's `UI: yes`, or the diff touched templates, static files or a rendered route). A human tries the change before the PR opens (ADR-0001 invariant 10, ADR-0035 invariant 4). Never self-certify it. Read `.claude/skills/apply-ticket/references/ui-acceptance.md` now and follow all of it: serve this worktree on `make start`, write the step-by-step click-through script, list any screenshots, ask Pass / Fail / Blocked, loop until Pass, then do its *After Pass* check.
@@ -93,7 +94,7 @@ The files under `references/` hold the parts only some runs need. Read one when 
       - `uv run alembic heads` must show one head;
       - regenerate the OpenAPI snapshot if HTTP changed;
       - repeat the real run if the rebase changed its paths, or do a long run's one full run (step 10);
-      - `make check`.
+      - `make check-quick`, then `make check`.
     - Commit with a message referencing `#<n>`, then `git push -u origin <area>/<n>-<slug>`.
     - `gh pr create --draft --base main --title "<issue title> (#<n>)" --body-file <file>`. Every number and every output in the body is pasted from a command run after the last code change, never written from memory; a claim with no run or test behind it is left out. The only exception is the real run's output, which stays valid until its paths change (step 10). The body holds:
       - the summary;

@@ -263,6 +263,50 @@ def test_rename_out_of_src_into_docs_still_runs(repo: Path) -> None:
     assert cc.flags(paths)["e2e"]
 
 
+def test_worktree_counts_an_uncommitted_cli_edit_and_not_an_unlisted_module(
+    repo: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """`make check-quick` runs before a commit, so the edit in the tree has to count (#922)."""
+    package = repo / "src/ai_trainer"
+    package.mkdir()
+    for name in ("cli.py", "main.py"):
+        (package / name).write_text("x = 1\n")
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-q", "-m", "modules")
+    _git(repo, "branch", "-f", "main")
+    argv = ["--base", "main", "--worktree", "--root", str(repo)]
+
+    def ops() -> str:
+        assert cc.main(argv) == 0
+        [line] = [out for out in capsys.readouterr().out.splitlines() if out.startswith("ops=")]
+        return line
+
+    (package / "main.py").write_text("x = 2\n")
+    assert ops() == "ops=false"
+
+    (package / "cli.py").write_text("x = 2\n")
+    assert ops() == "ops=true"
+
+    _git(repo, "add", ".")
+    assert ops() == "ops=true"  # staged
+
+    _git(repo, "reset", "-q", "--hard")
+    (repo / "deploy").mkdir()
+    (repo / "deploy/new.sh").write_text("true\n")
+    assert ops() == "ops=true"  # untracked
+
+
+def test_worktree_without_origin_main_runs_ops_and_says_why(
+    repo: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert cc.main(["--base", "origin/main", "--worktree", "--root", str(repo)]) == 0
+
+    captured = capsys.readouterr()
+    assert captured.out.splitlines() == cc.output_lines(ALL)
+    assert "origin/main" in captured.err
+    assert "every job" in captured.err
+
+
 @pytest.mark.parametrize(
     "path",
     [
