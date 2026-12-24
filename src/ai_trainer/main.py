@@ -1416,10 +1416,12 @@ def create_app(  # noqa: PLR0915 -- composition root: objects are built only her
             ),
             field_export=FieldExport(
                 chats=SqlAlchemyFieldChatRepository(session_factory),
+                decisions=SqlAlchemyRoutingDecisionRepository(session_factory),
                 users=users,
                 clock=clock,
                 retention_days=settings.conversation_retention_days,
                 allowed_user_ids=settings.field_export_user_ids,
+                decision_user_ids=settings.routing_decision_user_ids,
             ),
         )
     )

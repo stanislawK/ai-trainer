@@ -1,4 +1,4 @@
-"""The self-chat export route for `field:read` admin tokens (ADR-0038, #805, #806)."""
+"""The self-chat export route for `field:read` admin tokens (ADR-0038, #805, #806, #813)."""
 
 from collections.abc import Mapping
 from datetime import date, datetime
@@ -15,6 +15,8 @@ from ai_trainer.application.field_export import FieldExport
 from ai_trainer.domain.admin_api_reads import AdminApiReadOutcome
 from ai_trainer.domain.admin_tokens import TokenScope
 from ai_trainer.domain.chat import ChatRole
+from ai_trainer.domain.conversation import IntentKind
+from ai_trainer.domain.routing_decisions import SafetyResult, ToolName
 from ai_trainer.web.api.auth import (
     ParamSanitizer,
     audited_read_route_class,
@@ -60,7 +62,20 @@ class ApiFieldDraft(BaseModel):
     discarded: bool
 
 
+class ApiFieldIntent(BaseModel):
+    """`sport` is `null` when the router gave none, or when the athlete was asked to pick."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    kind: IntentKind
+    sport: str | None
+
+
 class ApiFieldTurn(BaseModel):
+    """A reply's `intents`, `safety_result` and `tool_names` are the routing decision of the
+    message it answers (ADR-0039), all `null` when none is stored; on the athlete's own turn they
+    are always `null`. An empty list is a stored decision whose step gave nothing."""
+
     model_config = ConfigDict(from_attributes=True)
 
     role: ChatRole
@@ -70,6 +85,9 @@ class ApiFieldTurn(BaseModel):
     template_version: int | None
     created_at: datetime
     drafts: list[ApiFieldDraft]
+    intents: list[ApiFieldIntent] | None
+    safety_result: SafetyResult | None
+    tool_names: list[ToolName] | None
 
 
 class ApiFieldConversation(BaseModel):
@@ -123,7 +141,9 @@ def build_field_api_router(
     ) -> ApiFieldChats:
         """The token owner's own conversations active since a date, and the drafts made from
         them, with emails, phone numbers and their name replaced. Empty unless
-        `FIELD_EXPORT_USER_IDS` lists them."""
+        `FIELD_EXPORT_USER_IDS` lists them. Each reply also has the stored routing decision of
+        the message it answers, as `intents`, `safety_result` and `tool_names`, when
+        `ROUTING_DECISION_USER_IDS` lists the owner too."""
         result = ApiFieldChats.model_validate(await export.chats(owner.user_id, since=since))
         await read_audit.record(
             token_id=owner.token_id,

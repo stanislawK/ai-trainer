@@ -1,4 +1,4 @@
-"""Unit tests for the self-chat export use case (ADR-0038, #805, #806)."""
+"""Unit tests for the self-chat export use case (ADR-0038, #805, #806, #813)."""
 
 import threading
 from collections.abc import Sequence
@@ -14,12 +14,17 @@ from ai_trainer.application.field_export import FieldExport
 from ai_trainer.domain.chat import ChatRole
 from ai_trainer.domain.field_export import (
     FIELD_MAX_CONVERSATIONS,
+    FIELD_MAX_DECISIONS,
     FIELD_MAX_DRAFTS,
     FIELD_MAX_TURNS,
+    ExportedIntent,
+    ExportedTurn,
+    StoredDecision,
     StoredFieldDraft,
     StoredTurn,
     scrub_json,
 )
+from ai_trainer.domain.routing_decisions import RoutingDecision
 from ai_trainer.domain.users import NewUser, User, UserStatus
 
 NOW = datetime(2026, 12, 23, 12, 0, tzinfo=UTC)
@@ -77,6 +82,56 @@ class FakeChats:
         return [draft for draft in self._drafts if draft.message_id in message_ids][:limit]
 
 
+class FakeDecisions:
+    """Holds each message's steps in the order they were stored, and reads them in the port's."""
+
+    def __init__(self, *stored: tuple[UUID, Sequence[RoutingDecision]]) -> None:
+        self._stored = stored
+        self.reads: list[tuple[UUID, list[UUID], datetime]] = []
+
+    async def sync_accounts(self, user_ids: Sequence[UUID]) -> None:
+        raise NotImplementedError
+
+    async def append(
+        self,
+        user_id: UUID,
+        conversation_id: UUID,
+        message_id: UUID,
+        decisions: Sequence[RoutingDecision],
+    ) -> None:
+        raise NotImplementedError
+
+    async def list_for_messages(
+        self, user_id: UUID, message_ids: Sequence[UUID], *, active_since: datetime, limit: int
+    ) -> Sequence[StoredDecision]:
+        self.reads.append((user_id, list(message_ids), active_since))
+        return [
+            StoredDecision(message_id=message_id, decision=step)
+            for message_id, steps in self._stored
+            for step in reversed(steps)
+            if message_id in message_ids
+        ][:limit]
+
+
+def _step(stage: str, stage_outcome: str = "completed", **values: str) -> RoutingDecision:
+    return RoutingDecision.model_validate(
+        {"stage": stage, "stage_outcome": stage_outcome, **values}
+    )
+
+
+CHITCHAT = _step("router", intent_kind="chitchat")
+QUESTION = _step("router", intent_kind="ask_training_question")
+NO_PAIN = _step("safety", safety_result="no_pain")
+PAIN = _step("safety", safety_result="pain")
+NO_TOOL = _step("tool", "skipped")
+SEARCH = _step("tool", tool_name="search_knowledge", tool_outcome="success")
+
+
+def _decided(turn: ExportedTurn) -> tuple[object, object, object]:
+    kinds = None if turn.intents is None else [intent.kind for intent in turn.intents]
+    return kinds, turn.safety_result, turn.tool_names
+
+
 def _user(name: str | None = "Ada Testowa") -> User:
     return User(
         id=uuid4(),
@@ -130,14 +185,22 @@ def _draft(message_id: UUID, *, notes: str | None = None) -> StoredFieldDraft:
 
 
 def _export(
-    chats: FakeChats, user: User, *, allowed: bool = True, exists: bool = True
+    chats: FakeChats,
+    user: User,
+    *,
+    allowed: bool = True,
+    exists: bool = True,
+    decisions: FakeDecisions | None = None,
+    decided: bool = True,
 ) -> FieldExport:
     return FieldExport(
         chats=chats,
+        decisions=decisions or FakeDecisions(),
         users=FakeUsers(user if exists else None),
         clock=FakeClock(),
         retention_days=RETENTION_DAYS,
         allowed_user_ids=[user.id] if allowed else [uuid4()],
+        decision_user_ids=[user.id] if decided else [uuid4()],
     )
 
 
@@ -322,6 +385,101 @@ async def test_drafts_are_read_only_for_the_turns_that_are_exported() -> None:
 
     assert result.truncated is True
     assert chats.draft_reads == [(user.id, [row.id for row in kept])]
+
+
+EXCHANGE = [(ChatRole.USER, "hi"), (ChatRole.ASSISTANT, "Hello.")]
+
+
+async def test_decisions_need_current_membership_of_the_routing_allow_list() -> None:
+    """ADR-0039 invariant 2: the table is not read for anyone else."""
+    user = _user()
+    answered, asked = _conversation(2, texts=EXCHANGE)
+    rows = [answered, asked]
+    decisions = FakeDecisions((asked.id, [CHITCHAT, NO_PAIN, NO_TOOL]))
+
+    unlisted = await _export(FakeChats(rows), user, decisions=decisions, decided=False).chats(
+        user.id, since=SINCE
+    )
+    reads = list(decisions.reads)
+    listed = await _export(FakeChats(rows), user, decisions=decisions).chats(user.id, since=SINCE)
+
+    assert reads == []
+    assert _decided(unlisted.conversations[0].turns[1]) == (None, None, None)
+    assert _decided(listed.conversations[0].turns[1]) == (["chitchat"], "no_pain", ())
+    assert decisions.reads == [
+        (user.id, [answered.id, asked.id], datetime(2026, 12, 20, tzinfo=UTC))
+    ]
+
+
+async def test_only_the_last_attempt_is_exported() -> None:
+    user = _user()
+    answered, asked = _conversation(2, texts=EXCHANGE)
+    log = _step("router", intent_kind="log_session", sport="gym")
+    first, last = [CHITCHAT, PAIN, SEARCH, SEARCH], [log, QUESTION, NO_PAIN, SEARCH]
+    decisions = FakeDecisions((asked.id, [*first, *last]))
+
+    result = await _export(FakeChats([answered, asked]), user, decisions=decisions).chats(
+        user.id, since=SINCE
+    )
+
+    turn = result.conversations[0].turns[1]
+    assert turn.intents == (
+        ExportedIntent(kind="log_session", sport="gym"),
+        ExportedIntent(kind="ask_training_question", sport=None),
+    )
+    assert (turn.safety_result, turn.tool_names) == ("no_pain", ("search_knowledge",))
+
+
+@pytest.mark.parametrize("outcome", ["skipped", "failed"])
+async def test_skipped_and_failed_stages_export_no_invented_value(outcome: str) -> None:
+    """Empty, not null: a decision is stored."""
+    user = _user()
+    answered, asked = _conversation(2, texts=EXCHANGE)
+    steps = [_step("router", outcome), _step("safety", outcome), NO_TOOL]
+
+    result = await _export(
+        FakeChats([answered, asked]), user, decisions=FakeDecisions((asked.id, steps))
+    ).chats(user.id, since=SINCE)
+
+    assert _decided(result.conversations[0].turns[1]) == ([], None, ())
+
+
+async def test_every_part_of_a_reply_carries_the_decision() -> None:
+    """The next message's reply doesn't, when nothing is stored for that message."""
+    user = _user()
+    rows = _conversation(5, texts=[*EXCHANGE, (ChatRole.ASSISTANT, "More."), *EXCHANGE])
+    decisions = FakeDecisions((rows[-1].id, [CHITCHAT, NO_PAIN, NO_TOOL]))
+
+    result = await _export(FakeChats(rows), user, decisions=decisions).chats(user.id, since=SINCE)
+
+    nothing, decided = (None, None, None), (["chitchat"], "no_pain", ())
+    assert [_decided(turn) for turn in result.conversations[0].turns] == [
+        nothing,
+        decided,
+        decided,
+        nothing,
+        nothing,
+    ]
+
+
+@pytest.mark.parametrize("extra", [0, 1], ids=["at", "over"])
+async def test_the_decision_cap_drops_the_cut_message_and_says_so(extra: int) -> None:
+    user = _user()
+    rows = _conversation(4, texts=[*EXCHANGE, *EXCHANGE])
+    _, newer, _, older = rows
+    latest = [CHITCHAT, NO_PAIN, NO_TOOL]
+    tools = [SEARCH] * (FIELD_MAX_DECISIONS - len(latest) - 2 + extra)
+    decisions = FakeDecisions((newer.id, latest), (older.id, [QUESTION, PAIN, *tools]))
+
+    result = await _export(FakeChats(rows), user, decisions=decisions).chats(user.id, since=SINCE)
+
+    turns = result.conversations[0].turns
+    assert (turns[1].safety_result, turns[3].safety_result) == (
+        None if extra else "pain",
+        "no_pain",
+    )
+    assert (turns[1].tool_names is None) is bool(extra)
+    assert result.truncated is bool(extra)
 
 
 def test_scrub_json_cleans_every_string_but_ids_dates_and_keys() -> None:

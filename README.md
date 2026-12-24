@@ -129,13 +129,15 @@ curl -H "Authorization: Bearer $TOKEN" "http://localhost:8000/api/admin/field/ch
 
 `truncated` is true when a cap left something out. Emails, phone numbers and your name come back as `[email]`, `[phone]` and `[name]`, best effort: an inflected name stays, and a set list such as "100 100 100" is taken for a phone number. Read an export before you keep or share it.
 
+Each reply also has `intents`, `safety_result` and `tool_names`: what the app decided for the message it answers, when that is stored (see [Routing decisions](#routing-decisions)). They are `null` when it isn't, or when you aren't in `ROUTING_DECISION_USER_IDS` too.
+
 **As transcripts:** `uv run python scripts/prod/field_export.py --since 7d --url http://localhost:8000` writes one Markdown file per chat to the git-ignored `evals/field/inbox/`. For an app on `localhost`, set `FIELD_API_TOKEN` in your shell. For any other host (`--url` or `OPS_API_URL`, https only), the token is read from the macOS Keychain (service `ai-trainer-field-read`, account `field`). A second run rewrites only the chats that have grown, and every run deletes inbox transcripts whose last message is over 14 days old. It also writes a candidate eval case per confirmed draft to `evals/field/inbox/candidates/`, under the same 14-day limit. The review steps are in [evals/field/README.md](evals/field/README.md#the-review-inbox).
 
 **Every week from production (owner only):** the setup is in [section 17 of the runbook](deploy/RUNBOOK.md#17-weekly-chat-export-laptop).
 
 ### Routing decisions
 
-For the accounts in `ROUTING_DECISION_USER_IDS` (`users.id` values in `.env`, comma-separated; empty by default), the app stores what it decided for each message: the router's intents and sports, the safety screen's result, and which tools ran and whether they succeeded. It never stores text, tool arguments or tool results (ADR-0039). Being in `FIELD_EXPORT_USER_IDS` doesn't turn this on. The rows go with their conversation after 14 days, with the account, or on the next start after you remove the ID. Nothing in the app shows them yet. For production, see [section 18 of the runbook](deploy/RUNBOOK.md#18-routing-decisions).
+For the accounts in `ROUTING_DECISION_USER_IDS` (`users.id` values in `.env`, comma-separated; empty by default), the app stores what it decided for each message: the router's intents and sports, the safety screen's result, and which tools ran and whether they succeeded. It never stores text, tool arguments or tool results (ADR-0039). Being in `FIELD_EXPORT_USER_IDS` doesn't turn this on. The rows go with their conversation after 14 days, with the account, or on the next start after you remove the ID. No page shows them; the [chat export](#chat-export-fieldread-tokens) returns the intents, sports, safety result and tool names of the last attempt at each message, if you are in both lists. For production, see [section 18 of the runbook](deploy/RUNBOOK.md#18-routing-decisions).
 
 ## Common commands
 
