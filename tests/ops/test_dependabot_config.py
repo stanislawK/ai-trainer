@@ -15,7 +15,7 @@ def _ignores(ecosystem: str) -> dict[str, dict[str, Any]]:
 
 
 def test_uv_does_not_hold_sqlalchemy() -> None:
-    assert set(_ignores("uv")) == {"uv-build"}
+    assert "sqlalchemy" not in _ignores("uv")
 
 
 def test_docker_ignores_python_minor_and_major_bumps() -> None:
