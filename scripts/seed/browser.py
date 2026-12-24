@@ -27,13 +27,13 @@ def ensure_served_checkout(served: str | None, here: Path) -> None:
         )
 
 
-def landing_url(origin: str, account: Account) -> str:
+def landing_url(origin: str, account: Account, *, in_chat: bool = False) -> str:
     """Where `--open` navigates once signed in. Pending accounts render the waiting screen
     in place via `ActiveUserGateMiddleware`."""
     base = origin.rstrip("/")
     if account.status is UserStatus.ACTIVE and not account.onboarded:
         return f"{base}/onboarding/sport"
-    return f"{base}/history"
+    return f"{base}/" if in_chat else f"{base}/history"
 
 
 def ensure_browser_installed() -> None:

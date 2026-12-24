@@ -124,7 +124,12 @@ async def seed(
             host = urlsplit(settings.public_base_url).hostname
             if host is not None:
                 payload = {**payload, "domain": host}
-            browser_target = (payload, landing_url(settings.public_base_url, account))
+            # History reads only gym sessions, so anything else the run seeded is in Chat.
+            in_chat = bool(data.drafts or data.chats) or any(
+                s.sport_id != "gym" for s in data.sessions
+            )
+            url = landing_url(settings.public_base_url, account, in_chat=in_chat)
+            browser_target = (payload, url)
     # With `--cookie -` stdout holds the cookie's JSON alone, ready for a pipe.
     out = sys.stderr if cookie == "-" else sys.stdout
     # A draft-question's earlier session is saved as a session too.
