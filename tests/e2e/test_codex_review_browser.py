@@ -679,6 +679,7 @@ def seeded(baseline: Page, monkeypatch: pytest.MonkeyPatch, worker_id: str) -> r
     monkeypatch.setattr(review, "verify_app", lambda _: None)
     monkeypatch.setattr(review, "revision", lambda _: "revision")
     monkeypatch.setattr(review, "review_issue", lambda: "885")
+    # Use the pending edge with it: signed out, `/` counts against the app's sign-in limit.
     return review.ReviewOptions(route="/", criteria=("view",), expected=RIDE, account=SEED)
 
 
@@ -745,7 +746,7 @@ def test_refresh_restores_seed_data_and_session(
 
     monkeypatch.setattr("builtins.input", read)
     request = worktree.ReviewRequest(str(tmp_path), "test", None)
-    approved = review.preview(["signed-out"], request, seeded)
+    approved = review.preview(["pending"], request, seeded)
     assert approved is not None
     assert approved.directory.name == "2"
 
@@ -780,7 +781,7 @@ def test_seed_review_never_exposes_the_cookie(
 
     monkeypatch.setattr("builtins.input", read)
     request = worktree.ReviewRequest(str(tmp_path), "test", None)
-    assert review.preview(["signed-out"], request, seeded) is not None
+    assert review.preview(["pending"], request, seeded) is not None
     out, err = capfd.readouterr()
     written = [path.read_bytes() for path in tmp_path.rglob("*") if path.is_file()]
     assert out.count("Evidence ready") == 2
