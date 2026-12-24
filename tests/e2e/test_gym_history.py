@@ -1,7 +1,7 @@
 """The gym history journey (PRD 0011 M2g, ticket #519): History lists the athlete's gym
 sessions, an edited set shows in history and in the exercise's progress, one exercise logged
 under two typed names reads 6 kg then 7 kg, and deleting a session removes it from both views.
-Each test seeds fresh data (`tests/e2e/gym_history_seed.py`), so none depends on another."""
+Each test seeds the `two-names` scenario afresh, so none depends on another."""
 
 import json
 import re

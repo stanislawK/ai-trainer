@@ -78,19 +78,24 @@ async def test_list_shows_each_scenario_and_what_it_combines_with(
         "admin (account)",
         "athlete (account, default)",
         "chats (training)",
+        "circuit-draft (training)",
         "climbing (training)",
         "cycling (training)",
         "draft (training)",
         "draft-question (training)",
+        "fitness (training)",
+        "fitness-draft (training)",
         "fresh (account)",
         "gym (training)",
         "pending (account)",
+        "stats (training)",
+        "two-names (training)",
     ]
     assert "no training" in blocks["athlete (account, default)"]
     assert "8 gym sessions" in blocks["gym (training)"]
     assert (
-        "Combines with: chats, climbing, cycling, draft, draft-question, gym"
-        in blocks["admin (account)"]
+        "Combines with: chats, circuit-draft, climbing, cycling, draft, draft-question, fitness, "
+        "fitness-draft, gym, stats, two-names" in blocks["admin (account)"]
     )
     assert "Combines with: admin, athlete" in blocks["gym (training)"]
     assert "Combines with: none" in blocks["fresh (account)"]

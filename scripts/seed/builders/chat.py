@@ -8,6 +8,7 @@ from ai_trainer.domain.training import SessionDraft
 from scripts.seed.scenario import SeedChat, SeedSession, SeedTurn
 
 ZONE = ZoneInfo("Europe/Warsaw")
+_LOGGED_BEFORE = timedelta(minutes=30)
 
 
 def local_day(anchor: datetime, days_ago: int) -> date:
@@ -18,6 +19,17 @@ def at(anchor: datetime, days_ago: int, moment: time) -> datetime:
     """`moment` on the athlete's clock `days_ago` before the run, in the anchor's timezone."""
     local = datetime.combine(local_day(anchor, days_ago), moment, ZONE)
     return local.astimezone(anchor.tzinfo)
+
+
+def just_now(anchor: datetime) -> datetime:
+    """Half an hour before the run and never on the day before, so `/` opens its conversation."""
+    return max(anchor - _LOGGED_BEFORE, at(anchor, 0, time()))
+
+
+def earlier_today(anchor: datetime) -> datetime:
+    """An hour before the run and never on the day before: a confirmed session's time, so a draft
+    of the same run stays the conversation `/` opens."""
+    return max(anchor - 2 * _LOGGED_BEFORE, at(anchor, 0, time()))
 
 
 def session(sport_id: str, text: str, logged_at: datetime, draft: SessionDraft) -> SeedSession:

@@ -1,13 +1,11 @@
 """Conversations and unsettled drafts to look at in Chat (ADR-0013, ADR-0015, #883). All text
 is synthetic and hand-written."""
 
-from datetime import datetime, time, timedelta
+from datetime import datetime, time
 
-from scripts.seed.builders.chat import ZONE, at, chat, local_day, session
+from scripts.seed.builders.chat import ZONE, at, chat, just_now, local_day, session
 from scripts.seed.builders.cycling import CYCLING_PROFILE, cycling_session, ride
 from scripts.seed.scenario import Scenario, SeedData, SeedDraft
-
-_DRAFT_LOGGED_BEFORE = timedelta(minutes=30)
 
 
 def _chats(anchor: datetime) -> SeedData:
@@ -47,9 +45,7 @@ def _chats(anchor: datetime) -> SeedData:
 
 
 def _draft(anchor: datetime) -> SeedData:
-    # Recent, so it is the conversation `/` opens, and never on the day before.
-    midnight = at(anchor, 0, time())
-    logged = max(anchor - _DRAFT_LOGGED_BEFORE, midnight)
+    logged = just_now(anchor)
     one = ride(
         km=45.5,
         minutes=100,

@@ -11,6 +11,7 @@ from importlib import import_module
 from typing import Literal
 
 from ai_trainer.domain.athlete_profile import AthleteProfile
+from ai_trainer.domain.exercises import ExerciseMeasure
 from ai_trainer.domain.goals import Goal
 from ai_trainer.domain.sport_profile import SportProfile
 from ai_trainer.domain.training import SessionDraft
@@ -73,11 +74,21 @@ class SeedChat:
 
 
 @dataclass(frozen=True)
+class SeedExercise:
+    """A gym exercise of the athlete's own, as they would have made it on the exercise card."""
+
+    name: str
+    measure: ExerciseMeasure
+
+
+@dataclass(frozen=True)
 class SeedData:
     account: Account | None = None
     sport_profiles: Mapping[str, SportProfile] = field(default_factory=dict)
     goals: tuple[Goal, ...] = ()
     profile: AthleteProfile | None = None
+    # Another name the athlete types, to the exercise it means (B37).
+    aliases: Mapping[str, SeedExercise] = field(default_factory=dict)
     sessions: tuple[SeedSession, ...] = ()
     drafts: tuple[SeedDraft, ...] = ()
     chats: tuple[SeedChat, ...] = ()
@@ -140,6 +151,7 @@ def combine(chosen: Sequence[Scenario], anchor: datetime) -> tuple[Account, Seed
         sport_profiles={sport: p for part in parts for sport, p in part.sport_profiles.items()},
         goals=tuple(goal for part in parts for goal in part.goals),
         profile=next((part.profile for part in parts if part.profile is not None), None),
+        aliases={typed: exercise for part in parts for typed, exercise in part.aliases.items()},
         sessions=tuple(session for part in parts for session in part.sessions),
         drafts=tuple(draft for part in parts for draft in part.drafts),
         chats=tuple(chat for part in parts for chat in part.chats),
