@@ -308,3 +308,15 @@ async def test_sync_swaps_only_the_answers_the_card_renders() -> None:
     assert 'hx-status:503="swap:outerHTML"' in button
     assert 'hx-status:4xx="swap:none"' in button
     assert 'hx-status:5xx="swap:none"' in button
+
+
+async def test_card_carries_a_hidden_alert_for_a_request_with_no_answer_to_show() -> None:
+    user = _cyclist()
+
+    page = _client(user, await _connections(user.id)).get("/settings").text
+
+    alert = page[page.index("data-cycling-failed") - 200 :].split("data-cycling-failed", 1)
+    assert 'role="alert"' in alert[0] + alert[1].split(">", 1)[0]
+    assert "hidden" in alert[1].split(">", 1)[0]
+    assert "That didn&#39;t work." in page or "That didn't work." in page
+    assert "/static/js/cycling_sync.js" in page

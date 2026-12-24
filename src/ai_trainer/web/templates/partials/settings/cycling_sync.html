@@ -14,6 +14,11 @@
 <section id="cycling-sync" class="group/cycling flex flex-col gap-2" aria-label="Cycling sync">
   <h2 class="text-[13px] font-medium text-base-content/70 px-1">Cycling sync</h2>
   <div class="mat-content rounded-box flex flex-col gap-4 p-4{% if cycling.error != "retry" %} lg:p-5{% endif %}">
+    {#- For a request with no card to swap in: a network error, a timeout or an unswapped status. `static/js/cycling_sync.js` shows it. #}
+    <div class="flex items-start gap-2.5 rounded-2xl bg-error/10 p-3" role="alert" data-cycling-failed hidden>
+      {{ icon("circle-alert", "mt-0.5 size-4 shrink-0 text-error") }}
+      <p class="lbl-1 min-w-0 flex-1 text-[13px] leading-[19px] break-words">That didn't work. Check your connection and try again.</p>
+    </div>
     {%- if outcome %}
     <div class="flex items-start gap-2.5 rounded-2xl p-3 {{ "bg-base-content/10" if cycling.outcome == "connected" else "bg-error/10" }}" role="{{ "status" if cycling.outcome == "connected" else "alert" }}" data-cycling-outcome>
       {{ icon("circle-check", "mt-0.5 size-4 shrink-0 text-success") if cycling.outcome == "connected" else icon("circle-alert", "mt-0.5 size-4 shrink-0 text-error") }}
