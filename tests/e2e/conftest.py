@@ -47,16 +47,25 @@ def _seed_dev_session(*args: str) -> SetCookieParam:
 
 def _run_seeder(*command: str) -> SetCookieParam:
     """Runs a seeder with this interpreter from the repo root and parses the cookie it
-    prints on stdout."""
+    prints on stdout. A failed one fails the spec with its stderr, never its stdout, which can
+    hold the cookie."""
     result = subprocess.run(
         [sys.executable, *command],
         capture_output=True,
         text=True,
-        check=True,
+        check=False,
         cwd=REPO_ROOT,
     )
+    if result.returncode != 0:
+        pytest.fail(f"Seeding exited with {result.returncode}: {result.stderr}", pytrace=False)
     cookie: SetCookieParam = json.loads(result.stdout)
     return cookie
+
+
+def seed_cookie(*args: str) -> SetCookieParam:
+    """Runs `scripts.seed` with `args` and returns the seeded user's cookie. Pass `--as e2e-<name>`,
+    so a spec never resets a developer's own seed user."""
+    return _run_seeder("-m", "scripts.seed", *args, "--cookie", "-")
 
 
 @pytest.fixture
@@ -84,8 +93,10 @@ def signed_in_page(context: BrowserContext, dev_session_cookie: SetCookieParam) 
 @pytest.fixture
 def gym_history_page(context: BrowserContext) -> Iterator[Page]:
     """A page signed in as the dedicated gym history user, freshly seeded with two gym
-    sessions of one exercise (`tests/e2e/gym_history_seed.py`, #519)."""
-    context.add_cookies([_run_seeder("-m", "tests.e2e.gym_history_seed")])
+    sessions of one exercise, on 28 Oct and 4 Nov 2026 (#519)."""
+    context.add_cookies(
+        [seed_cookie("two-names", "--as", "e2e-gym-history", "--today", "2026-11-06")]
+    )
     page = context.new_page()
     yield page
     page.close()
@@ -94,9 +105,9 @@ def gym_history_page(context: BrowserContext) -> Iterator[Page]:
 @pytest.fixture
 def fitness_session_page(context: BrowserContext) -> Iterator[Page]:
     """A page signed in as the dedicated fitness session user, with an earlier rower session
-    and a pending stretch, rower and circuit draft in today's chat
-    (`tests/e2e/fitness_session_seed.py`, #634)."""
-    context.add_cookies([_run_seeder("-m", "tests.e2e.fitness_session_seed")])
+    and a pending stretch, rower and circuit draft in today's chat (#634). Never with `--today`:
+    `/` opens only a conversation active today."""
+    context.add_cookies([seed_cookie("fitness-draft", "--as", "e2e-fitness-session")])
     page = context.new_page()
     yield page
     page.close()
@@ -105,8 +116,8 @@ def fitness_session_page(context: BrowserContext) -> Iterator[Page]:
 @pytest.fixture
 def stats_seeded_page(context: BrowserContext) -> Iterator[Page]:
     """A page signed in as the dedicated gym stats user, seeded with 2 sessions (`today` and
-    `today - 20 days`) and 1 active goal (`tests/e2e/stats_seed.py`, #746)."""
-    context.add_cookies([_run_seeder("-m", "tests.e2e.stats_seed")])
+    `today - 20 days`) and 1 active goal (#746)."""
+    context.add_cookies([seed_cookie("stats", "--as", "e2e-stats")])
     page = context.new_page()
     yield page
     page.close()
@@ -114,9 +125,8 @@ def stats_seeded_page(context: BrowserContext) -> Iterator[Page]:
 
 @pytest.fixture
 def stats_empty_page(context: BrowserContext) -> Iterator[Page]:
-    """A page signed in as a dedicated gym athlete with zero sessions and zero goals
-    (`tests/e2e/stats_seed.py --empty`, #746)."""
-    context.add_cookies([_run_seeder("-m", "tests.e2e.stats_seed", "--empty")])
+    """A page signed in as a dedicated athlete with zero sessions and zero goals (#746)."""
+    context.add_cookies([seed_cookie("athlete", "--as", "e2e-stats-empty")])
     page = context.new_page()
     yield page
     page.close()

@@ -1,7 +1,7 @@
 """Saves one run's data as the app would: through its own repositories, and each workout by the
 chat's path of message, reply, draft and confirm, with no model call (ADR-0013, #881)."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from datetime import datetime, timedelta
 from pathlib import Path
 from uuid import UUID
@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ai_trainer.adapters.chat_repository import SqlAlchemyChatRepository
 from ai_trainer.adapters.conversation_repository import SqlAlchemyConversationRepository
+from ai_trainer.adapters.exercise_repository import SqlAlchemyExerciseRepository
 from ai_trainer.adapters.onboarding_repository import SqlAlchemyOnboardingRepository
 from ai_trainer.adapters.session_draft_repository import SqlAlchemySessionDraftRepository
 from ai_trainer.adapters.users_repository import SqlAlchemyUsersRepository
@@ -21,13 +22,21 @@ from ai_trainer.domain.athlete_profile import AthleteProfile
 from ai_trainer.domain.chat import ChatRole, conversation_title
 from ai_trainer.domain.clarification import ChoiceOption, Clarification
 from ai_trainer.domain.conversation import LOG_KIND
+from ai_trainer.domain.sports.gym.names import GYM_SPORT_ID
 from ai_trainer.domain.sports.registry import default_sport_registry
 from ai_trainer.domain.training import StoredDraft
 from ai_trainer.domain.users import NewUser, User
 from ai_trainer.llm import conversation as llm_conversation
 from ai_trainer.main import build_activity_stores
 from scripts.seed.guard import SeedError
-from scripts.seed.scenario import Account, SeedChat, SeedData, SeedDraft, SeedSession
+from scripts.seed.scenario import (
+    Account,
+    SeedChat,
+    SeedData,
+    SeedDraft,
+    SeedExercise,
+    SeedSession,
+)
 
 # After the log, never at the same instant: on a tie the chat can read the log as unanswered.
 _REPLY_AFTER = timedelta(seconds=1)
@@ -44,6 +53,22 @@ async def _rebuild_user(users: SqlAlchemyUsersRepository, account: Account) -> U
     return await users.create(
         NewUser(sub=account.sub, email=account.email, name=None, locale="en", status=account.status)
     )
+
+
+async def _save_aliases(
+    exercises: SqlAlchemyExerciseRepository, user: User, aliases: Mapping[str, SeedExercise]
+) -> None:
+    """Each exercise once, known by its own name too, as a confirm of a kept name leaves it."""
+    for exercise in dict.fromkeys(aliases.values()):
+        custom = await exercises.create_custom(
+            user.id,
+            sport_id=GYM_SPORT_ID,
+            name=exercise.name,
+            default_measure=exercise.measure,
+        )
+        typed = [name for name, meant in aliases.items() if meant == exercise]
+        for name in (exercise.name, *typed):
+            await exercises.add_user_alias(user.id, custom.id, name)
 
 
 class _SessionWriter:
@@ -172,6 +197,7 @@ async def write(
             timezone=account.timezone,
             when=clock.now(),
         )
+    await _save_aliases(SqlAlchemyExerciseRepository(factory), user, data.aliases)
     sessions = _SessionWriter(factory, clock, retention_days)
     for session in data.sessions:
         await sessions.save(user, session)

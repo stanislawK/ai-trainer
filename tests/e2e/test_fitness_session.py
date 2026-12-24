@@ -1,19 +1,31 @@
 """The fitness and mobility session journey (PRD 0013, ticket #634): a stretch, a rower and a
 3-round circuit are confirmed from a draft, read back in History, plotted in the rower's progress
-and removed on delete. Each test seeds fresh data (`tests/e2e/fitness_session_seed.py`), so none
-depends on another. No model is called: the draft is stored by the seeder."""
+and removed on delete. Each test seeds the `fitness-draft` scenario afresh, so none depends on
+another. No model is called: the draft is stored by the seeder."""
 
 import json
 import re
+from datetime import date, timedelta
 
 from playwright.sync_api import Page, expect
 
+from ai_trainer.adapters.clock import UtcClock
+from scripts.seed.builders.chat import ZONE
 from tests.e2e.conftest import BASE_URL
 
 ROWER = "Rowing machine"
 SWING = "Kettlebell swing"
-DRAFT_DAY = r"Wed\s*25\s*Nov"
-EARLIER_DAY = r"Wed\s*18\s*Nov"
+# The scenario dates the draft today, as Chat opens only today's conversation, and the earlier
+# rower a week before.
+_TODAY = UtcClock().now().astimezone(ZONE).date()
+
+
+def _listed(day: date) -> str:
+    return rf"{day:%a}\s*{day.day}\s*{day:%b}"
+
+
+DRAFT_DAY = _listed(_TODAY)
+EARLIER_DAY = _listed(_TODAY - timedelta(days=7))
 PACE = "2:05 /500 m"
 
 
@@ -54,7 +66,7 @@ def test_fitness_rower_progress_plots_the_faster_session_higher(
     _confirm(page)
     _open_saved(page, DRAFT_DAY)
     _open_rower_progress(page)
-    # The canvas draws from its `data-chart` payload, oldest first: 18 Nov slower, 25 Nov faster.
+    # The canvas draws from its `data-chart` payload, oldest first: a week ago slower, today faster.
     payload = page.locator("#progress-chart").get_attribute("data-chart")
     assert payload is not None, "the progress chart has no data-chart payload"
     chart = json.loads(payload)
@@ -63,7 +75,7 @@ def test_fitness_rower_progress_plots_the_faster_session_higher(
     assert chart["values"][1] > chart["values"][0]
     rows = page.get_by_role("table", name="Sessions with this exercise").get_by_role("row")
     expect(rows).to_have_count(3)
-    expect(rows.nth(1)).to_contain_text("25 Nov")
+    expect(rows.nth(1)).to_contain_text(f"{_TODAY.day} {_TODAY:%b}")
     expect(rows.nth(1)).to_contain_text(PACE)
 
 

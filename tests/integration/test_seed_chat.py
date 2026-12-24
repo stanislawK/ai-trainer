@@ -165,6 +165,11 @@ async def test_seeding_every_scenario_makes_no_model_call(
         "chats",
         "draft",
         "draft-question",
+        "fitness",
+        "fitness-draft",
+        "stats",
+        "circuit-draft",
+        "two-names",
     )
 
     assert not await rows_of(db_session_factory, LlmCallOrm, user.id)
