@@ -127,6 +127,8 @@ curl -H "Authorization: Bearer $TOKEN" "http://localhost:8000/api/admin/field/ch
 
 `truncated` is true when a cap left something out. Emails, phone numbers and your name come back as `[email]`, `[phone]` and `[name]`, best effort: an inflected name stays, and a set list such as "100 100 100" is taken for a phone number. Read an export before you keep or share it.
 
+**As transcripts:** `uv run python scripts/prod/field_export.py --since 7d --url http://localhost:8000` writes one Markdown file per chat to the git-ignored `evals/field/inbox/`. For a local app, set `FIELD_API_TOKEN` in your shell. For an https URL (`--url` or `OPS_API_URL`), the token is read from the macOS Keychain (service `ai-trainer-field-read`, account `field`). A second run rewrites only the chats that have grown, and every run deletes inbox transcripts whose last message is over 14 days old. The review steps are in [evals/field/README.md](evals/field/README.md#the-review-inbox).
+
 ## Common commands
 
 Run `make` targets from the repo root; see the [Makefile](Makefile) for the complete, current list (`grep -E '^[a-zA-Z_-]+:' Makefile`). The ones you'll use most:

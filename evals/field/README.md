@@ -15,6 +15,20 @@ Real chats with the app, kept as examples of how athletes actually write. They a
 - Screenshots or other images. Transcribe them instead.
 - Anything a tester didn't agree to share.
 
+## The review inbox
+
+`uv run python scripts/prod/field_export.py --since 7d` writes the owner's own chats to `inbox/<sport>/<YYYY-MM-DD>-<id>.md`, one file per chat ([ADR-0038](../../docs/adr/0038-agent-production-read-access.md)). A chat about several sports goes under `mixed/`, one about none under `general/`. Git ignores the inbox, because this repo is public and nobody has read those files yet.
+
+1. Read the transcript against "What never goes here". Emails, phone numbers and the owner's name are already replaced, but only best effort. Cards aren't exported.
+2. Fill in **Notes**.
+3. Move the file out of the inbox to `<sport>/<YYYY-MM-DD>-<slug>.md`, and delete the `field-export` comment on its first line. Only the owner does this, never an agent.
+
+Good to know:
+
+- A chat that has grown since the last run is rewritten, and your edits to its inbox file are lost. The file of an unchanged chat is left alone.
+- Every run deletes inbox transcripts whose last message is over 14 days old. A file you moved out is never touched.
+- A chat you moved out or renamed comes back on the next run while it is still inside `--since`. Delete that copy.
+
 ## From transcript to eval case
 
 1. Pick the messages that show a behaviour worth keeping, or a bug.
