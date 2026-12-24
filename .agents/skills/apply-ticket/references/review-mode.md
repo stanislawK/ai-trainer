@@ -8,7 +8,7 @@ For Codex, follow the Review mode and Evidence and resume sections of [codex-lif
 2. List every comment with your planned action:
    - Ambiguous comment → `ask_question` choice card.
    - Undocumented product/stack decision → `/update-docs` proposal.
-3. Implement fixes with `/run-tdd`, then `/coverage`, `ruff`, and `mypy`. Run `make check-quick` after each review fix (Codex: `codex_verify <n> fresh make check-quick`).
+3. Implement fixes with `/run-tdd`, then `/coverage`, `ruff`, and `mypy`. Run `make -C <worktree> check-quick` after each review fix (Codex: `codex_verify <n> fresh make check-quick`).
 4. Sync by merge — **never rebase after the first push** (force push is denied, ADR-0035):
    - `git -C <worktree> fetch origin && git -C <worktree> merge origin/main`
    - `uv --directory <worktree> run alembic heads` (must show one head)

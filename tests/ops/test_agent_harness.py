@@ -2167,7 +2167,7 @@ def test_apply_ticket_runs_check_quick_after_review_fixes(skills: Path) -> None:
     review_mode = (skills / "apply-ticket/references/review-mode.md").read_text()
     # Split at step 4, so its mention can't stand in for a missing one in step 3.
     fixing, _, syncing = review_mode.partition("\n4. ")
-    _assert_in_order(fixing, "\n3. ", command, "after each review fix")
+    _assert_in_order(fixing, "\n3. ", " check-quick`", "after each review fix")
     # The Antigravity copy passes `-C <worktree>`, so only the target names are matched.
     _assert_in_order(syncing, " check-quick`", " check`")
     codex = "codex_verify <n> fresh make check-quick"
