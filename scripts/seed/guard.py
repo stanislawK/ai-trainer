@@ -82,7 +82,7 @@ def _own_database(here: Path) -> str | None:
     return f"ai_trainer_wt{ticket[1]}" if ticket else None
 
 
-def local_checkout(settings: SeedSettings) -> bool:
+def local_checkout(settings: SeedSettings, *, allow_main: bool = True) -> bool:
     """Whether `DATABASE_URL` is this checkout's own local development database."""
     url = make_url(str(settings.database_url))
     if (
@@ -94,6 +94,8 @@ def local_checkout(settings: SeedSettings) -> bool:
     ):
         return False
     here = current_checkout(subprocess_run)
+    if not allow_main and here == main_checkout(subprocess_run):
+        return False
     own = _own_database(here)
     # With no name in the URL, libpq would use the user's: `ai_trainer`, the main database.
     return own is not None and url.database == own and _in_env_file(here, url)

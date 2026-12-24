@@ -132,3 +132,23 @@ def test_review_guard_refuses_what_only_the_seed_command_accepts(
     settings = _settings(monkeypatch, tmp_path, checkout)
     accepted = (guard.local_checkout(settings), guard._local_ticket(settings))
     assert accepted == (True, False)
+
+
+@pytest.mark.parametrize(
+    ("checkout", "expected_allow_main_false"),
+    [
+        pytest.param(_MAIN, False, id="main-on-a-branch"),
+        pytest.param(replace(_MAIN, branch=None), False, id="main-detached"),
+        pytest.param(_TICKET, True, id="ticket-worktree"),
+        pytest.param(_ANTIGRAVITY, True, id="antigravity-folder"),
+    ],
+)
+def test_seed_guard_refuses_shared_in_main_checkout(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    checkout: _Checkout,
+    expected_allow_main_false: bool,
+) -> None:
+    settings = _settings(monkeypatch, tmp_path, checkout)
+    assert guard.local_checkout(settings, allow_main=False) is expected_allow_main_false
+    assert guard.local_checkout(settings, allow_main=True) is True
