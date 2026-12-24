@@ -138,6 +138,9 @@ _XDIST_GROUPS = {
         "tests/integration/test_rebuild_knowledge_index_cli.py",
         # Commits an admin and a catalogue exercise for the picture command (#533).
         "tests/integration/test_generate_exercise_picture_cli.py",
+        # Uses fixed seed keys in knowledge_sources and exercises, which deadlock under parallel
+        # workers (#886).
+        "tests/integration/test_seed_shared.py",
         # Commits a catalogue exercise and its media rows for storing a picture (#535).
         "tests/integration/test_store_exercise_picture.py",
         # Commits catalogue exercises and media rows for the recorded wger images, whose fixed

@@ -5,7 +5,7 @@ from datetime import date
 from uuid import UUID, uuid4
 
 import pytest
-from sqlalchemy import func, select, update
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ai_trainer.adapters.exercise_repository import SqlAlchemyExerciseRepository
@@ -44,6 +44,7 @@ from tests.ingestion_support import (
     ingestion,
     uploaded_source,
 )
+from tests.integration.test_admin_knowledge import _page
 from tests.knowledge_support import MemoryStorage
 
 type Factory = Callable[[], AsyncSession]
@@ -123,13 +124,14 @@ async def test_knowledge_seeds_three_states_and_reseeds_failed_proposal(
     monkeypatch: pytest.MonkeyPatch,
     db_session_factory: Factory,
 ) -> None:
-    admin = await _create_user(db_session_factory, prefix="admin")
+    page = await _page(db_session_factory, "seed-shared-admin")
     sources = SqlAlchemyKnowledgeSourcesRepository(db_session_factory)
+    queue = SqlAlchemyKnowledgeIngestionRepository(db_session_factory)
     unrelated = await sources.add(
         uploaded_source(
-            admin_id=admin.id,
+            admin_id=page.admin.id,
             marker="unrelated-non-seed",
-            status=SourceStatus.UPLOADED,
+            status=SourceStatus.REJECTED,
             uploaded_at=FROZEN_NOW,
         )
     )
@@ -143,25 +145,52 @@ async def test_knowledge_seeds_three_states_and_reseeds_failed_proposal(
     assert {SourceStatus.PROPOSED, SourceStatus.REJECTED, SourceStatus.INGESTED} <= statuses
     assert _DISALLOWED_SEED_STATES.isdisjoint(statuses)
 
+    html = page.client.get("/admin/knowledge").text
+    for row in seed_rows:
+        assert f'data-source-id="{row.id}"' in html
+    assert "Proposed" in html
+    assert "Rejected" in html
+    assert "Ingested" in html
+
     proposed = next(row for row in seed_rows if row.status is SourceStatus.PROPOSED)
-    async with db_session_factory() as db:
-        await db.execute(
-            update(KnowledgeSourceOrm)
-            .where(KnowledgeSourceOrm.id == proposed.id)
-            .values(status=SourceStatus.FAILED.value, error=IngestFailure.FILE_MISSING.value)
-        )
-        await db.commit()
+    changed = await sources.decide_proposals(
+        [proposed.id], status=SourceStatus.UPLOADED, decided_by=page.admin.id
+    )
+    assert changed == [proposed.id]
+    # Pick the approved source directly by running the worker (unrelated is older so run twice
+    # at most if unrelated gets claimed first; we assert proposed ends failed with FILE_MISSING).
+    worker = ingestion(
+        repository=queue,
+        storage=_RaisingStorage(ObjectNotFoundError("get")),
+        embeddings=ScriptedEmbeddings(),
+        clock=FrozenClock(FROZEN_NOW),
+    )
+    report = await worker.ingest_next()
+    assert report is not None
+    assert report.source_id == proposed.id
+    assert report.result == "failed"
+    assert report.reason is IngestFailure.FILE_MISSING
+    failed = await sources.get(proposed.id)
+    assert failed is not None
+    assert failed.status is SourceStatus.FAILED
 
     code = await _run_seed(monkeypatch, db_session_factory, ["knowledge"])
     assert code == 0
 
+    reseeded_all = await sources.list_page(after=None, limit=100)
+    reseeded_rows = [row for row in reseeded_all if row.id != unrelated.id]
+    assert {row.status for row in reseeded_rows} == {
+        SourceStatus.PROPOSED,
+        SourceStatus.REJECTED,
+        SourceStatus.INGESTED,
+    }
     reseeded = await sources.get_by_hash(proposed.content_hash)
     assert reseeded is not None
     assert reseeded.status is SourceStatus.PROPOSED
     assert reseeded.error is None
     still_there = await sources.get(unrelated.id)
     assert still_there is not None
-    assert still_there.status is SourceStatus.UPLOADED
+    assert still_there.status is SourceStatus.REJECTED
 
 
 @pytest.mark.parametrize(
