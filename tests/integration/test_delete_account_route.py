@@ -59,7 +59,11 @@ def _client(
     templates = build_templates()
     app.include_router(
         build_settings_router(
-            templates, users=users, profile=FakeSports(), connections=FakeConnections()
+            templates,
+            users=users,
+            profile=FakeSports(),
+            connections=FakeConnections(),
+            sync_window_days=14,
         )
     )
     app.add_middleware(

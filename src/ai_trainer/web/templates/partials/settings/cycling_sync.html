@@ -89,7 +89,7 @@
             <span class="badge badge-soft badge-info badge-sm hidden group-[.htmx-request]/cycling:inline-flex">Syncing…</span>
           </div>
           <p class="lbl-2 mt-0.5 text-[13px] leading-[18px] break-words group-[.htmx-request]/cycling:hidden">Athlete {{ cycling.athlete_id }}{% if synced %} · Synced just now{% endif %}</p>
-          <p class="lbl-2 mt-0.5 text-[13px] leading-[18px] hidden group-[.htmx-request]/cycling:block" role="status">Checking completed rides from the last 14 days…</p>
+          <p class="lbl-2 mt-0.5 text-[13px] leading-[18px] hidden group-[.htmx-request]/cycling:block" role="status">Checking completed rides from the last {{ cycling.sync_window_days }} day{{ "s" if cycling.sync_window_days != 1 }}…</p>
         </div>
       </div>
 

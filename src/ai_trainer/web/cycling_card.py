@@ -17,6 +17,8 @@ class CyclingCard:
     itself, so no token can reach a template (ADR-0040 invariant 2)."""
 
     athlete_id: str | None
+    # How many days a sync reads, today included.
+    sync_window_days: int
     # The `?intervals=` flag the connect flow came back with; the template ignores any other.
     outcome: str | None = None
     # New rides of a sync that just ran, None when none did.

@@ -1482,8 +1482,22 @@ def create_app(  # noqa: PLR0915 -- composition root: objects are built only her
 
     connections = build_external_connections(settings, session_factory)
     intervals_icu = IntervalsIcuAdapter(intervals_http)
+    sync_rides = build_cycling_sync(
+        session_factory,
+        sport_registry,
+        platform=intervals_icu,
+        connections=connections,
+        clock=clock,
+        retention_days=settings.conversation_retention_days,
+    )
     app.include_router(
-        build_settings_router(templates, users=users, profile=onboarding, connections=connections)
+        build_settings_router(
+            templates,
+            users=users,
+            profile=onboarding,
+            connections=connections,
+            sync_window_days=sync_rides.recent_days,
+        )
     )
     app.include_router(
         build_integrations_router(
@@ -1491,14 +1505,7 @@ def create_app(  # noqa: PLR0915 -- composition root: objects are built only her
             intervals=build_intervals_oauth(settings, intervals_client_kwargs),
             connections=connections,
             platform=intervals_icu,
-            sync_rides=build_cycling_sync(
-                session_factory,
-                sport_registry,
-                platform=intervals_icu,
-                connections=connections,
-                clock=clock,
-                retention_days=settings.conversation_retention_days,
-            ),
+            sync_rides=sync_rides,
             clock=clock,
             public_base_url=settings.public_base_url,
         )

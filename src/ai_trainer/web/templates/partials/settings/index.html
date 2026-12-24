@@ -131,5 +131,5 @@
     <button>close</button>
   </form>
 </dialog>
-{% if cycling %}<script src="/static/js/cycling_sync.js" defer></script>{% endif %}
+{% if cycling is defined and cycling %}<script src="/static/js/cycling_sync.js" defer></script>{% endif %}
 <script src="/static/js/delete_account.js" defer></script>

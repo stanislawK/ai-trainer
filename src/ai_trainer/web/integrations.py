@@ -79,10 +79,11 @@ def _add_sync(
     ) -> Response:
         user: User = request.state.user
         athlete_id = await connected_athlete_id(user.id, connections=connections)
+        window = sync_rides.recent_days
         state = (
-            CyclingCard(athlete_id=athlete_id, imported=imported)
+            CyclingCard(athlete_id=athlete_id, sync_window_days=window, imported=imported)
             if failure is None
-            else CyclingCard(athlete_id=athlete_id, error=failure.code)
+            else CyclingCard(athlete_id=athlete_id, sync_window_days=window, error=failure.code)
         )
         return templates.TemplateResponse(
             request,

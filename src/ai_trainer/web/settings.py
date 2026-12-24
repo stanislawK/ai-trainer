@@ -18,6 +18,7 @@ def build_settings_router(
     users: UsersRepositoryPort,
     profile: AthleteSportsPort,
     connections: ExternalConnectionsPort,
+    sync_window_days: int,
 ) -> APIRouter:
     """Wires `GET /settings` (ticket #41, the cycling card #856) and
     `POST /settings/delete-account` (ticket #17, G7). Training and the rest of Account ship in M1.
@@ -36,6 +37,7 @@ def build_settings_router(
         if user.onboarded_at and CYCLING_SPORT_ID in await profile.list_sports(user.id):
             cycling = CyclingCard(
                 athlete_id=await connected_athlete_id(user.id, connections=connections),
+                sync_window_days=sync_window_days,
                 outcome=request.query_params.get("intervals"),
             )
         return templates.TemplateResponse(request, template_name, {"cycling": cycling})

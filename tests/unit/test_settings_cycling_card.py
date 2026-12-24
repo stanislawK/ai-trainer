@@ -95,15 +95,28 @@ def _client(
     sports: Sequence[str] = ("cycling",),
     platform: FakePlatform | None = None,
     imports: FakeImports | None = None,
+    retention_days: int = 14,
 ) -> TestClient:
     platform = platform or FakePlatform()
     session = _session(user)
     users = FakeUsersRepository(user)
     templates = build_templates()
+    sync_rides = SyncCyclingRides(
+        platform=platform,
+        connections=connections,
+        imports=imports or FakeImports(),
+        clock=FakeClock(),
+        reply=REPLY,
+        retention_days=retention_days,
+    )
     app = FastAPI()
     app.include_router(
         build_settings_router(
-            templates, users=users, profile=FakeSports(*sports), connections=connections
+            templates,
+            users=users,
+            profile=FakeSports(*sports),
+            connections=connections,
+            sync_window_days=sync_rides.recent_days,
         )
     )
     app.include_router(
@@ -112,14 +125,7 @@ def _client(
             intervals=None,
             connections=connections,
             platform=platform,
-            sync_rides=SyncCyclingRides(
-                platform=platform,
-                connections=connections,
-                imports=imports or FakeImports(),
-                clock=FakeClock(),
-                reply=REPLY,
-                retention_days=14,
-            ),
+            sync_rides=sync_rides,
             clock=FakeClock(),
             public_base_url="http://testserver",
         )
@@ -329,3 +335,19 @@ async def test_no_card_until_onboarding_is_finished() -> None:
     page = _client(user, FakeConnections()).get("/settings").text
 
     assert "Cycling sync" not in page
+
+
+@pytest.mark.parametrize(
+    ("retention_days", "window"), [(30, "14 days"), (7, "7 days"), (1, "1 day…")]
+)
+async def test_syncing_text_names_the_window_a_sync_really_reads(
+    retention_days: int, window: str
+) -> None:
+    user = _cyclist()
+    client = _client(user, await _connections(user.id), retention_days=retention_days)
+
+    page = client.get("/settings").text
+    partial = client.post("/integrations/intervals/sync", headers=HTMX).text
+
+    assert f"rides from the last {window}" in page
+    assert f"rides from the last {window}" in partial
