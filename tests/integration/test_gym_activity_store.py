@@ -27,9 +27,10 @@ from ai_trainer.domain.exercises import MAX_EXERCISE_NAME, ExerciseMeasure
 from ai_trainer.domain.sports.base import extend_payload, withdraw_payload
 from ai_trainer.domain.sports.climbing.payload import ClimbingPayload
 from ai_trainer.domain.sports.cycling.payload import CyclingPayload
-from ai_trainer.domain.sports.gym.extraction import GymExtraction, recent_exercises
+from ai_trainer.domain.sports.gym.extraction import GymExtraction
 from ai_trainer.domain.sports.gym.machines import UnknownMachineError
 from ai_trainer.domain.sports.gym.payload import GymPayload
+from ai_trainer.domain.sports.gym.rows import recent_exercises
 from ai_trainer.domain.sports.registry import default_sport_registry
 from ai_trainer.domain.training import DraftNotFoundError, SessionDraft, StoredDraft
 from ai_trainer.main import build_activity_stores

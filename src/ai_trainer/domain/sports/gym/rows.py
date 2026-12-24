@@ -4,10 +4,11 @@ JSONB. A value the message didn't give stays `None`, never estimated (B38, ADR-0
 4)."""
 
 import re
+from collections.abc import Mapping, Sequence
 from decimal import Decimal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, JsonValue
 
 from ai_trainer.domain.sports.gym.normalize import to_kg
 from ai_trainer.domain.sports.gym.payload import (
@@ -19,6 +20,7 @@ from ai_trainer.domain.sports.gym.payload import (
     MachineNew,
     Measure,
 )
+from ai_trainer.domain.sports.gym.schemes import name_key
 
 # The first number in a load as typed: "45kg", "22,5 kg", "225 lb".
 _NUMBER = re.compile(r"\d+(?:[.,]\d+)?")
@@ -140,3 +142,16 @@ class RecentExercise(BaseModel):
 
 class RecentGymSession(BaseModel):
     activities: list[RecentExercise]
+
+
+def recent_exercises(payloads: Sequence[Mapping[str, JsonValue]]) -> tuple[str, ...]:
+    """The exercises of the athlete's recent sessions, each once with the unit its load was in
+    ("bench press (lb)"), from the most recent session first (ticket #206), as the gym's
+    `ActivityStore` reads them from the rows (ticket #376)."""
+    seen: dict[tuple[str, str | None], str] = {}
+    for session in payloads:
+        for exercise in RecentGymSession.model_validate(session).activities:
+            unit = exercise.unit
+            entry = exercise.name if unit is None else f"{exercise.name} ({unit})"
+            seen.setdefault((name_key(exercise.name), unit), entry)
+    return tuple(seen.values())

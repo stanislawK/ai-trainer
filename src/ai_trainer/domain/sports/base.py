@@ -32,6 +32,21 @@ class SessionExtraction(BaseModel):
         """The sport payload this extraction describes, at the plugin's current version."""
         raise NotImplementedError
 
+    @classmethod
+    def from_draft(
+        cls,
+        payload: Mapping[str, JsonValue],
+        *,
+        occurred_on: date,
+        date_source: DateSource,
+        envelope: SessionEnvelope,
+    ) -> Self:
+        """The extraction a stored draft reads as, the inverse of `to_payload` (ticket #808), so a
+        confirmed draft can be an eval case's expected output. A length or RPE the template never
+        reports is left out. Raises `ValueError` for a payload this shape can't hold; nothing is
+        guessed."""
+        raise NotImplementedError
+
     def envelope(self) -> SessionEnvelope:
         """The session's length and effort this extraction reports, read in code by its plugin
         (ticket #622); empty for a sport whose template reports neither."""

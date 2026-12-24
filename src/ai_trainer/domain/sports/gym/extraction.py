@@ -10,12 +10,18 @@ means, or which unit a load typed without one is in, its readings likeliest firs
 import math
 import re
 from collections.abc import Mapping, Sequence
+from datetime import date
 from typing import Literal, Self, get_args
 
 from pydantic import BaseModel, Field, JsonValue, field_validator, model_validator
 
 from ai_trainer.domain.clarification import ChoiceOption
-from ai_trainer.domain.sports.base import ExtractionQuestion, SessionEnvelope, SessionExtraction
+from ai_trainer.domain.sports.base import (
+    DateSource,
+    ExtractionQuestion,
+    SessionEnvelope,
+    SessionExtraction,
+)
 from ai_trainer.domain.sports.gym.normalize import (
     SECONDS_PER_MINUTE,
     DistanceUnit,
@@ -41,12 +47,18 @@ from ai_trainer.domain.sports.gym.payload import (
     ExerciseName,
     GymPayload,
     GymSet,
+    Load,
     LoadUnit,
     MachineText,
     check_circuits_hold_together,
     measure_of,
 )
-from ai_trainer.domain.sports.gym.rows import RecentGymSession
+from ai_trainer.domain.sports.gym.schemes import (
+    merge_neighbours,
+    name_key,
+    numbered_from_one,
+    runs,
+)
 
 # A movement option's other readings, in one param (params are strings); no name holds a newline.
 _OTHERS_SEPARATOR = "\n"
@@ -63,6 +75,13 @@ class ExtractedLoad(BaseModel):
     # settle it; it is read as kg, owner-chosen at #159's plan gate and confirmed at #206's (all
     # athletes are in Europe), and the athlete can change it before confirming.
     unit: LoadUnit | None = None
+
+    @classmethod
+    def from_load(cls, load: Load) -> Self:
+        """A load typed without a unit has none here either, unless it was read as pounds: an
+        empty one means kg."""
+        typed = load.unit == "lb" or _UNIT_TEXT.search(load.original)
+        return cls(original=load.original, value=load.value, unit=load.unit if typed else None)
 
 
 class ExtractedDuration(BaseModel):
@@ -161,6 +180,37 @@ class ExtractedExercise(BaseModel):
             machine_phrase=self.machine_phrase,
         )
 
+    @classmethod
+    def from_exercise(cls, exercise: Exercise) -> list[Self]:
+        """One entry per run of equal sets. One set leaves `sets` empty, and time and distance
+        come in the seconds and metres the draft holds."""
+        in_circuit = exercise.circuit is not None
+        return [
+            cls(
+                name=exercise.name_as_typed,
+                sets=None if in_circuit or count == 1 else count,
+                reps=gym_set.reps,
+                load=None if gym_set.load is None else ExtractedLoad.from_load(gym_set.load),
+                duration=None
+                if gym_set.duration_s is None
+                else ExtractedDuration(value=gym_set.duration_s, unit="s"),
+                distance=None
+                if gym_set.distance_m is None
+                else ExtractedDistance(value=gym_set.distance_m, unit="m"),
+                band=gym_set.band_label,
+                per_side=exercise.per_side,
+                implements=exercise.implements,
+                rir=exercise.rir,
+                incline=gym_set.incline_pct,
+                level=gym_set.machine_level,
+                watts=gym_set.watts,
+                circuit=exercise.circuit,
+                rounds=exercise.rounds,
+                machine_phrase=exercise.machine_phrase,
+            )
+            for gym_set, count in runs(exercise)
+        ]
+
 
 # The copy key of a movement option, and the prefix of a unit option's, in
 # `components/gym_copy.html`.
@@ -230,12 +280,12 @@ class GymExtraction(SessionExtraction):
         return self
 
     def _named(self, asked_as: Sequence[str], movement: str) -> Self:
-        asked = {_key(name) for name in asked_as if name}
+        asked = {name_key(name) for name in asked_as if name}
         return self.model_copy(
             update={
                 "activities": [
                     entry.model_copy(update={"name": movement})
-                    if _key(entry.name) in asked
+                    if name_key(entry.name) in asked
                     else entry
                     for entry in self.activities
                 ]
@@ -256,62 +306,34 @@ class GymExtraction(SessionExtraction):
 
     def to_payload(self) -> GymPayload:
         return GymPayload(
-            activities=_merge_neighbours(
-                _numbered_from_one([exercise.to_exercise() for exercise in self.activities])
+            activities=merge_neighbours(
+                numbered_from_one([exercise.to_exercise() for exercise in self.activities])
             )
         )
 
-
-def _key(name: str) -> str:
-    return name.strip().casefold()
-
-
-def _numbered_from_one(exercises: Sequence[Exercise]) -> list[Exercise]:
-    """Each log numbers its circuits 1, 2, … in order (ADR-0032 #632 amendment), whatever
-    numbers the model gave them."""
-    numbers: dict[int, int] = {}
-    return [
-        exercise
-        if exercise.circuit is None
-        else exercise.model_copy(
-            update={"circuit": numbers.setdefault(exercise.circuit, len(numbers) + 1)}
+    @classmethod
+    def from_draft(
+        cls,
+        payload: Mapping[str, JsonValue],
+        *,
+        occurred_on: date,
+        date_source: DateSource,
+        envelope: SessionEnvelope,
+    ) -> Self:
+        length = envelope.duration_min
+        return cls(
+            occurred_on=occurred_on,
+            date_source=date_source,
+            activities=[
+                entry
+                for exercise in GymPayload.model_validate(payload).activities
+                for entry in ExtractedExercise.from_exercise(exercise)
+            ],
+            session_duration=None
+            if length is None
+            else ExtractedDuration(value=length, unit="min"),
+            rpe=envelope.rpe,
         )
-        for exercise in exercises
-    ]
-
-
-def _merge_neighbours(exercises: Sequence[Exercise]) -> list[Exercise]:
-    """The model lists one activity per scheme, so a pyramid ("10 @ 60, 8 @ 70, 6 @ 80") comes
-    as three one-set entries; payload v2 holds it as one entry of three sets, and the athlete
-    names it once (ADR-0032, ticket #410). Neighbours merge when they match in name (case
-    folded), side, implements, RIR and measure, and the merge stays within `MAX_SETS`. An
-    exercise in a circuit never merges: its sets are its rounds (ticket #633)."""
-    merged: list[Exercise] = []
-    for exercise in exercises:
-        previous = merged[-1] if merged else None
-        if previous is not None and _merges(previous, exercise):
-            merged[-1] = previous.model_copy(update={"sets": [*previous.sets, *exercise.sets]})
-        else:
-            merged.append(exercise)
-    return merged
-
-
-def _phrase_key(phrase: str | None) -> str | None:
-    return None if phrase is None else _key(phrase)
-
-
-def _merges(first: Exercise, second: Exercise) -> bool:
-    return (
-        first.circuit is None
-        and second.circuit is None
-        and _key(first.name_as_typed) == _key(second.name_as_typed)
-        and first.per_side == second.per_side
-        and first.implements == second.implements
-        and first.rir == second.rir
-        and first.measure == second.measure
-        and _phrase_key(first.machine_phrase) == _phrase_key(second.machine_phrase)
-        and len(first.sets) + len(second.sets) <= MAX_SETS
-    )
 
 
 class GymQuestion(ExtractionQuestion):
@@ -340,7 +362,7 @@ class GymQuestion(ExtractionQuestion):
     def _distinct_readings_of_what_it_asks(self) -> Self:
         # Each reading is an option's ID, which the athlete's tap sends back (ADR-0015
         # invariant 4).
-        if len({_key(reading) for reading in self.readings}) != len(self.readings):
+        if len({name_key(reading) for reading in self.readings}) != len(self.readings):
             raise ValueError("each reading needs to be distinct")
         if self.about == "unit":
             if not set(self.readings) <= set(get_args(LoadUnit.__value__)):
@@ -374,16 +396,3 @@ class GymQuestion(ExtractionQuestion):
             )
             for unit in self.readings
         )
-
-
-def recent_exercises(payloads: Sequence[Mapping[str, JsonValue]]) -> tuple[str, ...]:
-    """The exercises of the athlete's recent sessions, each once with the unit its load was in
-    ("bench press (lb)"), from the most recent session first (ticket #206), as the gym's
-    `ActivityStore` reads them from the rows (ticket #376)."""
-    seen: dict[tuple[str, str | None], str] = {}
-    for session in payloads:
-        for exercise in RecentGymSession.model_validate(session).activities:
-            unit = exercise.unit
-            entry = exercise.name if unit is None else f"{exercise.name} ({unit})"
-            seen.setdefault((_key(exercise.name), unit), entry)
-    return tuple(seen.values())
