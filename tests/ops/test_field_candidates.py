@@ -21,7 +21,6 @@ from pydantic_ai.models.function import AgentInfo, FunctionModel
 
 from ai_trainer.domain.sports.registry import default_sport_registry
 from ai_trainer.llm.evals import cli
-from scripts import prod
 from scripts.prod import api, field_export
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -606,7 +605,8 @@ def test_transcripts_are_exported_and_expired_without_the_projects_packages(
     old.write_text(old.read_text().replace("2026-12-20T23:40", "2026-12-01T23:40"))
     _file(inbox).unlink()
     monkeypatch.setitem(sys.modules, "scripts.prod.field_candidates", None)
-    monkeypatch.delattr(prod, "field_candidates", raising=False)
+    # From `sys.modules`: coverage can leave a second package object behind `scripts.prod`.
+    monkeypatch.delattr(sys.modules["scripts.prod"], "field_candidates", raising=False)
     capsys.readouterr()
 
     assert _run(inbox) == api.EXIT_FAILED
