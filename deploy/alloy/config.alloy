@@ -2,8 +2,9 @@
 // the token come from alloy.env through sys.env(); none is written here. `make alloy-check`
 // formats and validates this file with the image compose.prod.yaml runs.
 
-// The app's OTLP/HTTP export (`OTEL_EXPORTER_OTLP_ENDPOINT=http://alloy:4318`), on the
-// internal `telemetry` network only: Alloy publishes no port.
+// The app's OTLP/HTTP export and the ingest worker's traces (#826), both with
+// `OTEL_EXPORTER_OTLP_ENDPOINT=http://alloy:4318`, on the internal `telemetry` network only:
+// Alloy publishes no port.
 otelcol.receiver.otlp "app" {
 	http {
 		endpoint = "0.0.0.0:4318"

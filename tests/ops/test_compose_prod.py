@@ -280,14 +280,15 @@ def test_alloy_is_never_on_edge_and_publishes_nothing(compose: dict[str, Any]) -
     assert "network_mode" not in alloy
 
 
-def test_only_the_app_and_alloy_share_the_internal_telemetry_network(
+def test_only_the_app_ingest_and_alloy_share_the_internal_telemetry_network(
     compose: dict[str, Any],
 ) -> None:
+    """The ingest worker sends its traces there (#826)."""
     assert compose["networks"]["telemetry"]["internal"] is True
     members = sorted(
         name for name, svc in compose["services"].items() if "telemetry" in svc["networks"]
     )
-    assert members == ["alloy", "app"]
+    assert members == ["alloy", "app", "ingest"]
     assert "internal" not in compose["networks"]["egress"]
     assert [n for n, s in compose["services"].items() if "egress" in s["networks"]] == ["alloy"]
 
@@ -461,13 +462,13 @@ def test_alloy_mounts_the_host_read_only_for_its_metrics(services: dict[str, Any
 
 
 def test_ingest_service_runs_the_worker_hardened_off_edge(compose: dict[str, Any]) -> None:
-    """Off `edge`, whose subnet Uvicorn trusts for X-Forwarded-*, and off `telemetry`: the CLI
-    sends no OTLP, and Alloy collects its stdout through Docker discovery."""
+    """Off `edge`, whose subnet Uvicorn trusts for X-Forwarded-*, and on `telemetry` for its
+    traces (#826). Alloy collects its stdout through Docker discovery."""
     ingest = compose["services"]["ingest"]
     assert ingest["command"] == ["ai-trainer", "ingest-worker"]
     assert ingest["env_file"] == ["${CONFIG_DIR:-.}/.env"]
     assert ingest["environment"]["LOG_FORMAT"] == "json"
-    assert sorted(ingest["networks"]) == ["backend", "ingest_egress"]
+    assert sorted(ingest["networks"]) == ["backend", "ingest_egress", "telemetry"]
     assert "ports" not in ingest
     assert "expose" not in ingest
     # The image's HEALTHCHECK probes the app's :8000, which the worker doesn't serve.
@@ -479,6 +480,17 @@ def test_ingest_service_runs_the_worker_hardened_off_edge(compose: dict[str, Any
     assert "internal" not in compose["networks"]["ingest_egress"]
     members = [n for n, s in compose["services"].items() if "ingest_egress" in s["networks"]]
     assert members == ["ingest"]
+
+
+def test_ingest_exports_its_traces_to_alloy(services: dict[str, Any]) -> None:
+    """#826: under its own service name, so Tempo tells its traces from the app's."""
+    environment = services["ingest"]["environment"]
+    assert environment["OTEL_ENABLED"] == "true"
+    assert environment["OTEL_EXPORTER_OTLP_ENDPOINT"] == "http://alloy:4318"
+    assert environment["OTEL_SERVICE_NAME"] == "ai-trainer-ingest"
+    assert environment["APP_VERSION"] == "${RELEASE_TAG:-unknown}"
+    assert environment["DEPLOYMENT_ENVIRONMENT"] == "production"
+    assert "telemetry" in services["ingest"]["networks"]
 
 
 def test_ingest_has_its_own_memory_and_cpu_limits(services: dict[str, Any]) -> None:
