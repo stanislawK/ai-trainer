@@ -79,7 +79,7 @@ class SqlAlchemyExerciseHistory:
                 .order_by(close.desc(), score.desc(), entries.desc(), shown)
                 .limit(limit)
             )
-            found = rows.tuples().all()
+            found = rows.all()
         # A name close to the one asked about stands alone: the variants that only contain it
         # are other exercises, whose numbers would be reported as this one's.
         if any(similar >= near for *_, similar in found):
@@ -94,35 +94,31 @@ class SqlAlchemyExerciseHistory:
     ) -> Sequence[ExerciseEntry]:
         async with self._session_factory() as session:
             found = (
-                (
-                    await session.execute(
-                        select(
-                            GymExerciseEntryOrm,
-                            TrainingSessionOrm.occurred_on,
-                            AthleteMachineOrm.label,
-                        )
-                        .join(
-                            TrainingSessionOrm,
-                            (TrainingSessionOrm.id == GymExerciseEntryOrm.session_id)
-                            & (TrainingSessionOrm.user_id == GymExerciseEntryOrm.user_id),
-                        )
-                        .outerjoin(
-                            AthleteMachineOrm,
-                            (AthleteMachineOrm.id == GymExerciseEntryOrm.athlete_machine_id)
-                            & (AthleteMachineOrm.user_id == GymExerciseEntryOrm.user_id),
-                        )
-                        .where(GymExerciseEntryOrm.user_id == user_id, which)
-                        .order_by(
-                            TrainingSessionOrm.occurred_on.desc(),
-                            TrainingSessionOrm.created_at.desc(),
-                            GymExerciseEntryOrm.position,
-                        )
-                        .limit(limit)
+                await session.execute(
+                    select(
+                        GymExerciseEntryOrm,
+                        TrainingSessionOrm.occurred_on,
+                        AthleteMachineOrm.label,
                     )
+                    .join(
+                        TrainingSessionOrm,
+                        (TrainingSessionOrm.id == GymExerciseEntryOrm.session_id)
+                        & (TrainingSessionOrm.user_id == GymExerciseEntryOrm.user_id),
+                    )
+                    .outerjoin(
+                        AthleteMachineOrm,
+                        (AthleteMachineOrm.id == GymExerciseEntryOrm.athlete_machine_id)
+                        & (AthleteMachineOrm.user_id == GymExerciseEntryOrm.user_id),
+                    )
+                    .where(GymExerciseEntryOrm.user_id == user_id, which)
+                    .order_by(
+                        TrainingSessionOrm.occurred_on.desc(),
+                        TrainingSessionOrm.created_at.desc(),
+                        GymExerciseEntryOrm.position,
+                    )
+                    .limit(limit)
                 )
-                .tuples()
-                .all()
-            )
+            ).all()
             sets = (
                 await session.scalars(
                     select(GymSetOrm)

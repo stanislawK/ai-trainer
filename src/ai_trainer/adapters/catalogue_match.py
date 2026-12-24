@@ -57,5 +57,5 @@ class SqlAlchemyCatalogueMatch:
                 ExerciseCandidate(
                     id=id_, name=found, equipment=equipment, target=target, name_score=float(fit)
                 )
-                for id_, found, equipment, target, fit in rows.tuples()
+                for id_, found, equipment, target, fit in rows
             ]

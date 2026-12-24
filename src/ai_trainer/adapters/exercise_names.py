@@ -20,7 +20,7 @@ async def _norms(tx: AsyncSession, names: Collection[str]) -> Mapping[str, str]:
     """Each name as the database normalizes an alias, so a lookup can't differ from a store."""
     typed = func.unnest(cast(list(names), ARRAY(Text))).column_valued("typed")
     rows = await tx.execute(select(typed, func.exercise_name_norm(typed)))
-    return dict(rows.tuples().all())
+    return dict(rows.all())
 
 
 async def _known_aliases(
@@ -37,7 +37,7 @@ async def _known_aliases(
             ExerciseOrm.sport_id == GYM_SPORT_ID,
         )
     )
-    return dict(rows.tuples().all())
+    return dict(rows.all())
 
 
 async def _visible(

@@ -5,8 +5,8 @@ invariant 6)."""
 
 from collections import defaultdict
 from collections.abc import Callable, Sequence
-from datetime import date
-from typing import Any, cast
+from datetime import date, datetime
+from typing import cast
 from uuid import UUID
 
 from sqlalchemy import Select, select
@@ -61,7 +61,7 @@ class SqlAlchemyGymSessionReader:
         )
 
     async def _read(
-        self, user_id: UUID, spans: Select[tuple[Any, ...]]
+        self, user_id: UUID, spans: Select[UUID, date, datetime, datetime]
     ) -> Sequence[StoredGymSession]:
         """The gym sessions `spans` selects, with their entries and sets."""
         gym_spans = spans.where(TrainingSessionOrm.sport_id == GYM_SPORT_ID)
@@ -82,20 +82,16 @@ class SqlAlchemyGymSessionReader:
                 )
             }
             entries = (
-                (
-                    await db.execute(
-                        select(GymExerciseEntryOrm, ExerciseOrm.name)
-                        .outerjoin(ExerciseOrm, ExerciseOrm.id == GymExerciseEntryOrm.exercise_id)
-                        .where(
-                            GymExerciseEntryOrm.user_id == user_id,
-                            GymExerciseEntryOrm.session_id.in_(ids),
-                        )
-                        .order_by(GymExerciseEntryOrm.position)
+                await db.execute(
+                    select(GymExerciseEntryOrm, ExerciseOrm.name)
+                    .outerjoin(ExerciseOrm, ExerciseOrm.id == GymExerciseEntryOrm.exercise_id)
+                    .where(
+                        GymExerciseEntryOrm.user_id == user_id,
+                        GymExerciseEntryOrm.session_id.in_(ids),
                     )
+                    .order_by(GymExerciseEntryOrm.position)
                 )
-                .tuples()
-                .all()
-            )
+            ).all()
             sets = defaultdict[UUID, list[GymSetOrm]](list)
             for row in await db.scalars(
                 select(GymSetOrm)

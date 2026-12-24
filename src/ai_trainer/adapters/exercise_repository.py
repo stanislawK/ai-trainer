@@ -19,7 +19,7 @@ from sqlalchemy import (
     select,
     text,
 )
-from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.dialects.postgresql import distinct_on, insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ai_trainer.adapters.orm import ExerciseAliasOrm, ExerciseOrm, ExerciseTextOrm
@@ -134,7 +134,7 @@ def _exercise(row: ExerciseOrm) -> Exercise:
     )
 
 
-def _alias(row: Row[tuple[UUID, str, str]]) -> ExerciseAlias:
+def _alias(row: Row[UUID, str, str]) -> ExerciseAlias:
     return ExerciseAlias(exercise_id=row[0], alias=row[1], alias_norm=row[2])
 
 
@@ -261,13 +261,13 @@ class SqlAlchemyExerciseRepository:
         async with self._session_factory() as session:
             rows = await session.execute(
                 select(typed, ExerciseAliasOrm.exercise_id)
-                .distinct(typed)
+                .ext(distinct_on(typed))
                 .join(ExerciseAliasOrm, or_(exact, similarity >= near))
                 .join(ExerciseOrm, ExerciseOrm.id == ExerciseAliasOrm.exercise_id)
                 .where(ExerciseAliasOrm.user_id == user_id, ExerciseOrm.sport_id == sport_id)
                 .order_by(typed, exact.desc(), similarity.desc(), ExerciseAliasOrm.alias_norm)
             )
-            return dict(rows.tuples().all())
+            return dict(rows.all())
 
     async def shortlist(
         self,
@@ -319,14 +319,12 @@ class SqlAlchemyExerciseRepository:
         )
         async with self._session_factory() as session:
             rows = (
-                (await session.execute(base.where(ExerciseOrm.equipment.in_(equipment))))
-                .tuples()
-                .all()
+                (await session.execute(base.where(ExerciseOrm.equipment.in_(equipment)))).all()
                 if equipment
                 else []
             )
             if not rows:
-                rows = (await session.execute(base)).tuples().all()
+                rows = (await session.execute(base)).all()
             return [
                 ExerciseCandidate(
                     id=id_,
@@ -368,7 +366,7 @@ class SqlAlchemyExerciseRepository:
                         id=id_, name=name, equipment=equipment, target=target, how=_flat(how)
                     ),
                 )
-                for id_, name, equipment, target, how, default in rows.tuples()
+                for id_, name, equipment, target, how, default in rows
             }
         # The entry's own measure first, as the trigram shortlist orders it; the given order
         # otherwise (a stable sort over the order given).
@@ -392,10 +390,10 @@ class SqlAlchemyExerciseRepository:
                     ExerciseOrm.id.in_(named.values()), visible_to(user_id)
                 )
             )
-            by_id = dict(names.tuples().all())
+            by_id = dict(names.all())
             aliases = await session.execute(
                 select(pairs.c.typed, ExerciseAliasOrm.alias, exact)
-                .distinct(pairs.c.typed)
+                .ext(distinct_on(pairs.c.typed))
                 .join(
                     ExerciseAliasOrm,
                     and_(
@@ -406,7 +404,7 @@ class SqlAlchemyExerciseRepository:
                 )
                 .order_by(pairs.c.typed, exact.desc(), similarity.desc(), ExerciseAliasOrm.alias)
             )
-            usual = {typed: alias for typed, alias, is_exact in aliases.tuples() if not is_exact}
+            usual = {typed: alias for typed, alias, is_exact in aliases if not is_exact}
         return {
             typed: ExerciseLabel(name=by_id[exercise_id], usual=usual.get(typed))
             for typed, exercise_id in named.items()
@@ -431,7 +429,7 @@ class SqlAlchemyExerciseRepository:
                 )
             )
             first: dict[UUID, str] = {}
-            for exercise_id, instructions in texts.tuples():
+            for exercise_id, instructions in texts:
                 first.setdefault(exercise_id, instructions)
         return [
             ExerciseDetail(

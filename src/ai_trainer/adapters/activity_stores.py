@@ -72,7 +72,7 @@ class PayloadActivityStore:
                 TrainingSessionOrm.user_id == user_id, TrainingSessionOrm.id.in_(session_ids)
             )
         )
-        payloads: dict[UUID, Mapping[str, JsonValue]] = dict(rows.tuples().all())
+        payloads: dict[UUID, Mapping[str, JsonValue]] = dict(rows.all())
         return [payloads[session_id] for session_id in session_ids if session_id in payloads]
 
 
