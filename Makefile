@@ -1,5 +1,5 @@
 .PHONY: install css design-studio design-studio-css test test-fast test-ops test-unit test-integration test-db-reset coverage lint format format-check \
-	typecheck import-lint squawk uv-pins-check suppressions-check openapi openapi-check check up up-build start stop down logs ps \
+	typecheck import-lint module-size-check check-quick squawk uv-pins-check suppressions-check openapi openapi-check check up up-build start stop down logs ps \
 	health smoke-setup smoke-up smoke-down alloy-check cloud-init-check backup-check migrate purge-conversations import-exercises backfill-gym-sessions storage-check import-wger-pictures ingest-once rebuild-knowledge-index search-knowledge llm-report latency-scenario evals e2e-install e2e worktree codex-worktree antigravity-worktree worktree-rm worktree-prune stack-owner next-tickets seed seed-list
 
 # The checkout's own database (ADR-0035): the last path segment of DATABASE_URL in its .env,
@@ -65,11 +65,18 @@ uv-pins-check: ## Fail when the uv pins (Dockerfile, ci.yml, evals.yml) and the 
 suppressions-check: ## Fail on a type: ignore, noqa or pragma without a code and a reason (ADR-0002, #440)
 	uv run python scripts/check_suppressions.py
 
+module-size-check: ## Fail on a module under src/ over 400 lines without an exemption (ADR-0003)
+	uv run pytest tests/unit/test_module_size.py -q
+
 openapi: ## Regenerate the OpenAPI snapshot (docs/api/openapi.json)
 	uv run python scripts/generate_openapi.py
 
 openapi-check: openapi ## Fail if docs/api/openapi.json is out of date (CI drift check)
 	git diff --exit-code -- docs/api/openapi.json
+
+check-quick: lint format-check typecheck import-lint suppressions-check module-size-check ## Cheap checks after a review fix, plus test-ops when scripts/ci_changes.py says the diff needs it, uncommitted files included (#922); `make check` stays the full gate
+	@needed="$$(uv run python scripts/ci_changes.py --base origin/main --worktree)" || exit 1; \
+	case "$$needed" in *ops=true*) $(MAKE) test-ops ;; esac
 
 check: lint format-check typecheck import-lint squawk uv-pins-check suppressions-check openapi-check cloud-init-check alloy-check test ## Everything CI runs
 
