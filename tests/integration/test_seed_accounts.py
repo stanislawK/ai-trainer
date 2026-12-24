@@ -199,4 +199,20 @@ async def test_today_older_than_retention_warns(
 ) -> None:
     assert await cli.main(["gym", "--today", "2020-01-01"]) == 0
     output = capsys.readouterr()
-    assert "Warning: --today 2020-01-01 is older than CONVERSATION_RETENTION_DAYS" in output.out
+    assert "Warning: --today 2020-01-01 dates chats older than" in output.out
+
+
+@pytest.mark.parametrize(
+    ("name", "days_back"), [("chats", 8), ("draft-question", 13)], ids=["chats", "question"]
+)
+async def test_today_that_hides_a_seeded_chat_warns(
+    db_session_factory: Factory,
+    capsys: pytest.CaptureFixture[str],
+    name: str,
+    days_back: int,
+) -> None:
+    # The anchor is inside the 14 days, but what the scenario dates before it is not.
+    today = (FROZEN_NOW - timedelta(days=days_back)).date().isoformat()
+    assert await cli.main([name, "--today", today]) == 0
+    output = capsys.readouterr()
+    assert f"Warning: --today {today} dates chats older than" in output.out

@@ -92,6 +92,15 @@ def _parse_anchor(today_arg: str | None, clock: ClockPort) -> datetime:
     return datetime.combine(chosen_date, time(12, 0), tzinfo=UTC)
 
 
+def _oldest_chat_only(data: SeedData, anchor: datetime) -> datetime:
+    """The anchor, or the oldest thing dated before it that only Chat shows. Gym sessions are
+    left out: History keeps showing them."""
+    logs = [s for s in data.sessions if s.sport_id != "gym"]
+    logs += [d.session for d in data.drafts] + [d.asks_about for d in data.drafts if d.asks_about]
+    asked = [turn.asked_at for chat in data.chats for turn in chat.turns]
+    return min([anchor, *(log.logged_at for log in logs), *asked])
+
+
 async def seed(
     factory: Callable[[], AsyncSession],
     clock: ClockPort,
@@ -147,16 +156,17 @@ async def seed(
     print(f"{origin}/  {origin}/history  {origin}/stats", file=out)
     if account.hint is not None:
         print(account.hint, file=out)
+    cutoff = clock.now() - timedelta(days=settings.conversation_retention_days)
     if (
         anchor is not None
         and (data.sessions or data.drafts or data.chats)
-        and anchor < clock.now() - timedelta(days=settings.conversation_retention_days)
+        and _oldest_chat_only(data, anchor) < cutoff
     ):
         print(
-            f"Warning: --today {anchor.date().isoformat()} is older than "
+            f"Warning: --today {anchor.date().isoformat()} dates chats older than "
             f"CONVERSATION_RETENTION_DAYS ({settings.conversation_retention_days}); "
-            "seeded chat conversations are hidden from chat and eligible for purge, "
-            "though training history stays visible.",
+            "they are hidden from chat and eligible for purge. Only gym sessions "
+            "stay visible, in History.",
             file=out,
         )
     return browser_target
