@@ -906,6 +906,30 @@
         "title": "RegisterResult",
         "type": "string"
       },
+      "RideSyncCounts": {
+        "description": "What a sync did with every activity Intervals.icu listed.",
+        "properties": {
+          "already_imported": {
+            "title": "Already Imported",
+            "type": "integer"
+          },
+          "imported": {
+            "title": "Imported",
+            "type": "integer"
+          },
+          "skipped": {
+            "title": "Skipped",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "imported",
+          "already_imported",
+          "skipped"
+        ],
+        "title": "RideSyncCounts",
+        "type": "object"
+      },
       "SourceLanguage": {
         "enum": [
           "en",
@@ -3173,6 +3197,25 @@
           }
         },
         "summary": "Intervals Disconnect"
+      }
+    },
+    "/integrations/intervals/sync": {
+      "post": {
+        "description": "Imports recent rides as pending drafts (B52). A failure writes nothing and names what\nthe athlete can do as a code, `connect`, `reconnect` or `retry`: Settings has the words\n(#856).",
+        "operationId": "intervals_sync_integrations_intervals_sync_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideSyncCounts"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Intervals Sync"
       }
     },
     "/messages": {

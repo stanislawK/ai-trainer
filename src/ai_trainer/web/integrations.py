@@ -2,14 +2,21 @@ import logging
 from typing import Literal, Protocol
 
 from authlib.integrations.base_client import OAuthError
-from fastapi import APIRouter, Request, Response
+from fastapi import APIRouter, HTTPException, Request, Response
 from fastapi.responses import RedirectResponse
+from pydantic import BaseModel
 
+from ai_trainer.application.cycling_sync import NotConnectedError, SyncCyclingRides
 from ai_trainer.application.external_connections import (
     connect_external_account,
     disconnect_external_account,
 )
 from ai_trainer.application.ports.clock import ClockPort
+from ai_trainer.application.ports.cycling_platform import (
+    CyclingPlatformPort,
+    PlatformReconnectError,
+    PlatformUnavailableError,
+)
 from ai_trainer.application.ports.external_connections import ExternalConnectionsPort
 from ai_trainer.domain.external_connections import ExternalGrant, ExternalProvider
 from ai_trainer.domain.users import User
@@ -30,6 +37,14 @@ class IntervalsOAuthClient(Protocol):
     async def fetch_grant(self, request: Request) -> ExternalGrant: ...
 
 
+class RideSyncCounts(BaseModel):
+    """What a sync did with every activity Intervals.icu listed."""
+
+    imported: int
+    already_imported: int
+    skipped: int
+
+
 def _back_to_settings(
     outcome: Literal["connected", "denied", "failed", "unavailable"],
 ) -> RedirectResponse:
@@ -37,17 +52,45 @@ def _back_to_settings(
     return RedirectResponse(url=f"{_SETTINGS_PATH}?intervals={outcome}", status_code=303)
 
 
+def _add_sync(router: APIRouter, sync_rides: SyncCyclingRides) -> None:
+    @router.post("/sync")
+    async def intervals_sync(request: Request) -> RideSyncCounts:
+        """Imports recent rides as pending drafts (B52). A failure writes nothing and names what
+        the athlete can do as a code, `connect`, `reconnect` or `retry`: Settings has the words
+        (#856)."""
+        user: User = request.state.user
+        try:
+            result = await sync_rides(user.id, timezone=user.timezone)
+        except NotConnectedError:
+            raise HTTPException(status_code=409, detail="connect") from None
+        except PlatformReconnectError as exc:
+            logger.warning("intervals.icu sync refused: %s", exc)
+            raise HTTPException(status_code=409, detail="reconnect") from None
+        except PlatformUnavailableError as exc:
+            logger.warning("intervals.icu sync failed: %s", exc)
+            headers = None if exc.retry_after is None else {"Retry-After": exc.retry_after}
+            raise HTTPException(status_code=503, detail="retry", headers=headers) from None
+        return RideSyncCounts(
+            imported=result.imported,
+            already_imported=result.already_imported,
+            skipped=result.skipped,
+        )
+
+
 def build_integrations_router(
     *,
     intervals: IntervalsOAuthClient | None,
     connections: ExternalConnectionsPort,
+    platform: CyclingPlatformPort,
+    sync_rides: SyncCyclingRides,
     clock: ClockPort,
     public_base_url: str,
 ) -> APIRouter:
-    """Wires connect, callback and disconnect for Intervals.icu (ADR-0040, #853). `intervals` is
-    None while its settings are incomplete. The active-user gate answers 403 here, not 200, to a
-    pending or disabled user."""
+    """Wires connect, callback, sync and disconnect for Intervals.icu (ADR-0040, #853, #855).
+    `intervals` is None while its settings are incomplete. The active-user gate answers 403 here,
+    not 200, to a pending or disabled user."""
     router = APIRouter(prefix="/integrations/intervals")
+    _add_sync(router, sync_rides)
 
     @router.get("/connect")
     async def intervals_connect(request: Request) -> RedirectResponse:
@@ -85,7 +128,10 @@ def build_integrations_router(
     async def intervals_disconnect(request: Request) -> Response:
         user: User = request.state.user
         await disconnect_external_account(
-            user.id, ExternalProvider.INTERVALS_ICU, connections=connections
+            user.id,
+            ExternalProvider.INTERVALS_ICU,
+            connections=connections,
+            platform=platform,
         )
         # htmx ignores headers on a 3xx, hence `HX-Redirect` on a 200.
         if request.headers.get("HX-Request") == "true":

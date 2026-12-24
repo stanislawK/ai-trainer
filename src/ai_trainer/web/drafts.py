@@ -29,7 +29,12 @@ from ai_trainer.domain.exercise_simple_texts import CardHowto
 from ai_trainer.domain.exercises import ExerciseLabel
 from ai_trainer.domain.sports.base import SportPlugin
 from ai_trainer.domain.sports.registry import SportRegistry, UnknownSportError
-from ai_trainer.domain.training import DRAFT_FAILED_TEMPLATE_ID, StoredDraft, joins_day
+from ai_trainer.domain.training import (
+    DRAFT_FAILED_TEMPLATE_ID,
+    RIDES_IMPORTED_TEMPLATE_ID,
+    StoredDraft,
+    joins_day,
+)
 from ai_trainer.web.clarifications import ChoiceCard
 from ai_trainer.web.draft_form import form_changes
 from ai_trainer.web.draft_machines import DraftMachineView
@@ -277,13 +282,14 @@ def _place(
 
 
 def _is_extraction(part: ChatMessage, sport_id: str, sports: SportRegistry) -> bool:
-    """Whether `part` is `sport_id`'s extraction reply, the only part a draft goes under."""
+    """Whether `part` is `sport_id`'s extraction reply or an import's (ADR-0040), the only parts
+    a draft goes under."""
     try:
         spec = sports.get(sport_id).extraction
     except UnknownSportError:
         logger.warning("reply part %s has an unknown sport %r; no card", part.id, sport_id)
         return False
-    return spec is not None and part.template_id == spec.template_id
+    return spec is not None and part.template_id in (spec.template_id, RIDES_IMPORTED_TEMPLATE_ID)
 
 
 def build_failed_draft_sport(
@@ -351,7 +357,9 @@ def draft_card(
     switch_to = (
         tuple(
             sports.get(sport_id)
-            for sport_id in sports_to_switch_to(athlete_sports, sport.id, sports, asking=asking)
+            for sport_id in sports_to_switch_to(
+                athlete_sports, sport.id, sports, asking=asking, template_id=draft.template_id
+            )
         )
         if draft.status == "pending"
         else ()

@@ -1,6 +1,6 @@
 """Connecting an athlete's Intervals.icu account (ADR-0040, #853) through `create_app` and the
-real Authlib client, against an in-process fake of Intervals.icu's token endpoint, so no socket
-opens. What the real one answers stays unproven until the OAuth app is approved."""
+real Authlib client, against an in-process fake of Intervals.icu, so no socket opens. What the
+real one answers stays unproven until the OAuth app is approved."""
 
 import logging
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator, Sequence
@@ -45,6 +45,9 @@ CSRF_SECRET = "fake-csrf-secret"
 CONNECT = "/integrations/intervals/connect"
 CALLBACK = "/integrations/intervals/callback"
 DISCONNECT = "/integrations/intervals/disconnect"
+SYNC = "/integrations/intervals/sync"
+ACTIVITIES_URL = "https://intervals.icu/api/v1/athlete/0/activities"
+REVOKE_URL = "https://intervals.icu/api/v1/disconnect-app"
 TOKEN_RESPONSE: dict[str, Any] = {
     "token_type": "Bearer",
     "access_token": ACCESS_TOKEN,
@@ -55,17 +58,28 @@ TOKEN_RESPONSE: dict[str, Any] = {
 
 @dataclass
 class FakeIntervals:
-    """Intervals.icu's token endpoint, the only URL the app may call here."""
+    """Intervals.icu's three endpoints the app may call: the token exchange, the activity list
+    (#855) and the revoke (#855)."""
 
     answer: Callable[[], httpx2.Response] = field(
         default=lambda: httpx2.Response(200, json=TOKEN_RESPONSE)
     )
+    activities: Callable[[httpx2.Request], httpx2.Response] = field(
+        default=lambda _: httpx2.Response(200, json=[])
+    )
+    revoke: Callable[[], httpx2.Response] = field(default=lambda: httpx2.Response(200))
     requests: list[httpx2.Request] = field(default_factory=list)
 
     def handle(self, request: httpx2.Request) -> httpx2.Response:
-        assert str(request.url) == TOKEN_URL
         self.requests.append(request)
-        return self.answer()
+        match request.method, str(request.url.copy_with(query=None)):
+            case "POST", url if url == TOKEN_URL:
+                return self.answer()
+            case "GET", url if url == ACTIVITIES_URL:
+                return self.activities(request)
+            case "DELETE", url if url == REVOKE_URL:
+                return self.revoke()
+        raise AssertionError(f"unexpected call: {request.method} {request.url}")
 
 
 @dataclass(frozen=True)
@@ -268,8 +282,8 @@ async def test_the_stored_token_is_ciphertext_that_only_the_key_opens(
 async def test_no_token_reaches_logs_or_spans(
     add_athlete: AddAthlete, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """Over a connect that works, one whose answer is refused with the token in it, and a
-    disconnect."""
+    """Over a connect that works, one whose answer is refused with the token in it, a sync that
+    works, one whose answer repeats the token, and a disconnect whose revoke is refused."""
     athlete = await add_athlete()
     exporter = InMemorySpanExporter()
     refresh_token = "fake-intervals-refresh-token"
@@ -283,13 +297,18 @@ async def test_no_token_reaches_logs_or_spans(
         _connect(client)
         intervals.answer = lambda: httpx2.Response(200, json=tokens)
         assert _outcome(_finish(client, _start(client)["state"])) == "failed"
+        assert _post(client, SYNC, athlete).status_code == 200
+        intervals.activities = lambda _: httpx2.Response(500, json=tokens)
+        assert _post(client, SYNC, athlete).status_code == 503
+        intervals.revoke = lambda: httpx2.Response(401, json=tokens)
         assert _post(client, DISCONNECT, athlete).status_code == 303
         provider = trace.get_tracer_provider()
         assert isinstance(provider, TracerProvider)
         provider.force_flush(timeout_millis=2000)
 
     spans = "\n".join(span.to_json() for span in exporter.get_finished_spans())
-    assert TOKEN_URL in spans
+    for url in (TOKEN_URL, ACTIVITIES_URL, REVOKE_URL):
+        assert url in spans
     assert "intervals.icu connection failed" in caplog.text
     for secret in (ACCESS_TOKEN, refresh_token, CLIENT_SECRET, ENCRYPTION_KEY):
         assert secret not in caplog.text
@@ -364,7 +383,7 @@ async def _insert_row(engine: AsyncEngine, athlete: Athlete) -> None:
         )
 
 
-@pytest.mark.parametrize("path", [CONNECT, CALLBACK, DISCONNECT])
+@pytest.mark.parametrize("path", [CONNECT, CALLBACK, DISCONNECT, SYNC])
 @pytest.mark.parametrize("status", [UserStatus.PENDING, UserStatus.DISABLED, None])
 async def test_a_user_who_is_not_active_is_refused_on_every_integration_route(
     add_athlete: AddAthlete, engine: AsyncEngine, status: UserStatus | None, path: str
@@ -377,7 +396,7 @@ async def test_a_user_who_is_not_active_is_refused_on_every_integration_route(
     intervals = FakeIntervals()
 
     with _browser(intervals, athlete if status else None) as client:
-        if path == DISCONNECT:
+        if path in (DISCONNECT, SYNC):
             response = _post(client, path, athlete)
         else:
             response = client.get(path, params={"code": "fake-code", "state": "fake-state"})
@@ -391,17 +410,21 @@ async def test_a_user_who_is_not_active_is_refused_on_every_integration_route(
     assert await _rows(engine, athlete) == before
 
 
-async def test_disconnect_without_a_csrf_token_is_refused(
-    add_athlete: AddAthlete, engine: AsyncEngine
+@pytest.mark.parametrize(("path", "done"), [(DISCONNECT, 303), (SYNC, 200)])
+async def test_a_post_without_a_csrf_token_is_refused(
+    add_athlete: AddAthlete, engine: AsyncEngine, path: str, done: int
 ) -> None:
     athlete = await add_athlete()
-    await _insert_row(engine, athlete)
+    intervals = FakeIntervals()
 
-    with _browser(FakeIntervals(), athlete) as client:
-        assert client.post(DISCONNECT).status_code == 403
+    with _browser(intervals, athlete) as client:
+        _connect(client)
+        calls = len(intervals.requests)
+        assert client.post(path).status_code == 403
         assert len(await _rows(engine, athlete)) == 1
+        assert len(intervals.requests) == calls
         # The same request with the token goes through, so the token is what was missing.
-        assert _post(client, DISCONNECT, athlete).status_code == 303
+        assert _post(client, path, athlete).status_code == done
 
 
 # AC5
