@@ -389,6 +389,19 @@ async def test_non_cycling_activities_and_strava_stubs_are_skipped_and_counted(
     assert [_external_id(row) for row in await _drafts(engine, athlete)] == ["i101"]
 
 
+async def test_every_cycling_type_is_imported(add_athlete: AddAthlete) -> None:
+    athlete = await add_athlete()
+    types = (
+        *("Ride", "VirtualRide", "GravelRide", "MountainBikeRide", "TrackRide", "Cyclocross"),
+        *("EBikeRide", "EMountainBikeRide", "Handcycle", "Velomobile"),
+    )
+    rides = [RIDE | {"id": f"i{number}", "type": kind} for number, kind in enumerate(types)]
+
+    with _browser(FakeIntervals(activities=_answers(*rides)), athlete) as client:
+        _connect(client)
+        assert _sync(client, athlete) == _counts(len(types))
+
+
 async def test_a_ride_without_duration_or_distance_is_skipped(
     add_athlete: AddAthlete, engine: AsyncEngine
 ) -> None:

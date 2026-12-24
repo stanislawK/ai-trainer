@@ -46,6 +46,8 @@ _CYCLING_TYPES = frozenset(
         "Cyclocross",
         "EBikeRide",
         "EMountainBikeRide",
+        "Handcycle",
+        "Velomobile",
     }
 )
 _RECONNECT_STATUSES = (401, 403)
