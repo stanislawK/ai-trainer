@@ -2,7 +2,7 @@ from collections.abc import Callable, Sequence
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import and_, delete, func, select
+from sqlalchemy import and_, delete, func, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -14,7 +14,7 @@ from ai_trainer.adapters.orm import (
     UserOrm,
 )
 from ai_trainer.domain.field_export import StoredDecision
-from ai_trainer.domain.routing_decisions import RoutingDecision
+from ai_trainer.domain.routing_decisions import TOOL_NAMES, RoutingDecision
 
 
 class SqlAlchemyRoutingDecisionRepository:
@@ -113,6 +113,11 @@ class SqlAlchemyRoutingDecisionRepository:
                 RoutingDecisionOrm.user_id == user_id,
                 RoutingDecisionOrm.message_id.in_(message_ids),
                 ConversationOrm.last_message_at >= active_since,
+                # The column has no closed set, so a row can outlive its tool's name.
+                or_(
+                    RoutingDecisionOrm.tool_name.is_(None),
+                    RoutingDecisionOrm.tool_name.in_(TOOL_NAMES),
+                ),
             )
             .order_by(
                 ChatMessageOrm.created_at.desc(),

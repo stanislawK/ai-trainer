@@ -37,5 +37,6 @@ class RoutingDecisionRepositoryPort(Protocol):
     ) -> Sequence[StoredDecision]:
         """The user's own decisions about `message_ids`, in conversations whose last message is
         at or after `active_since`: the newest message first, each one's latest step first, at
-        most `limit`. The caller checks that the user is still listed."""
+        most `limit`. A call of a tool that is no longer registered is left out. The caller
+        checks that the user is still listed."""
         ...

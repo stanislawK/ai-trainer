@@ -847,6 +847,38 @@ async def test_decisions_follow_the_retention_window(api: _Api) -> None:
     ] == [(str(continued), "no_pain"), (str(boundary), "no_pain")]
 
 
+async def test_a_stored_tool_the_app_no_longer_has_is_left_out(api: _Api) -> None:
+    """A renamed tool, or one from a release rolled back, must not fail the whole export."""
+    conversation = await _conversation(api.factory, api.owner, ["hi", "Hello."])
+    message_id = await _decide(
+        api.factory,
+        api.owner,
+        conversation,
+        CHITCHAT,
+        NO_PAIN,
+        _step("tool", tool_name="find_exercise", tool_outcome="success"),
+        _step("tool", tool_name="query_sessions", tool_outcome="success"),
+    )
+    async with api.factory() as session:
+        await session.execute(
+            text(
+                "UPDATE routing_decisions SET tool_name = 'retired_tool' "
+                "WHERE message_id = :id AND tool_name = 'find_exercise'"
+            ),
+            {"id": message_id},
+        )
+        await session.commit()
+
+    response = api.client.get(CHATS, params=SINCE, headers=await api.bearer())
+
+    assert response.status_code == 200
+    assert _decision_fields(response.json()["conversations"][0]["turns"][1]) == {
+        "intents": [{"kind": "chitchat", "sport": None}],
+        "safety_result": "no_pain",
+        "tool_names": ["query_sessions"],
+    }
+
+
 async def test_only_conversations_active_since_the_date_and_inside_retention_are_returned(
     api: _Api,
 ) -> None:
