@@ -114,6 +114,19 @@ In a second terminal: `make health` → `{"database":"ok"}`. Running the app nee
 
 The app is then at `http://localhost:8000`, Postgres at `localhost:5432` (credentials in `.env.example`).
 
+### Chat export (`field:read` tokens)
+
+`GET /api/admin/field/chats` returns the token owner's own recent conversations, never anyone else's (ADR-0038 has the contract).
+1. **Allow yourself:** put your `users.id` in `FIELD_EXPORT_USER_IDS` in `.env` (comma-separated for more than one) and restart. An owner who isn't listed gets an empty list. Locally, `docker compose exec db psql -U ai_trainer -d <your database> -c 'SELECT id, email FROM users'` prints the IDs.
+2. **Create a token** with the `field:read` scope under Admin → Tokens. Errors and limits are the knowledge API's.
+3. **Ask** for everything active since a date:
+
+```bash
+curl -H "Authorization: Bearer $TOKEN" "http://localhost:8000/api/admin/field/chats?since=2026-12-01"
+```
+
+`truncated` is true when a cap left something out. Emails, phone numbers and your name come back as `[email]`, `[phone]` and `[name]`, best effort: an inflected name stays, and a set list such as "100 100 100" is taken for a phone number. Read an export before you keep or share it.
+
 ## Common commands
 
 Run `make` targets from the repo root; see the [Makefile](Makefile) for the complete, current list (`grep -E '^[a-zA-Z_-]+:' Makefile`). The ones you'll use most:
@@ -259,6 +272,8 @@ make next-tickets                    # ready, parallel-safe todo tickets against
 - `ai_trainer_log_turn_duration_seconds_bucket` gives the log turn's send-to-card time (G14).
 - `http_server_request_duration_seconds_count` and `ai_trainer_rate_limit_refusals_total` count requests and refusals.
 
+The `ingest` container reads the same `.env`, so it sends one trace per knowledge source too: **Tempo**, `{name="ingest.source"}` (#826).
+
 ## Debugging LLM calls
 
 Two records exist for every model call, and they answer different questions:
@@ -347,6 +362,7 @@ docker run --rm -d --name lgtm -p 3000:3000 -p 3100:3100 -p 4317:4317 -p 4318:43
 Then open http://localhost:3000 → Explore:
 - **Loki** with `{service="app"}` (or `caddy`, `db`, `alloy`) shows that container's lines.
 - **Tempo** with a `trace_id` from an app line shows that request's trace. Its resource carries `deployment.environment=production` and `service.version`: `unknown`, or the tag you pass as `RELEASE_TAG=v0.0.0-smoke make smoke-up`, as `deploy.sh` passes the release tag in production (#293).
+- **Tempo** with `{resource.service.name="ai-trainer-ingest"}` shows the knowledge worker's traces, one per source (#826). The smoke stack has no bucket, so its worker idles and sends none.
 - **Prometheus** shows the host's, Caddy's and Postgres' metrics, about a minute after `make smoke-up`. Alloy remote-writes them to port 9090:
   - `node_filesystem_avail_bytes{mountpoint="/"}`: free space on the Docker VM's root filesystem.
   - `caddy_http_requests_total`: requests per Caddy server.

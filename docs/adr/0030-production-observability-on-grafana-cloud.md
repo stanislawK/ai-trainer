@@ -38,7 +38,7 @@ The owner's `solid` project already ships to Grafana Cloud through Grafana Alloy
 **Networks.**
 - Alloy publishes no port.
 - Alloy does **not** join `edge`. ADR-0023 trusts `X-Forwarded-*` from that whole subnet because Caddy is its only other member there.
-- A new `internal: true` `telemetry` network joins only `app` and `alloy`.
+- A new `internal: true` `telemetry` network joins only `app` and `alloy` (and `ingest` since #826; see Consequences).
 - A second `internal: true` network, `metrics`, joins only `caddy` and `alloy`, for Caddy's metrics (#273).
 - Alloy joins `backend` for Postgres, and its own `egress` network for Grafana Cloud.
 
@@ -184,3 +184,8 @@ The owner's `solid` project already ships to Grafana Cloud through Grafana Alloy
 - **Flagged, to resolve in the tickets:**
   - Grafana Cloud free-tier quotas (active series, log GB, retention, Synthetic Monitoring executions) were not checked here. The owner checks them on the stack page before the dashboard and alert tickets, and the sampling ratio and drop rules are tuned to fit.
 - Amended, 2026-12-22 ([ADR-0038](0038-agent-production-read-access.md), `Accepted`): amending invariants 1 and 6. Alloy remains the sole holder of Grafana Cloud ingestion credentials (`${CONFIG_DIR}/alloy.env`). A separate stack-restricted read-only Cloud Access Policy token (`logs:read`, `metrics:read`, `traces:read`; alert-state scopes deferred) may back bounded, redacted `GET` queries with opaque `user_id` stripped. Agents still never sign in to the Grafana Cloud UI or import/mutate dashboards or alerts.
+- **Amended at #826 (traces from the ingest worker), owner-approved at its plan gate, 2026-12-23.** The Decision's *Networks* said `telemetry` joins only `app` and `alloy`. The `ingest` container (ADR-0036) now joins it too. The invariants stand.
+  - **What it sends.** Traces only, no metrics, from the app's tracer setup: the same scrubbing exporter, sampler and `OTEL_ENABLED` switch. `compose.prod.yaml` sets `OTEL_SERVICE_NAME=ai-trainer-ingest`, so Tempo tells the worker's traces from the app's. Its OTLP header variables stay blank (invariant 1).
+  - **What a trace holds.** One claimed source, as ADR-0036's #826 amendment describes. Attributes are ids, counts and outcomes only (invariant 3).
+  - **No auto-instrumentation.** The worker's provider is not global, and SQLAlchemy, httpx and Pydantic AI are not instrumented there. Each idle poll's query would otherwise be a trace of its own, and a URL or a statement is not an id, a count or an outcome.
+  - **An unreachable Alloy** never fails or delays a source (invariant 5): spans are exported on a background thread. The worker flushes them when it exits, after its source is written or handed back, so only that exit can wait, for the exporter's 5 s timeout per pending batch. If `docker stop` kills it first, only spans are lost.

@@ -19,6 +19,9 @@ them batch by batch, under the same claim and heartbeat (ADR-0036's #427 amendme
 
 A PMC article staged by ID has no file either, until its first claim: `PmcSourceFile` fetches the
 JATS, stores it and records it on the source before the usual read (#463).
+
+Each claimed source is one trace: `ingest.source` with a span for the parse, each embedding batch
+and the write (#826). An empty poll has none.
 """
 
 import asyncio
@@ -34,6 +37,7 @@ from ai_trainer.application.embedding_batches import embed_batch
 from ai_trainer.application.pmc_source_file import PmcSourceFile, needs_fetch
 from ai_trainer.application.ports.clock import ClockPort
 from ai_trainer.application.ports.embeddings import EmbeddingGatewayPort
+from ai_trainer.application.ports.ingest_spans import IngestSpansPort
 from ai_trainer.application.ports.knowledge import (
     ChunkerPort,
     DocumentReadersPort,
@@ -91,10 +95,12 @@ class KnowledgeIngestion:
         max_takeovers: int,
         catalogue: CatalogueIngestion,
         pmc: PmcSourceFile,
+        spans: IngestSpansPort,
     ) -> None:
         self._repository = repository
         self._catalogue = catalogue
         self._pmc = pmc
+        self._spans = spans
         self._storage = storage
         self._readers = readers
         self._chunker = chunker
@@ -137,6 +143,15 @@ class KnowledgeIngestion:
         )
         if source is None:
             return None
+        with self._spans.span("ingest.source") as span:
+            span.record(source_id=source.id)
+            report = await self._ingest_claimed(source, claim_id)
+            span.record(outcome=report.result, reason=report.reason)
+            if report.result == "ingested":
+                span.record(chunks=report.chunks)
+            return report
+
+    async def _ingest_claimed(self, source: KnowledgeSource, claim_id: UUID) -> IngestReport:
         if source.ingest_takeovers > self._max_takeovers:
             return await self._fail(source, claim_id, IngestFailure.WORKER_CRASHED)
         lost = asyncio.Event()
@@ -219,13 +234,16 @@ class KnowledgeIngestion:
             outcome = IngestFailure.INGEST_ERROR
         if isinstance(outcome, IngestFailure):
             return await self._fail(source, claim_id, outcome)
-        finished = await self._repository.finish(
-            source.id,
-            claim_id=claim_id,
-            chunks=outcome.chunks,
-            model=outcome.model,
-            ingested_at=self._clock.now(),
-        )
+        with self._spans.span("ingest.write") as span:
+            span.record(chunks=len(outcome.chunks))
+            finished = await self._repository.finish(
+                source.id,
+                claim_id=claim_id,
+                chunks=outcome.chunks,
+                model=outcome.model,
+                ingested_at=self._clock.now(),
+            )
+            span.record(outcome="ok" if finished else "gone")
         if not finished:
             return IngestReport(source_id=source.id, result="gone")
         return IngestReport(source_id=source.id, result="ingested", chunks=len(outcome.chunks))
@@ -241,7 +259,7 @@ class KnowledgeIngestion:
         data = await self._file(source, claim_id, lost)
         if isinstance(data, IngestFailure):
             return data
-        chunks = await asyncio.to_thread(self._chunks, source.file_type, data)
+        chunks = await self._parse(source.file_type, data)
         if isinstance(chunks, IngestFailure):
             return chunks
         return await self._embed(source, chunks, acting_user, lost)
@@ -260,6 +278,17 @@ class KnowledgeIngestion:
             return IngestFailure.FILE_MISSING
         except ObjectStorageError:
             return IngestFailure.STORAGE_FAILED
+
+    async def _parse(
+        self, file_type: KnowledgeFileType, data: bytes
+    ) -> Sequence[NewKnowledgeChunk] | IngestFailure:
+        with self._spans.span("ingest.parse") as span:
+            chunks = await asyncio.to_thread(self._chunks, file_type, data)
+            if isinstance(chunks, IngestFailure):
+                span.record(outcome="failed", reason=chunks)
+            else:
+                span.record(outcome="ok", chunks=len(chunks))
+            return chunks
 
     def _chunks(
         self, file_type: KnowledgeFileType, data: bytes
@@ -291,6 +320,7 @@ class KnowledgeIngestion:
                 acting_user=acting_user,
                 sleep=self._sleep,
                 max_attempts=self._max_attempts,
+                spans=self._spans,
             )
             if isinstance(outcome, IngestFailure):
                 return outcome

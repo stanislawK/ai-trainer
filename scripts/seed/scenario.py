@@ -64,6 +64,7 @@ class Scenario:
     summary: str
     kind: Kind
     build: Callable[[datetime], SeedData]
+    accepts_training: bool = True
 
 
 def by_name(found: Sequence[Scenario]) -> dict[str, Scenario]:
@@ -103,6 +104,11 @@ def combine(chosen: Sequence[Scenario], anchor: datetime) -> tuple[Account, Seed
     a whole, so they are collected first; the first profile given is the athlete's."""
     parts = [scenario.build(anchor) for scenario in chosen]
     [account] = [part.account for part in parts if part.account is not None]
+    if any(scenario.kind == "training" for scenario in chosen) and not (
+        account.status is UserStatus.ACTIVE and account.onboarded
+    ):
+        names = ", ".join(scenario.name for scenario in chosen if scenario.kind == "account")
+        raise SeedError(f"Account '{names}' cannot be combined with training scenarios.")
     return account, SeedData(
         sport_profiles={sport: p for part in parts for sport, p in part.sport_profiles.items()},
         goals=tuple(goal for part in parts for goal in part.goals),
@@ -114,17 +120,21 @@ def combine(chosen: Sequence[Scenario], anchor: datetime) -> tuple[Account, Seed
 def describe(known: Mapping[str, Scenario]) -> str:
     """What `make seed-list` prints."""
 
+    def combines(scenario: Scenario, other: Scenario) -> bool:
+        if other is scenario:
+            return False
+        if scenario.kind == "account":
+            return scenario.accepts_training and other.kind == "training"
+        return other.kind == "training" or other.accepts_training
+
     def block(scenario: Scenario) -> str:
         default = ", default" if scenario.name == DEFAULT_ACCOUNT else ""
-        others = [
-            other.name
-            for other in known.values()
-            if other is not scenario and "training" in (other.kind, scenario.kind)
-        ]
+        others = [other.name for other in known.values() if combines(scenario, other)]
+        listed = ", ".join(others) if others else "none"
         return (
             f"{scenario.name} ({scenario.kind}{default})\n"
             f"  {scenario.summary}\n"
-            f"  Combines with: {', '.join(others)}"
+            f"  Combines with: {listed}"
         )
 
     return "\n\n".join(block(scenario) for scenario in known.values())

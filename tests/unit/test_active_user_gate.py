@@ -135,6 +135,14 @@ def _client(
     async def ops_look_alike_probe() -> PlainTextResponse:
         return PlainTextResponse("ops look-alike")
 
+    @app.get("/api/admin/field/chats")
+    async def field_api_probe() -> PlainTextResponse:
+        return PlainTextResponse("field")
+
+    @app.get("/api/admin/fieldx")
+    async def field_look_alike_probe() -> PlainTextResponse:
+        return PlainTextResponse("field look-alike")
+
     @app.get("/api/admin/knowledgex")
     async def look_alike_probe() -> PlainTextResponse:
         return PlainTextResponse("look-alike")
@@ -493,3 +501,5 @@ def test_the_token_routes_are_left_to_their_own_authentication() -> None:
     assert client.get("/api/admin/knowledgex").status_code == 401
     assert client.get("/api/admin/ops/version").text == "ops"
     assert client.get("/api/admin/opsx").status_code == 401
+    assert client.get("/api/admin/field/chats").text == "field"
+    assert client.get("/api/admin/fieldx").status_code == 401

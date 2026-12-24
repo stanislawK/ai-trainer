@@ -14,6 +14,7 @@ from fastapi.testclient import TestClient
 from ai_trainer.domain.chat import ChatMessage, ChatRole
 from ai_trainer.domain.conversation import Intent
 from ai_trainer.domain.sports.cycling.extraction import CyclingExtraction
+from ai_trainer.domain.sports.cycling.payload import CyclingPayload, Distance, Ride
 from ai_trainer.domain.training import SessionDraft, StoredDraft
 from ai_trainer.web.icons import render_icon
 from ai_trainer.web.templating import build_templates
@@ -306,3 +307,171 @@ async def test_a_rejected_distance_comes_back_marked_and_writes_nothing() -> Non
     )
     (stored,) = drafts.all_of(user_id)
     assert stored.draft == draft.draft
+
+
+_IMPORTED = Ride(
+    distance=Distance(original="62 km", value=62, unit="km", km=62),
+    moving_time_min=90,
+    avg_watts=215,
+    weighted_watts=232,
+    avg_hr=152,
+    training_load=118.5,
+    external_provider="intervals_icu",
+    external_activity_id="i1",
+)
+_POWER_ONLY = Ride(moving_time_min=90, avg_watts=185)
+
+# Captured from the templates before ticket #854, for the manual `RODE_62_KM` draft.
+_MANUAL_RIDE = """<li class="flex flex-col gap-1">
+    <div class="grid grid-cols-3 gap-2">
+      <div class="flex flex-col"><span class="text-[16px] font-medium tabular-nums">62 km</span><span class="text-[12px] text-base-content/70">Distance</span></div>
+      <div class="flex flex-col"><span class="text-[16px] font-medium tabular-nums">—</span><span class="text-[12px] text-base-content/70">Moving</span></div>
+      <div class="flex flex-col"><span class="text-[16px] font-medium tabular-nums">800 m</span><span class="text-[12px] text-base-content/70">Climbing</span></div>
+    </div>
+  </li>"""  # noqa: E501
+_MANUAL_ROW = """<div class="mat-content rounded-box px-4 py-3 flex flex-col gap-3" role="status" data-confirmed-draft="DRAFT_ID"><div class="flex flex-col gap-1"><div class="flex items-center gap-3"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="size-5 text-success" aria-hidden="true"><circle cx="12" cy="12" r="10" />
+  <path d="m16 9-5.5 5.5L8 12" /></svg><span class="flex-1 text-[15px]">Logged 62 km ride to Fri 2 Oct</span><button type="button" class="lg lg-ghost lg-sm" hx-post="/drafts/DRAFT_ID/undo" hx-confirm="Remove this session? This can't be undone." hx-target="closest [data-confirmed-draft]" hx-swap="outerHTML" hx-disable="this" hx-status:4xx="swap:none"><span class="absolute -inset-x-px -inset-y-1" aria-hidden="true"></span>Undo</button></div></div></div>"""  # noqa: E501
+
+
+async def _ride_draft(
+    chat: InMemoryChatRepository,
+    drafts: InMemoryDraftRepository,
+    user_id: UUID,
+    *rides: Ride,
+) -> StoredDraft:
+    """A pending cycling draft holding `rides` as they are, as an import leaves them."""
+    conversation_id = await chat.conversation_of(user_id)
+    log = await chat.add(user_id, conversation_id, ChatRole.USER, "my ride", FROZEN_NOW)
+    await chat.add(
+        user_id,
+        conversation_id,
+        ChatRole.ASSISTANT,
+        "Here's the session.",
+        FROZEN_NOW,
+        sports=("cycling",),
+        template_id="cycling.extract",
+        template_version=1,
+    )
+    return await drafts.add(
+        user_id,
+        conversation_id,
+        log.id,
+        "cycling",
+        SessionDraft(
+            occurred_on=_TODAY,
+            date_source="relative",
+            timezone="Europe/Warsaw",
+            payload=CyclingPayload(activities=list(rides)).model_dump(mode="json"),
+        ),
+        payload_version=2,
+        created_at=FROZEN_NOW,
+    )
+
+
+def _draft_text(client: TestClient, draft: StoredDraft) -> str:
+    return _text(_card(client.get(f"/drafts/{draft.id}", headers=_HTMX).text))
+
+
+async def test_an_imported_ride_shows_its_power_heart_rate_load_and_source() -> None:
+    client, user_id, chat, drafts = _client()
+    draft = await _ride_draft(chat, drafts, user_id, _IMPORTED)
+
+    text = _draft_text(client, draft)
+
+    assert "62 km Distance 1 h 30 min Moving" in text
+    assert "215 W Avg power 232 W Weighted 152 bpm Avg HR 118.5 Load" in text
+    assert "Imported from Intervals.icu" in text
+
+
+async def test_a_confirmed_imported_ride_shows_its_power_and_metrics() -> None:
+    client, user_id, chat, drafts = _client()
+    draft = await _ride_draft(chat, drafts, user_id, _IMPORTED)
+
+    row = _text(client.post(f"/drafts/{draft.id}/confirm", headers=_HTMX).text)
+
+    assert "Logged 62 km ride at 215 W to Fri 2 Oct" in row
+    assert "232 W weighted · 152 bpm · load 118.5 · Imported from Intervals.icu" in row
+
+
+async def test_several_confirmed_imported_rides_each_list_their_metrics() -> None:
+    client, user_id, chat, drafts = _client()
+    manual = Ride(moving_time_min=25)
+    draft = await _ride_draft(
+        chat, drafts, user_id, _IMPORTED, manual, _POWER_ONLY, Ride(avg_watts=0)
+    )
+
+    row = _text(client.post(f"/drafts/{draft.id}/confirm", headers=_HTMX).text)
+
+    assert "Logged 4 rides to Fri 2 Oct" in row
+    assert (
+        "Ride 1: 215 W · 232 W weighted · 152 bpm · load 118.5 · Imported from Intervals.icu" in row
+    )
+    assert "Ride 2" not in row
+    assert "Ride 3: 185 W" in row
+    assert "Ride 4: 0 W" in row
+
+
+async def test_a_manual_ride_renders_exactly_as_before() -> None:
+    client, user_id, chat, drafts = _client()
+    draft = await _draft(chat, drafts, user_id, RODE_62_KM)
+
+    card = _card(client.get(f"/drafts/{draft.id}", headers=_HTMX).text)
+    row = client.post(f"/drafts/{draft.id}/confirm", headers=_HTMX).text
+
+    assert _rides(card) == [_MANUAL_RIDE]
+    assert row.replace(str(draft.id), "DRAFT_ID") == _MANUAL_ROW
+
+
+async def test_a_ride_with_only_time_and_power_shows_just_those() -> None:
+    client, user_id, chat, drafts = _client()
+    draft = await _ride_draft(chat, drafts, user_id, _POWER_ONLY)
+
+    card = _draft_text(client, draft)
+    response = client.post(f"/drafts/{draft.id}/confirm", headers=_HTMX)
+    row = _text(response.text)
+
+    assert "185 W Avg power" in card
+    for absent in ("Weighted", "Avg HR", "Load", "Imported", "None"):
+        assert absent not in card
+    assert "Logged 1 h 30 min ride at 185 W to Fri 2 Oct" in row
+    for absent in ("weighted", "bpm", "load", "Imported", "None", "·"):
+        assert absent not in row
+
+
+async def test_editing_an_imported_ride_keeps_its_metrics_on_the_card() -> None:
+    client, user_id, chat, drafts = _client()
+    draft = await _ride_draft(chat, drafts, user_id, _IMPORTED)
+
+    response = client.post(
+        f"/drafts/{draft.id}/edit",
+        headers=_HTMX,
+        data={
+            "occurred_on": "2026-10-02",
+            "duration_min": "",
+            "rpe": "",
+            "feeling": "",
+            "activities.0.distance": "62",
+            "activities.0.moving_time_min": "100",
+            "activities.0.elevation": "",
+        },
+    )
+
+    assert response.status_code == 200
+    text = _text(_card(response.text))
+    assert "1 h 40 min Moving" in text
+    assert "215 W Avg power 232 W Weighted 152 bpm Avg HR 118.5 Load" in text
+    assert "Imported from Intervals.icu" in text
+
+
+async def test_an_imported_ride_can_be_discarded_and_undone() -> None:
+    client, user_id, chat, drafts = _client()
+    discarded = await _ride_draft(chat, drafts, user_id, _IMPORTED)
+    logged = await _ride_draft(chat, drafts, user_id, _IMPORTED)
+
+    discard = _text(client.post(f"/drafts/{discarded.id}/discard", headers=_HTMX).text)
+    confirm = _text(client.post(f"/drafts/{logged.id}/confirm", headers=_HTMX).text)
+    undo = _text(client.post(f"/drafts/{logged.id}/undo", headers=_HTMX).text)
+
+    assert discard == "Draft discarded"
+    assert "Imported from Intervals.icu" in confirm
+    assert undo == "Removed"

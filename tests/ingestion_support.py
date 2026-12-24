@@ -11,6 +11,7 @@ from ai_trainer.application.catalogue_ingestion import CatalogueIngestion
 from ai_trainer.application.knowledge_ingestion import KnowledgeIngestion
 from ai_trainer.application.pmc_source_file import PmcSourceFile
 from ai_trainer.application.ports.embeddings import EmbeddingGatewayPort
+from ai_trainer.application.ports.ingest_spans import NO_INGEST_SPANS, IngestSpansPort
 from ai_trainer.application.ports.knowledge import (
     CatalogueChunksRepositoryPort,
     KnowledgeIngestionRepositoryPort,
@@ -180,6 +181,7 @@ def ingestion(
     catalogue: CatalogueChunksRepositoryPort | None = None,
     pmc_files: PmcArticleFilesPort | None = None,
     chunker: Chunker | None = None,
+    spans: IngestSpansPort = NO_INGEST_SPANS,
 ) -> KnowledgeIngestion:
     sleep = sleep or RecordedSleep()
     return KnowledgeIngestion(
@@ -197,6 +199,7 @@ def ingestion(
         max_attempts=max_attempts,
         lease=lease,
         max_takeovers=max_takeovers,
+        spans=spans,
         catalogue=CatalogueIngestion(
             repository=catalogue or MemoryCatalogueChunks(),
             embeddings=embeddings,
@@ -205,6 +208,7 @@ def ingestion(
             batch_size=batch_size,
             max_attempts=max_attempts,
             model=MODEL,
+            spans=spans,
         ),
     )
 

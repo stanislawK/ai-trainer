@@ -14,9 +14,12 @@ from uuid import UUID, uuid4
 
 import httpx2
 import pytest
+from opentelemetry.sdk.trace.export import SpanExporter
+from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from sqlalchemy import text
 
 from ai_trainer import cli, cli_knowledge
+from ai_trainer import main as main_module
 from ai_trainer.adapters.db import build_engine, build_session_factory
 from ai_trainer.adapters.knowledge_repository import SqlAlchemyKnowledgeSourcesRepository
 from ai_trainer.adapters.users_repository import SqlAlchemyUsersRepository
@@ -134,6 +137,81 @@ async def test_once_ingests_the_uploaded_source_and_accounts_each_call(source_id
     assert chunks == 3
     # Batches of 32 by default: three chunks are one call, one row.
     assert calls == 1
+
+
+async def test_once_exports_one_trace_for_the_source(
+    source_id: UUID, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#826 AC1 through the command: the spans are flushed before it returns."""
+    monkeypatch.setenv("OTEL_ENABLED", "true")
+    monkeypatch.setenv("OTEL_SERVICE_NAME", "ai-trainer-ingest")
+    exporter = InMemorySpanExporter()
+
+    code = await cli.run(
+        [cli_knowledge.INGEST_WORKER, "--once"],
+        output=io.StringIO(),
+        embedding_transport=_openrouter([]),
+        span_exporter=exporter,
+    )
+
+    assert code == 0
+    spans = exporter.get_finished_spans()
+    roots = [s for s in spans if (s.attributes or {}).get("source_id") == str(source_id)]
+    assert [root.name for root in roots] == ["ingest.source"]
+    assert roots[0].resource.attributes["service.name"] == "ai-trainer-ingest"
+    assert roots[0].context is not None
+    trace_id = roots[0].context.trace_id
+    assert [s.name for s in spans if s.context and s.context.trace_id == trace_id] == [
+        "ingest.parse",
+        "ingest.embed_batch",
+        "ingest.write",
+        "ingest.source",
+    ]
+
+
+@pytest.mark.parametrize(("enabled", "built"), [("false", 0), ("true", 1)], ids=["off", "on"])
+async def test_once_builds_an_otlp_exporter_only_when_telemetry_is_on(
+    source_id: UUID, monkeypatch: pytest.MonkeyPatch, enabled: str, built: int
+) -> None:
+    """#826 AC2 through the command: off, no exporter exists to be called."""
+    exporters: list[InMemorySpanExporter] = []
+
+    def _build(_settings: Settings) -> SpanExporter:
+        exporters.append(InMemorySpanExporter())
+        return exporters[-1]
+
+    monkeypatch.setattr(main_module, "_build_otlp_span_exporter", _build)
+    monkeypatch.setenv("OTEL_ENABLED", enabled)
+    output = io.StringIO()
+
+    code = await cli.run(
+        [cli_knowledge.INGEST_WORKER, "--once"],
+        output=output,
+        embedding_transport=_openrouter([]),
+    )
+
+    assert code == 0
+    assert f"ingest-worker: source={source_id} result=ingested chunks=3" in output.getvalue()
+    assert len(exporters) == built
+
+
+async def test_a_closed_otlp_port_does_not_fail_the_ingest(
+    source_id: UUID, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """#826 AC5: the real OTLP exporter tries, fails and logs it; the source is ingested."""
+    monkeypatch.setenv("OTEL_ENABLED", "true")
+    monkeypatch.setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "http://127.0.0.1:1")
+    output = io.StringIO()
+
+    code = await cli.run(
+        [cli_knowledge.INGEST_WORKER, "--once"],
+        output=output,
+        embedding_transport=_openrouter([]),
+    )
+
+    assert code == 0
+    assert f"ingest-worker: source={source_id} result=ingested chunks=3" in output.getvalue()
+    assert any(record.name.startswith("opentelemetry.exporter.otlp") for record in caplog.records)
 
 
 async def test_without_storage_settings_it_refuses_to_start(

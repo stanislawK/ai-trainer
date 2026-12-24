@@ -16,6 +16,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from ai_trainer.domain.knowledge_document import EMBEDDING_DIMENSIONS
 from ai_trainer.domain.llm_calls import ReasoningEffort
+from ai_trainer.settings_field import FieldExportSettings
 from ai_trainer.settings_integrations import IntegrationSettings
 from ai_trainer.settings_knowledge import KnowledgeIngestSettings
 from ai_trainer.settings_values import (
@@ -45,6 +46,7 @@ from ai_trainer.settings_values import (
 
 class Settings(
     ExerciseCatalogueSettings,
+    FieldExportSettings,
     GoalKindSettings,
     IntegrationSettings,
     KnowledgeIngestSettings,
@@ -231,10 +233,6 @@ class Settings(
     )
     embedding_provider_preferences: ProviderPreferencesSetting = DEFAULT_EMBEDDING_PROVIDER
     embedding_call_timeout_seconds: float = Field(default=60.0, gt=0)
-    # Ingestion (ADR-0036). Inputs per embedding call, about 13,000 tokens: DeepInfra lists no
-    # array cap (`list-model-endpoints`, 2026-11-07, #462). Attempts per batch on 429.
-    knowledge_embedding_batch_size: int = Field(default=32, ge=1, le=256)
-    knowledge_embedding_max_attempts: int = Field(default=5, ge=1)
     # The chunk budget in words, and the size under which a section merges with a sibling;
     # provisional until the retrieval checks settle them (ADR-0036, #424 amendment).
     knowledge_chunk_max_words: int = Field(default=300, ge=20)

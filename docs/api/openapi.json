@@ -1,6 +1,116 @@
 {
   "components": {
     "schemas": {
+      "ApiFieldChats": {
+        "properties": {
+          "conversations": {
+            "items": {
+              "$ref": "#/components/schemas/ApiFieldConversation"
+            },
+            "title": "Conversations",
+            "type": "array"
+          },
+          "truncated": {
+            "title": "Truncated",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "conversations",
+          "truncated"
+        ],
+        "title": "ApiFieldChats",
+        "type": "object"
+      },
+      "ApiFieldConversation": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "last_message_at": {
+            "format": "date-time",
+            "title": "Last Message At",
+            "type": "string"
+          },
+          "started_at": {
+            "format": "date-time",
+            "title": "Started At",
+            "type": "string"
+          },
+          "turns": {
+            "items": {
+              "$ref": "#/components/schemas/ApiFieldTurn"
+            },
+            "title": "Turns",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "started_at",
+          "last_message_at",
+          "turns"
+        ],
+        "title": "ApiFieldConversation",
+        "type": "object"
+      },
+      "ApiFieldTurn": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "role": {
+            "$ref": "#/components/schemas/ChatRole"
+          },
+          "sports": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Sports",
+            "type": "array"
+          },
+          "template_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Template Id"
+          },
+          "template_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Template Version"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "role",
+          "text",
+          "sports",
+          "template_id",
+          "template_version",
+          "created_at"
+        ],
+        "title": "ApiFieldTurn",
+        "type": "object"
+      },
       "ApiOpsFeedback": {
         "properties": {
           "counts": {
@@ -654,6 +764,14 @@
         ],
         "title": "Body_admin_update_user_status_admin_users__user_id__status_post",
         "type": "object"
+      },
+      "ChatRole": {
+        "enum": [
+          "user",
+          "assistant"
+        ],
+        "title": "ChatRole",
+        "type": "string"
       },
       "EvidenceTier": {
         "description": "The kind of source, ranked, not the certainty of any claim in it (ADR-0033).",
@@ -1481,6 +1599,57 @@
           }
         },
         "summary": "Admin Update User Status"
+      }
+    },
+    "/api/admin/field/chats": {
+      "get": {
+        "description": "The token owner's own conversations active since a date, with emails, phone numbers\nand their name replaced. Empty unless `FIELD_EXPORT_USER_IDS` lists them.",
+        "operationId": "chats_api_admin_field_chats_get",
+        "parameters": [
+          {
+            "description": "First day of activity to export, from 00:00 UTC (YYYY-MM-DD).",
+            "in": "query",
+            "name": "since",
+            "required": true,
+            "schema": {
+              "description": "First day of activity to export, from 00:00 UTC (YYYY-MM-DD).",
+              "format": "date",
+              "title": "Since",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiFieldChats"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "AdminToken": []
+          }
+        ],
+        "summary": "Chats",
+        "tags": [
+          "field-api"
+        ]
       }
     },
     "/api/admin/knowledge/register": {

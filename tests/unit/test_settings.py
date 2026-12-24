@@ -1,6 +1,7 @@
 import traceback
 from decimal import Decimal
 from pathlib import Path
+from uuid import UUID
 
 import pytest
 from pydantic import ValidationError
@@ -113,6 +114,33 @@ def test_admin_emails_parses_a_comma_separated_list(monkeypatch: pytest.MonkeyPa
     settings = Settings(_env_file=None)
 
     assert settings.admin_emails == ["a@example.com", "b@example.com"]
+
+
+FIELD_USER = "0b5e1c1e-8f1c-4f0e-9d59-3f5f0a7b8c9d"
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [(None, []), ("", []), (f" {FIELD_USER} ,", [UUID(FIELD_USER)])],
+    ids=["unset", "blank", "one"],
+)
+def test_field_export_user_ids_parses_a_comma_separated_list(
+    monkeypatch: pytest.MonkeyPatch, value: str | None, expected: list[UUID]
+) -> None:
+    _set_required_keys(monkeypatch)
+    monkeypatch.delenv("FIELD_EXPORT_USER_IDS", raising=False)
+    if value is not None:
+        monkeypatch.setenv("FIELD_EXPORT_USER_IDS", value)
+
+    assert Settings(_env_file=None).field_export_user_ids == expected
+
+
+def test_an_invalid_field_export_user_id_stops_startup(monkeypatch: pytest.MonkeyPatch) -> None:
+    _set_required_keys(monkeypatch)
+    monkeypatch.setenv("FIELD_EXPORT_USER_IDS", f"{FIELD_USER},ada@example.com")
+
+    with pytest.raises(ValidationError, match="field_export_user_ids"):
+        Settings(_env_file=None)
 
 
 OBJECT_STORAGE_KEYS = {

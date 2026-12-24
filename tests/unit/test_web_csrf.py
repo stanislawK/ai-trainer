@@ -36,6 +36,14 @@ def _client() -> TestClient:
     async def ops_look_alike() -> PlainTextResponse:
         return PlainTextResponse("ops look-alike")
 
+    @app.post("/api/admin/field/chats")
+    async def field_api_action() -> PlainTextResponse:
+        return PlainTextResponse("field done")
+
+    @app.post("/api/admin/fieldx")
+    async def field_look_alike() -> PlainTextResponse:
+        return PlainTextResponse("field look-alike")
+
     @app.post("/api/admin/knowledgex")
     async def look_alike() -> PlainTextResponse:
         return PlainTextResponse("look-alike")
@@ -158,3 +166,5 @@ def test_the_token_routes_are_not_csrf_checked_and_a_look_alike_is() -> None:
     assert client.post("/api/admin/knowledgex").status_code == 403
     assert client.post("/api/admin/ops/version").text == "ops done"
     assert client.post("/api/admin/opsx").status_code == 403
+    assert client.post("/api/admin/field/chats").text == "field done"
+    assert client.post("/api/admin/fieldx").status_code == 403

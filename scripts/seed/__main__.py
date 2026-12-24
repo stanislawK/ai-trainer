@@ -1,17 +1,21 @@
-"""Rebuilds one synthetic local user from named scenarios (ADR-0013, #881).
+"""Rebuilds one synthetic local user from named scenarios (ADR-0013, #881, #882).
 
 Run with `make seed s="<names>"` and `make seed-list`, or `uv run python -m scripts.seed`, which
-also takes `--cookie`. It writes only to this checkout's own local development database.
+also takes `--cookie`, `--as`, `--today`, and `--open`. It writes only to this checkout's own
+local development database.
 """
 
 import argparse
 import asyncio
 import json
 import os
+import re
 import sys
-from collections.abc import Callable, Sequence
-from datetime import timedelta
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import replace
+from datetime import UTC, date, datetime, time, timedelta
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -21,9 +25,18 @@ from ai_trainer.adapters.sessions_repository import SqlAlchemySessionsRepository
 from ai_trainer.application.ports.clock import ClockPort
 from ai_trainer.domain.sessions import NewSession
 from scripts.dev_session import build_cookie_payload
+from scripts.seed.browser import (
+    ensure_browser_installed,
+    ensure_served_checkout,
+    landing_url,
+    open_signed_in_browser,
+)
 from scripts.seed.guard import SeedError, SeedSettings, local_checkout
-from scripts.seed.scenario import Account, SeedData, combine, describe, discover, select
+from scripts.seed.scenario import Account, Scenario, SeedData, combine, describe, discover, select
 from scripts.seed.writer import write
+from scripts.worktree import _served_checkout, current_checkout, subprocess_run
+
+_AS_SLUG = re.compile(r"^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$")
 
 
 def _count(number: int, noun: str) -> str:
@@ -49,6 +62,36 @@ def _save_cookie(cookie: str, target: str) -> None:
         file.write(f"{cookie}\n")
 
 
+def _apply_as(
+    chosen: Sequence[Scenario],
+    known: Mapping[str, Scenario],
+    account: Account,
+    as_name: str | None,
+) -> Account:
+    if as_name is None:
+        return account
+    if not _AS_SLUG.fullmatch(as_name):
+        raise SeedError(
+            f"Invalid --as name {as_name!r}: use lowercase letters, digits and inner hyphens."
+        )
+    reserved = {name for name, scenario in known.items() if scenario.kind == "account"}
+    if as_name in reserved:
+        raise SeedError(f"--as {as_name!r} is a reserved account name. Nothing was seeded.")
+    if any(scenario.name == "admin" for scenario in chosen):
+        raise SeedError("Cannot combine the admin account scenario with --as. Nothing was seeded.")
+    return replace(account, sub=f"seed-{as_name}", email=f"seed-{as_name}@example.com")
+
+
+def _parse_anchor(today_arg: str | None, clock: ClockPort) -> datetime:
+    if today_arg is None:
+        return clock.now()
+    try:
+        chosen_date = date.fromisoformat(today_arg)
+    except ValueError:
+        raise SeedError(f"Invalid --today date {today_arg!r}: expected YYYY-MM-DD.") from None
+    return datetime.combine(chosen_date, time(12, 0), tzinfo=UTC)
+
+
 async def seed(
     factory: Callable[[], AsyncSession],
     clock: ClockPort,
@@ -57,14 +100,17 @@ async def seed(
     settings: SeedSettings,
     *,
     cookie: str | None = None,
-) -> None:
-    """Everything after the guard. A login session is opened only for `cookie`, a path or `-`."""
+    open_browser: bool = False,
+    anchor: datetime | None = None,
+) -> tuple[dict[str, object], str] | None:
+    """Everything after the guard. A login session is opened for `cookie` or `open_browser`."""
     if cookie not in (None, "-"):
         _check_cookie_path(cookie)
     user = await write(
         factory, clock, account, data, retention_days=settings.conversation_retention_days
     )
-    if cookie is not None:
+    browser_target: tuple[dict[str, object], str] | None = None
+    if cookie is not None or open_browser:
         session = await SqlAlchemySessionsRepository(factory).create(
             NewSession(
                 user_id=user.id,
@@ -72,7 +118,13 @@ async def seed(
             )
         )
         payload = build_cookie_payload(session, secure=settings.session_cookie_secure)
-        _save_cookie(json.dumps(payload), cookie)
+        if cookie is not None:
+            _save_cookie(json.dumps(payload), cookie)
+        else:
+            host = urlsplit(settings.public_base_url).hostname
+            if host is not None:
+                payload = {**payload, "domain": host}
+            browser_target = (payload, landing_url(settings.public_base_url, account))
     # With `--cookie -` stdout holds the cookie's JSON alone, ready for a pipe.
     out = sys.stderr if cookie == "-" else sys.stdout
     counts = (
@@ -85,6 +137,19 @@ async def seed(
     print(f"{origin}/history  {origin}/stats", file=out)
     if account.hint is not None:
         print(account.hint, file=out)
+    if (
+        anchor is not None
+        and data.sessions
+        and anchor < clock.now() - timedelta(days=settings.conversation_retention_days)
+    ):
+        print(
+            f"Warning: --today {anchor.date().isoformat()} is older than "
+            f"CONVERSATION_RETENTION_DAYS ({settings.conversation_retention_days}); "
+            "seeded chat conversations are hidden from chat and eligible for purge, "
+            "though training history stays visible.",
+            file=out,
+        )
+    return browser_target
 
 
 def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
@@ -93,6 +158,22 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     )
     parser.add_argument("names", nargs="*", help="scenarios to combine (default: athlete)")
     parser.add_argument("--list", action="store_true", help="show the scenarios and stop")
+    parser.add_argument(
+        "--as",
+        dest="as_name",
+        metavar="NAME",
+        help="seed a separate user seed-NAME@example.com instead of the default account",
+    )
+    parser.add_argument(
+        "--today",
+        metavar="YYYY-MM-DD",
+        help="fix the scenario data anchor date (UTC noon)",
+    )
+    parser.add_argument(
+        "--open",
+        action="store_true",
+        help="sign the seeded user in and open a headed Playwright Chromium window",
+    )
     parser.add_argument(
         "--cookie",
         metavar="PATH",
@@ -106,9 +187,17 @@ async def _run(args: argparse.Namespace) -> None:
     if args.list:
         print(describe(known))
         return
+    if args.open and args.cookie is not None:
+        raise SeedError("Use either --open or --cookie, not both. Nothing was seeded.")
     chosen = select(args.names, known)
     clock = UtcClock()
-    account, data = combine(chosen, clock.now())
+    anchor = _parse_anchor(args.today, clock)
+    account, data = combine(chosen, anchor)
+    account = _apply_as(chosen, known, account, args.as_name)
+    if args.open:
+        ensure_served_checkout(_served_checkout(subprocess_run), current_checkout(subprocess_run))
+        await asyncio.to_thread(ensure_browser_installed)
+    browser_target: tuple[dict[str, object], str] | None = None
     try:
         settings = SeedSettings()
         if not local_checkout(settings):
@@ -117,8 +206,15 @@ async def _run(args: argparse.Namespace) -> None:
             )
         engine = build_engine(str(settings.database_url))
         try:
-            await seed(
-                build_session_factory(engine), clock, account, data, settings, cookie=args.cookie
+            browser_target = await seed(
+                build_session_factory(engine),
+                clock,
+                account,
+                data,
+                settings,
+                cookie=args.cookie,
+                open_browser=args.open,
+                anchor=anchor if args.today is not None else None,
             )
         finally:
             await engine.dispose()
@@ -128,6 +224,9 @@ async def _run(args: argparse.Namespace) -> None:
         # Settings, Git and driver errors can contain credentials. A broken scenario holds none,
         # so its own error was left to show above.
         raise SeedError("Seeding failed. Check the local database and .env.") from None
+    if browser_target is not None:
+        payload, url = browser_target
+        await asyncio.to_thread(open_signed_in_browser, payload, url)
 
 
 async def main(argv: Sequence[str] | None = None) -> int:

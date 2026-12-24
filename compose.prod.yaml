@@ -152,8 +152,15 @@ services:
       # JSON log lines for Alloy, as the app's (ADR-0030); the worker configures the app's
       # logging when it polls.
       LOG_FORMAT: json
-      # As for `migrate`: the CLI sends no OTLP, and a Grafana credential left in .env never
-      # reaches the process.
+      # One trace per source, to Alloy on `telemetry` (#826), under a service name of its own so
+      # Tempo tells it from the app's. An unreachable Alloy never fails or delays a source.
+      OTEL_ENABLED: "true"
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://alloy:4318
+      OTEL_SERVICE_NAME: ai-trainer-ingest
+      # As for `app` above.
+      APP_VERSION: ${RELEASE_TAG:-unknown}
+      DEPLOYMENT_ENVIRONMENT: production
+      # As for `app`: a Grafana credential left in .env never reaches the process.
       OTEL_EXPORTER_OTLP_HEADERS: ""
       OTEL_EXPORTER_OTLP_TRACES_HEADERS: ""
       OTEL_EXPORTER_OTLP_METRICS_HEADERS: ""
@@ -169,10 +176,11 @@ services:
         condition: service_healthy
       migrate:
         condition: service_completed_successfully
-    # `backend` for Postgres, and a way out of its own for OpenRouter and R2. Never `edge`, whose
-    # subnet the app trusts for X-Forwarded-*.
+    # `backend` for Postgres, `telemetry` for Alloy, and a way out of its own for OpenRouter and
+    # R2. Never `edge`, whose subnet the app trusts for X-Forwarded-*.
     networks:
       - backend
+      - telemetry
       - ingest_egress
     # Measured 2026-11-06 (ADR-0036's #462 amendment): reading and chunking a 50 MB text PDF
     # peaks near 400 MiB, and a file's vectors are held until its one write, about 32 KiB per
@@ -217,9 +225,9 @@ services:
         limits:
           memory: 256m
 
-  # Relays the app's OTLP, this project's container logs and the host's, Caddy's and Postgres'
-  # metrics to Grafana Cloud (ADR-0030). It
-  # publishes no port and is never on `edge`, whose subnet the app trusts for X-Forwarded-*.
+  # Relays the app's and the ingest worker's OTLP, this project's container logs and the host's,
+  # Caddy's and Postgres' metrics to Grafana Cloud (ADR-0030). It publishes no port and is never
+  # on `edge`, whose subnet the app trusts for X-Forwarded-*.
   # Nothing depends on it, and its env file is optional: without credentials Alloy can't build
   # its exporters and restarts in a loop, shipping nothing, but the rest of the stack starts and
   # serves (ADR-0030 invariant 5).
@@ -255,9 +263,9 @@ services:
       - /sys:/host/sys:ro
       - /:/host/root:ro,rslave
       - alloy_data:/data
-    # `telemetry` for the app's OTLP, `backend` for Postgres' statistics (as the pg_monitor role
-    # only), `metrics` for Caddy's, and `egress` to Grafana Cloud. Its fixed address on `metrics`
-    # is the only one Caddy serves its metrics to (deploy/Caddyfile).
+    # `telemetry` for the app's and the ingest worker's OTLP, `backend` for Postgres' statistics
+    # (as the pg_monitor role only), `metrics` for Caddy's, and `egress` to Grafana Cloud. Its
+    # fixed address on `metrics` is the only one Caddy serves its metrics to (deploy/Caddyfile).
     networks:
       telemetry: {}
       backend: {}
@@ -277,7 +285,7 @@ networks:
   # No route out: Postgres talks only to `migrate`, `app` and Alloy's exporter.
   backend:
     internal: true
-  # No route out: the app reaches Alloy here and nothing else.
+  # No route out: the app and the ingest worker reach Alloy here and nothing else.
   telemetry:
     internal: true
   # No route out: Alloy scrapes Caddy's metrics here and nothing else (#273).

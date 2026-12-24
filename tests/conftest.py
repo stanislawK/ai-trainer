@@ -105,6 +105,8 @@ _XDIST_GROUPS = {
         "tests/integration/test_request_tracing.py",
         "tests/integration/test_request_logs.py",
         "tests/integration/test_knowledge_api_wiring.py",
+        # Commits an admin, a chat and a token for the app's own engine (#805).
+        "tests/integration/test_field_api.py",
         "tests/integration/test_metrics_wiring.py",
         "tests/integration/test_auth_route.py",
         "tests/integration/test_google_sign_in.py",
@@ -145,8 +147,11 @@ _XDIST_GROUPS = {
         # (#643).
         "tests/integration/test_media_repository_card_picture.py",
     ),
-    # Every test creates the same `seed-*` users in its own transaction (#881).
-    "seed_users": ("tests/integration/test_seed_command.py",),
+    # Every test creates the same `seed-*` users in its own transaction (#881, #882).
+    "seed_users": (
+        "tests/integration/test_seed_command.py",
+        "tests/integration/test_seed_accounts.py",
+    ),
     # `test_xdist_groups` runs this group in a subprocess, so it must not overlap the outer one.
     "src_tree": (
         "tests/unit/test_import_boundaries.py",
