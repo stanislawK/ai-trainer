@@ -1,13 +1,19 @@
 """Connecting and disconnecting an outside account (ADR-0040, #853), with a fake port and clock."""
 
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from uuid import UUID, uuid4
 
+import pytest
 from pydantic import SecretStr
 
 from ai_trainer.application.external_connections import (
     connect_external_account,
     disconnect_external_account,
+)
+from ai_trainer.application.ports.cycling_platform import (
+    CompletedRides,
+    PlatformReconnectError,
+    PlatformUnavailableError,
 )
 from ai_trainer.domain.external_connections import (
     ExternalConnection,
@@ -36,6 +42,22 @@ class FakeConnections:
 
     async def delete(self, user_id: UUID, provider: ExternalProvider) -> None:
         self.rows.pop((user_id, provider), None)
+
+
+class FakePlatform:
+    """Records what it revokes, and refuses when given an error."""
+
+    def __init__(self, error: Exception | None = None) -> None:
+        self.error = error
+        self.revoked: list[str] = []
+
+    async def completed_rides(self, token: SecretStr, oldest: date) -> CompletedRides:
+        raise AssertionError("a disconnect reads no rides")
+
+    async def revoke(self, token: SecretStr) -> None:
+        self.revoked.append(token.get_secret_value())
+        if self.error is not None:
+            raise self.error
 
 
 def _grant(expires_in: timedelta | None = None) -> ExternalGrant:
@@ -88,10 +110,31 @@ async def test_disconnecting_leaves_other_users_connected() -> None:
             user_id, _grant(), connections=connections, clock=FakeClock()
         )
 
-    await disconnect_external_account(leaving, INTERVALS, connections=connections)
+    platform = FakePlatform()
+
+    await disconnect_external_account(
+        leaving, INTERVALS, connections=connections, platform=platform
+    )
+
+    assert platform.revoked == ["fake-access"]
 
     assert await connections.get(leaving, INTERVALS) is None
     assert await connections.get(staying, INTERVALS) is not None
+
+
+@pytest.mark.parametrize(
+    "error", [PlatformReconnectError(), PlatformUnavailableError("timeout")], ids=["401", "slow"]
+)
+async def test_a_failed_revoke_still_deletes_the_connection(error: Exception) -> None:
+    connections = FakeConnections()
+    user_id = uuid4()
+    await connect_external_account(user_id, _grant(), connections=connections, clock=FakeClock())
+
+    await disconnect_external_account(
+        user_id, INTERVALS, connections=connections, platform=FakePlatform(error)
+    )
+
+    assert await connections.get(user_id, INTERVALS) is None
 
 
 def test_a_connections_repr_hides_its_token() -> None:

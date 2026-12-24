@@ -63,6 +63,7 @@ from ai_trainer.adapters.gym_report_reader import SqlAlchemyGymReportReader
 from ai_trainer.adapters.gym_session_reader import SqlAlchemyGymSessionReader
 from ai_trainer.adapters.health import PsycopgDatabaseHealth
 from ai_trainer.adapters.ingest_spans import OtelIngestSpans
+from ai_trainer.adapters.intervals_icu import IntervalsIcuAdapter
 from ai_trainer.adapters.intervals_oauth import (
     AUTHORIZE_URL,
     SCOPE,
@@ -86,6 +87,7 @@ from ai_trainer.adapters.ops_summary_repository import SqlAlchemyOpsSummaryRepos
 from ai_trainer.adapters.picture_subject_repository import SqlAlchemyPictureSubjectsRepository
 from ai_trainer.adapters.pillow_photos import PillowPhotoReencoder
 from ai_trainer.adapters.pmc import PmcCloudFiles, PmcCloudMetadata
+from ai_trainer.adapters.ride_import_repository import SqlAlchemyRideImportRepository
 from ai_trainer.adapters.session_draft_repository import SqlAlchemySessionDraftRepository
 from ai_trainer.adapters.sessions_repository import SqlAlchemySessionsRepository
 from ai_trainer.adapters.telemetry import ScrubbingSpanExporter
@@ -107,6 +109,7 @@ from ai_trainer.application.budgeted_gateways import (
     BudgetedQueryEmbeddings,
 )
 from ai_trainer.application.catalogue_ingestion import CatalogueIngestion
+from ai_trainer.application.cycling_sync import SyncCyclingRides
 from ai_trainer.application.exercise_candidates import (
     KnowledgeExerciseSearch,
     SearchedExerciseNames,
@@ -152,11 +155,13 @@ from ai_trainer.application.operator_admin import resolve_active_admin
 from ai_trainer.application.ops import OpsSummaries
 from ai_trainer.application.pmc_source_file import PmcSourceFile
 from ai_trainer.application.ports.clock import ClockPort
-from ai_trainer.application.ports.conversation import ConversationModelPort
+from ai_trainer.application.ports.conversation import ConversationModelPort, FixedReply, TemplateRef
+from ai_trainer.application.ports.cycling_platform import CyclingPlatformPort
 from ai_trainer.application.ports.decision_gateway import DecisionGatewayPort
 from ai_trainer.application.ports.draft_settling import DecisionRef, DraftSettlerPort
 from ai_trainer.application.ports.embeddings import QueryEmbeddingPort
 from ai_trainer.application.ports.exercises import ExerciseNamesPort
+from ai_trainer.application.ports.external_connections import ExternalConnectionsPort
 from ai_trainer.application.ports.ingest_spans import NO_INGEST_SPANS, IngestSpansPort
 from ai_trainer.application.ports.llm_calls import LlmCallsRepositoryPort
 from ai_trainer.application.ports.llm_gateway import LlmGatewayPort
@@ -176,6 +181,7 @@ from ai_trainer.domain.media_generation import PictureSpendLimits
 from ai_trainer.domain.pmc import PMC_JATS_MAX_BYTES
 from ai_trainer.domain.sports.gym.names import GYM_SPORT_ID
 from ai_trainer.domain.sports.registry import SportRegistry, default_sport_registry
+from ai_trainer.domain.training import RIDES_IMPORTED_TEMPLATE_ID
 from ai_trainer.knowledge.chunker import Chunker
 from ai_trainer.knowledge.readers import DocumentReaders
 from ai_trainer.llm.conversation import LlmConversation, build_prompt_registry
@@ -226,6 +232,7 @@ from ai_trainer.web.stats import build_stats_router
 from ai_trainer.web.templating import STATIC_DIR, build_templates
 
 _PROMPTS_ROOT = Path(__file__).resolve().parent / "llm" / "prompts"
+_RIDES_IMPORTED_VERSION = 1
 
 # Bounds a single export attempt (including its retries) so a request that later flushes or
 # shuts down the provider is never stalled for long by an unreachable collector (ADR-0018).
@@ -1065,6 +1072,35 @@ def build_external_connections(
     )
 
 
+def build_intervals_http(client_kwargs: Mapping[str, object] | None) -> httpx2.AsyncClient:
+    """For the API calls; Authlib keeps its own client for the OAuth exchange. Each request sets
+    its own timeout."""
+    transport = (client_kwargs or {}).get("transport")
+    assert transport is None or isinstance(transport, httpx2.AsyncBaseTransport)
+    return httpx2.AsyncClient(transport=transport)
+
+
+def build_cycling_sync(
+    session_factory: Callable[[], AsyncSession],
+    sports: SportRegistry,
+    *,
+    platform: CyclingPlatformPort,
+    connections: ExternalConnectionsPort,
+    clock: ClockPort,
+    retention_days: int,
+) -> SyncCyclingRides:
+    reply = TemplateRef(RIDES_IMPORTED_TEMPLATE_ID, _RIDES_IMPORTED_VERSION)
+    registry = build_prompt_registry(_PROMPTS_ROOT, sports)
+    return SyncCyclingRides(
+        platform=platform,
+        connections=connections,
+        imports=SqlAlchemyRideImportRepository(session_factory),
+        clock=clock,
+        reply=FixedReply(text=registry.load_fixed_reply(reply.id, reply.version), template=reply),
+        retention_days=retention_days,
+    )
+
+
 def create_app(  # noqa: PLR0915 -- composition root: objects are built only here (ADR-0003)
     settings: Settings,
     *,
@@ -1075,7 +1111,7 @@ def create_app(  # noqa: PLR0915 -- composition root: objects are built only her
 ) -> FastAPI:
     """`span_exporter` and `metric_reader` let tests keep spans and metrics in memory;
     production always exports both over OTLP. `google_client_kwargs` and
-    `intervals_client_kwargs` let a test hand Authlib's Google and Intervals.icu clients an
+    `intervals_client_kwargs` let a test hand the Google and Intervals.icu clients an
     in-process transport; production never passes them (#383, #853)."""
     engine = build_engine(str(settings.database_url))
     resource = _build_resource(settings)
@@ -1091,6 +1127,7 @@ def create_app(  # noqa: PLR0915 -- composition root: objects are built only her
     search_http = query_http_client(settings)
     # The exercise card's picture calls (#643).
     picture_http = httpx2.AsyncClient(timeout=settings.image_generation_timeout_seconds)
+    intervals_http = build_intervals_http(intervals_client_kwargs)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -1099,6 +1136,7 @@ def create_app(  # noqa: PLR0915 -- composition root: objects are built only her
         await reads.close()
         await search_http.aclose()
         await picture_http.aclose()
+        await intervals_http.aclose()
         # Closes the SQLAlchemy pool's connections on shutdown; a fresh engine is otherwise
         # opened by every `create_app` call, so a repeatedly-constructed app (a reload worker,
         # or a test that never uses the app as a context manager) would leak idle connections.
@@ -1443,10 +1481,21 @@ def create_app(  # noqa: PLR0915 -- composition root: objects are built only her
         )
     )
 
+    connections = build_external_connections(settings, session_factory)
+    intervals_icu = IntervalsIcuAdapter(intervals_http)
     app.include_router(
         build_integrations_router(
             intervals=build_intervals_oauth(settings, intervals_client_kwargs),
-            connections=build_external_connections(settings, session_factory),
+            connections=connections,
+            platform=intervals_icu,
+            sync_rides=build_cycling_sync(
+                session_factory,
+                sport_registry,
+                platform=intervals_icu,
+                connections=connections,
+                clock=clock,
+                retention_days=settings.conversation_retention_days,
+            ),
             clock=clock,
             public_base_url=settings.public_base_url,
         )
