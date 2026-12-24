@@ -165,7 +165,7 @@ class SqlAlchemyMachineRepository:
                     target=target,
                     how=_flat(instructions),
                 )
-                for id_, name, default_measure, equipment, target, instructions in rows.tuples()
+                for id_, name, default_measure, equipment, target, instructions in rows
             ]
 
     async def last_entry_on_machine(
@@ -173,43 +173,39 @@ class SqlAlchemyMachineRepository:
     ) -> ExerciseEntry | None:
         async with self._session_factory() as session:
             found = (
-                (
-                    await session.execute(
-                        select(
-                            GymExerciseEntryOrm,
-                            TrainingSessionOrm.occurred_on,
-                            AthleteMachineOrm.label,
-                        )
-                        .join(
-                            TrainingSessionOrm,
-                            and_(
-                                TrainingSessionOrm.id == GymExerciseEntryOrm.session_id,
-                                TrainingSessionOrm.user_id == user_id,
-                            ),
-                        )
-                        .join(
-                            AthleteMachineOrm,
-                            and_(
-                                AthleteMachineOrm.id == GymExerciseEntryOrm.athlete_machine_id,
-                                AthleteMachineOrm.user_id == user_id,
-                            ),
-                        )
-                        .where(
-                            GymExerciseEntryOrm.user_id == user_id,
-                            GymExerciseEntryOrm.athlete_machine_id == machine_id,
-                            GymExerciseEntryOrm.exercise_id == exercise_id,
-                        )
-                        .order_by(
-                            TrainingSessionOrm.occurred_on.desc(),
-                            TrainingSessionOrm.created_at.desc(),
-                            GymExerciseEntryOrm.position.desc(),
-                        )
-                        .limit(1)
+                await session.execute(
+                    select(
+                        GymExerciseEntryOrm,
+                        TrainingSessionOrm.occurred_on,
+                        AthleteMachineOrm.label,
                     )
+                    .join(
+                        TrainingSessionOrm,
+                        and_(
+                            TrainingSessionOrm.id == GymExerciseEntryOrm.session_id,
+                            TrainingSessionOrm.user_id == user_id,
+                        ),
+                    )
+                    .join(
+                        AthleteMachineOrm,
+                        and_(
+                            AthleteMachineOrm.id == GymExerciseEntryOrm.athlete_machine_id,
+                            AthleteMachineOrm.user_id == user_id,
+                        ),
+                    )
+                    .where(
+                        GymExerciseEntryOrm.user_id == user_id,
+                        GymExerciseEntryOrm.athlete_machine_id == machine_id,
+                        GymExerciseEntryOrm.exercise_id == exercise_id,
+                    )
+                    .order_by(
+                        TrainingSessionOrm.occurred_on.desc(),
+                        TrainingSessionOrm.created_at.desc(),
+                        GymExerciseEntryOrm.position.desc(),
+                    )
+                    .limit(1)
                 )
-                .tuples()
-                .first()
-            )
+            ).first()
             if found is None:
                 return None
             entry, occurred_on, machine_label = found
@@ -256,7 +252,7 @@ class SqlAlchemyMachineRepository:
             )
             return [
                 ExerciseMachineCount(exercise_id=ex_id, machine_id=mach_id, entries=count)
-                for ex_id, mach_id, count in rows.tuples()
+                for ex_id, mach_id, count in rows
                 if ex_id is not None
             ]
 

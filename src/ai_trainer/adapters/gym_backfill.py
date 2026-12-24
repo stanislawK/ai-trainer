@@ -52,7 +52,7 @@ class SqlAlchemyGymBackfillStore:
                 BackfillCandidate(
                     user_id=user_id, session_id=session_id, payload=payload, payload_version=version
                 )
-                for user_id, session_id, payload, version in rows.tuples()
+                for user_id, session_id, payload, version in rows
             ]
 
     async def write(self, candidate: BackfillCandidate, entries: Sequence[GymEntryRow]) -> None:

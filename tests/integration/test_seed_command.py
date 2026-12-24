@@ -72,7 +72,7 @@ async def _sets(
                 TrainingSessionOrm.occurred_on, GymExerciseEntryOrm.position, GymSetOrm.set_no
             )
         )
-        return [row._tuple() for row in rows]
+        return list(rows)
 
 
 def _history(factory: Factory, user: User) -> str:

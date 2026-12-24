@@ -1,4 +1,4 @@
-"""Dependabot keeps the Docker `python` image on the minor ADR-0002 locks (#484)."""
+"""Dependabot holds back only what an ADR or a pin check locks (#484, #501)."""
 
 from pathlib import Path
 from typing import Any
@@ -8,14 +8,18 @@ import yaml
 DEPENDABOT = Path(__file__).resolve().parent.parent.parent / ".github" / "dependabot.yml"
 
 
-def _docker_update() -> dict[str, Any]:
+def _ignores(ecosystem: str) -> dict[str, dict[str, Any]]:
     config = yaml.safe_load(DEPENDABOT.read_text())
-    (docker,) = [u for u in config["updates"] if u["package-ecosystem"] == "docker"]
-    return dict(docker)
+    (update,) = [u for u in config["updates"] if u["package-ecosystem"] == ecosystem]
+    return {rule["dependency-name"]: rule for rule in update.get("ignore", [])}
+
+
+def test_uv_does_not_hold_sqlalchemy() -> None:
+    assert "sqlalchemy" not in _ignores("uv")
 
 
 def test_docker_ignores_python_minor_and_major_bumps() -> None:
-    ignores = {rule["dependency-name"]: rule for rule in _docker_update().get("ignore", [])}
+    ignores = _ignores("docker")
 
     assert set(ignores["python"]["update-types"]) == {
         "version-update:semver-minor",

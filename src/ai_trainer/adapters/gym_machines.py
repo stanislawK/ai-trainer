@@ -58,7 +58,7 @@ async def _create(tx: AsyncSession, user_id: UUID, machine: MachineNew, *, now: 
     taken: set[str] = set()
     while True:
         label = suffixed(machine.label, taken)
-        machine_id = await tx.scalar(
+        machine_id: UUID | None = await tx.scalar(
             pg_insert(AthleteMachineOrm)
             .values(
                 user_id=user_id,

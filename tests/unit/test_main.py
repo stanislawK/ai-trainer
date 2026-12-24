@@ -517,6 +517,15 @@ def test_create_app_sets_the_global_provider_and_instruments_requests_db_and_htt
     assert all(i.is_instrumented_by_opentelemetry for i in _db_and_httpx_instrumentors())
 
 
+def test_the_sqlalchemy_instrumentor_accepts_the_installed_version(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Outside its range the instrumentor logs an error and records no database spans (#501)."""
+    create_app(_settings(otel_enabled=True, otel_exporter_otlp_endpoint=UNREACHABLE_ENDPOINT))
+
+    assert "outside of that range" not in caplog.text
+
+
 def test_importing_the_app_does_not_warn_on_legacy_otel_logs() -> None:
     # A fresh interpreter, since this one imported both long ago. FastAPI imports its telemetry
     # runtime only when the app starts, so the script imports it too.

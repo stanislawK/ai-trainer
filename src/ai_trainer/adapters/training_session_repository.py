@@ -1,6 +1,5 @@
 from collections.abc import Callable, Mapping, Sequence
-from datetime import date
-from typing import Any
+from datetime import date, datetime
 from uuid import UUID
 
 from pydantic import JsonValue
@@ -15,7 +14,7 @@ from ai_trainer.domain.training import RIDES_IMPORTED_LOG, SessionSpan, SessionS
 _LAST_LOGGED_AT = func.max(TrainingSessionSourceOrm.logged_at)
 
 
-def select_spans(user_id: UUID) -> Select[tuple[Any, ...]]:
+def select_spans(user_id: UUID) -> Select[UUID, date, datetime, datetime]:
     """The user's sessions as `SessionSpan` rows, one per session with at least one source.
     The sources are joined on their `user_id` too, as every query here filters by it (ADR-0022
     invariant 6)."""
@@ -36,7 +35,7 @@ def select_spans(user_id: UUID) -> Select[tuple[Any, ...]]:
     )
 
 
-def to_span(row: Row[tuple[Any, ...]]) -> SessionSpan:
+def to_span(row: Row[UUID, date, datetime, datetime]) -> SessionSpan:
     session_id, occurred_on, first_logged_at, last_logged_at = row
     return SessionSpan(
         id=session_id,

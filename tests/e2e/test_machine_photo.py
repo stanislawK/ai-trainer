@@ -739,7 +739,7 @@ def machine_flow_app(page: Page) -> Iterator[_FlowBrowserApp]:
                         AthleteMachineOrm.user_id == state.user.id
                     )
                 )
-                return list(rows.tuples().all())
+                return list(rows)
 
         async def _fetch_entries() -> list[tuple[UUID | None, UUID | None, str]]:
             assert state.user is not None
@@ -751,7 +751,7 @@ def machine_flow_app(page: Page) -> Iterator[_FlowBrowserApp]:
                         GymExerciseEntryOrm.name_as_typed,
                     ).where(GymExerciseEntryOrm.user_id == state.user.id)
                 )
-                return list(rows.tuples().all())
+                return list(rows)
 
         async def _seed_other_machine_session() -> None:
             assert state.user is not None

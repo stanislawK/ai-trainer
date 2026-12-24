@@ -7,6 +7,7 @@ from uuid import UUID, uuid4
 
 from pydantic import JsonValue, ValidationError
 from sqlalchemy import ARRAY, Text, cast, delete, func, insert, literal, select
+from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -215,7 +216,7 @@ class GymActivityStore:
                 & (AthleteBandOrm.label_norm == func.exercise_name_norm(typed)),
             )
         )
-        return dict(rows.tuples().all())
+        return dict(rows.all())
 
     async def withdraw(
         self, tx: AsyncSession, user_id: UUID, log: LoggedActivities
@@ -282,7 +283,7 @@ class GymActivityStore:
         last_set = (
             select(GymSetOrm)
             .where(GymSetOrm.user_id == user_id, GymSetOrm.entry_id.in_(entries))
-            .distinct(GymSetOrm.entry_id)
+            .ext(distinct_on(GymSetOrm.entry_id))
             .order_by(GymSetOrm.entry_id, GymSetOrm.set_no.desc())
             .subquery()
         )
@@ -302,7 +303,7 @@ class GymActivityStore:
             .order_by(GymExerciseEntryOrm.session_id, GymExerciseEntryOrm.position)
         )
         lines: dict[UUID, list[str]] = {}
-        for session_id, name, per_side, implements, *values in rows.tuples():
+        for session_id, name, per_side, implements, *values in rows:
             measured = dict(zip(_LAST_SET_FIELDS, values, strict=True))
             last = None if measured["set_no"] is None else LoggedSet.model_validate(measured)
             lines.setdefault(session_id, []).append(
@@ -340,7 +341,7 @@ class GymActivityStore:
             .order_by(GymExerciseEntryOrm.position)
         )
         activities: dict[UUID, list[JsonValue]] = {session_id: [] for session_id in session_ids}
-        for session_id, name, load_original, load_kg in rows.tuples():
+        for session_id, name, load_original, load_kg in rows:
             unit = (
                 None
                 if load_original is None or load_kg is None

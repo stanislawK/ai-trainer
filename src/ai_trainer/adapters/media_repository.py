@@ -3,6 +3,7 @@ from datetime import datetime
 from uuid import UUID, uuid4
 
 from sqlalchemy import ColumnElement, Select, exists, false, func, or_, select, update
+from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql import Executable
@@ -150,14 +151,14 @@ class SqlAlchemyExerciseMediaRepository:
                 MediaAssetOrm.delivery == MediaDelivery.STORED.value,
                 _on_catalogue(),
             )
-            .distinct(ExerciseMediaOrm.exercise_id)
+            .ext(distinct_on(ExerciseMediaOrm.exercise_id))
             .order_by(ExerciseMediaOrm.exercise_id, ExerciseMediaOrm.position, ExerciseMediaOrm.id)
         )
         async with self._session_factory() as session:
             rows = (await session.execute(statement)).all()
         return {exercise_id: _to_domain(asset) for exercise_id, asset in rows}
 
-    def _review_select(self) -> Select[tuple[ExerciseMediaOrm, MediaAssetOrm, str]]:
+    def _review_select(self) -> Select[ExerciseMediaOrm, MediaAssetOrm, str]:
         return (
             select(ExerciseMediaOrm, MediaAssetOrm, ExerciseOrm.name)
             .join(MediaAssetOrm, ExerciseMediaOrm.asset_id == MediaAssetOrm.id)

@@ -92,11 +92,7 @@ class SqlAlchemyExerciseSimpleTextRepository:
         async with self._session_factory() as session:
             rows = (await session.execute(statement)).all()
         return {
-            exercise_id: CardHowtoSource(
-                instructions=instructions,
-                stored=None if stored is None else _stored(stored),
-                text=None if stored is None else stored.text,
-            )
+            exercise_id: _card_source(instructions, stored)
             for exercise_id, instructions, stored in rows
         }
 
@@ -235,6 +231,15 @@ class SqlAlchemyExerciseSimpleTextRepository:
             cleared = (await session.execute(statement)).scalar_one_or_none()
             await session.commit()
         return cleared
+
+
+def _card_source(instructions: str, stored: ExerciseSimpleTextOrm | None) -> CardHowtoSource:
+    """`stored` comes from an outer join, which `select()` types as always present."""
+    return CardHowtoSource(
+        instructions=instructions,
+        stored=None if stored is None else _stored(stored),
+        text=None if stored is None else stored.text,
+    )
 
 
 def _stored(row: ExerciseSimpleTextOrm) -> StoredSimpleText:

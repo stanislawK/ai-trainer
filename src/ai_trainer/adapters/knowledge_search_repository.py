@@ -55,7 +55,7 @@ def _filters(filters: KnowledgeFilters) -> list[ColumnElement[bool]]:
     return conditions
 
 
-def _hits(*extra: ColumnElement[Any]) -> Select[Any]:
+def _hits(*extra: ColumnElement[Any]) -> Select[*tuple[Any, ...]]:
     return select(
         _C.id,
         _C.text,
@@ -74,7 +74,7 @@ def _hits(*extra: ColumnElement[Any]) -> Select[Any]:
     ).join(_S, _S.id == _C.source_id)
 
 
-def _to_hit(row: Row[Any]) -> KnowledgeHit:
+def _to_hit(row: Row[*tuple[Any, ...]]) -> KnowledgeHit:
     return KnowledgeHit.model_validate(
         {
             "chunk_id": row.id,
@@ -148,5 +148,5 @@ class SqlAlchemyKnowledgeSearch:
         )
 
 
-def _by_distance(row: Row[Any]) -> tuple[float, str]:
+def _by_distance(row: Row[*tuple[Any, ...]]) -> tuple[float, str]:
     return (float(row.distance), str(row.id))

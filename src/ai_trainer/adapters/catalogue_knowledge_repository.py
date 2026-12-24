@@ -97,12 +97,12 @@ async def _stale(session: AsyncSession, language: SourceLanguage, source_id: UUI
     (ADR-0033 invariant 4), started by Re-ingest."""
     texts = await session.execute(_texts_statement(language))
     states = await session.execute(_chunk_states_statement(source_id))
-    return has_changed_text(_texts(texts.tuples()), _chunk_states(states.tuples()))
+    return has_changed_text(_texts(texts), _chunk_states(states))
 
 
 def _texts_statement(
     language: SourceLanguage,
-) -> Select[tuple[UUID, str, str, str | None, str | None]]:
+) -> Select[UUID, str, str, str | None, str | None]:
     return (
         select(
             ExerciseTextOrm.exercise_id,
@@ -129,7 +129,7 @@ def _texts(
 
 def _chunk_states_statement(
     source_id: UUID,
-) -> Select[tuple[UUID | None, str, list[str], str]]:
+) -> Select[UUID | None, str, list[str], str]:
     return select(_C.exercise_id, _C.text, _C.heading_path, _C.embedding_model).where(
         _C.source_id == source_id, _C.exercise_id.is_not(None)
     )
@@ -218,12 +218,12 @@ class SqlAlchemyCatalogueChunks:
     async def texts(self, language: SourceLanguage) -> Sequence[CatalogueText]:
         async with self._session_factory() as session:
             rows = await session.execute(_texts_statement(language))
-            return _texts(rows.tuples())
+            return _texts(rows)
 
     async def chunk_states(self, source_id: UUID) -> Sequence[CatalogueChunkState]:
         async with self._session_factory() as session:
             rows = await session.execute(_chunk_states_statement(source_id))
-            return _chunk_states(rows.tuples())
+            return _chunk_states(rows)
 
     async def write_batch(
         self,

@@ -13,7 +13,7 @@ The app stores training sessions, plans, chat history and a vector knowledge bas
 ## Decision
 
 - **PostgreSQL 18 with pgvector 0.8.x**, image `pgvector/pgvector:pg18-trixie`. Compose sets `shm_size` at least as large as `maintenance_work_mem`, so parallel HNSW index builds don't fail.
-- **SQLAlchemy 2.0 ORM** with typed declarative mapping (`Mapped[...]`, `mapped_column`), an async engine on `postgresql+psycopg` (psycopg 3), and `async_sessionmaker(expire_on_commit=False)`.
+- **SQLAlchemy 2.1 ORM** with typed declarative mapping (`Mapped[...]`, `mapped_column`), an async engine on `postgresql+psycopg` (psycopg 3), and `async_sessionmaker(expire_on_commit=False)`.
 - **pgvector:** `pgvector.sqlalchemy.VECTOR` columns; `register_vector_async` runs on every new connection (a `connect` event on `engine.sync_engine`).
 - **Alembic** in `migrations/` owns every schema change. Autogenerate, then review.
 - Repositories live in `adapters/` and implement application ports. ORM models never leave the adapter layer; repositories return domain models.
@@ -38,3 +38,7 @@ The app stores training sessions, plans, chat history and a vector knowledge bas
 - `register_vector_async` is wired in `src/ai_trainer/adapters/db.py::build_engine`, via `dbapi_connection.run_async(...)` inside a `connect` event on `engine.sync_engine` (SQLAlchemy's documented pattern for awaitable-only driver calls from a sync pool event). Not yet wired into the composition root (`main.py`) — that lands with the first repository that needs a session.
 - Cross-user cascade gotcha, found at #17: `user_status_changes` has two FKs to `users.id` (`actor_user_id`, `target_user_id`), both `ON DELETE CASCADE` per invariant 1. Deleting a user who once acted as `actor_user_id` on another, still-live user's status change (e.g. an admin who activated that user) cascades away that row — silently erasing the *other* user's own audit history, even though their account is untouched. Accepted as a documented M0 limitation (self-deletion only, a narrow admin/actor edge case) rather than fixed now; revisit if audit-trail integrity across deletions becomes a real requirement.
 - Amended by [ADR-0024](0024-production-data-and-migration-safety.md), accepted 2026-10-12: invariant 3's "never edit an applied migration" means applied anywhere, production included. Migrations are expand/contract and forward-only there.
+- SQLAlchemy 2.1, owner-directed amendment, 2026-12-24 (#501): the Decision said 2.0; the minimum is now 2.1.6.
+  - Before taking a new SQLAlchemy minor, check that `opentelemetry-instrumentation-sqlalchemy` declares support for it (0.67b1 allows `<2.2.0`). Outside its range the instrumentor only logs an error and records no database spans; `tests/unit/test_main.py` fails on that log.
+  - Row types are written `Select[A, B]` and `Row[A, B]`, without `tuple[...]`, and rows unpack directly: `Result.tuples()` and `Row._tuple()` are deprecated ([2.1 migration notes](https://github.com/sqlalchemy/sqlalchemy/blob/rel_2_1_6/doc/build/changelog/migration_21.rst)).
+  - `DISTINCT ON` is `select(...).ext(postgresql.distinct_on(...))`; passing columns to `Select.distinct()` is deprecated ([2.1 changelog](https://github.com/sqlalchemy/sqlalchemy/blob/rel_2_1_6/doc/build/changelog/changelog_21.rst)).

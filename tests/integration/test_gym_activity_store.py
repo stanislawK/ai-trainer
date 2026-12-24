@@ -819,7 +819,7 @@ async def _linked(factory: Callable[[], AsyncSession], user_id: UUID) -> dict[st
             text("SELECT name_as_typed, exercise_id FROM gym_exercise_entries WHERE user_id = :id"),
             {"id": user_id},
         )
-        return {name: exercise_id for name, exercise_id in rows.tuples()}
+        return {name: exercise_id for name, exercise_id in rows}
 
 
 async def test_settling_a_typed_only_name_links_its_earlier_entries(
