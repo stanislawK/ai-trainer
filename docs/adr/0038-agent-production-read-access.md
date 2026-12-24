@@ -67,4 +67,4 @@ Permit agents read-only access to production solely through the three named chan
   - All three are `null` on an athlete's turn, when nothing is stored, and when the athlete's turn was cut off by the turn cap. An empty list is a stored decision whose step gave nothing.
   - Only the last stored attempt at a message is exported. Stage outcomes, tool outcomes, sequence numbers, tool arguments and tool results are not.
   - The owner must be in both `FIELD_EXPORT_USER_IDS` and `ROUTING_DECISION_USER_IDS`; otherwise the fields are `null` and the decisions are not read.
-  - Cap: 5,000 decision rows per response, newest message first; the message a cut falls in is exported as `null`, and a cut sets `truncated`.
+  - Cap: 5,000 decision rows per response, newest message first; the message a cut falls in and every older one are exported as `null`, and a cut sets `truncated`.
