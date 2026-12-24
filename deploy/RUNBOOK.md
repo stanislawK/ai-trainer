@@ -1129,7 +1129,7 @@ Not verified yet: whether Cloudflare lets the script through to production. ADR-
 
 ### 17.5 What is lost
 
-- **A missed Monday loses nothing by itself.** launchd starts a run missed during sleep when the Mac wakes. A run missed while it was powered off is skipped until the next Monday, unless you start it by hand (17.3 step 3). Each run asks for the last 14 days, so the next one catches up.
+- **After a missed Monday, run the job by hand the same day you are back** (17.3 step 3). launchd starts a run missed during sleep when the Mac wakes, but skips one missed while it was powered off until the next Monday. Each run asks for the last 14 days, so a run by hand catches up. Waiting for the next Monday leaves no margin: that is 14 days after the last run, and any delay loses chats.
 - **If the laptop stays off for more than 14 days, chats are lost.** The app deletes a chat 14 days after its last message (ADR-0021). Any chat that passed that age before a run succeeded is gone from production, was never exported and can't be recovered. An expired token has the same effect as a laptop that is off.
 - **Unread transcripts go too.** Every run, even one that then fails on its token, first deletes inbox transcripts whose last message is over 14 days old. Read and move them weekly.
 
