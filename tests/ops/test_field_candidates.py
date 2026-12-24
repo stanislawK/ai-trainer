@@ -546,3 +546,24 @@ def test_a_scrubbed_case_is_worth_a_look(
 
     [case] = _cases(inbox)
     assert case["metadata"].get("worth_a_look") == marks
+
+
+def test_a_draft_undone_after_a_run_loses_its_candidate(
+    app: _FakeApp, inbox: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    later = {**_log(), "created_at": "2026-12-20T23:35:00Z"}
+    app.turns = [_log(), later]
+    assert _run(inbox) == 0
+    capsys.readouterr()
+
+    app.turns = [_turn(LOGS["gym"][0], _draft(None)), later]
+    assert _run(inbox) == 0
+
+    assert [case["name"] for case in _cases(inbox)] == [f"{STEM} at 2026-12-20T23:35:00+00:00"]
+    assert "withdrawn candidates: 1" in capsys.readouterr().out
+
+    app.turns = [_turn(LOGS["gym"][0], _draft(None))]
+    app.turns.append({**app.turns[0], "created_at": later["created_at"]})
+    assert _run(inbox) == 0
+
+    assert not _file(inbox).exists()

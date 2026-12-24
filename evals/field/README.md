@@ -46,7 +46,7 @@ The same run also drafts an eval case for every message whose draft you confirme
 
 Good to know:
 
-- A run never changes a case that is already in the file, so your edits stay. Comments you add are lost when the file is rewritten. Keep each case's `name` and the file's first line.
+- A run never changes a case that is already in the file, so your edits stay. It only deletes one: when its message is over 14 days old, or when you have undone its session. Comments you add are lost when the file is rewritten. Keep each case's `name` and the file's first line.
 - A case you delete or promote comes back while its message is still inside `--since`.
 - Every run deletes the cases whose message is over 14 days old, by their `sent_at`. A case without one, or a file without its first line, is never cleaned up; the run names it.
 

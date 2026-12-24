@@ -76,6 +76,16 @@ def _write(path: Path, body: dict[str, Any]) -> None:
     write_whole(path, _HEADER + dumped)
 
 
+def _keep(path: Path, body: dict[str, Any], kept: list[_Case]) -> int:
+    """Leaves only `kept` in the file, or no file when that is none. Returns how many went."""
+    gone = len(body["cases"]) - len(kept)
+    if not kept and gone:
+        path.unlink()
+    elif gone:
+        _write(path, {**body, "cases": kept})
+    return gone
+
+
 def _sent_at(case: _Case) -> datetime | None:
     metadata = case.get("metadata")
     try:
@@ -99,13 +109,7 @@ def delete_expired(inbox: Path, cutoff: datetime) -> None:
         kept = [case for case, sent_at in times if sent_at is None or sent_at >= cutoff]
         if undated := sum(sent_at is None for _, sent_at in times):
             print(f"kept {undated} in {name} without a readable sent_at; never cleaned up")
-        if len(kept) == len(times):
-            continue
-        expired += len(times) - len(kept)
-        if kept:
-            _write(path, {**body, "cases": kept})
-        else:
-            path.unlink()
+        expired += _keep(path, body, kept)
     if expired:
         print(f"expired candidates: {expired}")
 
@@ -125,6 +129,12 @@ def _expected(draft: _Confirmed) -> tuple[ExtractionSpec, dict[str, Any]]:
         envelope=SessionEnvelope(duration_min=draft.duration_min, rpe=draft.rpe),
     )
     return spec, extraction.model_dump(mode="json")
+
+
+def _name(chat: Chat, turn_index: int, draft_index: int) -> str:
+    """The same on every run: a turn's position isn't, as a cut export drops early turns."""
+    sent_at = chat.turns[turn_index].created_at.isoformat()
+    return f"{chat.stem} at {sent_at}" + (f" draft {draft_index + 1}" if draft_index else "")
 
 
 def _case(chat: Chat, turn_index: int, draft_index: int) -> tuple[str, _Case]:
@@ -148,11 +158,10 @@ def _case(chat: Chat, turn_index: int, draft_index: int) -> tuple[str, _Case]:
         timezone=TIMEZONE,
         history_turns=_HISTORY_TURNS,
     )
-    sent_at = turn.created_at.isoformat()
     metadata: dict[str, Any] = {
         "field": f"evals/field/{chat.folder}/{chat.file_name}",
         "review": "pending",
-        "sent_at": sent_at,
+        "sent_at": turn.created_at.isoformat(),
     }
     # "100 100 100" reads as a phone number, so the message can lose what the draft still holds.
     shown = turn.text + json.dumps(expected)
@@ -164,8 +173,7 @@ def _case(chat: Chat, turn_index: int, draft_index: int) -> tuple[str, _Case]:
     if any(marks.values()):
         metadata["worth_a_look"] = [mark for mark, holds in marks.items() if holds]
     return spec.template_id, {
-        # The same on every run: a turn's position isn't, as a cut export drops early turns.
-        "name": f"{chat.stem} at {sent_at}" + (f" draft {draft_index + 1}" if draft_index else ""),
+        "name": _name(chat, turn_index, draft_index),
         "inputs": EvalCaseInputs(prompt=turn.text, deps=deps.model_dump(mode="json")).model_dump(),
         "metadata": metadata,
         "expected_output": expected,
@@ -187,9 +195,29 @@ def _confirmed(chat: Chat, cutoff: datetime) -> Iterator[tuple[int, int]]:
                 yield turn_index, draft_index
 
 
+def _delete_withdrawn(chats: Sequence[Chat], inbox: Path) -> None:
+    """The cases of drafts the athlete has undone since: nobody stands behind that answer now."""
+    unconfirmed = {
+        _name(chat, turn_index, draft_index)
+        for chat in chats
+        for turn_index, turn in enumerate(chat.turns)
+        for draft_index, draft in enumerate(turn.drafts)
+        if draft.confirmed is None
+    }
+    withdrawn = 0
+    for path in sorted(inbox.glob(f"{FOLDER}/*.yaml")):
+        body = _read(path)
+        if body is not None:
+            kept = [case for case in body["cases"] if case.get("name") not in unconfirmed]
+            withdrawn += _keep(path, body, kept)
+    if withdrawn:
+        print(f"withdrawn candidates: {withdrawn}")
+
+
 def add(chats: Sequence[Chat], inbox: Path, cutoff: datetime) -> None:
     """A case for every confirmed draft that has none yet. One already in its file is left as it
-    is, so the owner's edits survive."""
+    is, so the owner's edits survive, unless its draft has been undone."""
+    _delete_withdrawn(chats, inbox)
     counts = {"new": 0, "unchanged": 0, "skipped": 0}
     found: dict[str, list[_Case]] = {}
     for chat in chats:
