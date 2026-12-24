@@ -104,7 +104,7 @@ class RoutingDecisionLog:
         self._user_ids = tuple(user_ids)
         self._sports = sports
         # Held until they end: the event loop keeps only weak references to its tasks.
-        self._writes: set[asyncio.Task[None]] = set()
+        self._writes: set[asyncio.Task[bool]] = set()
 
     def open(self, user_id: UUID) -> TurnDecisions:
         """The record of one attempt; one with no rows for an account that isn't listed."""
@@ -124,9 +124,10 @@ class RoutingDecisionLog:
         self._writes.add(write)
         write.add_done_callback(self._writes.discard)
 
-    async def sync_accounts(self) -> None:
-        """Brings the stored accounts in line with the setting; decisions of a removed one go."""
-        await self._logged(
+    async def sync_accounts(self) -> bool:
+        """Brings the stored accounts in line with the setting; decisions of a removed one go.
+        False when it failed, which is logged."""
+        return await self._logged(
             self._repository.sync_accounts(self._user_ids), "routing decision accounts not synced"
         )
 
@@ -136,9 +137,11 @@ class RoutingDecisionLog:
             await asyncio.wait(self._writes)
 
     @staticmethod
-    async def _logged(work: Awaitable[None], failure: str) -> None:
+    async def _logged(work: Awaitable[None], failure: str) -> bool:
         try:
             await work
         except Exception as exc:
             # The class name only: a driver's message can quote the values it was given.
             logger.warning("%s: %s", failure, type(exc).__name__)
+            return False
+        return True

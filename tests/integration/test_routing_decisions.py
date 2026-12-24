@@ -774,3 +774,32 @@ async def test_the_purge_command_removes_the_rows_of_an_unlisted_account(
 
     assert await _rows(factory, athlete.user_id) == []
     assert output.getvalue().startswith("purge: result=ok deleted=")
+
+
+async def test_the_purge_command_fails_when_the_accounts_cannot_be_synced(
+    committed: tuple[AsyncEngine, _Athlete], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    engine, athlete = committed
+    factory = build_session_factory(engine)
+    async with factory() as db:
+        await db.execute(
+            text("UPDATE conversations SET last_message_at = '2000-01-01Z' WHERE user_id = :id"),
+            {"id": athlete.user_id},
+        )
+        await db.commit()
+    broken = RoutingDecisionLog(_BrokenRepository(), user_ids=[], sports=default_sport_registry())
+    monkeypatch.setattr(cli, "build_routing_decisions", lambda *_: broken)
+    output = io.StringIO()
+
+    assert await cli.run(["purge-conversations"], output=output) == 1
+
+    assert output.getvalue().startswith(
+        "purge: result=failed step=routing_decision_accounts deleted="
+    )
+    # The conversations are purged all the same.
+    async with factory() as db:
+        left = await db.scalar(
+            text("SELECT count(*) FROM conversations WHERE user_id = :id"),
+            {"id": athlete.user_id},
+        )
+    assert left == 0

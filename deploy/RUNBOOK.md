@@ -1161,7 +1161,7 @@ If a value isn't a UUID, the app refuses to start and `/opt/ai-trainer/compose.s
 docker exec ai-trainer-prod-db-1 psql -U ai_trainer -d ai_trainer -Atc "SELECT count(*) FROM routing_decisions WHERE user_id = '<the users.id>'"
 ```
 
-If it doesn't, look for `routing decision accounts not synced` in the app's log: the start couldn't update the database. Recreate the app again, or wait for the daily `purge-conversations`, which does the same.
+If it doesn't, look for `routing decision accounts not synced` in the app's log: the start couldn't update the database. Recreate the app again, or wait for the daily `purge-conversations`, which does the same. If that fails too, its journal has `purge: result=failed step=routing_decision_accounts`.
 
 Otherwise the rows are deleted with their conversation after 14 days, or with the account.
 

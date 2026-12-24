@@ -86,6 +86,7 @@ from ai_trainer.application.retention import (
     purge_expired_admin_api_reads,
     purge_expired_conversations,
 )
+from ai_trainer.application.routing_decisions import RoutingDecisionLog
 from ai_trainer.cli_knowledge import (
     INGEST_WORKER,
     REBUILD_KNOWLEDGE_INDEX,
@@ -188,7 +189,9 @@ async def purge_conversations(
     output: TextIO,
     admin_api_reads: AdminApiReadsRepositoryPort | None = None,
     admin_api_read_retention_days: int = ADMIN_API_READ_RETENTION_DAYS,
-) -> None:
+    routing_decisions: RoutingDecisionLog | None = None,
+) -> int:
+    synced = routing_decisions is None or await routing_decisions.sync_accounts()
     deleted = await purge_expired_conversations(
         clock=clock, conversations=conversations, retention_days=retention_days
     )
@@ -198,7 +201,11 @@ async def purge_conversations(
             reads=admin_api_reads,
             retention_days=admin_api_read_retention_days,
         )
+    if not synced:
+        output.write(f"purge: result=failed step=routing_decision_accounts deleted={deleted}\n")
+        return 1
     output.write(f"purge: result=ok deleted={deleted}\n")
+    return 0
 
 
 async def import_exercises(
@@ -372,8 +379,7 @@ async def run(
             )
         session_factory = build_session_factory(engine)
         clock = UtcClock()
-        await build_routing_decisions(settings, session_factory).sync_accounts()
-        await purge_conversations(
+        return await purge_conversations(
             clock=clock,
             conversations=SqlAlchemyConversationRepository(
                 session_factory,
@@ -383,11 +389,11 @@ async def run(
             retention_days=settings.conversation_retention_days,
             admin_api_reads=SqlAlchemyAdminApiReadsRepository(session_factory),
             admin_api_read_retention_days=settings.admin_api_read_retention_days,
+            routing_decisions=build_routing_decisions(settings, session_factory),
             output=output,
         )
     finally:
         await engine.dispose()
-    return 0
 
 
 def main(argv: Sequence[str] | None = None) -> int:
