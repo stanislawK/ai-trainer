@@ -1,6 +1,6 @@
 """Gym statistics and weekly report journey (PRD 0014 B6, F5, F12, ticket #746): `/stats`
 renders gym KPIs and Chart.js canvases for a seeded athlete, switching the date range updates the
-URL and totals, the Report tab shows the weekly summary and active goals, and a new gym athlete
+URL and totals, the Report tab shows the weekly summary and active goals, and a new athlete
 sees the empty states on both tabs without console or page errors.
 """
 
@@ -65,7 +65,7 @@ def test_date_range_filter_and_weekly_report_tab(stats_seeded_page: Page) -> Non
     expect(content).to_contain_text(GOAL_TEXT)
 
 
-def test_new_gym_athlete_sees_empty_state_without_errors(stats_empty_page: Page) -> None:
+def test_new_athlete_sees_empty_state_without_errors(stats_empty_page: Page) -> None:
     page = stats_empty_page
     console_errors: list[str] = []
     page_errors: list[str] = []
