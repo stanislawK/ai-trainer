@@ -26,6 +26,12 @@ def just_now(anchor: datetime) -> datetime:
     return max(anchor - _LOGGED_BEFORE, at(anchor, 0, time()))
 
 
+def earlier_today(anchor: datetime) -> datetime:
+    """An hour before the run and never on the day before: a confirmed session's time, so a draft
+    of the same run stays the conversation `/` opens."""
+    return max(anchor - 2 * _LOGGED_BEFORE, at(anchor, 0, time()))
+
+
 def session(sport_id: str, text: str, logged_at: datetime, draft: SessionDraft) -> SeedSession:
     return SeedSession(sport_id=sport_id, text=text, logged_at=logged_at, draft=draft)
 

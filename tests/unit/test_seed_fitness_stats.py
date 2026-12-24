@@ -95,6 +95,16 @@ def test_a_pending_circuit_is_logged_today_so_chat_opens_it(name: str) -> None:
     assert pending.session.draft.occurred_on == anchor.astimezone(ZONE).date()
 
 
+@pytest.mark.parametrize("name", ["circuit-draft", "draft", "fitness-draft"])
+def test_a_pending_draft_is_newer_than_todays_confirmed_session(name: str) -> None:
+    # `/` opens the latest conversation, so a run with both opens the draft.
+    known = discover()
+    (pending,) = known[name].build(_ANCHOR).drafts
+    assert max(log.logged_at for log in known["stats"].build(_ANCHOR).sessions) < (
+        pending.session.logged_at
+    )
+
+
 def test_combine_keeps_every_other_name_of_an_exercise() -> None:
     known = discover()
     _, data = combine([known["athlete"], known["two-names"], known["gym"]], _ANCHOR)
