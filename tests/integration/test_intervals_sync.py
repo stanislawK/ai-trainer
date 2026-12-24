@@ -371,12 +371,18 @@ async def test_non_cycling_activities_and_strava_stubs_are_skipped_and_counted(
         "source": "STRAVA",
         "_note": "STRAVA activities are not available via the API",
     }
-    odd = [RIDE | {"id": " "}, RIDE | {"id": "i\u0000"}, RIDE | {"start_date_local": "soon"}, 7]
+    odd = [
+        RIDE | {"id": " "},
+        RIDE | {"id": "i\u0000"},
+        RIDE | {"start_date_local": "soon"},
+        RIDE | {"type": ["Ride"]},
+        7,
+    ]
     intervals = FakeIntervals(activities=_answers(run, stub, *odd, RIDE))
 
     with _browser(intervals, athlete) as client:
         _connect(client)
-        assert _sync(client, athlete) == _counts(1, skipped=6)
+        assert _sync(client, athlete) == _counts(1, skipped=7)
         intervals.activities = _answers(run, stub)
         assert _sync(client, athlete) == _counts(0, skipped=2)
 

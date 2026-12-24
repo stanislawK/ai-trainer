@@ -125,7 +125,7 @@ def _check(response: httpx2.Response) -> None:
 def _ride(item: JsonValue) -> PlatformRide | None:
     """None for another sport, a Strava stub or a record that doesn't read, so one odd activity
     never stops the sync."""
-    if not isinstance(item, dict) or item.get("type") not in _CYCLING_TYPES:
+    if not isinstance(item, dict) or str(item.get("type")) not in _CYCLING_TYPES:
         return None
     try:
         activity = _Activity.model_validate(item)
