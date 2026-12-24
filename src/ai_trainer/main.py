@@ -1087,6 +1087,7 @@ def build_cycling_sync(
     platform: CyclingPlatformPort,
     connections: ExternalConnectionsPort,
     clock: ClockPort,
+    retention_days: int,
 ) -> SyncCyclingRides:
     reply = TemplateRef(RIDES_IMPORTED_TEMPLATE_ID, _RIDES_IMPORTED_VERSION)
     registry = build_prompt_registry(_PROMPTS_ROOT, sports)
@@ -1096,6 +1097,7 @@ def build_cycling_sync(
         imports=SqlAlchemyRideImportRepository(session_factory),
         clock=clock,
         reply=FixedReply(text=registry.load_fixed_reply(reply.id, reply.version), template=reply),
+        retention_days=retention_days,
     )
 
 
@@ -1492,6 +1494,7 @@ def create_app(  # noqa: PLR0915 -- composition root: objects are built only her
                 platform=intervals_icu,
                 connections=connections,
                 clock=clock,
+                retention_days=settings.conversation_retention_days,
             ),
             clock=clock,
             public_base_url=settings.public_base_url,

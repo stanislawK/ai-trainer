@@ -17,13 +17,10 @@ from ai_trainer.application.ports.external_connections import ExternalConnection
 from ai_trainer.domain.external_connections import ExternalProvider
 from ai_trainer.domain.sports.cycling.imports import CYCLING_SPORT_ID, ride_to_draft
 from ai_trainer.domain.sports.cycling.payload import CYCLING_PAYLOAD_VERSION
+from ai_trainer.domain.training import RIDES_IMPORTED_LOG
 
-# How far back a sync reads, in the athlete's local days, today included. No longer than a
-# conversation lives (ADR-0021): a discarded ride has left this window before the draft that
-# remembers the discard is purged, so it doesn't come back (ADR-0040 amendment).
+# How far back a sync reads, in the athlete's local days, today included.
 RECENT_DAYS = 14
-# The athlete's side of an import in the chat, as `PHOTO_MESSAGE_LABEL` is of a photo.
-IMPORT_MESSAGE_LABEL = "Import rides from Intervals.icu"
 
 
 class NotConnectedError(Exception):
@@ -51,12 +48,16 @@ class SyncCyclingRides:
         imports: RideImportsPort,
         clock: ClockPort,
         reply: FixedReply,
+        retention_days: int,
     ) -> None:
         self._platform = platform
         self._connections = connections
         self._imports = imports
         self._clock = clock
         self._reply = reply
+        # No further back than a conversation lives (ADR-0021): a discarded ride has left the
+        # window before the draft that remembers the discard is purged (ADR-0040 amendment).
+        self._recent_days = min(RECENT_DAYS, retention_days)
 
     async def __call__(self, user_id: UUID, *, timezone: str) -> SyncResult:
         """Raises `NotConnectedError`, `PlatformReconnectError` or `PlatformUnavailableError`,
@@ -66,7 +67,7 @@ class SyncCyclingRides:
         if connection is None:
             raise NotConnectedError
         now = self._clock.now()
-        oldest = now.astimezone(ZoneInfo(timezone)).date() - timedelta(days=RECENT_DAYS - 1)
+        oldest = now.astimezone(ZoneInfo(timezone)).date() - timedelta(days=self._recent_days - 1)
         found = await self._platform.completed_rides(connection.access_token, oldest)
         rides = [
             RideImport(external_id=ride.external_id, draft=draft)
@@ -80,7 +81,7 @@ class SyncCyclingRides:
                 sport_id=CYCLING_SPORT_ID,
                 payload_version=CYCLING_PAYLOAD_VERSION,
                 rides=rides,
-                request=IMPORT_MESSAGE_LABEL,
+                request=RIDES_IMPORTED_LOG,
                 reply=self._reply,
             ),
             now=now,

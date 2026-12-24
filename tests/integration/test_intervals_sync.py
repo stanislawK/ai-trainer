@@ -17,11 +17,13 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 import tests.integration.test_intervals_oauth as oauth
 from ai_trainer.adapters.db import build_session_factory
 from ai_trainer.adapters.ride_import_repository import SqlAlchemyRideImportRepository
+from ai_trainer.adapters.training_session_repository import SqlAlchemyTrainingSessionRepository
 from ai_trainer.application.csrf import generate_csrf_token
 from ai_trainer.application.ports.conversation import FixedReply, TemplateRef
 from ai_trainer.application.ports.cycling_platform import RideImport, RideImports
 from ai_trainer.domain.sports.cycling.imports import PlatformRide, ride_to_draft
 from ai_trainer.web.csrf import CSRF_HEADER_NAME
+from tests.activity_support import STORES
 from tests.integration.test_intervals_oauth import (
     ACCESS_TOKEN,
     ACTIVITIES_URL,
@@ -226,6 +228,37 @@ async def test_confirming_an_imported_draft_saves_the_ride_with_its_external_id(
     assert set(rides) == {"i101", "i102"}
     assert rides["i101"]["external_provider"] == "intervals_icu"
     assert (rides["i101"]["avg_watts"], rides["i101"]["moving_time_min"]) == (187, 60)
+
+
+async def test_an_imported_ride_is_never_the_session_a_typed_log_joins(
+    add_athlete: AddAthlete, engine: AsyncEngine
+) -> None:
+    """Its log line carries the time of the sync, so it would pass for a ride logged just now."""
+    athlete = await add_athlete()
+    sessions = SqlAlchemyTrainingSessionRepository(build_session_factory(engine), stores=STORES)
+
+    with _browser(FakeIntervals(activities=_answers(SECOND, RIDE)), athlete) as client:
+        _connect(client)
+        _sync(client, athlete)
+        for draft in await _drafts(engine, athlete):
+            assert _post(client, f"/drafts/{draft['id']}/confirm", athlete).status_code == 200
+    assert len(await _table(engine, "training_sessions", athlete)) == 2
+    assert await sessions.latest_in_sport(athlete.user_id, "cycling") is None
+
+    # A typed ride stays the latest, even with imports logged after it.
+    async with engine.begin() as connection:
+        typed = await connection.scalar(
+            text(
+                "UPDATE training_session_sources SET raw_text = 'rode 30 km',"
+                " logged_at = logged_at - interval '1 hour' WHERE id ="
+                " (SELECT id FROM training_session_sources WHERE user_id = :id LIMIT 1)"
+                " RETURNING session_id"
+            ),
+            {"id": athlete.user_id},
+        )
+    latest = await sessions.latest_in_sport(athlete.user_id, "cycling")
+    assert latest is not None
+    assert latest.id == typed
 
 
 # AC2

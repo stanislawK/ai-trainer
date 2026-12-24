@@ -82,7 +82,11 @@ async def _connected(user_id: UUID) -> FakeConnections:
 
 
 def _use_case(
-    platform: FakePlatform, connections: FakeConnections, imports: FakeImports
+    platform: FakePlatform,
+    connections: FakeConnections,
+    imports: FakeImports,
+    *,
+    retention_days: int = 14,
 ) -> SyncCyclingRides:
     return SyncCyclingRides(
         platform=platform,
@@ -90,6 +94,7 @@ def _use_case(
         imports=imports,
         clock=FakeClock(),
         reply=REPLY,
+        retention_days=retention_days,
     )
 
 
@@ -106,6 +111,24 @@ async def test_a_sync_reads_the_last_14_local_days_with_the_athletes_token(
     platform = FakePlatform()
 
     await _use_case(platform, await _connected(user_id), FakeImports())(user_id, timezone=timezone)
+
+    assert platform.calls == [(f"token-of-{user_id}", oldest)]
+
+
+@pytest.mark.parametrize(
+    ("retention_days", "oldest"), [(7, date(2026, 12, 17)), (90, date(2026, 12, 10))]
+)
+async def test_a_sync_reads_no_further_back_than_chats_are_kept(
+    retention_days: int, oldest: date
+) -> None:
+    """Past that, the draft that remembers a discarded ride is gone and the ride would return."""
+    user_id = uuid4()
+    platform = FakePlatform()
+    sync = _use_case(
+        platform, await _connected(user_id), FakeImports(), retention_days=retention_days
+    )
+
+    await sync(user_id, timezone="UTC")
 
     assert platform.calls == [(f"token-of-{user_id}", oldest)]
 

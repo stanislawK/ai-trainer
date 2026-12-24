@@ -19,6 +19,9 @@ DRAFT_FAILED_TEMPLATE_ID = "draft_failed"
 # The fixed reply above the cards of an import from a connected platform (ADR-0040, #855), and
 # the template its drafts name: they come from no log, so there is no text to extract again.
 RIDES_IMPORTED_TEMPLATE_ID = "rides_imported"
+# The athlete's side of an import in the chat. A saved import keeps it as its source text, which
+# is how it is told from a typed log once the draft is purged.
+RIDES_IMPORTED_LOG = "Import rides from Intervals.icu"
 
 
 class SessionDraft(BaseModel):
