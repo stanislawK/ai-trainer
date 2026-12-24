@@ -44,7 +44,7 @@ _DURATION_PATTERN = re.compile(r"^([1-9][0-9]*)([smhd])$")
 
 HTTP_HINTS = {
     401: f" (token refused or expired; create a new token at {TOKENS_PAGE})",
-    403: f" (requires the {OPS_READ_SCOPE!r} scope; create or check a token at {TOKENS_PAGE})",
+    403: f" (requires the {{scope!r}} scope; create or check a token at {TOKENS_PAGE})",
     429: " (rate limited; stop and try again later)",
 }
 
@@ -108,11 +108,13 @@ def _configure_security_lib(lib: Any) -> tuple[Any, Any]:  # noqa: ANN401 -- cty
 def read_keychain_token(
     service: str = KEYCHAIN_SERVICE,
     account: str = KEYCHAIN_ACCOUNT,
+    *,
+    scope: str = OPS_READ_SCOPE,
 ) -> str:
-    """Read the `ops:read` bearer token from the macOS Keychain."""
+    """Read the bearer token for `scope` from the macOS Keychain."""
     if _current_platform() != "darwin":
         raise MissingTokenError(
-            f"Keychain lookup is only supported on macOS; create an {OPS_READ_SCOPE!r} token "
+            f"Keychain lookup is only supported on macOS; create an {scope!r} token "
             f"at {TOKENS_PAGE} and store it in Keychain under service {service!r} / "
             f"account {account!r}."
         )
@@ -121,7 +123,7 @@ def read_keychain_token(
     except OSError as error:
         raise MissingTokenError(
             f"Failed to load Security.framework ({type(error).__name__}); create an "
-            f"{OPS_READ_SCOPE!r} token at {TOKENS_PAGE}."
+            f"{scope!r} token at {TOKENS_PAGE}."
         ) from None
     find_fn, free_fn = _configure_security_lib(lib)
 
@@ -143,13 +145,13 @@ def read_keychain_token(
     if status != 0:
         raise MissingTokenError(
             f"Missing Keychain token for service {service!r} / account {account!r}; "
-            f"create an {OPS_READ_SCOPE!r} token at {TOKENS_PAGE}."
+            f"create an {scope!r} token at {TOKENS_PAGE}."
         )
     try:
         if not pw_data.value or pw_len.value == 0:
             raise MissingTokenError(
                 f"Empty Keychain token for service {service!r} / account {account!r}; "
-                f"create an {OPS_READ_SCOPE!r} token at {TOKENS_PAGE}."
+                f"create an {scope!r} token at {TOKENS_PAGE}."
             )
         raw = ctypes.string_at(pw_data.value, pw_len.value)
     finally:
@@ -160,7 +162,7 @@ def read_keychain_token(
     except UnicodeDecodeError as error:
         raise MissingTokenError(
             f"Keychain token is not valid UTF-8 ({type(error).__name__}); "
-            f"create an {OPS_READ_SCOPE!r} token at {TOKENS_PAGE}."
+            f"create an {scope!r} token at {TOKENS_PAGE}."
         ) from None
 
 
@@ -209,26 +211,36 @@ def _build_request(
     return Request(url, headers={"Authorization": f"Bearer {token}"})
 
 
-def fetch_ops_json(request: Request, *, token: str) -> dict[str, Any]:
-    """Perform a single GET request and return its JSON object body without leaking `token`."""
+def fetch_ops_json(
+    request: Request,
+    *,
+    token: str,
+    scope: str = OPS_READ_SCOPE,
+    api_name: str = "ops API",
+    timeout: float = TIMEOUT_SECONDS,
+) -> dict[str, Any]:
+    """Perform a single GET request and return its JSON object body without leaking `token`.
+    Errors name `api_name`, and a 403 the `scope` the token needs."""
     try:
-        with urlopen(request, timeout=TIMEOUT_SECONDS) as response:
+        with urlopen(request, timeout=timeout) as response:
             body: bytes = response.read()
     except HTTPError as error:
         code = error.code
         error.close()
-        hint = HTTP_HINTS.get(code, "")
-        raise ApiClientError(_scrub_token(f"ops API answered HTTP {code}{hint}", token)) from None
+        hint = HTTP_HINTS.get(code, "").format(scope=scope)
+        raise ApiClientError(
+            _scrub_token(f"{api_name} answered HTTP {code}{hint}", token)
+        ) from None
     except (URLError, OSError, ValueError, HTTPException) as error:
         raise ApiClientError(
-            _scrub_token(f"ops API was unreachable ({type(error).__name__})", token)
+            _scrub_token(f"{api_name} was unreachable ({type(error).__name__})", token)
         ) from None
     try:
         payload = json.loads(body)
     except ValueError:
-        raise ApiClientError("ops API did not answer with JSON") from None
+        raise ApiClientError(f"{api_name} did not answer with JSON") from None
     if not isinstance(payload, dict):
-        raise ApiClientError("ops API answered with an unexpected shape")
+        raise ApiClientError(f"{api_name} answered with an unexpected shape")
     return payload
 
 

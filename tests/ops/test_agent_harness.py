@@ -461,6 +461,22 @@ def test_prod_status_skill_agents_copy_omits_claude_only_names() -> None:
     assert not found, f"Claude-only names found: {found}"
 
 
+@pytest.mark.parametrize("skills", [CLAUDE_SKILLS, AGENTS_SKILLS], ids=["claude", "agents"])
+def test_field_export_skill_leaves_inbox_files_to_the_owner(skills: Path) -> None:
+    path = skills / "field-export/SKILL.md"
+    assert path.exists(), path
+    assert "(field-export/SKILL.md)" in (skills / "README.md").read_text()
+    body = _body(path)
+    blocks = re.findall(r"```\w*\n(.*?)```", body, re.DOTALL)
+    commands = [line for block in blocks for line in block.splitlines() if line.strip()]
+    assert commands == ["uv run python scripts/prod/field_export.py --since 7d"]
+    text = " ".join(body.split())
+    assert "Never move, copy, rename, stage or commit an inbox file" in text
+    assert "Only the owner moves a file out of the inbox, after reading it" in text
+    assert "Never open or quote an inbox file unless the owner asks" in text
+    assert "do not retry" in text.lower()
+
+
 def test_prod_logs_skill_indexed_and_model_invocable() -> None:
     claude_skill = CLAUDE_SKILLS / "prod-logs/SKILL.md"
     agents_skill = AGENTS_SKILLS / "prod-logs/SKILL.md"
