@@ -129,6 +129,8 @@ curl -H "Authorization: Bearer $TOKEN" "http://localhost:8000/api/admin/field/ch
 
 **As transcripts:** `uv run python scripts/prod/field_export.py --since 7d --url http://localhost:8000` writes one Markdown file per chat to the git-ignored `evals/field/inbox/`. For an app on `localhost`, set `FIELD_API_TOKEN` in your shell. For any other host (`--url` or `OPS_API_URL`, https only), the token is read from the macOS Keychain (service `ai-trainer-field-read`, account `field`). A second run rewrites only the chats that have grown, and every run deletes inbox transcripts whose last message is over 14 days old. The review steps are in [evals/field/README.md](evals/field/README.md#the-review-inbox).
 
+**Every week from production (owner only):** the setup is in [section 17 of the runbook](deploy/RUNBOOK.md#17-weekly-chat-export-laptop).
+
 ## Common commands
 
 Run `make` targets from the repo root; see the [Makefile](Makefile) for the complete, current list (`grep -E '^[a-zA-Z_-]+:' Makefile`). The ones you'll use most:
