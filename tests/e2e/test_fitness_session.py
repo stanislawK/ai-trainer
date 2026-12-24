@@ -15,18 +15,17 @@ from tests.e2e.conftest import BASE_URL
 
 ROWER = "Rowing machine"
 SWING = "Kettlebell swing"
-# The scenario dates the draft today, as Chat opens only today's conversation, and the earlier
-# rower a week before.
-_TODAY = UtcClock().now().astimezone(ZoneInfo("Europe/Warsaw")).date()
+PACE = "2:05 /500 m"
+
+
+def _draft_day() -> date:
+    """The scenario dates the draft today, as Chat opens only today's conversation. Read in the
+    test, after its fixture seeded, so a run that crosses midnight still agrees."""
+    return UtcClock().now().astimezone(ZoneInfo("Europe/Warsaw")).date()
 
 
 def _listed(day: date) -> str:
     return rf"{day:%a}\s*{day.day}\s*{day:%b}"
-
-
-DRAFT_DAY = _listed(_TODAY)
-EARLIER_DAY = _listed(_TODAY - timedelta(days=7))
-PACE = "2:05 /500 m"
 
 
 def _confirm(page: Page) -> None:
@@ -50,8 +49,9 @@ def _open_rower_progress(page: Page) -> None:
 
 def test_fitness_confirmed_session_reads_back_in_history(fitness_session_page: Page) -> None:
     page = fitness_session_page
+    draft_day = _draft_day()
     _confirm(page)
-    _open_saved(page, DRAFT_DAY)
+    _open_saved(page, _listed(draft_day))
     session = page.get_by_role("region", name="Saved session")
     expect(session).to_contain_text("45 s")
     expect(session).to_contain_text(PACE)
@@ -63,8 +63,9 @@ def test_fitness_rower_progress_plots_the_faster_session_higher(
     fitness_session_page: Page,
 ) -> None:
     page = fitness_session_page
+    draft_day = _draft_day()
     _confirm(page)
-    _open_saved(page, DRAFT_DAY)
+    _open_saved(page, _listed(draft_day))
     _open_rower_progress(page)
     # The canvas draws from its `data-chart` payload, oldest first: a week ago slower, today faster.
     payload = page.locator("#progress-chart").get_attribute("data-chart")
@@ -75,7 +76,7 @@ def test_fitness_rower_progress_plots_the_faster_session_higher(
     assert chart["values"][1] > chart["values"][0]
     rows = page.get_by_role("table", name="Sessions with this exercise").get_by_role("row")
     expect(rows).to_have_count(3)
-    expect(rows.nth(1)).to_contain_text(f"{_TODAY.day} {_TODAY:%b}")
+    expect(rows.nth(1)).to_contain_text(f"{draft_day.day} {draft_day:%b}")
     expect(rows.nth(1)).to_contain_text(PACE)
 
 
@@ -91,11 +92,13 @@ def test_fitness_deleting_the_session_removes_its_circuit_and_sets(
     fitness_session_page: Page,
 ) -> None:
     page = fitness_session_page
+    draft_day = _draft_day()
+    earlier = _listed(draft_day - timedelta(days=7))
     _confirm(page)
-    _open_saved(page, DRAFT_DAY)
+    _open_saved(page, _listed(draft_day))
     content = page.locator("#history-content")
     # The list shows the circuit and its swings before the delete, so their absence after it counts.
-    listed = content.get_by_role("link", name=re.compile(DRAFT_DAY))
+    listed = content.get_by_role("link", name=re.compile(_listed(draft_day)))
     expect(listed.locator("[data-circuit]")).to_have_count(1)
     expect(listed).to_contain_text("3 rounds")
     expect(listed).to_contain_text(SWING)
@@ -103,12 +106,12 @@ def test_fitness_deleting_the_session_removes_its_circuit_and_sets(
     dialog = page.get_by_role("alertdialog", name="Delete this session?")
     expect(dialog).to_be_visible()
     dialog.get_by_role("button", name="Delete session").click()
-    expect(content.get_by_role("link", name=re.compile(DRAFT_DAY))).to_have_count(0)
+    expect(content.get_by_role("link", name=re.compile(_listed(draft_day)))).to_have_count(0)
     expect(content.locator("[data-circuit]")).to_have_count(0)
     expect(content).not_to_contain_text("3 rounds")
     expect(content).not_to_contain_text(SWING)
-    expect(content.get_by_role("link", name=re.compile(EARLIER_DAY))).to_have_count(1)
-    content.get_by_role("link", name=re.compile(EARLIER_DAY)).click()
+    expect(content.get_by_role("link", name=re.compile(earlier))).to_have_count(1)
+    content.get_by_role("link", name=re.compile(earlier)).click()
     _open_rower_progress(page)
     table = page.get_by_role("table", name="Sessions with this exercise")
     expect(table.get_by_role("row")).to_have_count(2)
