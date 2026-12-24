@@ -1,7 +1,10 @@
 """Finds test modules that run an Alembic upgrade or downgrade, or `CREATE DATABASE`, outside the
 server-wide lock (`tests/server_lock.py`, #924).
 
-It reads each module's own source: a module that migrates through a helper is not seen."""
+It reads each module's own source, so it does not see a module that migrates through a helper,
+runs `createdb` or `psql`, or keeps the `CREATE DATABASE` statement in a variable. It errs the
+other way on a call whose string merely says `alembic upgrade`: name such a module in
+`EXCEPTIONS`."""
 
 import ast
 from collections.abc import Iterator, Mapping
