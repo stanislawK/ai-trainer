@@ -19,7 +19,7 @@ A chat that has grown is rewritten, and an unchanged one is left alone. Every ru
 
 ## How to report
 
-- **Exit code 0:** the file names and counts the script printed (expired, new, rewritten, unchanged), and that the export was truncated if it said so. Then point the owner to the review steps in `evals/field/README.md`.
+- **Exit code 0:** the file names and counts the script printed (expired, new, rewritten, unchanged, skipped), and that the export was truncated if it said so. Then point the owner to the review steps in `evals/field/README.md`.
 - **Exit code 3:** the token is missing. Point to `/admin/tokens` to create one with the `field:read` scope, then stop. Do not retry.
 - **Any other error:** the script's error line, then stop. Do not retry.
 - A transcript the owner already moved out comes back while its chat is still in the window. Say so if they ask about a duplicate; deleting it is theirs to do.

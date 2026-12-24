@@ -224,7 +224,9 @@ def test_a_grown_conversation_is_rewritten_not_duplicated(
     assert "new: 0, rewritten: 1, unchanged: 0" in out
 
 
-def test_a_file_without_the_marker_is_never_overwritten(app: _FakeApp, inbox: Path) -> None:
+def test_a_file_without_the_marker_is_named_and_never_overwritten(
+    app: _FakeApp, inbox: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     path = inbox / GYM_FILE
     path.parent.mkdir(parents=True)
     path.write_text("mine\n")
@@ -232,6 +234,19 @@ def test_a_file_without_the_marker_is_never_overwritten(app: _FakeApp, inbox: Pa
     assert _run(inbox) == 0
 
     assert path.read_text() == "mine\n"
+    out = capsys.readouterr().out
+    assert f"skipped {GYM_FILE}: it has no field-export comment" in out
+    assert "new: 0, rewritten: 0, unchanged: 0, skipped: 1" in out
+
+
+def test_a_marker_after_a_byte_order_mark_still_counts(app: _FakeApp, inbox: Path) -> None:
+    app.conversations = []
+    path = _marked(inbox / "gym/2026-12-01-aaaaaaaaaaaa.md", "2026-12-01T12:00:00+00:00")
+    path.write_text(path.read_text(), encoding="utf-8-sig")
+
+    assert _run(inbox) == 0
+
+    assert not path.exists()
 
 
 def test_a_failed_write_leaves_no_partial_transcript(
@@ -261,7 +276,7 @@ def test_output_has_no_chat_text(
     assert success.out.splitlines() == [
         "expired: 0",
         f"new {GYM_FILE}",
-        "new: 1, rewritten: 0, unchanged: 0",
+        "new: 1, rewritten: 0, unchanged: 0, skipped: 0",
     ]
     assert success.err == ""
 

@@ -142,7 +142,7 @@ def _exported_files(inbox: Path) -> dict[Path, datetime]:
     """The inbox files that carry the marker, with the last message each one holds."""
     found = {}
     for path in inbox.rglob("*.md"):
-        with path.open(encoding="utf-8", errors="replace") as file:
+        with path.open(encoding="utf-8-sig", errors="replace") as file:
             marker = _MARKER.fullmatch(file.readline().rstrip("\n"))
         if marker is None:
             continue
@@ -178,20 +178,25 @@ def _write(path: Path, text: str) -> None:
 def _save(chats: Sequence[_Chat], inbox: Path) -> None:
     """Write what is new or has grown, one file per conversation, and print names and counts."""
     exported = _exported_files(inbox)
-    counts = {"new": 0, "rewritten": 0, "unchanged": 0}
+    counts = {"new": 0, "rewritten": 0, "unchanged": 0, "skipped": 0}
     for chat in chats:
         target = inbox / chat.folder / chat.file_name
         copies = {path: last for path, last in exported.items() if path.name == chat.file_name}
         current = any(last >= chat.last_message_at for last in copies.values())
-        if current or (target.exists() and target not in copies):
+        name = target.relative_to(inbox).as_posix()
+        if current:
             counts["unchanged"] += 1
+            continue
+        if target.exists() and target not in copies:
+            counts["skipped"] += 1
+            print(f"skipped {name}: it has no field-export comment, so it is never cleaned up")
             continue
         _write(target, _render(chat))
         for path in copies.keys() - {target}:
             path.unlink()
         outcome = "rewritten" if copies else "new"
         counts[outcome] += 1
-        print(f"{outcome} {target.relative_to(inbox).as_posix()}")
+        print(f"{outcome} {name}")
     print(", ".join(f"{name}: {count}" for name, count in counts.items()))
 
 
