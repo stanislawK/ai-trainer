@@ -1,14 +1,18 @@
 """Write your own exported chats to the git-ignored review inbox (ADR-0038, #807).
 
-Stdlib only. Calls `GET /api/admin/field/chats` once and writes one Markdown transcript per
-conversation to `evals/field/inbox/<sport>/`. It prints file names and counts, never chat text.
+Calls `GET /api/admin/field/chats` once and writes one Markdown transcript per conversation to
+`evals/field/inbox/<sport>/`, then one candidate eval case per confirmed draft to
+`evals/field/inbox/candidates/` (`field_candidates.py`, #808). The candidates use the project's own
+models and PyYAML, so run it in the project's environment. It prints file names and counts, never
+chat text.
 
     uv run python scripts/prod/field_export.py --since <Nd|YYYY-MM-DD> [--url <base>]
 
 The `field:read` token comes from the macOS Keychain (`service="ai-trainer-field-read"`,
 `account="field"`), or from `FIELD_API_TOKEN` when the URL is a loopback host, so a local run never
-uses the production token. Every run first deletes inbox transcripts older than the chat retention
-(ADR-0021). Only files that carry this script's marker line are ever rewritten or deleted.
+uses the production token. Every run first deletes inbox transcripts and candidates older than the
+chat retention (ADR-0021). Only files that carry a marker line of this export are ever rewritten or
+deleted.
 
 Exit codes: 0 done, 1 failed, 2 usage error, 3 missing token.
 """
@@ -20,8 +24,7 @@ import os
 import re
 import sys
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
-from datetime import UTC, date, datetime, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlencode, urlsplit
@@ -32,7 +35,14 @@ _REPO_ROOT = Path(__file__).resolve().parents[2]
 # Run by path, only this file's folder is on `sys.path`.
 sys.path.insert(0, str(_REPO_ROOT))
 
-from scripts.prod import api  # noqa: E402 -- needs the repo root on `sys.path` first
+from scripts.prod import api, field_candidates  # noqa: E402 -- needs the repo root first
+from scripts.prod.field_inbox import (  # noqa: E402 -- needs the repo root on `sys.path` first
+    Chat,
+    Draft,
+    Turn,
+    utc_time,
+    write_whole,
+)
 
 INBOX = _REPO_ROOT / "evals/field/inbox"
 CHATS_PATH = "/api/admin/field/chats"
@@ -52,32 +62,6 @@ _PARTIAL = re.compile(r"\d{4}-\d{2}-\d{2}-[0-9a-f]{12}\.partial")
 _LABELS = {"user": "You", "assistant": "App"}
 
 
-@dataclass(frozen=True, slots=True)
-class _Turn:
-    role: str
-    text: str
-    sports: frozenset[str]
-
-
-@dataclass(frozen=True, slots=True)
-class _Chat:
-    id: UUID
-    started_at: datetime
-    last_message_at: datetime
-    turns: tuple[_Turn, ...]
-
-    @property
-    def folder(self) -> str:
-        sports = frozenset[str]().union(*(turn.sports for turn in self.turns))
-        if len(sports) > 1:
-            return "mixed"
-        return next(iter(sports), "general")
-
-    @property
-    def file_name(self) -> str:
-        return f"{self.started_at.date().isoformat()}-{self.id.hex[-12:]}.md"
-
-
 def _since_date(value: str, now: datetime) -> date:
     days = _DAYS.fullmatch(value)
     if days is not None:
@@ -88,31 +72,38 @@ def _since_date(value: str, now: datetime) -> date:
     return parsed
 
 
-def _utc_time(value: str) -> datetime:
-    parsed = datetime.fromisoformat(value)
-    if parsed.tzinfo is None:
-        raise ValueError("no timezone")
-    return parsed.astimezone(UTC)
+def _parse_draft(raw: Mapping[str, Any]) -> Draft:
+    confirmed, edited, discarded = raw["confirmed_payload"], raw["edited"], raw["discarded"]
+    if not isinstance(confirmed, dict | None) or {type(edited), type(discarded)} != {bool}:
+        raise ValueError("bad draft")
+    return Draft(confirmed=confirmed, edited=edited, discarded=discarded)
 
 
-def _parse_turn(raw: Mapping[str, Any]) -> _Turn:
+def _parse_turn(raw: Mapping[str, Any]) -> Turn:
     role, text, sports = raw["role"], raw["text"], raw["sports"]
     if role not in _LABELS or not isinstance(text, str):
         raise ValueError("bad turn")
     # A sport becomes a folder name, so nothing that could leave the inbox passes.
     if not all(_SPORT.fullmatch(sport) for sport in sports):
         raise ValueError("bad sport")
-    return _Turn(role=role, text=text.strip(), sports=frozenset(sports))
+    return Turn(
+        role=role,
+        text=text.strip(),
+        sports=frozenset(sports),
+        created_at=utc_time(raw["created_at"]),
+        # An app released before #806 sends none.
+        drafts=tuple(_parse_draft(draft) for draft in raw.get("drafts", ())),
+    )
 
 
-def _parse_chats(payload: Mapping[str, Any]) -> list[_Chat]:
+def _parse_chats(payload: Mapping[str, Any]) -> list[Chat]:
     """Every conversation, checked before any is written. The error never quotes the response."""
     try:
         return [
-            _Chat(
+            Chat(
                 id=UUID(raw["id"]),
-                started_at=_utc_time(raw["started_at"]),
-                last_message_at=_utc_time(raw["last_message_at"]),
+                started_at=utc_time(raw["started_at"]),
+                last_message_at=utc_time(raw["last_message_at"]),
                 turns=tuple(_parse_turn(turn) for turn in raw["turns"]),
             )
             for raw in payload["conversations"]
@@ -121,7 +112,7 @@ def _parse_chats(payload: Mapping[str, Any]) -> list[_Chat]:
         raise api.ApiClientError(f"{API_NAME} answered with an unexpected shape") from None
 
 
-def _render(chat: _Chat) -> str:
+def _render(chat: Chat) -> str:
     started = chat.started_at
     blocks = [
         f"<!-- field-export last_message_at={chat.last_message_at.isoformat()} -->\n"
@@ -147,7 +138,7 @@ def _exported_files(inbox: Path) -> dict[Path, datetime]:
         if marker is None:
             continue
         try:
-            found[path] = _utc_time(marker.group(1))
+            found[path] = utc_time(marker.group(1))
         except ValueError:
             continue
     return found
@@ -164,18 +155,7 @@ def _delete_expired(inbox: Path, cutoff: datetime) -> int:
     return len(expired)
 
 
-def _write(path: Path, text: str) -> None:
-    """All or nothing: a cut-off transcript would carry the marker and never be repaired."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    partial = path.with_suffix(".partial")
-    try:
-        partial.write_text(text, encoding="utf-8", errors="replace", newline="\n")
-        partial.replace(path)
-    finally:
-        partial.unlink(missing_ok=True)
-
-
-def _save(chats: Sequence[_Chat], inbox: Path) -> None:
+def _save(chats: Sequence[Chat], inbox: Path) -> None:
     """Write what is new or has grown, one file per conversation, and print names and counts."""
     exported = _exported_files(inbox)
     counts = {"new": 0, "rewritten": 0, "unchanged": 0, "skipped": 0}
@@ -191,7 +171,7 @@ def _save(chats: Sequence[_Chat], inbox: Path) -> None:
             counts["skipped"] += 1
             print(f"skipped {name}: it has no field-export comment, so it is never cleaned up")
             continue
-        _write(target, _render(chat))
+        write_whole(target, _render(chat))
         for path in copies.keys() - {target}:
             path.unlink()
         outcome = "rewritten" if copies else "new"
@@ -217,6 +197,7 @@ def _read_token(base_url: str) -> str:
 def _export(base_url: str, since: date, *, inbox: Path, cutoff: datetime) -> None:
     # Before anything that can fail, so an expired token doesn't keep old chats around.
     print(f"expired: {_delete_expired(inbox, cutoff)}")
+    field_candidates.delete_expired(inbox, cutoff)
     if not base_url:
         raise api.ApiClientError("OPS_API_URL is not set (or pass --url)")
     api.check_base_url(base_url)
@@ -233,6 +214,8 @@ def _export(base_url: str, since: date, *, inbox: Path, cutoff: datetime) -> Non
     if len(recent) < len(chats):
         print(f"left out {len(chats) - len(recent)} older than {RETENTION_DAYS} days")
     _save(recent, inbox)
+    # Every recent chat: a draft can be confirmed after its transcript was written.
+    field_candidates.add(recent, inbox, cutoff)
     if payload.get("truncated"):
         print("field_export: the export was truncated; use a later --since", file=sys.stderr)
 
