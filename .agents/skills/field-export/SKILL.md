@@ -9,7 +9,7 @@ Writes the token owner's own chats as Markdown transcripts to the git-ignored `i
 
 ## Command
 
-Run only this command. Change `--since` (`Nd` or `YYYY-MM-DD`) when the owner asks for another window, and add `--url` when they name another app:
+Run only this command, from the main checkout: each worktree has its own inbox, and a run cleans up only its own. Change `--since` (`Nd` or `YYYY-MM-DD`) when the owner asks for another window, and add `--url` when they name another app:
 
 ```bash
 uv run python scripts/prod/field_export.py --since 7d

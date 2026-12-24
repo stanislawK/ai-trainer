@@ -25,6 +25,7 @@ Real chats with the app, kept as examples of how athletes actually write. They a
 
 Good to know:
 
+- Run it from the main checkout. Each worktree has its own inbox, a run cleans up only its own, and removing the worktree deletes that inbox with any notes in it.
 - A chat that has grown since the last run is rewritten, and your edits to its inbox file are lost. The file of an unchanged chat is left alone.
 - Every run deletes inbox transcripts whose last message is over 14 days old. A file you moved out is never touched, and neither is an inbox file without its `field-export` comment: keep the comment until you move the file.
 - A chat you moved out or renamed comes back on the next run while it is still inside `--since`. Delete that copy.
