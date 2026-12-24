@@ -13,6 +13,7 @@ source = { editable = "." }
 dependencies = [
     { name = "alembic" },
     { name = "authlib" },
+    { name = "cryptography" },
     { name = "fastapi" },
     { name = "fastmcp" },
     { name = "itsdangerous" },
@@ -61,6 +62,7 @@ dev = [
 requires-dist = [
     { name = "alembic", specifier = ">=1.20.1" },
     { name = "authlib", specifier = ">=1.9.9" },
+    { name = "cryptography", specifier = ">=50.0.1" },
     { name = "fastapi", specifier = ">=0.165.2" },
     { name = "fastmcp", specifier = ">=4.2.3,<5" },
     { name = "itsdangerous", specifier = ">=2.2.0" },

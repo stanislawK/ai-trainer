@@ -1,3 +1,4 @@
+import traceback
 from decimal import Decimal
 from pathlib import Path
 from uuid import UUID
@@ -1375,3 +1376,62 @@ def test_passage_relevance_threshold_defaults_and_validates(
         monkeypatch.setenv("PASSAGE_RELEVANCE_THRESHOLD", invalid)
         with pytest.raises(ValidationError, match="passage_relevance_threshold"):
             Settings(_env_file=None)
+
+
+INTERVALS_KEYS = {
+    "INTERVALS_CLIENT_ID": "42",
+    "INTERVALS_CLIENT_SECRET": "intervals-secret-value",
+    # 32 zero bytes: the shape of a Fernet key, and no secret.
+    "EXTERNAL_TOKEN_ENCRYPTION_KEY": "A" * 43 + "=",
+}
+
+
+@pytest.mark.parametrize("value", [None, "", "  "], ids=["absent", "empty", "spaces"])
+def test_the_intervals_settings_are_unset_when_absent_or_blank(
+    monkeypatch: pytest.MonkeyPatch, value: str | None
+) -> None:
+    _set_required_keys(monkeypatch)
+    for key in INTERVALS_KEYS:
+        if value is None:
+            monkeypatch.delenv(key, raising=False)
+        else:
+            monkeypatch.setenv(key, value)
+
+    settings = Settings(_env_file=None)
+
+    assert settings.intervals_client_id is None
+    assert settings.intervals_client_secret is None
+    assert settings.external_token_encryption_key is None
+
+
+def test_the_intervals_secrets_are_read_and_stay_out_of_repr(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _set_required_keys(monkeypatch)
+    for key, value in INTERVALS_KEYS.items():
+        monkeypatch.setenv(key, value)
+
+    settings = Settings(_env_file=None)
+
+    assert settings.intervals_client_id == "42"
+    for key in ("INTERVALS_CLIENT_SECRET", "EXTERNAL_TOKEN_ENCRYPTION_KEY"):
+        secret = getattr(settings, key.lower())
+        assert secret.get_secret_value() == INTERVALS_KEYS[key]
+        assert INTERVALS_KEYS[key] not in repr(settings)
+
+
+@pytest.mark.parametrize(
+    "value", ["bm90LTMyLWJ5dGVz", "not base64 at all!", "żółć"], ids=["short", "text", "non-ascii"]
+)
+def test_a_malformed_token_encryption_key_refuses_to_start_without_printing_it(
+    monkeypatch: pytest.MonkeyPatch, value: str
+) -> None:
+    _set_required_keys(monkeypatch)
+    monkeypatch.setenv("EXTERNAL_TOKEN_ENCRYPTION_KEY", value)
+
+    with pytest.raises(ValidationError) as excinfo:
+        Settings(_env_file=None)
+
+    printed = "".join(traceback.format_exception(excinfo.value))
+    assert "EXTERNAL_TOKEN_ENCRYPTION_KEY must be" in printed
+    assert value not in printed

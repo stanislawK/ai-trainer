@@ -11,6 +11,7 @@ from uuid import UUID
 
 import httpx2
 from authlib.integrations.starlette_client import OAuth
+from cryptography.fernet import Fernet
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 from fastmcp import FastMCP
@@ -50,6 +51,9 @@ from ai_trainer.adapters.exercise_repository import SqlAlchemyExerciseRepository
 from ai_trainer.adapters.exercise_simple_text_repository import (
     SqlAlchemyExerciseSimpleTextRepository,
 )
+from ai_trainer.adapters.external_connection_repository import (
+    SqlAlchemyExternalConnectionRepository,
+)
 from ai_trainer.adapters.feedback_repository import SqlAlchemyFeedbackEventsRepository
 from ai_trainer.adapters.field_chat_repository import SqlAlchemyFieldChatRepository
 from ai_trainer.adapters.google_oauth import AuthlibGoogleOAuthClient
@@ -59,6 +63,12 @@ from ai_trainer.adapters.gym_report_reader import SqlAlchemyGymReportReader
 from ai_trainer.adapters.gym_session_reader import SqlAlchemyGymSessionReader
 from ai_trainer.adapters.health import PsycopgDatabaseHealth
 from ai_trainer.adapters.ingest_spans import OtelIngestSpans
+from ai_trainer.adapters.intervals_oauth import (
+    AUTHORIZE_URL,
+    SCOPE,
+    TOKEN_URL,
+    AuthlibIntervalsOAuthClient,
+)
 from ai_trainer.adapters.knowledge_chunk_repository import SqlAlchemyKnowledgeIngestionRepository
 from ai_trainer.adapters.knowledge_repository import SqlAlchemyKnowledgeSourcesRepository
 from ai_trainer.adapters.knowledge_search_repository import SqlAlchemyKnowledgeSearch
@@ -207,6 +217,7 @@ from ai_trainer.web.errors import register_error_handlers
 from ai_trainer.web.exercise_progress import build_exercise_progress_router
 from ai_trainer.web.health import build_health_router
 from ai_trainer.web.history import build_history_router
+from ai_trainer.web.integrations import build_integrations_router
 from ai_trainer.web.rate_limit import RateLimitMiddleware
 from ai_trainer.web.request_log import log_every_request
 from ai_trainer.web.settings import build_settings_router
@@ -1017,16 +1028,55 @@ def build_knowledge_sources(
     )
 
 
+def build_intervals_oauth(
+    settings: Settings, client_kwargs: Mapping[str, object] | None
+) -> AuthlibIntervalsOAuthClient | None:
+    """None until the client ID, its secret and the token encryption key are all set (ADR-0040),
+    which leaves connecting unavailable."""
+    if (
+        settings.intervals_client_id is None
+        or settings.intervals_client_secret is None
+        or settings.external_token_encryption_key is None
+    ):
+        return None
+    oauth = OAuth()
+    oauth.register(
+        "intervals",
+        client_id=settings.intervals_client_id,
+        client_secret=settings.intervals_client_secret.get_secret_value(),
+        authorize_url=AUTHORIZE_URL,
+        access_token_url=TOKEN_URL,
+        client_kwargs={
+            **(client_kwargs or {}),
+            "scope": SCOPE,
+            # Intervals.icu documents them in the form body; Authlib's default is a header.
+            "token_endpoint_auth_method": "client_secret_post",
+        },
+    )
+    return AuthlibIntervalsOAuthClient(oauth.intervals)
+
+
+def build_external_connections(
+    settings: Settings, session_factory: Callable[[], AsyncSession]
+) -> SqlAlchemyExternalConnectionRepository:
+    key = settings.external_token_encryption_key
+    return SqlAlchemyExternalConnectionRepository(
+        session_factory, cipher=None if key is None else Fernet(key.get_secret_value())
+    )
+
+
 def create_app(  # noqa: PLR0915 -- composition root: objects are built only here (ADR-0003)
     settings: Settings,
     *,
     span_exporter: SpanExporter | None = None,
     metric_reader: MetricReader | None = None,
     google_client_kwargs: Mapping[str, object] | None = None,
+    intervals_client_kwargs: Mapping[str, object] | None = None,
 ) -> FastAPI:
     """`span_exporter` and `metric_reader` let tests keep spans and metrics in memory;
-    production always exports both over OTLP. `google_client_kwargs` lets a test hand Authlib's
-    Google client an in-process transport; production never passes it (#383)."""
+    production always exports both over OTLP. `google_client_kwargs` and
+    `intervals_client_kwargs` let a test hand Authlib's Google and Intervals.icu clients an
+    in-process transport; production never passes them (#383, #853)."""
     engine = build_engine(str(settings.database_url))
     resource = _build_resource(settings)
     meter_provider = _build_meter_provider(settings, resource, metric_reader)
@@ -1389,6 +1439,15 @@ def create_app(  # noqa: PLR0915 -- composition root: objects are built only her
             admin_emails=settings.admin_emails,
             session_ttl=timedelta(days=settings.session_ttl_days),
             cookie_secure=settings.session_cookie_secure,
+            public_base_url=settings.public_base_url,
+        )
+    )
+
+    app.include_router(
+        build_integrations_router(
+            intervals=build_intervals_oauth(settings, intervals_client_kwargs),
+            connections=build_external_connections(settings, session_factory),
+            clock=clock,
             public_base_url=settings.public_base_url,
         )
     )

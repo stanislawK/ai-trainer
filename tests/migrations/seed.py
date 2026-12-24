@@ -470,6 +470,20 @@ def _rows() -> dict[str, tuple[Row, ...]]:
                 "created_at": _at(n, 19),
             }
         )
+        rows.setdefault("external_connections", []).append(
+            {
+                "id": _id(user, 26),
+                "user_id": user,
+                "provider": "intervals_icu" if a else "  Seed  Provider ",
+                "external_athlete_id": "i2049151" if a else "  I77 ",
+                "access_token": "gAAAAA-seed-a" if a else "gAAAAA-seed-b",
+                "refresh_token": "gAAAAA-seed-refresh" if a else None,
+                "scopes": ["ACTIVITY:READ"] if a else ["CALENDAR:WRITE", "ACTIVITY:READ"],
+                "expires_at": _at(n, 21) if a else None,
+                "created_at": _at(n, 20),
+                "updated_at": _at(n, 21),
+            }
+        )
         # Shared reference data reaching `users` through its source (#423).
         rows.setdefault("knowledge_chunks", []).append(
             {

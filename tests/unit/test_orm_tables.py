@@ -32,6 +32,7 @@ EXPECTED_TABLES = {
     "knowledge_sources",
     "admin_tokens",
     "admin_api_reads",
+    "external_connections",
     "knowledge_chunks",
 }
 

@@ -110,6 +110,7 @@ _XDIST_GROUPS = {
         "tests/integration/test_metrics_wiring.py",
         "tests/integration/test_auth_route.py",
         "tests/integration/test_google_sign_in.py",
+        "tests/integration/test_intervals_oauth.py",
         "tests/integration/test_worktree_databases.py",
         # Creates databases, but takes the server-wide lock through the code it tests (#878).
         "tests/integration/test_test_database.py",

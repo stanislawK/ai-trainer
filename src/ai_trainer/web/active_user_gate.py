@@ -54,6 +54,15 @@ def _is_onboarding_exempt(path: str) -> bool:
     )
 
 
+# Here a `pending` or `disabled` user gets the same status screen with a 403, so a refused
+# connect or disconnect never reads as done (ADR-0040 amendment, #853). Elsewhere it is a 200.
+_FORBIDDEN_ROOT = "/integrations/"
+
+
+def _status_screen_code(path: str) -> int:
+    return 403 if path.startswith(_FORBIDDEN_ROOT) else 200
+
+
 def _is_home(path: str) -> bool:
     return (path.rstrip("/") or "/") == "/"
 
@@ -113,7 +122,10 @@ class ActiveUserGateMiddleware(BaseHTTPMiddleware):
         if user.status is not UserStatus.ACTIVE:
             template_name = "partials/auth/status.html" if is_htmx else "pages/auth/status.html"
             return self._templates.TemplateResponse(
-                request, template_name, {"status": user.status.value, "email": user.email}
+                request,
+                template_name,
+                {"status": user.status.value, "email": user.email},
+                status_code=_status_screen_code(request.url.path),
             )
 
         request.state.user = user

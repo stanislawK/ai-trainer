@@ -16,6 +16,10 @@ class KnowledgeIngestSettings(BaseModel):
     knowledge_ingest_lease_seconds: float = Field(default=60.0, ge=30)
     knowledge_ingest_poll_seconds: float = Field(default=5.0, gt=0)
     knowledge_ingest_max_takeovers: int = Field(default=2, ge=0)
+    # Ingestion (ADR-0036). Inputs per embedding call, about 13,000 tokens: DeepInfra lists no
+    # array cap (`list-model-endpoints`, 2026-11-07, #462). Attempts per batch on 429.
+    knowledge_embedding_batch_size: int = Field(default=32, ge=1, le=256)
+    knowledge_embedding_max_attempts: int = Field(default=5, ge=1)
     # `rebuild-knowledge-index`'s maintenance_work_mem, at most the db's 256 MiB shm (#462).
     knowledge_index_build_memory_mb: int = Field(default=256, ge=64, le=256)
     # PMC's Cloud Service bucket, public and anonymous, read by PMC ID when an admin token stages

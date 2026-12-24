@@ -147,6 +147,14 @@ def _client(
     async def look_alike_probe() -> PlainTextResponse:
         return PlainTextResponse("look-alike")
 
+    @app.get("/integrations/intervals/connect")
+    async def integrations_probe() -> PlainTextResponse:
+        return PlainTextResponse("feature content")
+
+    @app.get("/integrationsx")
+    async def integrations_look_alike_probe() -> PlainTextResponse:
+        return PlainTextResponse("feature content")
+
     @app.get("/is-admin")
     async def is_admin_probe(request: Request) -> PlainTextResponse:
         return PlainTextResponse(str(request.state.is_admin))
@@ -278,6 +286,25 @@ def test_disabled_user_gets_the_status_screen_instead_of_the_feature_route() -> 
     assert response.status_code == 200
     assert "feature content" not in response.text
     assert "This account is paused" in response.text
+
+
+@pytest.mark.parametrize("status", [UserStatus.PENDING, UserStatus.DISABLED])
+@pytest.mark.parametrize(
+    ("path", "expected"), [("/integrations/intervals/connect", 403), ("/integrationsx", 200)]
+)
+def test_the_status_screen_is_a_403_under_integrations_only(
+    status: UserStatus, path: str, expected: int
+) -> None:
+    user = _user(status)
+    session = _session(user)
+    client = _client(users=FakeUsersRepository(user), sessions=FakeSessionsRepository(session))
+    client.cookies.set(SESSION_COOKIE_NAME, str(session.id))
+
+    response = client.get(path)
+
+    assert response.status_code == expected
+    assert "feature content" not in response.text
+    assert 'hx-post="/auth/logout"' in response.text
 
 
 def test_pending_user_status_screen_shows_their_own_email_as_signed_in() -> None:
