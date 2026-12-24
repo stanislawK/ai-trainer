@@ -1,0 +1,72 @@
+"""Climbing to look at in Chat (ADR-0013, #883). History reads gym sessions only until M2."""
+
+from datetime import datetime, time, timedelta
+
+from ai_trainer.domain.goals import Goal, GoalKind
+from ai_trainer.domain.sport_profile import SportProfile
+from scripts.seed.builders.chat import ZONE, at, local_day, session
+from scripts.seed.builders.climbing import climb, climbing_session
+from scripts.seed.scenario import Scenario, SeedData
+
+# Days before the run, what was typed, and what it became. All within chat retention.
+_VISITS = (
+    (
+        11,
+        "Bouldering: 3x 6A, 2x 6B",
+        (
+            climb("boulder", "6A", count=3),
+            climb("boulder", "6B", count=2),
+        ),
+    ),
+    (8, "Lead: 2x 6a+ redpoint", (climb("lead", "6a+", count=2, style="redpoint"),)),
+    (4, "Flashed a 6B+ boulder", (climb("boulder", "6B+", style="flash"),)),
+    (
+        1,
+        "Top rope 3x 6b, then led a 6c onsight",
+        (
+            climb("top_rope", "6b", count=3),
+            climb("lead", "6c", style="onsight"),
+        ),
+    ),
+)
+
+
+def _build(anchor: datetime) -> SeedData:
+    return SeedData(
+        sport_profiles={
+            "climbing": SportProfile(
+                level="Boulders 6B, leads 6b+",
+                sessions_per_week=2,
+                session_minutes=120,
+                preferred_days=(0, 3),
+            )
+        },
+        goals=(
+            Goal(
+                text="Redpoint a 7a on a rope",
+                target_date=local_day(anchor, 0) + timedelta(days=120),
+                sport_id="climbing",
+                kind=GoalKind.STRENGTH,
+            ),
+        ),
+        sessions=tuple(
+            session(
+                "climbing",
+                text,
+                at(anchor, days_ago, time(19)),
+                climbing_session(local_day(anchor, days_ago), *climbs, timezone=ZONE.key),
+            )
+            for days_ago, text, climbs in _VISITS
+        ),
+    )
+
+
+SCENARIOS = (
+    Scenario(
+        "climbing",
+        "4 climbing sessions over the last two weeks, Font boulders and French routes, "
+        "a goal and a profile.",
+        "training",
+        _build,
+    ),
+)

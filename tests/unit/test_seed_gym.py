@@ -77,13 +77,21 @@ async def test_list_shows_each_scenario_and_what_it_combines_with(
     assert list(blocks) == [
         "admin (account)",
         "athlete (account, default)",
+        "chats (training)",
+        "climbing (training)",
+        "cycling (training)",
+        "draft (training)",
+        "draft-question (training)",
         "fresh (account)",
         "gym (training)",
         "pending (account)",
     ]
     assert "no training" in blocks["athlete (account, default)"]
     assert "8 gym sessions" in blocks["gym (training)"]
-    assert "Combines with: gym" in blocks["admin (account)"]
+    assert (
+        "Combines with: chats, climbing, cycling, draft, draft-question, gym"
+        in blocks["admin (account)"]
+    )
     assert "Combines with: admin, athlete" in blocks["gym (training)"]
     assert "Combines with: none" in blocks["fresh (account)"]
     assert "Combines with: none" in blocks["pending (account)"]

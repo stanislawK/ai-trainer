@@ -127,19 +127,24 @@ async def seed(
             browser_target = (payload, landing_url(settings.public_base_url, account))
     # With `--cookie -` stdout holds the cookie's JSON alone, ready for a pipe.
     out = sys.stderr if cookie == "-" else sys.stdout
-    counts = (
-        _count(len(data.sessions), "session"),
+    # A draft-question's earlier session is saved as a session too.
+    sessions = len(data.sessions) + sum(d.asks_about is not None for d in data.drafts)
+    counts = [
+        _count(sessions, "session"),
         _count(len(data.sport_profiles), "sport"),
         _count(len(data.goals), "goal"),
-    )
+    ]
+    for items, noun in ((data.drafts, "draft"), (data.chats, "chat")):
+        if items:
+            counts.append(_count(len(items), noun))
     origin = settings.public_base_url
     print(f"Seeded {account.email}: {', '.join(counts)}", file=out)
-    print(f"{origin}/history  {origin}/stats", file=out)
+    print(f"{origin}/  {origin}/history  {origin}/stats", file=out)
     if account.hint is not None:
         print(account.hint, file=out)
     if (
         anchor is not None
-        and data.sessions
+        and (data.sessions or data.drafts or data.chats)
         and anchor < clock.now() - timedelta(days=settings.conversation_retention_days)
     ):
         print(
