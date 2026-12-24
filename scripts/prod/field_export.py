@@ -46,6 +46,7 @@ RETENTION_DAYS = 14
 _DAYS = re.compile(r"([1-9][0-9]*)d")
 _SPORT = re.compile(r"[a-z][a-z0-9_-]*")
 _MARKER = re.compile(r"<!-- field-export last_message_at=(\S+) -->")
+_PARTIAL = re.compile(r"\d{4}-\d{2}-\d{2}-[0-9a-f]{12}\.partial")
 _LABELS = {"user": "You", "assistant": "App"}
 
 
@@ -151,6 +152,10 @@ def _exported_files(inbox: Path) -> dict[Path, datetime]:
 
 
 def _delete_expired(inbox: Path, cutoff: datetime) -> int:
+    """Also what a killed run left half-written: it holds chat text and no later run reads it."""
+    for path in inbox.rglob("*.partial"):
+        if _PARTIAL.fullmatch(path.name):
+            path.unlink()
     expired = [path for path, last in _exported_files(inbox).items() if last < cutoff]
     for path in expired:
         path.unlink()

@@ -371,6 +371,20 @@ def test_expired_transcripts_go_even_when_the_export_fails(
     assert not expired.exists()
 
 
+def test_a_partial_transcript_of_a_killed_run_is_removed(app: _FakeApp, inbox: Path) -> None:
+    app.conversations = []
+    left = inbox / "gym/2026-12-23-aaaaaaaaaaaa.partial"
+    left.parent.mkdir(parents=True)
+    left.write_text(CHAT_TEXT)
+    other = inbox / "gym/mine.partial"
+    other.write_text("mine")
+
+    assert _run(inbox) == 0
+
+    assert not left.exists()
+    assert other.exists()
+
+
 def test_a_chat_past_the_retention_is_not_written(
     app: _FakeApp, inbox: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
