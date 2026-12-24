@@ -44,6 +44,13 @@ class SqlAlchemyRoutingDecisionRepository:
         decisions: Sequence[RoutingDecision],
     ) -> None:
         async with self._session_factory() as session:
+            # The user before the message, the order an account deletion takes them in: the other
+            # way round, the insert's foreign key check and the deletion wait for each other.
+            await session.execute(
+                select(UserOrm.id)
+                .where(UserOrm.id == user_id)
+                .with_for_update(read=True, key_share=True)
+            )
             # Held to the commit, so two attempts at one message never take the same sequence;
             # NO KEY UPDATE, so a draft or a card pointing at the message does not wait for it.
             own = await session.scalar(

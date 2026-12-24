@@ -536,7 +536,8 @@ async def _blocked_by_a_lock(engine: AsyncEngine, task: asyncio.Task[None]) -> N
                 waiting = await connection.scalar(
                     text(
                         "SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock'"
-                        " AND query LIKE '%routing_decision%' AND datname = current_database()"
+                        " AND (query LIKE '%routing_decision%' OR query LIKE '%FOR KEY SHARE%')"
+                        " AND datname = current_database()"
                     )
                 )
             if waiting:
@@ -582,6 +583,32 @@ async def test_a_write_in_flight_during_removal_leaves_no_row(
     else:
         with pytest.raises(IntegrityError, match="routing_decision_accounts"):
             await waiting
+    assert await _rows(factory, athlete.user_id) == []
+
+
+async def test_deleting_an_account_during_a_write_does_not_deadlock(
+    committed: tuple[AsyncEngine, _Athlete],
+) -> None:
+    engine, athlete = committed
+    factory = build_session_factory(engine)
+    async with factory() as deletion:
+        # What `DELETE FROM users` holds before it cascades to the messages.
+        await deletion.execute(
+            text("SELECT id FROM users WHERE id = :id FOR UPDATE"), {"id": athlete.user_id}
+        )
+        write = asyncio.create_task(
+            SqlAlchemyRoutingDecisionRepository(factory).append(
+                athlete.user_id,
+                athlete.message.conversation_id,
+                athlete.message.id,
+                [RoutingDecision(stage="router", stage_outcome="failed")],
+            )
+        )
+        await _blocked_by_a_lock(engine, write)
+        await deletion.execute(text("DELETE FROM users WHERE id = :id"), {"id": athlete.user_id})
+        await deletion.commit()
+
+    await write
     assert await _rows(factory, athlete.user_id) == []
 
 
