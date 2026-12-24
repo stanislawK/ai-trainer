@@ -1,4 +1,4 @@
-"""The self-chat export route (ADR-0038, #805, #806). Every name, address and number is
+"""The self-chat export route (ADR-0038, #805, #806, #813). Every name, address and number is
 invented."""
 
 import io
@@ -29,6 +29,7 @@ from ai_trainer.adapters.field_chat_repository import SqlAlchemyFieldChatReposit
 from ai_trainer.adapters.log_records import configure_logging
 from ai_trainer.adapters.orm import ChatMessageOrm, ConversationOrm
 from ai_trainer.adapters.ride_import_repository import SqlAlchemyRideImportRepository
+from ai_trainer.adapters.routing_decision_repository import SqlAlchemyRoutingDecisionRepository
 from ai_trainer.adapters.session_draft_repository import SqlAlchemySessionDraftRepository
 from ai_trainer.adapters.sessions_repository import SqlAlchemySessionsRepository
 from ai_trainer.adapters.users_repository import SqlAlchemyUsersRepository
@@ -41,7 +42,10 @@ from ai_trainer.application.field_export import FieldExport
 from ai_trainer.application.ports.conversation import FixedReply, TemplateRef
 from ai_trainer.application.ports.cycling_platform import RideImport, RideImports
 from ai_trainer.domain.admin_tokens import TokenScope
+from ai_trainer.domain.chat import ChatMessage, ChatRole, Conversation
+from ai_trainer.domain.conversation import Intent
 from ai_trainer.domain.field_export import FIELD_MAX_CONVERSATIONS, FIELD_MAX_TURNS
+from ai_trainer.domain.routing_decisions import RoutingDecision
 from ai_trainer.domain.sessions import NewSession
 from ai_trainer.domain.sports.cycling.imports import PlatformRide, ride_to_draft
 from ai_trainer.domain.sports.registry import default_sport_registry
@@ -54,9 +58,11 @@ from ai_trainer.web.api.field import ApiFieldChats, build_field_api_router
 from ai_trainer.web.auth import SESSION_COOKIE_NAME
 from ai_trainer.web.templating import build_templates
 from tests.activity_support import STORES
-from tests.chat_support import THREE_6A_TWO_6B
+from tests.chat_support import THREE_6A_TWO_6B, InMemoryChatRepository
+from tests.integration.test_gym_answer import _DELOAD
 from tests.integration.test_request_logs import log_lines
 from tests.integration.test_request_tracing import UNREACHABLE_ENDPOINT, _finished
+from tests.integration.test_routing_decisions import _Athlete, _Turn
 
 __all__ = ["log_lines"]
 
@@ -84,6 +90,18 @@ CLIMB_EXPORTED = {
     "notes": None,
     "payload": CLIMB.payload,
 }
+NO_DECISION = {"intents": None, "safety_result": None, "tool_names": None}
+
+
+def _step(stage: str, stage_outcome: str = "completed", **values: str) -> RoutingDecision:
+    return RoutingDecision.model_validate(
+        {"stage": stage, "stage_outcome": stage_outcome, **values}
+    )
+
+
+CHITCHAT = _step("router", intent_kind="chitchat")
+NO_PAIN = _step("safety", safety_result="no_pain")
+NO_TOOL = _step("tool", "skipped")
 
 
 class _Clock:
@@ -104,6 +122,8 @@ class _Api:
     # Read on every request, so a test can take the owner's rights away.
     admin_emails: list[str]
     allowed: set[UUID]
+    # Whose stored routing decisions may be read (`ROUTING_DECISION_USER_IDS`).
+    decided: set[UUID]
 
     async def bearer(
         self, user: User | None = None, *, scope: TokenScope = TokenScope.FIELD_READ, days: int = 30
@@ -129,7 +149,7 @@ async def api(db_session_factory: Callable[[], AsyncSession]) -> _Api:
     tokens = SqlAlchemyAdminTokensRepository(factory)
     clock = _Clock()
     owner = await _user(factory)
-    admin_emails, allowed = [owner.email], {owner.id}
+    admin_emails, allowed, decided = [owner.email], {owner.id}, {owner.id}
     app = FastAPI()
     app.include_router(
         build_field_api_router(
@@ -138,10 +158,12 @@ async def api(db_session_factory: Callable[[], AsyncSession]) -> _Api:
             ),
             export=FieldExport(
                 chats=SqlAlchemyFieldChatRepository(factory),
+                decisions=SqlAlchemyRoutingDecisionRepository(factory),
                 users=users,
                 clock=clock,
                 retention_days=14,
                 allowed_user_ids=allowed,
+                decision_user_ids=decided,
             ),
             read_audit=AdminApiReadRecorder(
                 reads=SqlAlchemyAdminApiReadsRepository(factory), clock=clock
@@ -164,6 +186,7 @@ async def api(db_session_factory: Callable[[], AsyncSession]) -> _Api:
         issuer=AdminTokens(tokens=tokens, clock=clock),
         admin_emails=admin_emails,
         allowed=allowed,
+        decided=decided,
     )
 
 
@@ -204,6 +227,54 @@ async def _conversation(
         )
         await session.commit()
     return conversation_id
+
+
+async def _message_id(
+    factory: Callable[[], AsyncSession], conversation_id: UUID, position: int = 0
+) -> UUID:
+    """The conversation's turn at `position`, from the oldest."""
+    async with factory() as session:
+        found = await session.scalar(
+            text(
+                "SELECT id FROM chat_messages WHERE conversation_id = :id "
+                "ORDER BY created_at LIMIT 1 OFFSET :position"
+            ),
+            {"id": conversation_id, "position": position},
+        )
+    assert isinstance(found, UUID)
+    return found
+
+
+async def _list_account(factory: Callable[[], AsyncSession], user: User) -> None:
+    async with factory() as session:
+        await session.execute(
+            text(
+                "INSERT INTO routing_decision_accounts (user_id) VALUES (:id) "
+                "ON CONFLICT DO NOTHING"
+            ),
+            {"id": user.id},
+        )
+        await session.commit()
+
+
+async def _decide(
+    factory: Callable[[], AsyncSession],
+    user: User,
+    conversation_id: UUID,
+    *steps: RoutingDecision,
+    position: int = 0,
+) -> UUID:
+    """Stores one attempt's decisions on the athlete's turn at `position`."""
+    await _list_account(factory, user)
+    message_id = await _message_id(factory, conversation_id, position)
+    await SqlAlchemyRoutingDecisionRepository(factory).append(
+        user.id, conversation_id, message_id, steps
+    )
+    return message_id
+
+
+def _decision_fields(turn: dict[str, object]) -> dict[str, object]:
+    return {name: turn[name] for name in NO_DECISION}
 
 
 async def _add_draft(
@@ -363,6 +434,7 @@ async def test_a_conversation_comes_back_whole_with_exactly_the_contract_fields(
                         "template_version": None,
                         "created_at": "2026-12-19T23:59:59Z",
                         "drafts": [],
+                        **NO_DECISION,
                     },
                     {
                         "role": "assistant",
@@ -372,6 +444,7 @@ async def test_a_conversation_comes_back_whole_with_exactly_the_contract_fields(
                         "template_version": 3,
                         "created_at": "2026-12-20T00:00:00Z",
                         "drafts": [],
+                        **NO_DECISION,
                     },
                 ],
             }
@@ -597,6 +670,181 @@ async def test_an_imported_ride_has_no_proposal(api: _Api) -> None:
         }
     ]
     assert reply["drafts"] == []
+
+
+async def test_a_reply_carries_the_stored_decision_of_the_message_it_answers(api: _Api) -> None:
+    """#813 AC1."""
+    conversation = await _conversation(
+        api.factory, api.owner, ["hi", "Hello.", "log both, my knee hurts", "Logged."]
+    )
+    await _decide(api.factory, api.owner, conversation, CHITCHAT, NO_PAIN, NO_TOOL)
+    await _decide(
+        api.factory,
+        api.owner,
+        conversation,
+        _step("router", intent_kind="log_session", sport="gym"),
+        _step("router", intent_kind="log_session", sport="climbing"),
+        _step("safety", safety_result="pain"),
+        _step("tool", tool_name="find_exercise", tool_outcome="success"),
+        _step("tool", "failed", tool_name="query_sessions"),
+        _step("tool", tool_name="find_exercise", tool_outcome="unsuccessful"),
+        position=2,
+    )
+
+    response = api.client.get(CHATS, params=SINCE, headers=await api.bearer())
+
+    turns = response.json()["conversations"][0]["turns"]
+    assert [_decision_fields(turn) for turn in turns] == [
+        NO_DECISION,
+        {
+            "intents": [{"kind": "chitchat", "sport": None}],
+            "safety_result": "no_pain",
+            "tool_names": [],
+        },
+        NO_DECISION,
+        {
+            "intents": [
+                {"kind": "log_session", "sport": "gym"},
+                {"kind": "log_session", "sport": "climbing"},
+            ],
+            "safety_result": "pain",
+            "tool_names": ["find_exercise", "query_sessions", "find_exercise"],
+        },
+    ]
+
+
+async def test_a_turn_without_a_stored_decision_has_null_decision_fields(api: _Api) -> None:
+    """#813 AC2: a message older than the feature, in a chat that went on after it."""
+    conversation = await _conversation(api.factory, api.owner, ["old", "Reply.", "new", "Reply."])
+    await _decide(api.factory, api.owner, conversation, CHITCHAT, NO_PAIN, NO_TOOL, position=2)
+
+    response = api.client.get(CHATS, params=SINCE, headers=await api.bearer())
+
+    assert response.status_code == 200
+    ApiFieldChats.model_validate_json(response.text)
+    turns = response.json()["conversations"][0]["turns"]
+    assert _decision_fields(turns[1]) == NO_DECISION
+    assert turns[3]["intents"] == [{"kind": "chitchat", "sport": None}]
+
+
+async def test_the_decision_fields_hold_no_tool_argument_or_result(api: _Api) -> None:
+    """#813 AC3: a real tool call, stored as the app stores it."""
+    argument, result = "SENTINEL-813 argument", "SENTINEL-813 result"
+    asked = "how often should I deload?"
+    conversation = await _conversation(api.factory, api.owner, [asked, "Every fourth week."])
+    await _list_account(api.factory, api.owner)
+    message = ChatMessage(
+        id=await _message_id(api.factory, conversation),
+        conversation_id=conversation,
+        role=ChatRole.USER,
+        text=asked,
+        created_at=NOW,
+    )
+    chat = InMemoryChatRepository()
+    chat.conversations.rows.append(
+        (
+            api.owner.id,
+            Conversation(id=conversation, title="A title", created_at=NOW, last_message_at=NOW),
+        )
+    )
+    chat.rows.append((api.owner.id, message))
+    turn = _Turn(
+        intents=[Intent(kind="ask_training_question")],
+        tool_calls=[("search_knowledge", {"query": argument, "sport": "gym"})],
+        passages=[_DELOAD.model_copy(update={"text": result})],
+    )
+    await turn.run(api.factory, _Athlete(api.owner.id, chat, message))
+    assert argument in turn.model_saw
+    assert result in turn.model_saw
+
+    response = api.client.get(CHATS, params=SINCE, headers=await api.bearer())
+
+    reply = response.json()["conversations"][0]["turns"][1]
+    assert _decision_fields(reply) == {
+        "intents": [{"kind": "ask_training_question", "sport": None}],
+        "safety_result": "no_pain",
+        "tool_names": ["search_knowledge"],
+    }
+    assert set(reply) == {
+        "role",
+        "text",
+        "sports",
+        "template_id",
+        "template_version",
+        "created_at",
+        "drafts",
+        *NO_DECISION,
+    }
+    assert "SENTINEL" not in response.text
+
+
+async def test_another_users_decisions_are_never_read(api: _Api) -> None:
+    """The repository itself: another user's message ID finds nothing (ADR-0039 invariant 2)."""
+    other = await _user(api.factory, name="Bob Testowy")
+    theirs = await _decide(
+        api.factory,
+        other,
+        await _conversation(api.factory, other, ["hi", "Hello."]),
+        CHITCHAT,
+        NO_PAIN,
+    )
+    repository = SqlAlchemyRoutingDecisionRepository(api.factory)
+    since = NOW - timedelta(days=14)
+
+    mine = await repository.list_for_messages(api.owner.id, [theirs], active_since=since, limit=10)
+    own = await repository.list_for_messages(other.id, [theirs], active_since=since, limit=10)
+
+    assert mine == []
+    # The latest step first.
+    assert [(row.message_id, row.decision) for row in own] == [
+        (theirs, NO_PAIN),
+        (theirs, CHITCHAT),
+    ]
+
+
+async def test_decisions_need_current_membership_of_the_routing_allow_list(api: _Api) -> None:
+    """The rows are still there: the setting decides, not what the last start left behind."""
+    conversation = await _conversation(api.factory, api.owner, ["hi", "Hello."])
+    await _decide(api.factory, api.owner, conversation, CHITCHAT, NO_PAIN, NO_TOOL)
+    headers = await api.bearer()
+
+    listed = api.client.get(CHATS, params=SINCE, headers=headers).json()
+    api.decided.clear()
+    removed = api.client.get(CHATS, params=SINCE, headers=headers).json()
+
+    assert listed["conversations"][0]["turns"][1]["safety_result"] == "no_pain"
+    reply = removed["conversations"][0]["turns"][1]
+    assert (reply["text"], _decision_fields(reply)) == ("Hello.", NO_DECISION)
+
+
+async def test_decisions_follow_the_retention_window(api: _Api) -> None:
+    """Before any purge, at the repository too: the read has its own filter (ADR-0039)."""
+    start = NOW - timedelta(days=14)
+    older = start - timedelta(seconds=1)
+    boundary, expired, continued = [
+        await _conversation(api.factory, api.owner, ["hi", "Hello."], last=last)
+        for last in (start, older, older)
+    ]
+    async with api.factory() as session:
+        await session.execute(
+            text("UPDATE conversations SET last_message_at = :now WHERE id = :id"),
+            {"now": NOW, "id": continued},
+        )
+        await session.commit()
+    messages = {
+        chat: await _decide(api.factory, api.owner, chat, CHITCHAT, NO_PAIN, NO_TOOL)
+        for chat in (boundary, expired, continued)
+    }
+
+    rows = await SqlAlchemyRoutingDecisionRepository(api.factory).list_for_messages(
+        api.owner.id, list(messages.values()), active_since=start, limit=100
+    )
+    response = api.client.get(CHATS, params={"since": "2026-01-01"}, headers=await api.bearer())
+
+    assert {row.message_id for row in rows} == {messages[boundary], messages[continued]}
+    assert [
+        (chat["id"], chat["turns"][1]["safety_result"]) for chat in response.json()["conversations"]
+    ] == [(str(continued), "no_pain"), (str(boundary), "no_pain")]
 
 
 async def test_only_conversations_active_since_the_date_and_inside_retention_are_returned(
@@ -849,6 +1097,8 @@ def test_field_api_is_get_only_and_in_the_openapi_schema() -> None:
     }
 
     assert paths == {CHATS: {"get"}}
+    turn = app.openapi()["components"]["schemas"]["ApiFieldTurn"]
+    assert set(NO_DECISION) <= set(turn["properties"])
     client = TestClient(app)
     assert client.get(CHATS, params=SINCE).status_code == 401
     assert client.post(CHATS, params=SINCE).status_code == 405

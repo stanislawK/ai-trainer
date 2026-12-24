@@ -1,4 +1,4 @@
-"""What the self-chat export returns, its caps and its scrub (ADR-0038, #805, #806)."""
+"""What the self-chat export returns, its caps and its scrub (ADR-0038, #805, #806, #813)."""
 
 import re
 import unicodedata
@@ -10,10 +10,13 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, JsonValue
 
 from ai_trainer.domain.chat import ChatRole
+from ai_trainer.domain.conversation import IntentKind
+from ai_trainer.domain.routing_decisions import RoutingDecision, SafetyResult, ToolName
 
 FIELD_MAX_CONVERSATIONS = 50
 FIELD_MAX_TURNS = 1000
 FIELD_MAX_DRAFTS = 1000
+FIELD_MAX_DECISIONS = 5000
 # What a draft's document exports. `timezone` stays out: it hints at a location (ADR-0038).
 _DRAFT_FIELDS = (
     "occurred_on",
@@ -59,6 +62,20 @@ class StoredFieldDraft(_ChatText):
     discarded: bool
 
 
+class StoredDecision(_ChatText):
+    """One stored routing decision, with the athlete's turn it was made for (ADR-0039)."""
+
+    message_id: UUID
+    decision: RoutingDecision
+
+
+class ExportedIntent(_ChatText):
+    """`sport` is `None` when the router gave none, or when the athlete was asked to pick."""
+
+    kind: IntentKind
+    sport: str | None
+
+
 class ExportedDraft(_ChatText):
     """What the app proposed and what the athlete confirmed, both scrubbed."""
 
@@ -70,7 +87,11 @@ class ExportedDraft(_ChatText):
 
 class ExportedTurn(_ChatText):
     """One turn with its text scrubbed; a photo turn's text is its label only. `drafts` are those
-    extracted from it, oldest first: a message can log two sports."""
+    extracted from it, oldest first: a message can log two sports.
+
+    A reply's `intents`, `safety_result` and `tool_names` are what the app decided in its last
+    attempt at the athlete's message it answers; all are `None` when nothing is stored for it. An
+    empty tuple is a stored decision whose step gave nothing (#813)."""
 
     role: ChatRole
     text: str
@@ -79,6 +100,9 @@ class ExportedTurn(_ChatText):
     template_version: int | None
     created_at: datetime
     drafts: tuple[ExportedDraft, ...] = ()
+    intents: tuple[ExportedIntent, ...] | None = None
+    safety_result: SafetyResult | None = None
+    tool_names: tuple[ToolName, ...] | None = None
 
 
 class ExportedConversation(_ChatText):

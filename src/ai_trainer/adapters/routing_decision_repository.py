@@ -1,16 +1,19 @@
 from collections.abc import Callable, Sequence
+from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import and_, delete, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ai_trainer.adapters.orm import (
     ChatMessageOrm,
+    ConversationOrm,
     RoutingDecisionAccountOrm,
     RoutingDecisionOrm,
     UserOrm,
 )
+from ai_trainer.domain.field_export import StoredDecision
 from ai_trainer.domain.routing_decisions import RoutingDecision
 
 
@@ -81,3 +84,51 @@ class SqlAlchemyRoutingDecisionRepository:
                 for sequence, decision in enumerate(decisions, start=(last or 0) + 1)
             )
             await session.commit()
+
+    async def list_for_messages(
+        self,
+        user_id: UUID,
+        message_ids: Sequence[UUID],
+        *,
+        active_since: datetime,
+        limit: int,
+    ) -> Sequence[StoredDecision]:
+        statement = (
+            select(RoutingDecisionOrm)
+            .join(
+                ConversationOrm,
+                and_(
+                    ConversationOrm.id == RoutingDecisionOrm.conversation_id,
+                    ConversationOrm.user_id == user_id,
+                ),
+            )
+            .join(
+                ChatMessageOrm,
+                and_(
+                    ChatMessageOrm.id == RoutingDecisionOrm.message_id,
+                    ChatMessageOrm.user_id == user_id,
+                ),
+            )
+            .where(
+                RoutingDecisionOrm.user_id == user_id,
+                RoutingDecisionOrm.message_id.in_(message_ids),
+                ConversationOrm.last_message_at >= active_since,
+            )
+            .order_by(
+                ChatMessageOrm.created_at.desc(),
+                ChatMessageOrm.id.desc(),
+                RoutingDecisionOrm.sequence.desc(),
+            )
+            .limit(limit)
+        )
+        async with self._session_factory() as session:
+            rows = (await session.scalars(statement)).all()
+        return [
+            StoredDecision(
+                message_id=row.message_id,
+                decision=RoutingDecision.model_validate(
+                    {name: getattr(row, name) for name in RoutingDecision.model_fields}
+                ),
+            )
+            for row in rows
+        ]

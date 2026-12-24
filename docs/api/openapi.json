@@ -105,7 +105,46 @@
         "title": "ApiFieldDraft",
         "type": "object"
       },
+      "ApiFieldIntent": {
+        "description": "`sport` is `null` when the router gave none, or when the athlete was asked to pick.",
+        "properties": {
+          "kind": {
+            "enum": [
+              "log_session",
+              "edit_session",
+              "ask_training_question",
+              "request_plan",
+              "adjust_plan",
+              "request_report",
+              "update_profile",
+              "wellbeing_or_injury",
+              "chitchat",
+              "unclear"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "sport": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sport"
+          }
+        },
+        "required": [
+          "kind",
+          "sport"
+        ],
+        "title": "ApiFieldIntent",
+        "type": "object"
+      },
       "ApiFieldTurn": {
+        "description": "A reply's `intents`, `safety_result` and `tool_names` are the routing decision of the\nmessage it answers (ADR-0039), all `null` when none is stored; on the athlete's own turn they\nare always `null`. An empty list is a stored decision whose step gave nothing.",
         "properties": {
           "created_at": {
             "format": "date-time",
@@ -119,8 +158,37 @@
             "title": "Drafts",
             "type": "array"
           },
+          "intents": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ApiFieldIntent"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Intents"
+          },
           "role": {
             "$ref": "#/components/schemas/ChatRole"
+          },
+          "safety_result": {
+            "anyOf": [
+              {
+                "enum": [
+                  "pain",
+                  "no_pain"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Safety Result"
           },
           "sports": {
             "items": {
@@ -154,6 +222,27 @@
           "text": {
             "title": "Text",
             "type": "string"
+          },
+          "tool_names": {
+            "anyOf": [
+              {
+                "items": {
+                  "enum": [
+                    "query_sessions",
+                    "find_exercise",
+                    "exercise_history",
+                    "search_knowledge",
+                    "cite_sources"
+                  ],
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tool Names"
           }
         },
         "required": [
@@ -163,7 +252,10 @@
           "template_id",
           "template_version",
           "created_at",
-          "drafts"
+          "drafts",
+          "intents",
+          "safety_result",
+          "tool_names"
         ],
         "title": "ApiFieldTurn",
         "type": "object"
@@ -1684,7 +1776,7 @@
     },
     "/api/admin/field/chats": {
       "get": {
-        "description": "The token owner's own conversations active since a date, and the drafts made from\nthem, with emails, phone numbers and their name replaced. Empty unless\n`FIELD_EXPORT_USER_IDS` lists them.",
+        "description": "The token owner's own conversations active since a date, and the drafts made from\nthem, with emails, phone numbers and their name replaced. Empty unless\n`FIELD_EXPORT_USER_IDS` lists them. Each reply also has the stored routing decision of\nthe message it answers, as `intents`, `safety_result` and `tool_names`, when\n`ROUTING_DECISION_USER_IDS` lists the owner too.",
         "operationId": "chats_api_admin_field_chats_get",
         "parameters": [
           {

@@ -8,7 +8,7 @@ import json
 import logging
 from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from dataclasses import dataclass, field, replace
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -33,6 +33,8 @@ from ai_trainer.application.routing_decisions import RoutingDecisionLog
 from ai_trainer.domain.chat import ChatMessage, ChatRole
 from ai_trainer.domain.conversation import Intent
 from ai_trainer.domain.embeddings import EmbeddingOutcome, QueryTask
+from ai_trainer.domain.field_export import StoredDecision
+from ai_trainer.domain.knowledge_search import KnowledgeHit
 from ai_trainer.domain.llm_calls import LlmCallOutcome
 from ai_trainer.domain.routing_decisions import RoutingDecision
 from ai_trainer.domain.sports.gym.machines import MachineReading
@@ -189,6 +191,9 @@ class _Turn:
     # Set while a tool runs: the reader leaves then.
     leave_at: asyncio.Event | None = None
     photo: bool = False
+    passages: Sequence[KnowledgeHit] = (_DELOAD,)
+    # Every message the model was sent, tool calls and results included.
+    model_saw: str = ""
 
     async def run(
         self,
@@ -206,7 +211,7 @@ class _Turn:
         gateway = OpenRouterGateway(
             _settings(),
             FakeLlmCallsRepository(),
-            toolset=build_toolset(knowledge_server([_DELOAD], self.embeddings)),
+            toolset=build_toolset(knowledge_server(self.passages, self.embeddings)),
             citations=cited_sources,
         )
         services = replace(self._services(athlete, gateway), decisions=log)
@@ -263,6 +268,7 @@ class _Turn:
 
         async def script(messages: list[ModelMessage], info: AgentInfo) -> Any:
             requests.append(1)
+            self.model_saw += str(messages)
             if len(requests) <= len(self.tool_calls):
                 name, args = self.tool_calls[len(requests) - 1]
                 yield {0: DeltaToolCall(name=name, json_args=json.dumps(args))}
@@ -710,6 +716,11 @@ class _BrokenRepository:
         decisions: Sequence[RoutingDecision],
     ) -> None:
         raise RuntimeError(f"connection lost for {_MESSAGE}")
+
+    async def list_for_messages(
+        self, user_id: UUID, message_ids: Sequence[UUID], *, active_since: datetime, limit: int
+    ) -> Sequence[StoredDecision]:
+        raise NotImplementedError
 
 
 async def test_a_failed_routing_decisions_write_still_sends_the_reply_and_logs_no_chat_text(

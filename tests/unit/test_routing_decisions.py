@@ -2,6 +2,7 @@
 
 import asyncio
 from collections.abc import Sequence
+from datetime import datetime
 from uuid import UUID, uuid4
 
 import pytest
@@ -11,6 +12,7 @@ from ai_trainer.application.ports.conversation import Routing
 from ai_trainer.application.routing_decisions import RoutingDecisionLog, TurnDecisions
 from ai_trainer.domain.chat import ChatMessage, ChatRole
 from ai_trainer.domain.conversation import Intent
+from ai_trainer.domain.field_export import StoredDecision
 from ai_trainer.domain.llm_calls import LlmCallOutcome
 from ai_trainer.domain.routing_decisions import TOOL_NAMES, RoutingDecision
 from ai_trainer.domain.sports.registry import default_sport_registry
@@ -137,6 +139,11 @@ class _StalledRepository:
         except asyncio.CancelledError:
             self.cancelled = True
             raise
+
+    async def list_for_messages(
+        self, user_id: UUID, message_ids: Sequence[UUID], *, active_since: datetime, limit: int
+    ) -> Sequence[StoredDecision]:
+        raise NotImplementedError
 
 
 async def test_shutdown_gives_up_on_a_write_that_does_not_end() -> None:
