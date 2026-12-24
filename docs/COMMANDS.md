@@ -353,6 +353,7 @@ uv run python scripts/prod/deploy_status.py  # read-only GET via gh: latest prod
 uv run python scripts/prod/obs.py <subcommand> # read-only Grafana Cloud telemetry query via Keychain token (ADR-0038)
 uv run python scripts/prod/api.py ops <version|llm-calls|feedback> # read-only ops summary API via Keychain `ops:read` token (ADR-0038)
 uv run python scripts/prod/field_export.py --since 7d # your own chats into the git-ignored evals/field/inbox/ via a `field:read` token (ADR-0038)
+cat evals/field/inbox/last-run.log           # result of the owner's last weekly export; setup is owner only: deploy/RUNBOOK.md section 17
 ```
 
 ### Codex design parity

@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- The owner's weekly chat export (ADR-0038). Only the owner fills in the two placeholders and
+     installs it: deploy/RUNBOOK.md, section 17. It writes to the git-ignored inbox only. -->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>ai-trainer.field-export</string>
+  <key>WorkingDirectory</key>
+  <string>__REPO__</string>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>OPS_API_URL</key>
+    <string>__APP_URL__</string>
+  </dict>
+  <!-- Not `uv run`: launchd's PATH lacks uv, and uv may sync the environment. -->
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/sh</string>
+    <string>-c</string>
+    <string>
+mkdir -p evals/field/inbox
+{
+  date -u +%Y-%m-%dT%H:%M:%SZ
+  .venv/bin/python -B -u scripts/prod/field_export.py --since 14d
+  code=$?
+  echo "exit=$code"
+} &gt; evals/field/inbox/last-run.log 2&gt;&amp;1
+exit $code
+    </string>
+  </array>
+  <!-- Mondays at 09:00, local time. -->
+  <key>StartCalendarInterval</key>
+  <dict>
+    <key>Weekday</key>
+    <integer>1</integer>
+    <key>Hour</key>
+    <integer>9</integer>
+    <key>Minute</key>
+    <integer>0</integer>
+  </dict>
+</dict>
+</plist>

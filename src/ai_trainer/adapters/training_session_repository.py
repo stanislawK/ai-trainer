@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ai_trainer.adapters.activity_stores import ActivityStore
 from ai_trainer.adapters.orm import TrainingSessionOrm, TrainingSessionSourceOrm
 from ai_trainer.application.ports.activities import ExerciseDigest
-from ai_trainer.domain.training import SessionSpan, SessionSummary
+from ai_trainer.domain.training import RIDES_IMPORTED_LOG, SessionSpan, SessionSummary
 
 _LAST_LOGGED_AT = func.max(TrainingSessionSourceOrm.logged_at)
 
@@ -78,7 +78,10 @@ class SqlAlchemyTrainingSessionRepository:
             row = (
                 await session.execute(
                     select_spans(user_id)
-                    .where(TrainingSessionOrm.sport_id == sport_id)
+                    .where(
+                        TrainingSessionOrm.sport_id == sport_id,
+                        TrainingSessionSourceOrm.raw_text != RIDES_IMPORTED_LOG,
+                    )
                     .order_by(_LAST_LOGGED_AT.desc(), TrainingSessionOrm.id)
                     .limit(1)
                 )

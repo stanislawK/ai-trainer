@@ -33,7 +33,7 @@ class TrainingSessionRepositoryPort(Protocol):
 
     async def latest_in_sport(self, user_id: UUID, sport_id: str) -> SessionSpan | None:
         """The user's session in `sport_id` whose latest log was sent last, or `None` when they
-        have none (B16, ADR-0014)."""
+        have none (B16, ADR-0014). An imported ride doesn't count: nothing joins it (ADR-0040)."""
         ...
 
     async def recent_payloads(

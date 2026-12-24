@@ -58,6 +58,8 @@ Optional (ADR-0040). While any of the three keys is blank, connecting is unavail
    - `EXTERNAL_TOKEN_ENCRYPTION_KEY` from `uv run python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`. It encrypts the athletes' tokens in the database. Losing or changing it means every athlete reconnects.
 3. Restart, sign in, and open `http://localhost:8000/integrations/intervals/connect`. You land back on Settings with `?intervals=connected`, `denied`, `failed` or `unavailable`. After `failed`, `make logs` shows why (`intervals.icu connection failed: …`), never with a token.
 
+`POST /integrations/intervals/sync` imports the last 14 days of rides as drafts, in a new conversation, and answers `{"imported", "already_imported", "skipped"}`. A 409 means connect or reconnect, a 503 try again later. `POST /integrations/intervals/disconnect` also revokes the app's access at Intervals.icu; if that call fails, `make logs` shows `intervals_icu revoke failed: …` and the stored connection is deleted anyway.
+
 ### Knowledge API (admin tokens)
 
 The staging routes under `/api/admin/knowledge/` take an admin token and no session or CSRF token (ADR-0036).
@@ -128,6 +130,8 @@ curl -H "Authorization: Bearer $TOKEN" "http://localhost:8000/api/admin/field/ch
 `truncated` is true when a cap left something out. Emails, phone numbers and your name come back as `[email]`, `[phone]` and `[name]`, best effort: an inflected name stays, and a set list such as "100 100 100" is taken for a phone number. Read an export before you keep or share it.
 
 **As transcripts:** `uv run python scripts/prod/field_export.py --since 7d --url http://localhost:8000` writes one Markdown file per chat to the git-ignored `evals/field/inbox/`. For an app on `localhost`, set `FIELD_API_TOKEN` in your shell. For any other host (`--url` or `OPS_API_URL`, https only), the token is read from the macOS Keychain (service `ai-trainer-field-read`, account `field`). A second run rewrites only the chats that have grown, and every run deletes inbox transcripts whose last message is over 14 days old. The review steps are in [evals/field/README.md](evals/field/README.md#the-review-inbox).
+
+**Every week from production (owner only):** the setup is in [section 17 of the runbook](deploy/RUNBOOK.md#17-weekly-chat-export-laptop).
 
 ## Common commands
 
