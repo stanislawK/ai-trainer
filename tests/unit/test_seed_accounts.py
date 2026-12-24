@@ -44,7 +44,7 @@ def test_fresh_and_pending_reject_training_scenarios(account_name: str) -> None:
 
     listed = describe(known)
     blocks = dict(block.split("\n", 1) for block in listed.strip().split("\n\n"))
-    assert "Combines with: none" in blocks[f"{account_name} (account)"]
+    assert "Combines with: catalogue, knowledge" in blocks[f"{account_name} (account)"]
     assert account_name not in blocks["gym (training)"]
 
 

@@ -21,8 +21,9 @@ from scripts.seed.guard import SeedError
 
 DEFAULT_ACCOUNT = "athlete"
 
-# A run takes one `account`, and adds every `training` scenario it names to that account.
-type Kind = Literal["account", "training"]
+# A run takes one `account`, adds every `training` scenario it names to that account, and runs any
+# `shared` scenarios alongside it.
+type Kind = Literal["account", "training", "shared"]
 
 
 @dataclass(frozen=True)
@@ -92,6 +93,8 @@ class SeedData:
     sessions: tuple[SeedSession, ...] = ()
     drafts: tuple[SeedDraft, ...] = ()
     chats: tuple[SeedChat, ...] = ()
+    knowledge: bool = False
+    catalogue: bool = False
 
 
 @dataclass(frozen=True)
@@ -155,6 +158,8 @@ def combine(chosen: Sequence[Scenario], anchor: datetime) -> tuple[Account, Seed
         sessions=tuple(session for part in parts for session in part.sessions),
         drafts=tuple(draft for part in parts for draft in part.drafts),
         chats=tuple(chat for part in parts for chat in part.chats),
+        knowledge=any(part.knowledge for part in parts),
+        catalogue=any(part.catalogue for part in parts),
     )
 
 
@@ -164,6 +169,8 @@ def describe(known: Mapping[str, Scenario]) -> str:
     def combines(scenario: Scenario, other: Scenario) -> bool:
         if other is scenario:
             return False
+        if scenario.kind == "shared" or other.kind == "shared":
+            return True
         if scenario.kind == "account":
             return scenario.accepts_training and other.kind == "training"
         return other.kind == "training" or other.accepts_training

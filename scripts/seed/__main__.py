@@ -15,7 +15,9 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
 from datetime import UTC, date, datetime, time, timedelta
 from pathlib import Path
+from typing import TextIO
 from urllib.parse import urlsplit
+from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -33,6 +35,7 @@ from scripts.seed.browser import (
 )
 from scripts.seed.guard import SeedError, SeedSettings, local_checkout
 from scripts.seed.scenario import Account, Scenario, SeedData, combine, describe, discover, select
+from scripts.seed.shared_writer import write_catalogue, write_knowledge
 from scripts.seed.writer import write
 from scripts.worktree import _served_checkout, current_checkout, subprocess_run
 
@@ -101,6 +104,25 @@ def _oldest_chat_only(data: SeedData, anchor: datetime) -> datetime:
     return min([anchor, *(log.logged_at for log in logs), *asked])
 
 
+async def _seed_shared(
+    factory: Callable[[], AsyncSession],
+    clock: ClockPort,
+    data: SeedData,
+    *,
+    acting_user_id: UUID,
+    out: TextIO,
+) -> None:
+    if data.knowledge:
+        sources_count = await write_knowledge(factory, clock, acting_user_id=acting_user_id)
+        print(f"Seeded knowledge: {_count(sources_count, 'source')}", file=out)
+    if data.catalogue:
+        written, exercise_count = await write_catalogue(factory)
+        if written:
+            print(f"Seeded catalogue: {_count(exercise_count, 'exercise')}", file=out)
+        else:
+            print("Skipped catalogue: real catalogue exercises are already present.", file=out)
+
+
 async def seed(
     factory: Callable[[], AsyncSession],
     clock: ClockPort,
@@ -153,6 +175,7 @@ async def seed(
             counts.append(_count(len(items), noun))
     origin = settings.public_base_url
     print(f"Seeded {account.email}: {', '.join(counts)}", file=out)
+    await _seed_shared(factory, clock, data, acting_user_id=user.id, out=out)
     print(f"{origin}/  {origin}/history  {origin}/stats", file=out)
     if account.hint is not None:
         print(account.hint, file=out)
@@ -220,7 +243,13 @@ async def _run(args: argparse.Namespace) -> None:
     browser_target: tuple[dict[str, object], str] | None = None
     try:
         settings = SeedSettings()
-        if not local_checkout(settings):
+        if data.knowledge or data.catalogue:
+            if not local_checkout(settings, allow_main=False):
+                raise SeedError(
+                    "Shared scenarios (knowledge, catalogue) are refused in the main checkout "
+                    "and need this worktree's own local development database."
+                )
+        elif not local_checkout(settings):
             raise SeedError(
                 "Seeding needs this checkout's own local development database, as in its .env."
             )
