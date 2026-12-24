@@ -1,5 +1,5 @@
-{#- User-facing cycling formats (G5), shared by the cycling draft card, its edit fields and its logged row (ticket #160). Import with
-    `{% from "components/cycling_copy.html" import km, km_value, minutes %}`. A distance shows in km to one decimal ("64.4", "62"); a time as "45 min", "2 h" or "1 h 45 min". `cycling_readings` is the copy of a reading question's options (ticket #206), keyed by their `copy_key`; `{distance}` is the distance as typed without its unit. -#}
+{#- User-facing cycling formats (G5), shared by the cycling draft card, its edit fields and its logged row (tickets #160 and #854). Import with
+    `{% from "components/cycling_copy.html" import km, km_value, minutes %}`. A training load shows to one decimal ("118.5", "80"); an imported ride names its source. A distance shows in km to one decimal ("64.4", "62"); a time as "45 min", "2 h" or "1 h 45 min". `cycling_readings` is the copy of a reading question's options (ticket #206), keyed by their `copy_key`; `{distance}` is the distance as typed without its unit. -#}
 {% set cycling_readings = {
   "cycling_reading_km": {"label": "Kilometres", "hint": "{distance} km"},
   "cycling_reading_mi": {"label": "Miles", "hint": "{distance} mi"},
@@ -15,4 +15,13 @@
 
 {% macro minutes(total) -%}
 {%- if total < 60 -%}{{ total }} min{%- else -%}{{ total // 60 }} h{% if total % 60 %} {{ total % 60 }} min{% endif %}{%- endif -%}
+{%- endmacro %}
+
+{% macro load(value) -%}
+{{ "%g" | format(value | round(1)) }}
+{%- endmacro %}
+
+{#- Where an imported ride came from (ADR-0040); nothing for a manual ride or an unknown provider. -#}
+{% macro source_note(provider) -%}
+{%- if provider == "intervals_icu" -%}Imported from Intervals.icu{%- endif -%}
 {%- endmacro %}

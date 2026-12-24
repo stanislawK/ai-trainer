@@ -38,6 +38,7 @@ _CARD_TEMPLATES = (
     "partials/chat/draft_climbing.html",
     "partials/chat/draft_gym.html",
     "partials/chat/draft_cycling.html",
+    "partials/chat/logged_cycling_lines.html",
     "partials/chat/draft_confirmed.html",
     "partials/chat/draft_discarded.html",
     "partials/chat/draft_removed.html",
