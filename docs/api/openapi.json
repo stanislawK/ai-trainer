@@ -56,12 +56,68 @@
         "title": "ApiFieldConversation",
         "type": "object"
       },
+      "ApiFieldDraft": {
+        "description": "`confirmed_payload` is the draft as the athlete confirmed it, `null` without a saved\nsession; `proposed_payload` is `null` for a draft made before the proposal was kept, and\nfor an imported ride.",
+        "properties": {
+          "confirmed_payload": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/JsonValue"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confirmed Payload"
+          },
+          "discarded": {
+            "title": "Discarded",
+            "type": "boolean"
+          },
+          "edited": {
+            "title": "Edited",
+            "type": "boolean"
+          },
+          "proposed_payload": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/JsonValue"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Proposed Payload"
+          }
+        },
+        "required": [
+          "proposed_payload",
+          "confirmed_payload",
+          "edited",
+          "discarded"
+        ],
+        "title": "ApiFieldDraft",
+        "type": "object"
+      },
       "ApiFieldTurn": {
         "properties": {
           "created_at": {
             "format": "date-time",
             "title": "Created At",
             "type": "string"
+          },
+          "drafts": {
+            "items": {
+              "$ref": "#/components/schemas/ApiFieldDraft"
+            },
+            "title": "Drafts",
+            "type": "array"
           },
           "role": {
             "$ref": "#/components/schemas/ChatRole"
@@ -106,7 +162,8 @@
           "sports",
           "template_id",
           "template_version",
-          "created_at"
+          "created_at",
+          "drafts"
         ],
         "title": "ApiFieldTurn",
         "type": "object"
@@ -1627,7 +1684,7 @@
     },
     "/api/admin/field/chats": {
       "get": {
-        "description": "The token owner's own conversations active since a date, with emails, phone numbers\nand their name replaced. Empty unless `FIELD_EXPORT_USER_IDS` lists them.",
+        "description": "The token owner's own conversations active since a date, and the drafts made from\nthem, with emails, phone numbers and their name replaced. Empty unless\n`FIELD_EXPORT_USER_IDS` lists them.",
         "operationId": "chats_api_admin_field_chats_get",
         "parameters": [
           {

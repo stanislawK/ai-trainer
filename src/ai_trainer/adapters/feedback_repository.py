@@ -16,6 +16,7 @@ def _to_domain(row: FeedbackEventOrm) -> FeedbackEvent:
         kind=FeedbackKind(row.kind),
         template_id=row.template_id,
         template_version=row.template_version,
+        draft_id=row.draft_id,
         fields=tuple(row.fields),
         created_at=row.created_at,
     )
@@ -35,6 +36,7 @@ class SqlAlchemyFeedbackEventsRepository:
                 kind=event.kind.value,
                 template_id=event.template_id,
                 template_version=event.template_version,
+                draft_id=event.draft_id,
                 fields=list(event.fields),
                 created_at=event.created_at,
             )

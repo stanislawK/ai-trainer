@@ -1,4 +1,4 @@
-"""The self-chat export route for `field:read` admin tokens (ADR-0038, #805)."""
+"""The self-chat export route for `field:read` admin tokens (ADR-0038, #805, #806)."""
 
 from collections.abc import Mapping
 from datetime import date, datetime
@@ -7,7 +7,7 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Request, Response
-from pydantic import BaseModel, BeforeValidator, ConfigDict
+from pydantic import BaseModel, BeforeValidator, ConfigDict, JsonValue
 
 from ai_trainer.application.admin_api_reads import AdminApiReadRecorder
 from ai_trainer.application.admin_tokens import TokenAuthenticated, TokenAuthenticator
@@ -47,6 +47,19 @@ FIELD_CHATS_QUERY_SANITIZERS: Mapping[str, ParamSanitizer] = MappingProxyType(
 )
 
 
+class ApiFieldDraft(BaseModel):
+    """`confirmed_payload` is the draft as the athlete confirmed it, `null` without a saved
+    session; `proposed_payload` is `null` for a draft made before the proposal was kept, and
+    for an imported ride."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    proposed_payload: dict[str, JsonValue] | None
+    confirmed_payload: dict[str, JsonValue] | None
+    edited: bool
+    discarded: bool
+
+
 class ApiFieldTurn(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -56,6 +69,7 @@ class ApiFieldTurn(BaseModel):
     template_id: str | None
     template_version: int | None
     created_at: datetime
+    drafts: list[ApiFieldDraft]
 
 
 class ApiFieldConversation(BaseModel):
@@ -107,8 +121,9 @@ def build_field_api_router(
             Query(description="First day of activity to export, from 00:00 UTC (YYYY-MM-DD)."),
         ],
     ) -> ApiFieldChats:
-        """The token owner's own conversations active since a date, with emails, phone numbers
-        and their name replaced. Empty unless `FIELD_EXPORT_USER_IDS` lists them."""
+        """The token owner's own conversations active since a date, and the drafts made from
+        them, with emails, phone numbers and their name replaced. Empty unless
+        `FIELD_EXPORT_USER_IDS` lists them."""
         result = ApiFieldChats.model_validate(await export.chats(owner.user_id, since=since))
         await read_audit.record(
             token_id=owner.token_id,

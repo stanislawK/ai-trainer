@@ -34,6 +34,7 @@ class FeedbackRecorder:
         *,
         template_id: str | None = None,
         template_version: int | None = None,
+        draft_id: UUID | None = None,
         fields: Sequence[str] = (),
     ) -> None:
         try:
@@ -43,6 +44,7 @@ class FeedbackRecorder:
                     kind=kind,
                     template_id=template_id,
                     template_version=template_version,
+                    draft_id=draft_id,
                     fields=sorted(set(fields)),
                     created_at=self._clock.now(),
                 )
@@ -58,6 +60,7 @@ class FeedbackRecorder:
             kind,
             template_id=draft.template_id,
             template_version=draft.template_version,
+            draft_id=draft.id,
             fields=fields,
         )
 

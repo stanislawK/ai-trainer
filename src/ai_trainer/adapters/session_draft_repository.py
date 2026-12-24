@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ai_trainer.adapters import session_draft_lifecycle as lifecycle
 from ai_trainer.adapters.activity_stores import ActivityStore
 from ai_trainer.adapters.chat_repository import message_to_domain, new_message_row
-from ai_trainer.adapters.orm import ClarificationOrm, SessionDraftOrm
+from ai_trainer.adapters.orm import ClarificationOrm, FeedbackEventOrm, SessionDraftOrm
 from ai_trainer.adapters.session_draft_lifecycle import (
     CONFIRMED,
     DISCARDED,
@@ -77,6 +77,7 @@ class SqlAlchemySessionDraftRepository:
                 message_id=message_id,
                 sport_id=sport_id,
                 draft=draft.model_dump(mode="json"),
+                proposed_draft=draft.model_dump(mode="json"),
                 payload_version=payload_version,
                 status=PENDING,
                 extends_session_id=extends_session_id,
@@ -126,6 +127,7 @@ class SqlAlchemySessionDraftRepository:
                 message_id=message_id,
                 sport_id=sport_id,
                 draft=draft.model_dump(mode="json"),
+                proposed_draft=draft.model_dump(mode="json"),
                 payload_version=payload_version,
                 status=PENDING,
                 extends_session_id=extends_session_id,
@@ -225,6 +227,7 @@ class SqlAlchemySessionDraftRepository:
                 raise DraftDiscardedError(draft_id)
             row.sport_id = sport_id
             row.draft = draft.model_dump(mode="json")
+            row.proposed_draft = draft.model_dump(mode="json")
             row.payload_version = payload_version
             row.template_id = template_id
             row.template_version = template_version
@@ -238,6 +241,12 @@ class SqlAlchemySessionDraftRepository:
                     ClarificationOrm.status == OPEN,
                 )
                 .values(status="abandoned", answered_at=None)
+            )
+            # An edit made so far corrected the proposal this one replaces (#806).
+            await session.execute(
+                update(FeedbackEventOrm)
+                .where(FeedbackEventOrm.user_id == user_id, FeedbackEventOrm.draft_id == draft_id)
+                .values(draft_id=None)
             )
             await session.flush()
             lifecycle.ask(session, row, asks, asked_at or row.created_at)

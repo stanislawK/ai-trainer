@@ -1,4 +1,5 @@
-"""The self-chat export route (ADR-0038, #805). Every name, address and number is invented."""
+"""The self-chat export route (ADR-0038, #805, #806). Every name, address and number is
+invented."""
 
 import io
 import json
@@ -6,7 +7,7 @@ import logging
 from collections.abc import AsyncIterator, Callable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from uuid import UUID, uuid4
 
 import pytest
@@ -23,25 +24,37 @@ from ai_trainer.adapters.admin_api_read_repository import SqlAlchemyAdminApiRead
 from ai_trainer.adapters.admin_token_repository import SqlAlchemyAdminTokensRepository
 from ai_trainer.adapters.clock import UtcClock
 from ai_trainer.adapters.db import build_engine, build_session_factory
+from ai_trainer.adapters.feedback_repository import SqlAlchemyFeedbackEventsRepository
 from ai_trainer.adapters.field_chat_repository import SqlAlchemyFieldChatRepository
 from ai_trainer.adapters.log_records import configure_logging
 from ai_trainer.adapters.orm import ChatMessageOrm, ConversationOrm
+from ai_trainer.adapters.ride_import_repository import SqlAlchemyRideImportRepository
+from ai_trainer.adapters.session_draft_repository import SqlAlchemySessionDraftRepository
 from ai_trainer.adapters.sessions_repository import SqlAlchemySessionsRepository
 from ai_trainer.adapters.users_repository import SqlAlchemyUsersRepository
 from ai_trainer.application.admin_api_reads import AdminApiReadRecorder
 from ai_trainer.application.admin_tokens import AdminTokens, TokenAuthenticator
 from ai_trainer.application.chat import format_photo_message
+from ai_trainer.application.drafts import discard_draft, edit_draft, undo_log
+from ai_trainer.application.feedback import FeedbackRecorder
 from ai_trainer.application.field_export import FieldExport
+from ai_trainer.application.ports.conversation import FixedReply, TemplateRef
+from ai_trainer.application.ports.cycling_platform import RideImport, RideImports
 from ai_trainer.domain.admin_tokens import TokenScope
 from ai_trainer.domain.field_export import FIELD_MAX_CONVERSATIONS, FIELD_MAX_TURNS
 from ai_trainer.domain.sessions import NewSession
+from ai_trainer.domain.sports.cycling.imports import PlatformRide, ride_to_draft
+from ai_trainer.domain.sports.registry import default_sport_registry
+from ai_trainer.domain.training import SessionDraft, StoredDraft
 from ai_trainer.domain.users import NewUser, User, UserStatus
 from ai_trainer.main import create_app
 from ai_trainer.settings import Settings
 from ai_trainer.web.active_user_gate import ActiveUserGateMiddleware
-from ai_trainer.web.api.field import build_field_api_router
+from ai_trainer.web.api.field import ApiFieldChats, build_field_api_router
 from ai_trainer.web.auth import SESSION_COOKIE_NAME
 from ai_trainer.web.templating import build_templates
+from tests.activity_support import STORES
+from tests.chat_support import THREE_6A_TWO_6B
 from tests.integration.test_request_logs import log_lines
 from tests.integration.test_request_tracing import UNREACHABLE_ENDPOINT, _finished
 
@@ -52,6 +65,25 @@ CHATS = "/api/admin/field/chats"
 SINCE = {"since": "2026-12-20"}
 SENTINEL = "SENTINEL-805 my left knee hurt"
 REPLY_SENTINEL = "SENTINEL-805 rest it today"
+NOTE_SENTINEL = "SENTINEL-806 skin split on the crux"
+CLIMB = SessionDraft(
+    occurred_on=date(2026, 12, 23),
+    date_source="assumed_today",
+    timezone="Europe/Warsaw",
+    rpe=6,
+    payload=THREE_6A_TWO_6B.to_payload().model_dump(mode="json"),
+)
+# The payload a draft exports: the envelope without `timezone`, which hints at a location.
+CLIMB_EXPORTED = {
+    "occurred_on": "2026-12-23",
+    "date_source": "assumed_today",
+    "started_at": None,
+    "duration_min": None,
+    "rpe": 6,
+    "feeling": None,
+    "notes": None,
+    "payload": CLIMB.payload,
+}
 
 
 class _Clock:
@@ -174,6 +206,65 @@ async def _conversation(
     return conversation_id
 
 
+async def _add_draft(
+    factory: Callable[[], AsyncSession],
+    user: User,
+    conversation_id: UUID,
+    draft: SessionDraft = CLIMB,
+    *,
+    sport_id: str = "climbing",
+) -> StoredDraft:
+    """A draft made from the conversation's first turn, the athlete's log."""
+    async with factory() as session:
+        message_id = await session.scalar(
+            text(
+                "SELECT id FROM chat_messages WHERE conversation_id = :id AND role = 'user' "
+                "ORDER BY created_at LIMIT 1"
+            ),
+            {"id": conversation_id},
+        )
+    assert isinstance(message_id, UUID)
+    return await SqlAlchemySessionDraftRepository(factory, stores=STORES).add(
+        user.id,
+        conversation_id,
+        message_id,
+        sport_id,
+        draft,
+        payload_version=1,
+        created_at=NOW,
+    )
+
+
+async def _act(
+    factory: Callable[[], AsyncSession], user: User, draft: StoredDraft, *steps: str
+) -> None:
+    """What the athlete does on the draft's card, through the app's use cases."""
+    drafts = SqlAlchemySessionDraftRepository(factory, stores=STORES)
+    clock = _Clock()
+    feedback = FeedbackRecorder(SqlAlchemyFeedbackEventsRepository(factory), clock=clock)
+    for step in steps:
+        match step:
+            case "edit":
+                await edit_draft(
+                    user.id,
+                    draft.id,
+                    {"rpe": "8"},
+                    drafts=drafts,
+                    sports=default_sport_registry(),
+                    feedback=feedback,
+                )
+            case "confirm":
+                await drafts.confirm(user.id, draft.id, confirmed_at=NOW)
+            case "discard":
+                await discard_draft(
+                    user.id, draft.id, drafts=drafts, clock=clock, feedback=feedback
+                )
+            case "undo":
+                await undo_log(user.id, draft.id, drafts=drafts, clock=clock, feedback=feedback)
+            case _:
+                raise AssertionError(step)
+
+
 async def _audit(api: _Api) -> list[tuple[str, dict[str, object], str, int | None]]:
     async with api.factory() as session:
         rows = await session.execute(
@@ -271,6 +362,7 @@ async def test_a_conversation_comes_back_whole_with_exactly_the_contract_fields(
                         "template_id": None,
                         "template_version": None,
                         "created_at": "2026-12-19T23:59:59Z",
+                        "drafts": [],
                     },
                     {
                         "role": "assistant",
@@ -279,12 +371,232 @@ async def test_a_conversation_comes_back_whole_with_exactly_the_contract_fields(
                         "template_id": "gym.answer",
                         "template_version": 3,
                         "created_at": "2026-12-20T00:00:00Z",
+                        "drafts": [],
                     },
                 ],
             }
         ],
         "truncated": False,
     }
+
+
+async def test_a_confirmed_draft_carries_the_proposal_and_the_confirmed_payload(
+    api: _Api,
+) -> None:
+    """#806 AC1: on the athlete's turn it was extracted from."""
+    conversation = await _conversation(api.factory, api.owner, ["3 6A and 2 6B", "Nice!"])
+    draft = await _add_draft(api.factory, api.owner, conversation)
+    await _act(api.factory, api.owner, draft, "edit", "confirm")
+
+    response = api.client.get(CHATS, params=SINCE, headers=await api.bearer())
+
+    (exported,) = response.json()["conversations"]
+    assert [turn["drafts"] for turn in exported["turns"]] == [
+        [
+            {
+                "proposed_payload": CLIMB_EXPORTED,
+                "confirmed_payload": {**CLIMB_EXPORTED, "rpe": 8},
+                "edited": True,
+                "discarded": False,
+            }
+        ],
+        [],
+    ]
+    assert "Europe/Warsaw" not in response.text
+
+
+@pytest.mark.parametrize(
+    ("steps", "edited", "discarded"),
+    [
+        ([], False, False),
+        (["edit"], True, False),
+        (["discard"], False, True),
+        (["edit", "discard"], True, True),
+        (["confirm", "undo"], False, False),
+    ],
+    ids=["pending", "edited", "discarded", "edited-discarded", "undone"],
+)
+async def test_an_unconfirmed_draft_carries_the_proposal_only(
+    api: _Api, steps: list[str], edited: bool, discarded: bool
+) -> None:
+    """#806 AC2: a log the athlete took back is no approved label either."""
+    conversation = await _conversation(api.factory, api.owner, ["3 6A and 2 6B"])
+    draft = await _add_draft(api.factory, api.owner, conversation)
+    await _act(api.factory, api.owner, draft, *steps)
+
+    response = api.client.get(CHATS, params=SINCE, headers=await api.bearer())
+
+    assert response.json()["conversations"][0]["turns"][0]["drafts"] == [
+        {
+            "proposed_payload": CLIMB_EXPORTED,
+            "confirmed_payload": None,
+            "edited": edited,
+            "discarded": discarded,
+        }
+    ]
+
+
+async def test_an_edit_before_a_sport_change_does_not_mark_the_new_proposal_edited(
+    api: _Api,
+) -> None:
+    """#806 review: the athlete corrected the old sport's draft, not the one extracted again."""
+    conversation = await _conversation(api.factory, api.owner, ["3 6A and 2 6B"])
+    draft = await _add_draft(api.factory, api.owner, conversation)
+    await _act(api.factory, api.owner, draft, "edit")
+    await SqlAlchemySessionDraftRepository(api.factory, stores=STORES).change_sport(
+        api.owner.id, draft.id, "climbing", CLIMB, payload_version=1, extends_session_id=None
+    )
+    headers = await api.bearer()
+
+    def edited() -> bool:
+        body = api.client.get(CHATS, params=SINCE, headers=headers).json()
+        (exported,) = body["conversations"][0]["turns"][0]["drafts"]
+        return bool(exported["edited"])
+
+    assert edited() is False
+    events = await SqlAlchemyFeedbackEventsRepository(api.factory).list_for_user(api.owner.id)
+    assert [(event.kind, event.draft_id) for event in events] == [("draft_edited", None)]
+
+    await _act(api.factory, api.owner, draft, "edit")
+    assert edited() is True
+
+
+async def test_a_turn_without_a_draft_has_no_drafts(api: _Api) -> None:
+    """#806 AC3."""
+    await _conversation(api.factory, api.owner, ["how do I warm up?", "Start easy."])
+
+    response = api.client.get(CHATS, params=SINCE, headers=await api.bearer())
+
+    (conversation,) = ApiFieldChats.model_validate_json(response.content).conversations
+    assert [turn.drafts for turn in conversation.turns] == [[], []]
+
+
+async def test_an_email_in_a_note_is_scrubbed_in_both_payloads(api: _Api) -> None:
+    """#806 AC4: the owner's name and a string inside the sport's payload too."""
+    conversation = await _conversation(api.factory, api.owner, ["3 6A and 2 6B"])
+    (climb, *_) = THREE_6A_TWO_6B.to_payload().model_dump(mode="json")["activities"]
+    noted = CLIMB.model_copy(
+        update={
+            "notes": "With Żaneta, write to partner@example.com",
+            "payload": {
+                "sport": "climbing",
+                "activities": [{**climb, "route": {"name": "me@example.com", "crag": None}}],
+            },
+        }
+    )
+    draft = await _add_draft(api.factory, api.owner, conversation, noted)
+    await _act(api.factory, api.owner, draft, "edit", "confirm")
+
+    response = api.client.get(CHATS, params=SINCE, headers=await api.bearer())
+
+    (exported,) = response.json()["conversations"][0]["turns"][0]["drafts"]
+    for name in ("proposed_payload", "confirmed_payload"):
+        assert exported[name]["notes"] == "With [name], write to [email]"
+        assert exported[name]["payload"]["activities"][0]["route"]["name"] == "[email]"
+    assert "@example.com" not in response.text
+
+
+async def test_two_sports_in_one_message_are_two_drafts_of_its_turn(api: _Api) -> None:
+    conversation = await _conversation(api.factory, api.owner, ["3 6A, then a 45 min ride"])
+    ride = CLIMB.model_copy(
+        update={"payload": {"sport": "cycling", "activities": [{"moving_time_min": 45}]}}
+    )
+    await _add_draft(api.factory, api.owner, conversation)
+    await _add_draft(api.factory, api.owner, conversation, ride, sport_id="cycling")
+
+    response = api.client.get(CHATS, params=SINCE, headers=await api.bearer())
+
+    (turn,) = response.json()["conversations"][0]["turns"]
+    assert {d["proposed_payload"]["payload"]["sport"] for d in turn["drafts"]} == {
+        "climbing",
+        "cycling",
+    }
+
+
+async def test_another_users_drafts_never_appear(api: _Api) -> None:
+    other = await _user(api.factory, name="Bob Testowy")
+    api.allowed.add(other.id)
+    api.admin_emails.append(other.email)
+    mine = await _conversation(api.factory, api.owner, ["3 6A and 2 6B"])
+    theirs = await _conversation(api.factory, other, ["3 6A and 2 6B"])
+    await _add_draft(api.factory, api.owner, mine)
+    their_draft = await _add_draft(
+        api.factory, other, theirs, CLIMB.model_copy(update={"notes": "their note"})
+    )
+    await _act(api.factory, other, their_draft, "edit", "confirm")
+
+    own = api.client.get(CHATS, params=SINCE, headers=await api.bearer())
+    others = api.client.get(CHATS, params=SINCE, headers=await api.bearer(other))
+
+    (draft,) = own.json()["conversations"][0]["turns"][0]["drafts"]
+    assert (draft["confirmed_payload"], draft["edited"]) == (None, False)
+    assert "their note" not in own.text
+    assert "their note" in others.text
+
+
+async def test_a_users_drafts_are_read_only_with_their_own_id(api: _Api) -> None:
+    """The repository itself: another user's message ID finds nothing."""
+    other = await _user(api.factory, name="Bob Testowy")
+    draft = await _add_draft(
+        api.factory, other, await _conversation(api.factory, other, ["3 6A and 2 6B"])
+    )
+    repository = SqlAlchemyFieldChatRepository(api.factory)
+
+    assert await repository.list_drafts(api.owner.id, [draft.message_id], limit=10) == []
+    (read,) = await repository.list_drafts(other.id, [draft.message_id], limit=10)
+    assert read.message_id == draft.message_id
+
+
+async def test_a_draft_stored_before_the_proposal_was_kept_has_none(api: _Api) -> None:
+    conversation = await _conversation(api.factory, api.owner, ["3 6A and 2 6B"])
+    draft = await _add_draft(api.factory, api.owner, conversation)
+    await _act(api.factory, api.owner, draft, "confirm")
+    async with api.factory() as session:
+        await session.execute(
+            text("UPDATE session_drafts SET proposed_draft = NULL WHERE id = :id"),
+            {"id": draft.id},
+        )
+        await session.commit()
+
+    response = api.client.get(CHATS, params=SINCE, headers=await api.bearer())
+
+    (exported,) = response.json()["conversations"][0]["turns"][0]["drafts"]
+    assert exported["proposed_payload"] is None
+    assert exported["confirmed_payload"] == CLIMB_EXPORTED
+
+
+async def test_an_imported_ride_has_no_proposal(api: _Api) -> None:
+    """No model proposed it (ADR-0040), so it must not read as a proposal the athlete accepted."""
+    ride = PlatformRide(
+        provider="intervals_icu",
+        external_id="i1",
+        occurred_on=date(2026, 12, 20),
+        moving_time_s=3600,
+    )
+    draft = ride_to_draft(ride, "Europe/Warsaw")
+    assert draft is not None
+    imports = RideImports(
+        provider="intervals_icu",
+        sport_id="cycling",
+        payload_version=2,
+        rides=[RideImport(external_id="i1", draft=draft)],
+        request="Import rides from Intervals.icu",
+        reply=FixedReply(text="Here.", template=TemplateRef("rides_imported", 1)),
+    )
+    await SqlAlchemyRideImportRepository(api.factory).add_new(api.owner.id, imports, now=NOW)
+
+    response = api.client.get(CHATS, params=SINCE, headers=await api.bearer())
+
+    request, reply = response.json()["conversations"][0]["turns"]
+    assert request["drafts"] == [
+        {
+            "proposed_payload": None,
+            "confirmed_payload": None,
+            "edited": False,
+            "discarded": False,
+        }
+    ]
+    assert reply["drafts"] == []
 
 
 async def test_only_conversations_active_since_the_date_and_inside_retention_are_returned(
@@ -404,11 +716,15 @@ async def test_a_bad_since_is_422_and_audited_as_refused_without_its_value(
 
 async def test_audit_row_holds_no_chat_text(api: _Api) -> None:
     """AC4: one row, with the date asked for and how many conversations came back."""
-    await _conversation(api.factory, api.owner, [SENTINEL, REPLY_SENTINEL])
+    conversation = await _conversation(api.factory, api.owner, [SENTINEL, REPLY_SENTINEL])
+    await _add_draft(
+        api.factory, api.owner, conversation, CLIMB.model_copy(update={"notes": NOTE_SENTINEL})
+    )
 
     response = api.client.get(CHATS, params={**SINCE, "note": SENTINEL}, headers=await api.bearer())
 
     assert SENTINEL in response.text
+    assert NOTE_SENTINEL in response.text
     assert await _audit(api) == [(CHATS, SINCE, "ok", 1)]
     async with api.factory() as session:
         row = await session.scalar(
@@ -420,13 +736,18 @@ async def test_audit_row_holds_no_chat_text(api: _Api) -> None:
 
 @pytest.fixture
 async def committed_owner() -> AsyncIterator[tuple[User, str]]:
-    """An admin with a chat and a `field:read` token, committed because `create_app` opens its
-    own engine and reads the real clock; deleting the user cascades to the rest."""
+    """An admin with a chat, a draft and a `field:read` token, committed because `create_app`
+    opens its own engine and reads the real clock; deleting the user cascades to the rest."""
     engine = build_engine(str(Settings().database_url))
     factory = build_session_factory(engine)
     user = await _user(factory)
     try:
-        await _conversation(factory, user, [SENTINEL, REPLY_SENTINEL], last=UtcClock().now())
+        conversation = await _conversation(
+            factory, user, [SENTINEL, REPLY_SENTINEL], last=UtcClock().now()
+        )
+        await _add_draft(
+            factory, user, conversation, CLIMB.model_copy(update={"notes": NOTE_SENTINEL})
+        )
         issued = await AdminTokens(
             tokens=SqlAlchemyAdminTokensRepository(factory), clock=UtcClock()
         ).issue(user.id, days=1, scopes=[TokenScope.FIELD_READ])
@@ -500,6 +821,7 @@ async def test_no_log_line_or_span_attribute_contains_chat_text(
     assert served.status_code == 200
     assert SENTINEL in served.text
     assert REPLY_SENTINEL in served.text
+    assert NOTE_SENTINEL in served.text
     assert "SENTINEL-805" in str(failure.value)
 
     lines = [json.loads(line) for line in log_lines.getvalue().splitlines()]

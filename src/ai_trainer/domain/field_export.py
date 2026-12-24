@@ -1,17 +1,30 @@
-"""What the self-chat export returns, its caps and its scrub (ADR-0038, #805)."""
+"""What the self-chat export returns, its caps and its scrub (ADR-0038, #805, #806)."""
 
 import re
 import unicodedata
+from collections.abc import Mapping
 from datetime import datetime
 from functools import lru_cache
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, JsonValue
 
 from ai_trainer.domain.chat import ChatRole
 
 FIELD_MAX_CONVERSATIONS = 50
 FIELD_MAX_TURNS = 1000
+FIELD_MAX_DRAFTS = 1000
+# What a draft's document exports. `timezone` stays out: it hints at a location (ADR-0038).
+_DRAFT_FIELDS = (
+    "occurred_on",
+    "date_source",
+    "started_at",
+    "duration_min",
+    "rpe",
+    "feeling",
+    "notes",
+    "payload",
+)
 
 
 class _ChatText(BaseModel):
@@ -22,6 +35,7 @@ class _ChatText(BaseModel):
 class StoredTurn(_ChatText):
     """One chat turn as stored, unscrubbed, with the conversation it belongs to."""
 
+    id: UUID
     conversation_id: UUID
     started_at: datetime
     last_message_at: datetime
@@ -33,8 +47,30 @@ class StoredTurn(_ChatText):
     created_at: datetime
 
 
+class StoredFieldDraft(_ChatText):
+    """A draft as stored, unscrubbed, with the athlete's turn it was extracted from. `proposed`
+    is `None` for a draft made before the proposal was kept and for an imported ride, `confirmed`
+    for one with no saved session: pending, discarded, undone, or its session deleted."""
+
+    message_id: UUID
+    proposed: dict[str, JsonValue] | None
+    confirmed: dict[str, JsonValue] | None
+    edited: bool
+    discarded: bool
+
+
+class ExportedDraft(_ChatText):
+    """What the app proposed and what the athlete confirmed, both scrubbed."""
+
+    proposed_payload: dict[str, JsonValue] | None
+    confirmed_payload: dict[str, JsonValue] | None
+    edited: bool
+    discarded: bool
+
+
 class ExportedTurn(_ChatText):
-    """One turn with its text scrubbed; a photo turn's text is its label only."""
+    """One turn with its text scrubbed; a photo turn's text is its label only. `drafts` are those
+    extracted from it, oldest first: a message can log two sports."""
 
     role: ChatRole
     text: str
@@ -42,6 +78,7 @@ class ExportedTurn(_ChatText):
     template_id: str | None
     template_version: int | None
     created_at: datetime
+    drafts: tuple[ExportedDraft, ...] = ()
 
 
 class ExportedConversation(_ChatText):
@@ -140,6 +177,41 @@ def scrub_personal_data(text: str, *, name: str | None) -> str:
     without_contacts = _PHONE.sub("[phone]", _EMAIL.sub("[email]", composed))
     pattern = _name_pattern(name or "")
     return without_contacts if pattern is None else _replace_name(without_contacts, pattern)
+
+
+# A whole string of these is kept: the phone pattern can match the digits inside one.
+_UUID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", re.IGNORECASE)
+_ISO_DATE_TIME = re.compile(
+    r"[0-9]{4}-[0-9]{2}-[0-9]{2}"
+    r"(?:T[0-9]{2}:[0-9]{2}(?::[0-9]{2}(?:\.[0-9]{1,6})?)?(?:Z|[+-][0-9]{2}:[0-9]{2})?)?"
+)
+
+
+def scrub_json(value: JsonValue, *, name: str | None) -> JsonValue:
+    """`value` with every string in it scrubbed, at any depth, except one that is wholly a UUID
+    or an ISO date or time (#806). Keys are schema names and stay."""
+    if isinstance(value, str):
+        if _UUID.fullmatch(value) or _ISO_DATE_TIME.fullmatch(value):
+            return value
+        return scrub_personal_data(value, name=name)
+    if isinstance(value, list):
+        return [scrub_json(item, name=name) for item in value]
+    if isinstance(value, dict):
+        return {key: scrub_json(item, name=name) for key, item in value.items()}
+    return value
+
+
+def scrub_draft(
+    document: Mapping[str, JsonValue] | None, *, name: str | None
+) -> dict[str, JsonValue] | None:
+    """A stored draft's document as the export returns it: its allowed fields, scrubbed."""
+    if document is None:
+        return None
+    return {
+        field: scrub_json(document[field], name=name)
+        for field in _DRAFT_FIELDS
+        if field in document
+    }
 
 
 @lru_cache(maxsize=4096)

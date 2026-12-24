@@ -1,4 +1,4 @@
-"""Unit tests for the self-chat export use case (ADR-0038, #805)."""
+"""Unit tests for the self-chat export use case (ADR-0038, #805, #806)."""
 
 import threading
 from collections.abc import Sequence
@@ -6,6 +6,7 @@ from datetime import UTC, date, datetime, timedelta
 from uuid import UUID, uuid4
 
 import pytest
+from pydantic import JsonValue
 
 from ai_trainer.application import field_export
 from ai_trainer.application.chat import format_photo_message
@@ -13,8 +14,11 @@ from ai_trainer.application.field_export import FieldExport
 from ai_trainer.domain.chat import ChatRole
 from ai_trainer.domain.field_export import (
     FIELD_MAX_CONVERSATIONS,
+    FIELD_MAX_DRAFTS,
     FIELD_MAX_TURNS,
+    StoredFieldDraft,
     StoredTurn,
+    scrub_json,
 )
 from ai_trainer.domain.users import NewUser, User, UserStatus
 
@@ -51,9 +55,13 @@ class FakeUsers:
 class FakeChats:
     """Applies the port's limits to rows already in its order."""
 
-    def __init__(self, rows: Sequence[StoredTurn] = ()) -> None:
+    def __init__(
+        self, rows: Sequence[StoredTurn] = (), drafts: Sequence[StoredFieldDraft] = ()
+    ) -> None:
         self._rows = rows
+        self._drafts = drafts
         self.reads: list[tuple[UUID, datetime]] = []
+        self.draft_reads: list[tuple[UUID, list[UUID]]] = []
 
     async def list_turns(
         self, user_id: UUID, *, active_since: datetime, conversation_limit: int, turn_limit: int
@@ -61,6 +69,12 @@ class FakeChats:
         self.reads.append((user_id, active_since))
         kept = list(dict.fromkeys(row.conversation_id for row in self._rows))[:conversation_limit]
         return [row for row in self._rows if row.conversation_id in kept][:turn_limit]
+
+    async def list_drafts(
+        self, user_id: UUID, message_ids: Sequence[UUID], *, limit: int
+    ) -> Sequence[StoredFieldDraft]:
+        self.draft_reads.append((user_id, list(message_ids)))
+        return [draft for draft in self._drafts if draft.message_id in message_ids][:limit]
 
 
 def _user(name: str | None = "Ada Testowa") -> User:
@@ -83,6 +97,7 @@ def _conversation(
     written = texts or [(ChatRole.USER, f"turn {n}") for n in range(turns)]
     rows = [
         StoredTurn(
+            id=uuid4(),
             conversation_id=conversation_id,
             started_at=NOW - timedelta(days=1),
             last_message_at=NOW,
@@ -96,6 +111,22 @@ def _conversation(
         for n, (role, text) in enumerate(written)
     ]
     return rows[::-1]
+
+
+def _draft(message_id: UUID, *, notes: str | None = None) -> StoredFieldDraft:
+    document: dict[str, JsonValue] = {
+        "occurred_on": "2026-12-23",
+        "timezone": "Europe/Warsaw",
+        "notes": notes,
+        "payload": {"sport": "climbing"},
+    }
+    return StoredFieldDraft(
+        message_id=message_id,
+        proposed=document,
+        confirmed=None,
+        edited=False,
+        discarded=False,
+    )
 
 
 def _export(
@@ -117,7 +148,7 @@ async def test_not_allow_listed_never_reads_chats() -> None:
     result = await _export(chats, user, allowed=False).chats(user.id, since=SINCE)
 
     assert (result.conversations, result.truncated) == ((), False)
-    assert chats.reads == []
+    assert (chats.reads, chats.draft_reads) == ([], [])
 
 
 async def test_an_owner_deleted_meanwhile_exports_nothing() -> None:
@@ -246,6 +277,82 @@ async def test_a_newest_conversation_over_the_cap_keeps_its_latest_turns() -> No
     assert conversation.turns[0].text == "turn 5"
     assert conversation.turns[-1].text == f"turn {FIELD_MAX_TURNS + 4}"
     assert result.truncated is True
+
+
+async def test_drafts_join_their_own_turn_scrubbed_in_the_order_they_were_made() -> None:
+    user = _user()
+    rows = _conversation(3)
+    newest, middle, oldest = rows
+    drafts = [_draft(oldest.id, notes="second, ada@example.com"), _draft(oldest.id, notes="first")]
+    chats = FakeChats(rows, [_draft(newest.id, notes="Ada"), *drafts])
+
+    result = await _export(chats, user).chats(user.id, since=SINCE)
+
+    notes = [
+        [draft.proposed_payload and draft.proposed_payload["notes"] for draft in turn.drafts]
+        for turn in result.conversations[0].turns
+    ]
+    assert notes == [["first", "second, [email]"], [], ["[name]"]]
+    assert result.truncated is False
+    assert chats.draft_reads == [(user.id, [newest.id, middle.id, oldest.id])]
+
+
+@pytest.mark.parametrize(("extra", "truncated"), [(0, False), (1, True)], ids=["at", "over"])
+async def test_the_draft_cap_keeps_the_newest_and_says_so(extra: int, truncated: bool) -> None:
+    user = _user()
+    (row,) = _conversation(1)
+    drafts = [_draft(row.id, notes=f"draft {n}") for n in range(FIELD_MAX_DRAFTS + extra)]
+
+    result = await _export(FakeChats([row], drafts), user).chats(user.id, since=SINCE)
+
+    exported = result.conversations[0].turns[0].drafts
+    assert len(exported) == FIELD_MAX_DRAFTS
+    assert exported[-1].proposed_payload is not None
+    assert exported[-1].proposed_payload["notes"] == "draft 0"
+    assert result.truncated is truncated
+
+
+async def test_drafts_are_read_only_for_the_turns_that_are_exported() -> None:
+    """A conversation the turn cap leaves out takes no place under the draft cap."""
+    user = _user()
+    kept, dropped = _conversation(FIELD_MAX_TURNS), _conversation(1)
+    chats = FakeChats([*kept, *dropped])
+
+    result = await _export(chats, user).chats(user.id, since=SINCE)
+
+    assert result.truncated is True
+    assert chats.draft_reads == [(user.id, [row.id for row in kept])]
+
+
+def test_scrub_json_cleans_every_string_but_ids_dates_and_keys() -> None:
+    uuid = "00441234-5678-4901-8234-567890123456"
+    mixed: list[JsonValue] = ["ada@example.com", 5, 2.5, True, None]
+    rows: list[JsonValue] = [{"note": "call 600 000 123"}, mixed]
+    value: JsonValue = {
+        "Ada": "Ada",
+        "id": uuid,
+        "day": "2026-12-23",
+        "at": "2026-12-23T18:30:00.123456+01:00",
+        "rows": rows,
+        "id_and_more": f"{uuid} Ada",
+    }
+    clean_mixed: list[JsonValue] = ["[email]", 5, 2.5, True, None]
+    clean_rows: list[JsonValue] = [{"note": "call [phone]"}, clean_mixed]
+
+    assert scrub_json(value, name="Ada Testowa") == {
+        "Ada": "[name]",
+        "id": uuid,
+        "day": "2026-12-23",
+        "at": "2026-12-23T18:30:00.123456+01:00",
+        "rows": clean_rows,
+        "id_and_more": scrub_json(f"{uuid} Ada", name="Ada Testowa"),
+    }
+    assert "[name]" in str(scrub_json(f"{uuid} Ada", name="Ada Testowa"))
+
+
+@pytest.mark.parametrize("text", ["0600-00-0123", "600000123", "2026-13-45 600000123"])
+def test_scrub_json_still_replaces_a_number_that_only_looks_like_a_date(text: str) -> None:
+    assert "[phone]" in str(scrub_json(text, name=None))
 
 
 async def test_the_scrub_runs_off_the_event_loop(monkeypatch: pytest.MonkeyPatch) -> None:
