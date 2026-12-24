@@ -3201,7 +3201,7 @@
     },
     "/integrations/intervals/sync": {
       "post": {
-        "description": "Imports recent rides as pending drafts (B52). A failure writes nothing and names what\nthe athlete can do as a code, `connect`, `reconnect` or `retry`: Settings has the words\n(#856).",
+        "description": "Imports recent rides as pending drafts (B52). A failure writes nothing and names what\nthe athlete can do as a code, `connect`, `reconnect` or `retry`. An htmx request gets the\nSettings card back instead, with the same status (#856).",
         "operationId": "intervals_sync_integrations_intervals_sync_post",
         "responses": {
           "200": {

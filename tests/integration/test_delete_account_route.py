@@ -38,6 +38,8 @@ from tests.activity_support import STORES
 from tests.chat_support import FixedClock
 from tests.integration.test_gym_activity_store import _gym
 from tests.integration.test_session_continuity_repository import _START, _athlete
+from tests.unit.test_external_connections import FakeConnections
+from tests.unit.test_settings_route import FakeSports
 
 FROZEN_NOW = datetime(2026, 9, 25, 12, 0, tzinfo=UTC)
 SECRET = b"integration-test-secret"
@@ -55,7 +57,11 @@ def _client(
 ) -> TestClient:
     app = FastAPI()
     templates = build_templates()
-    app.include_router(build_settings_router(templates, users=users))
+    app.include_router(
+        build_settings_router(
+            templates, users=users, profile=FakeSports(), connections=FakeConnections()
+        )
+    )
     app.add_middleware(
         ActiveUserGateMiddleware,
         users=users,

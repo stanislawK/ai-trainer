@@ -3,15 +3,26 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from starlette.templating import Jinja2Templates
 
 from ai_trainer.application.account import delete_account
+from ai_trainer.application.machine_photos import AthleteSportsPort
+from ai_trainer.application.ports.external_connections import ExternalConnectionsPort
 from ai_trainer.application.ports.users import UsersRepositoryPort
+from ai_trainer.domain.sports.cycling.imports import CYCLING_SPORT_ID
 from ai_trainer.domain.users import User
 from ai_trainer.web.auth import SESSION_COOKIE_NAME
+from ai_trainer.web.cycling_card import CyclingCard, connected_athlete_id
 
 
-def build_settings_router(templates: Jinja2Templates, *, users: UsersRepositoryPort) -> APIRouter:
-    """Wires `GET /settings` (ticket #41) and `POST /settings/delete-account` (ticket #17,
-    G7). Training and the rest of Account ship in M1. The theme choice itself lives only in
-    the browser (`static/js/theme.js`, ADR-0019); `GET /settings` carries no theme state.
+def build_settings_router(
+    templates: Jinja2Templates,
+    *,
+    users: UsersRepositoryPort,
+    profile: AthleteSportsPort,
+    connections: ExternalConnectionsPort,
+) -> APIRouter:
+    """Wires `GET /settings` (ticket #41, the cycling card #856) and
+    `POST /settings/delete-account` (ticket #17, G7). Training and the rest of Account ship in M1.
+    The theme choice itself lives only in the browser (`static/js/theme.js`, ADR-0019);
+    `GET /settings` carries no theme state.
     """
     router = APIRouter()
 
@@ -19,7 +30,14 @@ def build_settings_router(templates: Jinja2Templates, *, users: UsersRepositoryP
     async def settings_index(request: Request) -> HTMLResponse:
         is_htmx = request.headers.get("HX-Request") == "true"
         template_name = "partials/settings/index.html" if is_htmx else "pages/settings/index.html"
-        return templates.TemplateResponse(request, template_name)
+        user: User = request.state.user
+        cycling = None
+        if CYCLING_SPORT_ID in await profile.list_sports(user.id):
+            cycling = CyclingCard(
+                athlete_id=await connected_athlete_id(user.id, connections=connections),
+                outcome=request.query_params.get("intervals"),
+            )
+        return templates.TemplateResponse(request, template_name, {"cycling": cycling})
 
     @router.post("/settings/delete-account")
     async def settings_delete_account(request: Request) -> Response:

@@ -1439,7 +1439,6 @@ def create_app(  # noqa: PLR0915 -- composition root: objects are built only her
             clock=clock,
         )
     )
-    app.include_router(build_settings_router(templates, users=users))
     app.include_router(
         build_ai_onboarding_router(
             templates,
@@ -1484,7 +1483,11 @@ def create_app(  # noqa: PLR0915 -- composition root: objects are built only her
     connections = build_external_connections(settings, session_factory)
     intervals_icu = IntervalsIcuAdapter(intervals_http)
     app.include_router(
+        build_settings_router(templates, users=users, profile=onboarding, connections=connections)
+    )
+    app.include_router(
         build_integrations_router(
+            templates,
             intervals=build_intervals_oauth(settings, intervals_client_kwargs),
             connections=connections,
             platform=intervals_icu,

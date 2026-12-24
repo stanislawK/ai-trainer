@@ -1,0 +1,149 @@
+{% from "components/icon.html" import icon %}
+{#- The cycling sync card (PRD 0015 F26, #856, mock `cycling-sync.html`). `cycling` is a `CyclingCard`. The whole section is swapped by "Sync rides"; while that request runs htmx puts `htmx-request` on it, which shows the syncing state. #}
+{%- set connected = cycling.athlete_id is not none %}
+{%- set synced = cycling.imported is not none %}
+{%- set outcomes = {
+  "connected": "Intervals.icu connected.",
+  "denied": "Access wasn't allowed, so nothing was connected.",
+  "failed": "Connecting didn't work. Try again.",
+  "unavailable": "Connecting Intervals.icu isn't available yet.",
+} %}
+{#- "connected" is only true with a connection to show for it: the flag comes from the URL. #}
+{%- set outcome = outcomes.get(cycling.outcome) if cycling.outcome != "connected" or connected else none %}
+{%- set sync_attrs %}hx-post="/integrations/intervals/sync" hx-target="#cycling-sync" hx-swap="outerHTML" hx-indicator="#cycling-sync" hx-disable="#cycling-sync button" hx-status:429="swap:none" hx-status:500="swap:none"{% endset %}
+<section id="cycling-sync" class="group/cycling flex flex-col gap-2" aria-label="Cycling sync">
+  <h2 class="text-[13px] font-medium text-base-content/70 px-1">Cycling sync</h2>
+  <div class="mat-content rounded-box flex flex-col gap-4 p-4{% if cycling.error != "retry" %} lg:p-5{% endif %}">
+    {%- if outcome %}
+    <div class="flex items-start gap-2.5 rounded-2xl p-3 {{ "bg-base-content/10" if cycling.outcome == "connected" else "bg-error/10" }}" role="{{ "status" if cycling.outcome == "connected" else "alert" }}" data-cycling-outcome>
+      {{ icon("circle-check", "mt-0.5 size-4 shrink-0 text-success") if cycling.outcome == "connected" else icon("circle-alert", "mt-0.5 size-4 shrink-0 text-error") }}
+      <p class="lbl-1 min-w-0 flex-1 text-[13px] leading-[19px] break-words">{{ outcome }}</p>
+    </div>
+    {%- endif %}
+
+    {%- if cycling.error == "retry" %}
+    <div class="flex flex-col gap-3.5 lg:flex-row lg:items-center lg:justify-between lg:gap-4">
+      <div class="flex min-w-0 flex-1 items-start gap-2.5 rounded-2xl bg-error/10 p-3" role="alert">
+        {{ icon("circle-alert", "mt-0.5 size-4 shrink-0 text-error") }}
+        <p class="lbl-2 min-w-0 flex-1 text-[13px] leading-[19px] break-words"><span class="lbl-1 font-medium">Sync paused temporarily.</span> Intervals.icu didn't answer just now. Your connection is still active; try again in a minute.</p>
+      </div>
+      <button type="button" class="lg lg-clear w-full lg:w-auto lg:shrink-0" {{ sync_attrs }}><span class="loading loading-spinner loading-xs hidden group-[.htmx-request]/cycling:inline-block" aria-hidden="true"></span><span class="contents group-[.htmx-request]/cycling:hidden">{{ icon("refresh-cw", "size-4") }}</span><span>Try again</span></button>
+    </div>
+
+    {%- elif not connected %}
+    {%- if cycling.error == "connect" %}
+    <div class="flex items-start gap-2.5 rounded-2xl bg-error/10 p-3" role="alert">
+      {{ icon("circle-alert", "mt-0.5 size-4 shrink-0 text-error") }}
+      <p class="lbl-2 min-w-0 flex-1 text-[13px] leading-[19px] break-words"><span class="lbl-1 font-medium">Intervals.icu isn't connected.</span> Connect your account again to sync rides.</p>
+    </div>
+    {%- endif %}
+    <div class="flex items-start gap-3">
+      <span class="mt-0.5 grid size-9 lg:size-10 shrink-0 place-items-center rounded-2xl bg-base-content/10 text-primary">{{ icon("bike", "size-5") }}</span>
+      <div class="min-w-0 flex-1">
+        <p class="lbl-1 text-[15px] lg:text-[16px] font-semibold leading-[22px] break-words">Sync indoor rides with Auuki</p>
+        <p class="lbl-2 mt-0.5 lg:mt-1 text-[14px] leading-[20px] break-words">Connect your free Intervals.icu account. It bridges AI Trainer and Auuki so completed rides arrive as drafts for you to confirm.</p>
+      </div>
+    </div>
+    <ol class="flex flex-col gap-3">
+      <li class="flex items-start gap-3 lg:rounded-2xl lg:bg-base-content/10 lg:p-3.5">
+        <span class="mt-0.5 grid size-6 shrink-0 place-items-center rounded-full bg-primary/20 text-[13px] font-semibold tabular-nums text-primary">1</span>
+        <div class="min-w-0 flex-1 flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between lg:gap-4">
+          <div class="min-w-0">
+            <p class="lbl-1 text-[14px] font-medium leading-[20px]">Connect Intervals.icu</p>
+            <p class="lbl-2 text-[13px] leading-[18px] break-words">Sign in with one click. We only ask to read completed rides.</p>
+          </div>
+          <a class="lg lg-tinted w-full lg:w-auto lg:shrink-0" href="/integrations/intervals/connect">{{ icon("arrow-up-right", "size-4") }}<span>Connect Intervals.icu</span></a>
+        </div>
+      </li>
+      <li class="flex items-start gap-3 opacity-60 lg:px-3.5">
+        <span class="mt-0.5 grid size-6 shrink-0 place-items-center rounded-full bg-base-content/10 text-[13px] font-semibold tabular-nums">2</span>
+        <p class="lbl-2 min-w-0 flex-1 text-[13px] leading-[18px] lg:text-[14px] lg:leading-[20px] break-words"><span class="lbl-1 block text-[14px] font-medium leading-[20px] lg:inline">Link Auuki to Intervals.icu</span> <span class="lg:hidden">A 3-step beginner checklist appears right after you connect.</span><span class="hidden lg:inline">— a 3-step beginner checklist unlocks right after connecting.</span></p>
+      </li>
+      <li class="flex items-start gap-3 opacity-60 lg:px-3.5">
+        <span class="mt-0.5 grid size-6 shrink-0 place-items-center rounded-full bg-base-content/10 text-[13px] font-semibold tabular-nums">3</span>
+        <p class="lbl-2 min-w-0 flex-1 text-[13px] leading-[18px] lg:text-[14px] lg:leading-[20px] break-words"><span class="lbl-1 block text-[14px] font-medium leading-[20px] lg:inline">Sync rides on demand</span> <span class="lg:hidden">Pull finished rides anytime and confirm each draft in Chat.</span><span class="hidden lg:inline">— pull finished rides anytime and confirm each draft in Chat.</span></p>
+      </li>
+    </ol>
+    <p class="lbl-3 flex items-start gap-1.5 text-[12px] leading-[17px]">
+      {{ icon("shield-check", "mt-0.5 size-3.5 shrink-0") }}
+      <span class="min-w-0 break-words">Tokens are encrypted at rest and deleted if you disconnect or delete your account.</span>
+    </p>
+
+    {%- else %}
+    {#- One DOM for both widths: the buttons sit last on a phone and beside the status on a desktop. #}
+    <div class="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-center">
+      <div class="flex min-w-0 items-start gap-3 lg:col-start-1 lg:row-start-1 lg:items-center">
+        <span class="mt-0.5 lg:mt-0 grid size-9 lg:size-10 shrink-0 place-items-center rounded-2xl bg-base-content/10 text-primary">{{ icon("bike", "size-5") }}</span>
+        <div class="min-w-0 flex-1">
+          <div class="flex flex-wrap items-center gap-2">
+            <p class="lbl-1 text-[15px] lg:text-[16px] font-semibold leading-[22px]">Intervals.icu</p>
+            <span class="group-[.htmx-request]/cycling:hidden">
+              {%- if cycling.error == "reconnect" %}<span class="badge badge-soft badge-error badge-sm">Action needed</span>
+              {%- else %}<span class="badge badge-soft badge-success badge-sm">Connected</span>{% endif -%}
+            </span>
+            <span class="badge badge-soft badge-info badge-sm hidden group-[.htmx-request]/cycling:inline-flex">Syncing…</span>
+          </div>
+          <p class="lbl-2 mt-0.5 text-[13px] leading-[18px] break-words group-[.htmx-request]/cycling:hidden">Athlete {{ cycling.athlete_id }}{% if synced %} · Synced just now{% endif %}</p>
+          <p class="lbl-2 mt-0.5 text-[13px] leading-[18px] hidden group-[.htmx-request]/cycling:block" role="status">Checking completed rides from the last 14 days…</p>
+        </div>
+      </div>
+
+      <div class="hidden flex-col gap-2 rounded-2xl bg-base-content/10 p-3 lg:col-span-2 group-[.htmx-request]/cycling:flex" aria-hidden="true">
+        <div class="skeleton h-3.5 w-3/4"></div>
+        <div class="skeleton h-3 w-1/2"></div>
+      </div>
+
+      {%- if cycling.error == "reconnect" %}
+      <div class="flex items-start gap-2.5 rounded-2xl bg-error/10 p-3 lg:col-span-2 group-[.htmx-request]/cycling:hidden" role="alert">
+        {{ icon("circle-alert", "mt-0.5 size-4 shrink-0 text-error") }}
+        <div class="min-w-0 flex-1 text-[13px] leading-[19px]">
+          <p class="lbl-1 font-medium break-words">Could not reach Intervals.icu with your saved permission.</p>
+          <p class="lbl-2 mt-1 break-words">Intervals.icu no longer accepts it. Reconnect your account to keep importing rides from Auuki. Rides you already confirmed stay.</p>
+        </div>
+      </div>
+      {%- elif synced %}
+      <div class="flex items-start gap-2.5 rounded-2xl bg-base-content/10 p-3 lg:col-span-2 group-[.htmx-request]/cycling:hidden" role="status">
+        {{ icon("circle-check", "mt-0.5 size-4 shrink-0 text-success") }}
+        <p class="lbl-2 min-w-0 flex-1 text-[13px] leading-[19px] break-words">
+          {%- if cycling.imported %}<span class="lbl-1 font-medium">Imported {{ cycling.imported }} new {{ "ride as a draft" if cycling.imported == 1 else "rides as drafts" }}.</span> Open Chat to review and confirm {{ "it" if cycling.imported == 1 else "them" }}. Already-imported rides were skipped.
+          {%- else %}<span class="lbl-1 font-medium">All rides up to date.</span> No new completed rides found since your last sync.{% endif -%}
+        </p>
+      </div>
+      {%- else %}
+      <ol class="flex flex-col gap-3 border-t border-base-content/10 pt-3 lg:col-span-2 lg:pt-4 group-[.htmx-request]/cycling:hidden">
+        <li class="flex items-center gap-2.5">
+          {{ icon("circle-check", "size-5 shrink-0 text-success") }}
+          <span class="lbl-2 min-w-0 flex-1 text-[14px] leading-[20px]"><span class="hidden lg:inline">Step 1 complete — </span>Intervals.icu account connected</span>
+        </li>
+        <li class="flex items-start gap-2.5">
+          <span class="mt-0.5 grid size-5 shrink-0 place-items-center rounded-full bg-base-content/10 text-[12px] font-semibold tabular-nums">2</span>
+          <details class="group min-w-0 flex-1" open>
+            <summary class="flex min-h-[44px] -my-2.5 cursor-pointer list-none items-center justify-between gap-2 text-[14px] font-medium leading-[20px]">
+              <span class="lbl-1">Link Auuki in 3 quick steps</span>
+              {{ icon("chevron-down", "size-4 shrink-0 lbl-2 transition-transform motion-reduce:transition-none group-open:rotate-180") }}
+            </summary>
+            <div class="mt-2 flex flex-col gap-2 rounded-2xl bg-base-content/10 p-3 lg:p-4 text-[13px] leading-[19px] lg:leading-[20px]">
+              <p class="lbl-2 break-words">Auuki doesn't connect to AI Trainer directly — it syncs your rides through Intervals.icu automatically:</p>
+              <ol class="flex flex-col gap-1.5 lbl-1">
+                <li class="break-words"><b class="font-semibold">1.</b> Open <b class="font-semibold">Auuki</b> in your browser and go to <b class="font-semibold">Settings → Connections</b>.</li>
+                <li class="break-words"><b class="font-semibold">2.</b> Tap <b class="font-semibold">Connect Intervals.icu</b> and sign in to the same Intervals.icu account.</li>
+                <li class="break-words"><b class="font-semibold">3.</b> Finish an indoor ride in Auuki — it uploads to Intervals.icu automatically, ready to sync here.</li>
+              </ol>
+            </div>
+          </details>
+        </li>
+      </ol>
+      {%- endif %}
+
+      <div class="flex flex-wrap items-center gap-2 lg:col-start-2 lg:row-start-1 lg:flex-nowrap">
+        {%- if cycling.error == "reconnect" %}
+        <a class="lg lg-tinted flex-1 min-w-[160px] lg:flex-none lg:min-w-0" href="/integrations/intervals/connect">{{ icon("refresh-cw", "size-4") }}<span>Reconnect Intervals.icu</span></a>
+        {%- else %}
+        <button type="button" class="lg lg-tinted flex-1 min-w-[140px] lg:flex-none lg:min-w-0" {{ sync_attrs }}><span class="loading loading-spinner loading-xs hidden group-[.htmx-request]/cycling:inline-block" aria-hidden="true"></span><span class="contents group-[.htmx-request]/cycling:hidden">{{ icon("refresh-cw", "size-4") }}<span>Sync rides</span></span><span class="hidden group-[.htmx-request]/cycling:inline">Syncing…</span></button>
+        {%- endif %}
+        <button type="button" class="lg lg-quiet" hx-post="/integrations/intervals/disconnect" hx-disable="#cycling-sync button">Disconnect</button>
+      </div>
+    </div>
+    {%- endif %}
+  </div>
+</section>
