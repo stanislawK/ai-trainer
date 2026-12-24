@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ai_trainer.adapters import session_draft_lifecycle as lifecycle
 from ai_trainer.adapters.activity_stores import ActivityStore
 from ai_trainer.adapters.chat_repository import message_to_domain, new_message_row
-from ai_trainer.adapters.orm import ClarificationOrm, SessionDraftOrm
+from ai_trainer.adapters.orm import ClarificationOrm, FeedbackEventOrm, SessionDraftOrm
 from ai_trainer.adapters.session_draft_lifecycle import (
     CONFIRMED,
     DISCARDED,
@@ -241,6 +241,12 @@ class SqlAlchemySessionDraftRepository:
                     ClarificationOrm.status == OPEN,
                 )
                 .values(status="abandoned", answered_at=None)
+            )
+            # An edit made so far corrected the proposal this one replaces (#806).
+            await session.execute(
+                update(FeedbackEventOrm)
+                .where(FeedbackEventOrm.user_id == user_id, FeedbackEventOrm.draft_id == draft_id)
+                .values(draft_id=None)
             )
             await session.flush()
             lifecycle.ask(session, row, asks, asked_at or row.created_at)

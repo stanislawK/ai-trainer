@@ -432,6 +432,31 @@ async def test_an_unconfirmed_draft_carries_the_proposal_only(
     ]
 
 
+async def test_an_edit_before_a_sport_change_does_not_mark_the_new_proposal_edited(
+    api: _Api,
+) -> None:
+    """#806 review: the athlete corrected the old sport's draft, not the one extracted again."""
+    conversation = await _conversation(api.factory, api.owner, ["3 6A and 2 6B"])
+    draft = await _add_draft(api.factory, api.owner, conversation)
+    await _act(api.factory, api.owner, draft, "edit")
+    await SqlAlchemySessionDraftRepository(api.factory, stores=STORES).change_sport(
+        api.owner.id, draft.id, "climbing", CLIMB, payload_version=1, extends_session_id=None
+    )
+    headers = await api.bearer()
+
+    def edited() -> bool:
+        body = api.client.get(CHATS, params=SINCE, headers=headers).json()
+        (exported,) = body["conversations"][0]["turns"][0]["drafts"]
+        return bool(exported["edited"])
+
+    assert edited() is False
+    events = await SqlAlchemyFeedbackEventsRepository(api.factory).list_for_user(api.owner.id)
+    assert [(event.kind, event.draft_id) for event in events] == [("draft_edited", None)]
+
+    await _act(api.factory, api.owner, draft, "edit")
+    assert edited() is True
+
+
 async def test_a_turn_without_a_draft_has_no_drafts(api: _Api) -> None:
     """#806 AC3."""
     await _conversation(api.factory, api.owner, ["how do I warm up?", "Start easy."])
