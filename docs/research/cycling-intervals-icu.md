@@ -33,6 +33,10 @@
 - Base URL: `https://intervals.icu/api/v1`; athlete path `0` targets the token owner (`GET /api/v1/athlete/0/activities?oldest=YYYY-MM-DD&newest=YYYY-MM-DD`) ([Intervals.icu API v1](https://intervals.icu), read 2026-12-21).
 - Granular comma-separated scopes use `<AREA>:<READ|WRITE>` (where `WRITE` implies `READ`): `ACTIVITY:READ` covers completed activities and `CALENDAR:WRITE` covers planned workouts/events ([Intervals.icu OAuth scopes](https://intervals.icu), read 2026-12-21).
 - Structured workouts can be upserted in bulk via `POST /api/v1/athlete/0/events/bulk?upsert=true` with `category: "WORKOUT"`, `type: "Ride"`, `start_date_local`, `name`, `description` (Intervals.icu plain-text workout DSL, avoiding verbose `.zwo` XML), and an optional `external_id` for idempotent updates ([Intervals.icu API v1](https://intervals.icu), read 2026-12-21).
+- **Listing activities** ([OpenAPI spec](https://intervals.icu/api/v1/docs), read 2026-12-24): `oldest` is required and `newest` defaults to now; both are local dates, and the list is newest first. The import reads `id` (a string), `type`, `start_date_local`, `start_date`, `moving_time`, `distance`, `icu_average_watts`, `icu_weighted_avg_watts`, `average_heartrate` and `icu_training_load`. There is no `average_watts`.
+- The spec gives no units for `moving_time`, `distance` or `icu_intensity`. The import assumes seconds and metres for the first two and leaves the third out.
+- A Strava activity comes back as a stub: `id`, `icu_athlete_id`, `start_date_local`, `source` and `_note` ([OpenAPI spec](https://intervals.icu/api/v1/docs), read 2026-12-24).
+- **Revoking** is `DELETE /api/v1/disconnect-app` with the Bearer token: 200, or 401 for a missing or invalid token. What the activities call answers to a revoked token is not documented ([OpenAPI spec](https://intervals.icu/api/v1/docs), read 2026-12-24).
 
 ### 4. Webhooks and caveats
 
@@ -56,6 +60,7 @@
 - **OAuth token lifetime & refresh mechanics:** Answered from the author's posts, not yet from a live response. His example token response has only `token_type`, `access_token`, `scope` and `athlete {id, name}`, and he says Intervals.icu "doesn't use refresh tokens, only access tokens" ([forum 2759](https://forum.intervals.icu/t/intervals-icu-oauth-support/2759), read 2026-12-23). No lifetime is documented. Confirm with a real exchange once the OAuth app is approved.
 - **OAuth app approval lead time:** Confirm lead time and required fields (privacy policy URL, redirect URIs) at `https://intervals.icu/oauth/apply` before scheduling the production OAuth rollout ticket.
 - **API rate limits & HTTP client choice:** Answered. An OAuth app gets 100 requests per user per day up to 500 users (at least 5,000 a day), a rolling 15-minute limit of 1/8 of the daily one (at least 2,500) and 10 calls a second per IP; over the limit is a 429 with `Retry-After` ([forum 609](https://forum.intervals.icu/t/api-access-to-intervals-icu/609), read 2026-12-23). The HTTP client is `httpx2` (ADR-0040 amendment).
+- **Real activity response:** Confirm the units of `moving_time` and `distance`, the cycling values of `type`, and the status a revoked token gets, with a real sync once the OAuth app is approved (#855).
 - **Workout DSL validation:** Confirm the exact subset of Intervals.icu workout text syntax supported by Auuki's parser (e.g. `%` of FTP, cadence targets, ramp intervals) with a real ride test before M4c.
 
 ## Sources
@@ -65,6 +70,7 @@
 | [dvmarinoff/Auuki](https://github.com/dvmarinoff/Auuki) | Upstream code | 2026-12-21 |
 | [Auuki](https://auuki.com) | Official docs | 2026-12-21 |
 | [Intervals.icu API v1 & OAuth](https://intervals.icu) | Official docs | 2026-12-21 |
+| [Intervals.icu OpenAPI spec](https://intervals.icu/api/v1/docs) | Official docs | 2026-12-24 |
 | [Intervals.icu OAuth support](https://forum.intervals.icu/t/intervals-icu-oauth-support/2759) | Post by the Intervals.icu author | 2026-12-23 |
 | [API access to Intervals.icu](https://forum.intervals.icu/t/api-access-to-intervals-icu/609) | Post by the Intervals.icu author | 2026-12-23 |
 | [workflow-orchestration.md](workflow-orchestration.md) | Repo research (`#818`, `#824`, `#827`, `#829`) | 2026-12-21 |

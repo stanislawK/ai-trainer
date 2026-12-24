@@ -57,9 +57,24 @@ Approved by the owner at the plan gate of #853. It answers the open items above 
 2. **Token expiry.** Intervals.icu documents none, and its author says it uses only access tokens, no refresh tokens ([forum](https://forum.intervals.icu/t/intervals-icu-oauth-support/2759), read 2026-12-23). `refresh_token` and `expires_at` stay nullable and are filled only if a response carries them. No refresh branch is built.
 3. **Redirect URI.** `PUBLIC_BASE_URL` plus `/integrations/intervals/callback`. Localhost needs no registration; the production URI is registered on the OAuth app. Nothing connects until Intervals.icu approves that app, which the owner applies for.
 4. **Pending and disabled users.** Under `/integrations/` they get the status screen (ADR-0005) with a 403, so a refused connect or disconnect never reads as done. Every other path keeps its 200.
-5. **Disconnect is local.** It deletes our row, and with it our only copy of the token. The app stays listed in the athlete's Intervals.icu account until it is revoked there. The remote call, `DELETE /api/v1/disconnect-app`, goes through `CyclingPlatformPort` and belongs to #855.
+5. **Disconnect is local.** It deletes our row, and with it our only copy of the token. The app stays listed in the athlete's Intervals.icu account until it is revoked there. The remote call, `DELETE /api/v1/disconnect-app`, goes through `CyclingPlatformPort` and belongs to #855. (Replaced 2026-12-24, see item 7 of the ride import amendment.)
 6. **HTTP client.** `httpx2`, which the app and Authlib's Starlette client already use.
 7. **Rate limits.** An OAuth app gets 100 requests per user per day up to 500 users, at least 5,000 a day; a rolling 15-minute limit of 1/8 of the daily one, at least 2,500; and 10 calls a second per IP. Over the limit is a 429 with `Retry-After` ([forum](https://forum.intervals.icu/t/api-access-to-intervals-icu/609), read 2026-12-23). A connect makes one call, so it needs no limiter; #855 handles the 429.
 8. **The OAuth exchange stays outside `CyclingPlatformPort`.** Decision 1 prescribes Authlib for it, while invariant 3 sent all external I/O through the port. The reworded invariant keeps its purpose: no network in tests.
 
 **Still open.** The real token exchange is unproven until the OAuth app is approved. Auuki's rendering of the workout DSL waits for Phase 3.
+
+### Amendment for the ride import (2026-12-24)
+
+Approved by the owner at the plan gate of #855. It settles what decision 4 leaves open about an imported draft, and replaces item 5 of the amendment above.
+
+1. **Where an imported draft lives.** A draft belongs to a conversation and a message (ADR-0022), so a sync that finds new rides starts one new conversation: the line "Import rides from Intervals.icu" on the athlete's side, one fixed reply (template `rides_imported`), and one card per ride. It is never added to an open conversation, where a reply may still be streaming. A sync with nothing new writes nothing. Unconfirmed imports go with their conversation after 14 days without activity (PRD B26), like every other draft.
+2. **What counts as already imported.** A saved ride, a pending draft and a discarded draft. A ride the athlete discarded stays gone. One they confirmed and then undid can be imported again.
+3. **"Recent" is the last 14 days**, today included, in the athlete's timezone. It is no longer than chats are kept, so a discarded ride leaves the window before the draft that remembers the discard is purged.
+4. **An imported ride is always its own session.** The "same session?" question (PRD B16, ADR-0014) isn't asked, and an import is not matched against a ride the athlete typed: they discard one of the two.
+5. **No sport switch.** A switch reads the log's text again (PRD B23), and an import has none. The card offers none and the route refuses it.
+6. **What is read.** Duration (`moving_time`), distance, average and weighted power, average heart rate and training load. A measure that is missing or out of range stays empty. An activity of another sport, a Strava stub, and a ride with neither duration nor distance are skipped and counted.
+7. **Disconnect also revokes.** It calls `DELETE /api/v1/disconnect-app` with the athlete's token, best effort, and then deletes our row whatever the answer. With no token we can read, it only deletes the row. Deleting the account stays local.
+8. **Errors.** A 401 or 403 asks the athlete to reconnect; a timeout, a 429, a 5xx or an unusable answer asks them to try again, passing on `Retry-After`. Neither writes anything.
+
+**Still open.** No local API key was added, so nothing has run against the real Intervals.icu. The units (read as seconds and metres), the shape of a real response and the revoke call are unproven until the OAuth app is approved.

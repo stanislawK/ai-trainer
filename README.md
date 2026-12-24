@@ -58,6 +58,8 @@ Optional (ADR-0040). While any of the three keys is blank, connecting is unavail
    - `EXTERNAL_TOKEN_ENCRYPTION_KEY` from `uv run python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`. It encrypts the athletes' tokens in the database. Losing or changing it means every athlete reconnects.
 3. Restart, sign in, and open `http://localhost:8000/integrations/intervals/connect`. You land back on Settings with `?intervals=connected`, `denied`, `failed` or `unavailable`. After `failed`, `make logs` shows why (`intervals.icu connection failed: …`), never with a token.
 
+`POST /integrations/intervals/sync` imports the last 14 days of rides as drafts, in a new conversation, and answers `{"imported", "already_imported", "skipped"}`. A 409 means connect or reconnect, a 503 try again later. `POST /integrations/intervals/disconnect` also revokes the app's access at Intervals.icu; if that call fails, `make logs` shows `intervals_icu revoke failed: …` and the stored connection is deleted anyway.
+
 ### Knowledge API (admin tokens)
 
 The staging routes under `/api/admin/knowledge/` take an admin token and no session or CSRF token (ADR-0036).
