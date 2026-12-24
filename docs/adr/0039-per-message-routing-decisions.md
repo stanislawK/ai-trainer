@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Proposed |
+| Status | Accepted |
 | Date | 2026-12-20 |
 | Related | [PRD-0014](../prd/0014-ai-training-companion.md) (G1, G6, G7), [ADR-0008](0008-conversation-routing-and-prompt-templates.md), [ADR-0018](0018-observability-and-llm-call-accounting.md), [ADR-0021](0021-conversations-and-retention.md) |
 
@@ -35,5 +35,6 @@ Never duplicate message text, intent text spans, prompts, completions, tool argu
 
 ## Consequences
 
+- **2026-12-24:** accepted by the project owner.
 - After owner acceptance, create implementation tickets for an expand-only schema change, allow-list lifecycle, authenticated capture and retention/tenancy tests. Settle the precise settings key and closed-set stage outcome values during implementation planning.
 - Keep the existing hand-labelled field evals and review actual outcomes before promoting them to reusable, anonymised eval cases. This proposal changes no runtime behavior or accepted ADR.

@@ -50,7 +50,7 @@ ADRs own the *how*: stack, architecture, testing and agent workflow. The current
 | 0036 | [Knowledge ingestion at scale](0036-knowledge-ingestion-at-scale.md) | Accepted | 2026-11-03 |
 | 0037 | [Machine photos and athlete machines](0037-machine-photos-and-athlete-machines.md) | Accepted | 2026-11-29 |
 | 0038 | [Agent production read access](0038-agent-production-read-access.md) | Accepted | 2026-12-20 |
-| 0039 | [Per-message routing decisions](0039-per-message-routing-decisions.md) | Proposed | 2026-12-20 |
+| 0039 | [Per-message routing decisions](0039-per-message-routing-decisions.md) | Accepted | 2026-12-20 |
 | 0040 | [Cycling platform integration via Intervals.icu (for Auuki)](0040-cycling-intervals-icu-integration.md) | Accepted | 2026-12-21 |
 
 How to add an ADR: [docs/templates/README.md](../templates/README.md).
