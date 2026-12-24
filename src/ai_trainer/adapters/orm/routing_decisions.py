@@ -24,8 +24,8 @@ class RoutingDecisionAccountOrm(Base):
 
 class RoutingDecisionOrm(Base):
     """One decision about an athlete's message, in closed sets only (ADR-0039 invariant 4).
-    `sport` and `tool_name` have no CHECK list, so a new one needs no migration (ADR-0006); the
-    domain type holds them to the registered ones."""
+    `sport` and `tool_name` have no CHECK list, so a new one needs no migration (ADR-0006);
+    `TurnDecisions` keeps only registered ones."""
 
     __tablename__ = "routing_decisions"
     __table_args__ = (
