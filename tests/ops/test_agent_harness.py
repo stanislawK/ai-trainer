@@ -1870,11 +1870,15 @@ COST_BUDGET = (
 )
 
 
-def _critic_size_item(path: Path) -> str:
-    """The critic's checklist item 4, on single spaces."""
-    item = re.search(r"^4\. \*\*Size\.\*\*.*?(?=^5\. )", path.read_text(), re.M | re.S)
-    assert item, f"no Size item in {path}"
+def _critic_item(path: Path, title: str) -> str:
+    """One of the critic's checklist items, up to the next one, on single spaces."""
+    item = re.search(rf"^\d\. \*\*{title}\.\*\*.*?(?=^\d\. )", path.read_text(), re.M | re.S)
+    assert item, f"no {title} item in {path}"
     return " ".join(item.group().split())
+
+
+def _critic_size_item(path: Path) -> str:
+    return _critic_item(path, "Size")
 
 
 def _adr_plan_step() -> str:
@@ -1973,6 +1977,108 @@ def test_the_cost_budget_adds_no_critic_item_or_maintenance_step() -> None:
         AGENTS_SKILLS / "apply-ticket/references/codex-maintenance.md",
     ):
         assert "Cost:" not in reference.read_text(), reference
+
+
+CONCURRENCY_RULE = (
+    "`Concurrency: lock order <order against account deletion>; failure <who learns of it>;"
+    " shutdown <what it does to the write>` when the plan has a background write (one that can"
+    " outlive the request or turn that started it, or that a worker or scheduled job makes) or a"
+    " write to a table with a cascading foreign key. Otherwise `Concurrency: n/a — <reason>`."
+)
+MODULE_SIZE_RULE = (
+    "`Module size: <module> <lines now> → <lines after>, <what moves where>` for each `src/`"
+    " module the plan grows to 380 lines or more, within 20 of ADR-0003's limit of 400. A module"
+    " exempt in `tests/unit/test_module_size.py` says `exempt` in place of a move. Otherwise"
+    " `Module size: n/a — <reason>`."
+)
+CONTRADICTED_NA = "an `n/a` with no reason or one the plan's own steps contradict"
+EACH_PLAN_CRITIC = pytest.mark.parametrize(
+    "critic", PLAN_CRITICS, ids=["claude", "codex", "antigravity"]
+)
+
+
+def _code_risk_places() -> dict[str, str]:
+    """Every text that must state a rule: the critic item that checks it, both skills, the ADR."""
+    places = {}
+    for critic in PLAN_CRITICS:
+        name = str(critic.relative_to(ROOT))
+        places[f"{name} item 3"] = _critic_item(critic, "Data safety")
+        places[f"{name} item 4"] = _critic_size_item(critic)
+    for skills in (CLAUDE_SKILLS, AGENTS_SKILLS):
+        # Only what comes before the plan is posted counts as part of the plan.
+        plan, posted, _ = _ticket_step(skills, 4).partition("gh issue comment")
+        assert posted, skills
+        places[str(skills.relative_to(ROOT))] = plan
+    places["ADR-0035"] = _adr_plan_step()
+    return places
+
+
+def _missing_code_risk_rules(places: dict[str, str]) -> list[str]:
+    """Each place that doesn't state a rule it owes exactly once, word for word."""
+    return [
+        f"{name}: {title}"
+        for title, rule, other_item in (
+            ("Concurrency", CONCURRENCY_RULE, " item 4"),
+            ("Module size", MODULE_SIZE_RULE, " item 3"),
+        )
+        for name, text in places.items()
+        if not name.endswith(other_item) and text.count(rule) != 1
+    ]
+
+
+@EACH_PLAN_CRITIC
+def test_plan_critic_fails_a_background_write_without_a_concurrency_line(critic: Path) -> None:
+    _assert_in_order(
+        _critic_item(critic, "Data safety"),
+        "`migrations/`",
+        "Every plan has a `Concurrency:` line",
+        "background write",
+        "A missing line, a missing part",
+        CONTRADICTED_NA,
+        "is a FAIL",
+    )
+    # Every plan now has a line to check, so item 3 never answers `n/a`.
+    assert "\n3 Data safety: ok | FAIL — <what's missing>\n" in critic.read_text()
+
+
+@EACH_PLAN_CRITIC
+def test_plan_critic_fails_a_module_near_the_limit_without_a_split(critic: Path) -> None:
+    _assert_in_order(
+        _critic_size_item(critic),
+        "Every plan has a `Module size:` line",
+        "380 lines or more",
+        "A missing line, such a module left out, one with neither a move nor `exempt`",
+        CONTRADICTED_NA,
+        "is an ordinary FAIL, never `FAIL (budget)`",
+    )
+
+
+@EACH_PLAN_CRITIC
+def test_plan_critic_accepts_justified_na_risk_lines(critic: Path) -> None:
+    for title, line in (("Data safety", "Concurrency"), ("Size", "Module size")):
+        _assert_in_order(
+            _critic_item(critic, title),
+            f"Otherwise `{line}: n/a — <reason>`.",
+            CONTRADICTED_NA,
+            "any other `n/a` passes.",
+        )
+
+
+def test_the_code_risk_rules_are_the_same_in_every_critic_skill_and_the_adr() -> None:
+    assert _missing_code_risk_rules(_code_risk_places()) == []
+
+
+def test_a_missing_code_risk_rule_is_reported() -> None:
+    places = _code_risk_places()
+    removed = 0
+    for title, rule in (("Concurrency", CONCURRENCY_RULE), ("Module size", MODULE_SIZE_RULE)):
+        for name, text in places.items():
+            if rule in text:
+                removed += 1
+                broken = places | {name: text.replace(rule, "")}
+                assert _missing_code_risk_rules(broken) == [f"{name}: {title}"]
+    # Per rule: three critics, two skills and the ADR.
+    assert removed == 12
 
 
 def _coverage_step_1(skills: Path) -> str:
