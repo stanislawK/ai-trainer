@@ -19,6 +19,7 @@ SERVER_WIDE_MODULES = (
     "tests/integration/migrations/",
     "tests/migrations/",
     "tests/integration/test_worktree_databases.py",
+    "tests/integration/test_admin_token_scopes.py",
 )
 SERVER_WIDE_LOCK_KEY = 3510035
 # Fails instead of waiting forever on another checkout's hung run.

@@ -9,6 +9,7 @@ from opentelemetry.instrumentation.sqlalchemy import SQLAlchemyInstrumentor
 from opentelemetry.util._once import Once
 from pydantic_ai import Agent, models
 
+from ai_trainer.settings import Settings
 from tests.database import point_at_suite_database
 from tests.server_lock import SERVER_WIDE_MODULES, server_wide_lock, server_wide_lock_dsn
 
@@ -31,6 +32,10 @@ os.environ["LLM_DEBUG_LOG"] = "false"
 os.environ["ROUTER_MODEL"] = "test/router-model"
 os.environ["CHITCHAT_MODEL"] = "test/chitchat-model"
 os.environ["EXTRACT_MODEL"] = "test/extract-model"
+# The code's own defaults, not `test/...` names: `DECISION_MODEL` must be a versioned Jev ID, and
+# tests assert both defaults (#924).
+os.environ["DECISION_MODEL"] = Settings.model_fields["decision_model"].default
+os.environ["ANSWER_MODEL"] = Settings.model_fields["answer_model"].default
 # The catalogue search is on by default since #508, and its embedding call goes over plain
 # HTTP, which `ALLOW_MODEL_REQUESTS` doesn't guard. Off here, so no test can make a real call;
 # a test that wants it sets it with `monkeypatch` and fakes the transport.
@@ -117,6 +122,10 @@ _XDIST_GROUPS = {
         "tests/integration/test_worktree_databases.py",
         # Creates databases, but takes the server-wide lock through the code it tests (#878).
         "tests/integration/test_test_database.py",
+        # Creates databases under the server-wide lock, and the second holds that lock while it
+        # runs the first: on one worker, no other sits blocked on it (#924).
+        "tests/integration/test_admin_token_scopes.py",
+        "tests/integration/test_server_lock_waiters.py",
         # One catalogue key per sample row: the CLI's tests commit them, and an open import in
         # another worker would hold up the rest.
         "tests/integration/test_exercise_import.py",
