@@ -1797,6 +1797,15 @@ def test_code_left_without_a_second_review_reaches_the_pr() -> None:
     )
 
 
+def test_claude_gate_opens_the_app_and_screenshots_before_asking() -> None:
+    acceptance = CLAUDE_SKILLS / "apply-ticket/references/ui-acceptance.md"
+    show = " ".join(_bullet(acceptance, "Show it").split())
+    _assert_in_order(show, "before asking", "open=1`", "background task", "signed-in window")
+    _assert_in_order(show, "Screenshots", "`open ", "parity/index.html`")
+    text = acceptance.read_text()
+    assert text.index("- **Screenshots") < text.index("- **Show it") < text.index("- **Ask")
+
+
 def test_codex_handoff_documents_every_option_and_only_real_ones() -> None:
     acceptance = (AGENTS_SKILLS / "apply-ticket/references/ui-acceptance.md").read_text()
     handoff = acceptance.split("## Codex live handoff", 1)[1].split("\n## ", 1)[0]
