@@ -405,7 +405,8 @@ async def seed_account(account: str) -> SetCookieParam:
     finally:
         await engine.dispose()
     assert signed_in is not None, "open_browser returns the cookie"
-    return cast(SetCookieParam, signed_in[0])
+    # The seed command uses PUBLIC_BASE_URL's host. The review browses BASE.
+    return cast(SetCookieParam, {**signed_in[0], "domain": urlsplit(BASE).hostname})
 
 
 async def renew_seed_session(account: str) -> SetCookieParam:

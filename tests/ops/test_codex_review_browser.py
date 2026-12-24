@@ -1681,3 +1681,17 @@ async def test_renewal_rebuilds_only_a_missing_seed_user(
         with pytest.raises(ValueError, match="Unexpected review identity"):
             await review.renew_seed_session("seed:cycling")
         assert rebuilt == []
+
+
+async def test_seed_cookie_is_for_the_host_the_review_browses(
+    stack: LocalStack, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The seed command signs in on PUBLIC_BASE_URL's host, which may be 127.0.0.1."""
+
+    async def seed_user(*_: object, **__: object) -> tuple[dict[str, str], str]:
+        return {"name": "session_id", "domain": "127.0.0.1"}, "http://127.0.0.1:8000/"
+
+    monkeypatch.setattr(review, "local_checkout", lambda *_, **__: True)
+    monkeypatch.setattr(review, "seed_user", seed_user)
+    cookie = await review.seed_account("seed:cycling")
+    assert cookie["domain"] == "localhost"
