@@ -35,7 +35,7 @@ Good to know:
 The same run also drafts an eval case for every message whose draft you confirmed, in `inbox/candidates/<template-id>.yaml`. The input is your message with your earlier ones in that chat, and the expected output is the draft as you confirmed it, never the model's proposal. Imported rides and photo messages give none. Each case is `review: pending`, and a test refuses a pending case under `evals/smoke/` or `evals/datasets/`. Only the owner reviews and promotes one, never an agent.
 
 1. Move its transcript out of the inbox first, as above.
-2. Check the case. `worth_a_look` marks a draft you edited, or a message that also had a draft you discarded.
+2. Check the case. `worth_a_look` marks a draft you edited, a message that also had a draft you discarded, or a case where the export put `[phone]`, `[email]` or `[name]` (`scrubbed`). A set list like "100 100 100" becomes `[phone]`: type back what you wrote, or delete the case.
 3. Correct what a confirmed draft can't tell:
    - The timezone is always `Europe/Warsaw`, because the export has none. If you were elsewhere, correct `timezone`, `today` and `now_local`.
    - A time is in seconds and a distance in metres, even if you typed minutes or kilometres. "1 set" looks the same as no set count.

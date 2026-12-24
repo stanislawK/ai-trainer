@@ -9,6 +9,7 @@ this script's marker line is ever changed. It prints file names and counts, neve
 
 from __future__ import annotations
 
+import json
 from collections.abc import Iterator, Sequence
 from datetime import date, datetime
 from pathlib import Path
@@ -36,6 +37,8 @@ _HEADER = f"""{MARKER}
 # Not reviewed yet: evals/field/README.md says how to check a case and promote it. A run rewrites
 # this file, so a comment is lost and an edited value is kept. Keep the first line.
 """
+# What the export puts for an email, a phone number or the owner's name (`scrub_personal_data`).
+_PLACEHOLDERS = ("[email]", "[phone]", "[name]")
 _HISTORY_TURNS: int = Settings.model_fields["chat_history_turns"].default
 
 type _Case = dict[str, Any]
@@ -151,7 +154,13 @@ def _case(chat: Chat, turn_index: int, draft_index: int) -> tuple[str, _Case]:
         "review": "pending",
         "sent_at": sent_at,
     }
-    marks = {"edited": draft.edited, "discarded": any(other.discarded for other in turn.drafts)}
+    # "100 100 100" reads as a phone number, so the message can lose what the draft still holds.
+    shown = turn.text + json.dumps(expected)
+    marks = {
+        "edited": draft.edited,
+        "discarded": any(other.discarded for other in turn.drafts),
+        "scrubbed": any(placeholder in shown for placeholder in _PLACEHOLDERS),
+    }
     if any(marks.values()):
         metadata["worth_a_look"] = [mark for mark, holds in marks.items() if holds]
     return spec.template_id, {

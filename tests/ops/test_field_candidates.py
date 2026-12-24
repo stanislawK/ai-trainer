@@ -524,3 +524,25 @@ def test_an_app_that_sends_no_drafts_still_exports(app: _FakeApp, inbox: Path) -
     assert _run(inbox) == 0
 
     assert [p.name for p in inbox.rglob("*.md")] == [f"{STEM}.md"]
+
+
+@pytest.mark.parametrize(
+    ("text", "name", "marks"),
+    [
+        ("Bench [phone]", "Bench", ["scrubbed"]),
+        ("Bench 3x8", "[name] press", ["scrubbed"]),
+        ("Bench 3x8", "Bench", None),
+    ],
+    ids=["the message", "the draft", "neither"],
+)
+def test_a_scrubbed_case_is_worth_a_look(
+    app: _FakeApp, inbox: Path, text: str, name: str, marks: list[str] | None
+) -> None:
+    """The scrubber reads "100 100 100" as a phone number, and the draft keeps the loads."""
+    output = {**_DAY, "activities": [{"name": name, "sets": 3, "reps": 8}]}
+    app.turns = [_turn(text, _draft(_document("gym", output)))]
+
+    assert _run(inbox) == 0
+
+    [case] = _cases(inbox)
+    assert case["metadata"].get("worth_a_look") == marks
