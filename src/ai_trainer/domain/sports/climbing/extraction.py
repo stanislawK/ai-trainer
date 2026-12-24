@@ -4,12 +4,18 @@ log it can't read safely is a question instead: its readings, likeliest first (B
 #164)."""
 
 from collections.abc import Mapping, Sequence
+from datetime import date
 from typing import Self, get_args
 
 from pydantic import BaseModel, Field, JsonValue, field_validator
 
 from ai_trainer.domain.clarification import ChoiceOption
-from ai_trainer.domain.sports.base import ExtractionQuestion, SessionExtraction
+from ai_trainer.domain.sports.base import (
+    DateSource,
+    ExtractionQuestion,
+    SessionEnvelope,
+    SessionExtraction,
+)
 from ai_trainer.domain.sports.climbing.normalize import grade_in_scale, normalize_grade
 from ai_trainer.domain.sports.climbing.payload import (
     AscentStyle,
@@ -71,6 +77,31 @@ class ClimbingExtraction(SessionExtraction):
                 )
                 for climb in self.activities
             ]
+        )
+
+    @classmethod
+    def from_draft(
+        cls,
+        payload: Mapping[str, JsonValue],
+        *,
+        occurred_on: date,
+        date_source: DateSource,
+        envelope: SessionEnvelope,
+    ) -> Self:
+        return cls(
+            occurred_on=occurred_on,
+            date_source=date_source,
+            activities=[
+                ExtractedClimb(
+                    kind=climb.kind,
+                    count=climb.count,
+                    grade=climb.grade.original if climb.grade is not None else None,
+                    style=climb.style,
+                    attempts=climb.attempts,
+                    route=climb.route,
+                )
+                for climb in ClimbingPayload.model_validate(payload).activities
+            ],
         )
 
 

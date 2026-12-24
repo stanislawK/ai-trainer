@@ -5,15 +5,22 @@ can't read safely is a question instead: km or miles, likeliest first (B17, tick
 
 import re
 from collections.abc import Mapping, Sequence
+from datetime import date
 from typing import Annotated, Self, get_args
 
 from pydantic import BaseModel, Field, JsonValue, StringConstraints, field_validator
 
 from ai_trainer.domain.clarification import ChoiceOption
-from ai_trainer.domain.sports.base import ExtractionQuestion, SessionExtraction
+from ai_trainer.domain.sports.base import (
+    DateSource,
+    ExtractionQuestion,
+    SessionEnvelope,
+    SessionExtraction,
+)
 from ai_trainer.domain.sports.cycling.normalize import normalize_distance, normalize_elevation
 from ai_trainer.domain.sports.cycling.payload import (
     CyclingPayload,
+    Distance,
     DistanceUnit,
     ElevationUnit,
     Ride,
@@ -32,6 +39,15 @@ class ExtractedDistance(BaseModel):
     # Europe), and the athlete can change it before confirming.
     unit: DistanceUnit | None = None
 
+    @classmethod
+    def from_distance(cls, distance: Distance) -> Self:
+        """A distance typed without a unit has none here either, unless it was read as miles:
+        an empty one means km."""
+        typed = distance.unit == "mi" or _UNIT_TEXT.search(distance.original)
+        return cls(
+            original=distance.original, value=distance.value, unit=distance.unit if typed else None
+        )
+
 
 class ExtractedElevation(BaseModel):
     original: str = Field(min_length=1)
@@ -44,6 +60,24 @@ class ExtractedRide(BaseModel):
     moving_time_min: int | None = Field(default=None, ge=1, le=1440)
     elevation: ExtractedElevation | None = None
     zones: list[ZoneTime] = Field(default_factory=list)
+
+    @classmethod
+    def from_ride(cls, ride: Ride) -> Self:
+        if ride.model_dump(exclude=set(cls.model_fields), exclude_none=True):
+            raise ValueError("a ride holds a measure no message gives")
+        elevation = ride.elevation
+        return cls(
+            distance=None
+            if ride.distance is None
+            else ExtractedDistance.from_distance(ride.distance),
+            moving_time_min=ride.moving_time_min,
+            elevation=None
+            if elevation is None
+            else ExtractedElevation(
+                original=elevation.original, value=elevation.value, unit=elevation.unit
+            ),
+            zones=ride.zones,
+        )
 
 
 # A reading's option copy, in `components/cycling_copy.html`, is this plus its unit.
@@ -95,6 +129,24 @@ class CyclingExtraction(SessionExtraction):
                 )
                 for ride in self.activities
             ]
+        )
+
+    @classmethod
+    def from_draft(
+        cls,
+        payload: Mapping[str, JsonValue],
+        *,
+        occurred_on: date,
+        date_source: DateSource,
+        envelope: SessionEnvelope,
+    ) -> Self:
+        return cls(
+            occurred_on=occurred_on,
+            date_source=date_source,
+            activities=[
+                ExtractedRide.from_ride(ride)
+                for ride in CyclingPayload.model_validate(payload).activities
+            ],
         )
 
 

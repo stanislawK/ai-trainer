@@ -9,7 +9,8 @@ import pytest
 from pydantic import ValidationError
 
 from ai_trainer.domain.clarification import ChoiceOption
-from ai_trainer.domain.sports.gym.extraction import GymExtraction, GymQuestion, recent_exercises
+from ai_trainer.domain.sports.gym.extraction import GymExtraction, GymQuestion
+from ai_trainer.domain.sports.gym.rows import recent_exercises
 from ai_trainer.domain.sports.registry import default_sport_registry
 
 

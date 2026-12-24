@@ -70,6 +70,13 @@ _OPS = (
     "src/ai_trainer/application/ports/conversation.py",
     "src/ai_trainer/domain/conversation.py",
     "src/ai_trainer/web/chat/photo_upload.py",
+    # The candidate eval cases of the field export are built from these (#808).
+    "src/ai_trainer/application/chat.py",
+    "src/ai_trainer/domain/sports/**",
+    "src/ai_trainer/domain/training.py",
+    "src/ai_trainer/llm/extract.py",
+    "src/ai_trainer/llm/router.py",
+    "src/ai_trainer/llm/evals/**",
 )
 # Local seed data, which no test in tests/ops reaches, except the guard the review controller
 # shares (#881).

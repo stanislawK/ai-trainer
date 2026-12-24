@@ -19,7 +19,13 @@ from ai_trainer.domain.sports.registry import default_sport_registry
 from ai_trainer.llm.evals import cli as cli_module
 from ai_trainer.llm.evals.cli import _build_parser, execute_smoke, main
 from ai_trainer.llm.evals.inputs import EvalCaseInputs
-from ai_trainer.llm.evals.smoke import JUDGED_SMOKE_IDS, SmokeError, read_smoke_set, smoke_ids
+from ai_trainer.llm.evals.smoke import (
+    JUDGED_SMOKE_IDS,
+    SmokeCase,
+    SmokeError,
+    read_smoke_set,
+    smoke_ids,
+)
 from ai_trainer.llm.prompts.registry import PromptRegistry
 from ai_trainer.llm.prompts.template import PromptTemplate
 
@@ -505,34 +511,82 @@ def test_every_template_smoke_set_has_at_least_five_cases() -> None:
         assert len(read_smoke_set(smoke_id, smoke_root=root).cases) >= 5, smoke_id
 
 
+def _check_origin(smoke_id: str, case: SmokeCase) -> None:
+    assert case.metadata is not None, (smoke_id, case.name)
+    if case.metadata.get("synthetic") == "reported bug":
+        # A synthetic case only for a reported bug, named by its ticket (ADR-0034, #577).
+        ticket = case.metadata["ticket"]
+        assert type(ticket) is int, (smoke_id, case.name)
+        assert ticket > 0, (smoke_id, case.name)
+        return
+    if "field" in case.metadata:
+        transcript = ROOT / str(case.metadata["field"])
+        assert transcript.is_file(), (smoke_id, case.metadata["field"])
+        assert case.inputs.prompt in transcript.read_text(), (smoke_id, case.name)
+        return
+    if "dataset" not in case.metadata:
+        # Worded by the Approved PRD until field chats replace it (ADR-0034, #421), or
+        # by a requirement's acceptance criteria for new scope (ADR-0034's #622
+        # amendment, first used here at #624).
+        assert str(case.metadata["prd"]).startswith(("PRD 0011", "PRD 0013 B")), (
+            smoke_id,
+            case.name,
+        )
+        return
+    origin = ROOT / str(case.metadata["dataset"])
+    assert origin.is_file(), (smoke_id, case.metadata["dataset"])
+    matches = [c for c in yaml.safe_load(origin.read_text())["cases"] if c["name"] == case.name]
+    assert len(matches) == 1, (smoke_id, case.name)
+    assert case.inputs.model_dump() == matches[0]["inputs"], (smoke_id, case.name)
+
+
 def test_every_new_smoke_case_names_its_dataset_origin() -> None:
     root = ROOT / "evals" / "smoke"
 
     for smoke_id in _TEMPLATE_SMOKE_IDS:
         for case in read_smoke_set(smoke_id, smoke_root=root).cases:
-            assert case.metadata is not None, (smoke_id, case.name)
-            if case.metadata.get("synthetic") == "reported bug":
-                # A synthetic case only for a reported bug, named by its ticket (ADR-0034, #577).
-                ticket = case.metadata["ticket"]
-                assert type(ticket) is int, (smoke_id, case.name)
-                assert ticket > 0, (smoke_id, case.name)
-                continue
-            if "dataset" not in case.metadata:
-                # Worded by the Approved PRD until field chats replace it (ADR-0034, #421), or
-                # by a requirement's acceptance criteria for new scope (ADR-0034's #622
-                # amendment, first used here at #624).
-                assert str(case.metadata["prd"]).startswith(("PRD 0011", "PRD 0013 B")), (
-                    smoke_id,
-                    case.name,
-                )
-                continue
-            origin = ROOT / str(case.metadata["dataset"])
-            assert origin.is_file(), (smoke_id, case.metadata["dataset"])
-            matches = [
-                c for c in yaml.safe_load(origin.read_text())["cases"] if c["name"] == case.name
-            ]
-            assert len(matches) == 1, (smoke_id, case.name)
-            assert case.inputs.model_dump() == matches[0]["inputs"], (smoke_id, case.name)
+            _check_origin(smoke_id, case)
+
+
+def _field_case(prompt: str, transcript: str) -> SmokeCase:
+    return SmokeCase(
+        name="promoted", inputs=EvalCaseInputs(prompt=prompt), metadata={"field": transcript}
+    )
+
+
+# A promoted candidate names a transcript, not a dataset (ADR-0038, #808).
+def test_a_transcript_is_an_origin_when_it_exists_and_holds_the_message() -> None:
+    transcript = "evals/field/gym/2026-10-28-first-gym-session.md"
+
+    _check_origin("climbing.extract", _field_case(_BENCH, transcript))
+    with pytest.raises(AssertionError):
+        _check_origin("climbing.extract", _field_case(_BENCH, "evals/field/gym/none.md"))
+    with pytest.raises(AssertionError):
+        _check_origin("climbing.extract", _field_case("never typed", transcript))
+
+
+def _pending_cases(evals_root: Path) -> list[str]:
+    """The cases under `smoke/` and `datasets/` that the owner has not reviewed (#808)."""
+    return [
+        f"{path.relative_to(evals_root).as_posix()}: {case['name']}"
+        for folder in ("smoke", "datasets")
+        for path in sorted((evals_root / folder).rglob("*.yaml"))
+        for case in yaml.safe_load(path.read_text()).get("cases") or []
+        if (case.get("metadata") or {}).get("review") == "pending"
+    ]
+
+
+# AC (#808): a test fails when a `review: pending` case sits under evals/smoke/ or evals/datasets/.
+@pytest.mark.parametrize("folder", ["smoke", "datasets"])
+def test_a_pending_case_is_found(tmp_path: Path, folder: str) -> None:
+    pending = {**_case("not read yet", "hi"), "metadata": {"review": "pending"}}
+    _write_set(tmp_path / folder, "sample", [_case("reviewed", "hi"), pending])
+
+    assert _pending_cases(tmp_path) == [f"{folder}/sample.yaml: not read yet"]
+
+
+def test_no_committed_case_is_pending_review() -> None:
+    assert _pending_cases(ROOT / "evals") == []
 
 
 def test_no_workflow_runs_a_smoke_set() -> None:

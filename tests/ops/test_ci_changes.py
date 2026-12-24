@@ -276,6 +276,10 @@ def test_rename_out_of_src_into_docs_still_runs(repo: Path) -> None:
         "src/ai_trainer/domain/conversation.py",
         "src/ai_trainer/cli.py",
         ".env.example",
+        # The field export's candidate cases use these (#808 code review).
+        "src/ai_trainer/application/chat.py",
+        "src/ai_trainer/domain/training.py",
+        "src/ai_trainer/llm/router.py",
     ],
 )
 def test_src_files_the_ops_tests_read_run_ops(path: str) -> None:
