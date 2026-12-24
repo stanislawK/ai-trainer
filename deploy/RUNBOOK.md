@@ -1026,6 +1026,111 @@ Open the **Removed** filter and press **Undo** (it also sits in the toast).
 
 **Undo:** **Undo** is the undo of this step.
 
+## 17. Weekly chat export (laptop)
+
+Source: ADR-0038 (self-chat export and local review inbox), ADR-0021 (14-day retention). Ticket #809.
+
+Once a week launchd on your Mac runs [`field_export.py`](../scripts/prod/field_export.py), which copies your own chats into the git-ignored `evals/field/inbox/` of the main checkout. It writes nowhere else and runs no git command. [evals/field/README.md](../evals/field/README.md#the-review-inbox) says what to do with the files.
+
+**An agent never installs, loads or starts this job**, and never creates its token. Every step here is yours.
+
+### 17.1 Allow yourself on the server
+
+Log in with `ssh deploy@<ip>` and find your `users.id`:
+
+```sh
+docker exec ai-trainer-prod-db-1 psql -U ai_trainer -d ai_trainer -Atc "SELECT id FROM users WHERE email = '<your sign-in email>'"
+```
+
+Add it to `/opt/ai-trainer/.env`, unquoted (comma-separated for more than one), then recreate the app so it reads it:
+
+```sh
+FIELD_EXPORT_USER_IDS=<your users.id>
+```
+
+```sh
+/opt/ai-trainer/compose.sh up -d --no-deps app
+```
+
+While the ID is missing, the export succeeds but is empty. If a value isn't a UUID, the app refuses to start and `/opt/ai-trainer/compose.sh logs app` names the setting. To undo, blank the value and recreate.
+
+### 17.2 Create and renew the token
+
+1. At `https://<domain>/admin/tokens`, pick the `field:read` scope and 30 days, then **Create token**. It is shown once: copy it. Never reuse the knowledge or ops token (ADR-0038 invariant 7).
+2. On the laptop, store it in the Keychain. The command asks for the token, so it never reaches your shell history:
+
+   ```sh
+   security add-generic-password -U -s ai-trainer-field-read -a field -w
+   ```
+
+**Renew** before the 30 days end; the tokens page shows the expiry date, so put a reminder in your calendar. Repeat both steps (`-U` replaces the stored token), run the job once as in 17.3 step 3, then **Revoke** the old token on the same page.
+
+### 17.3 Install
+
+Run these from the main checkout, never from a ticket's worktree, whose inbox is deleted with it. `uv sync` must have created `.venv` there.
+
+1. Fill in the two placeholders of [`docs/field-export.plist.example`](../docs/field-export.plist.example) and check the result, which must print `OK`:
+
+   ```sh
+   sed -e "s|__REPO__|$PWD|" -e "s|__APP_URL__|https://<domain>|" docs/field-export.plist.example > ~/Library/LaunchAgents/ai-trainer.field-export.plist
+   plutil -lint ~/Library/LaunchAgents/ai-trainer.field-export.plist
+   ```
+
+2. Load it. It then runs on Mondays at 09:00, local time, while you are logged in:
+
+   ```sh
+   launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/ai-trainer.field-export.plist
+   ```
+
+3. Run it once now, at the Mac. macOS asks whether Python may read the token: choose **Always Allow**, or every run waits for an answer. It may ask again after a Python upgrade or a renewed token.
+
+   ```sh
+   launchctl kickstart gui/$(id -u)/ai-trainer.field-export
+   ```
+
+**Remove:** `launchctl bootout gui/$(id -u)/ai-trainer.field-export`, then delete the file from `~/Library/LaunchAgents/`. After editing the installed file, remove the job the same way and load it again.
+
+### 17.4 Check the last run
+
+From the main checkout:
+
+```sh
+cat evals/field/inbox/last-run.log
+```
+
+The first line is the start time in UTC, the last is the exit code. Each run replaces the file. It holds file names and counts, never chat text.
+
+An expired token looks like this:
+
+```text
+2026-12-21T08:00:03Z
+expired: 0
+field_export: field API answered HTTP 401 (token refused or expired; create a new token at /admin/tokens)
+exit=1
+```
+
+`expired: 0` there counts deleted old transcripts, not tokens.
+
+| The log shows | Meaning | Do |
+|---|---|---|
+| `new: <n>, rewritten: <n>, …` and `exit=0` | It worked | Review the new files |
+| All four counts 0 and `exit=0` | Your ID isn't in `FIELD_EXPORT_USER_IDS`, or you had no chats in the last 14 days | 17.1 |
+| `HTTP 401` and `exit=1` | The token expired or was revoked | Renew it (17.2) |
+| `HTTP 403` and `exit=1` | The token has another scope, or your account is no longer active or in `ADMIN_EMAILS`. If all of that is right, Cloudflare may be refusing the script | Check the token's scope at `/admin/tokens` |
+| `was unreachable` and `exit=1` | No network, or the app is down | Run it again (17.3 step 3) |
+| `Missing Keychain token` and `exit=3` | Nothing is stored, or macOS was told not to allow it | 17.2 step 2, then 17.3 step 3 |
+| `exit=127` | `.venv` is missing | `uv sync`, then run it again |
+| No `exit=` line | It is still running, waits for the Keychain question, or was cut off | Answer the question, or run it again |
+| A start time over a week old, or no file | The job didn't run | Run it again; if that changes nothing, install it again (17.3) |
+
+Not verified yet: whether Cloudflare lets the script through to production. ADR-0038 keeps the same question open for the knowledge client. Your first run answers it.
+
+### 17.5 What is lost
+
+- **A missed Monday loses nothing by itself.** launchd starts a run missed during sleep when the Mac wakes. A run missed while it was powered off is skipped until the next Monday, unless you start it by hand (17.3 step 3). Each run asks for the last 14 days, so the next one catches up.
+- **If the laptop stays off for more than 14 days, chats are lost.** The app deletes a chat 14 days after its last message (ADR-0021). Any chat that passed that age before a run succeeded is gone from production, was never exported and can't be recovered. An expired token has the same effect as a laptop that is off.
+- **Unread transcripts go too.** Every run, even one that then fails on its token, first deletes inbox transcripts whose last message is over 14 days old. Read and move them weekly.
+
 ## Provisioning record
 
 Kept by the owner, privately, outside this repo: it's public, and these are the owner's account details (ADR-0023 ⚠ *Verify at provisioning*). A password manager entry next to the server's other details does. Never commit the values.
