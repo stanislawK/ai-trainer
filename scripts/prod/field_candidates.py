@@ -9,9 +9,10 @@ this script's marker line is ever changed. It prints file names and counts, neve
 
 from __future__ import annotations
 
+import codecs
 import json
 from collections.abc import Iterator, Sequence
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
 
@@ -71,6 +72,14 @@ def _read(path: Path) -> dict[str, Any] | None:
     return body
 
 
+def _outlived(path: Path, cutoff: datetime) -> bool:
+    """Whether a file `_read` refused is this script's own and was last written before the cutoff,
+    so every message in it is older still."""
+    first = path.read_bytes().removeprefix(codecs.BOM_UTF8).partition(b"\n")[0]
+    written = datetime.fromtimestamp(path.stat().st_mtime, UTC)
+    return first.rstrip() == MARKER.encode() and written < cutoff
+
+
 def _write(path: Path, body: dict[str, Any]) -> None:
     dumped = yaml.safe_dump(body, sort_keys=False, allow_unicode=True, width=100)
     write_whole(path, _HEADER + dumped)
@@ -102,8 +111,12 @@ def delete_expired(inbox: Path, cutoff: datetime) -> None:
     for path in sorted(inbox.glob(f"{FOLDER}/*.yaml")):
         name = path.relative_to(inbox).as_posix()
         body = _read(path)
+        if body is None and _outlived(path, cutoff):
+            path.unlink()
+            print(f"deleted {name}: unreadable, and all it held has expired")
+            continue
         if body is None:
-            print(f"left {name} alone: no marker line, or not a list of cases; never cleaned up")
+            print(f"left {name} alone: no marker line, or not a list of cases; repair it")
             continue
         times = [(case, _sent_at(case)) for case in body["cases"]]
         kept = [case for case, sent_at in times if sent_at is None or sent_at >= cutoff]

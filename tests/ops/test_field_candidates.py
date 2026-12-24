@@ -5,8 +5,9 @@ from __future__ import annotations
 
 import io
 import json
+import os
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 from urllib.request import Request
@@ -567,3 +568,23 @@ def test_a_draft_undone_after_a_run_loses_its_candidate(
     assert _run(inbox) == 0
 
     assert not _file(inbox).exists()
+
+
+def test_a_broken_file_goes_once_all_it_can_hold_has_expired(
+    app: _FakeApp, inbox: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Every message in it was sent before the file was last written."""
+    broken, foreign = _file(inbox), _file(inbox, "climbing")
+    broken.parent.mkdir(parents=True)
+    broken.write_bytes(b"# field-export candidates\r\ncases: [ \xff")
+    foreign.write_text("cases: [")
+    for path, sent in ((broken, NOW - timedelta(days=14)), (foreign, NOW - timedelta(days=99))):
+        os.utime(path, (sent.timestamp(), sent.timestamp()))
+
+    assert _run(inbox) == 0
+    assert broken.exists()
+
+    assert _run(inbox, now=NOW + timedelta(seconds=1)) == 0
+    assert not broken.exists()
+    assert foreign.exists()
+    assert "deleted candidates/gym.extract.yaml: unreadable" in capsys.readouterr().out
