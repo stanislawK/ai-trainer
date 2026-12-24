@@ -248,7 +248,7 @@ def main(
     )
     parser.add_argument("--url", help="Base URL for the app (defaults to OPS_API_URL).")
     args = parser.parse_args(argv)
-    now = now or datetime.now(UTC)
+    now = now or api._utc_now()
     try:
         since = _since_date(args.since, now)
     except OverflowError, ValueError:
