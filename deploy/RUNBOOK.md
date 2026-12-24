@@ -1082,7 +1082,7 @@ Run these from the main checkout, never from a ticket's worktree, whose inbox is
    launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/ai-trainer.field-export.plist
    ```
 
-3. Run it once now, at the Mac. macOS asks whether Python may read the token: choose **Always Allow**, or every run waits for an answer. It may ask again after a Python upgrade or a renewed token.
+3. Run it once now, at the Mac. macOS asks whether Python may read the token: choose **Always Allow**, or every run waits for an answer. It may ask again after a Python upgrade or a renewed token. The permission is for that Python, not for this script: any code it runs on your Mac, an agent's included, can then read this token without a prompt. The token reads only your own chats, and **Revoke** at `/admin/tokens` stops it.
 
    ```sh
    launchctl kickstart gui/$(id -u)/ai-trainer.field-export
