@@ -1135,6 +1135,36 @@ Not verified yet: whether Cloudflare lets the script through to production. ADR-
 - **If the laptop stays off for more than 14 days, chats are lost.** The app deletes a chat 14 days after its last message (ADR-0021). Any chat that passed that age before a run succeeded is gone from production, was never exported and can't be recovered. An expired token has the same effect as a laptop that is off.
 - **Unread transcripts go too.** Every run, even one that then fails on its token, first deletes inbox transcripts whose last message is over 14 days old. Read and move them weekly.
 
+## 18. Routing decisions
+
+Source: ADR-0039 (per-message routing decisions), ADR-0021 (14-day retention). Ticket #812.
+
+For the accounts you list, the app stores what it decided for each message. It is off until you list one, and changing it is yours, never an agent's.
+
+**What is stored**, in `routing_decisions`: the user, conversation and message IDs, and one row per step in order. A row holds the step (`router`, `safety`, `tool`), whether it was `completed`, `skipped` or `failed`, and its result: an intent and a sport, `pain` or `no_pain`, or a tool's name and whether it succeeded. A retried message adds its new attempt after the first. No message text, tool arguments, tool results, scores or model reasoning. `routing_decision_accounts` holds the listed IDs.
+
+**Turn on.** Find your `users.id` as in 17.1, add it to `/opt/ai-trainer/.env`, unquoted (comma-separated for more than one), then recreate the app. `FIELD_EXPORT_USER_IDS` is a separate list.
+
+```sh
+ROUTING_DECISION_USER_IDS=<your users.id>
+```
+
+```sh
+/opt/ai-trainer/compose.sh up -d --no-deps app
+```
+
+If a value isn't a UUID, the app refuses to start and `/opt/ai-trainer/compose.sh logs app` names the setting.
+
+**Turn off.** Remove the ID, or blank the value, and recreate the app the same way. The start deletes every decision stored for that account. Check that this prints `0`:
+
+```sh
+docker exec ai-trainer-prod-db-1 psql -U ai_trainer -d ai_trainer -Atc "SELECT count(*) FROM routing_decisions WHERE user_id = '<the users.id>'"
+```
+
+If it doesn't, look for `routing decision accounts not synced` in the app's log: the start couldn't update the database. Recreate the app again, or wait for the daily `purge-conversations`, which does the same.
+
+Otherwise the rows are deleted with their conversation after 14 days, or with the account.
+
 ## Provisioning record
 
 Kept by the owner, privately, outside this repo: it's public, and these are the owner's account details (ADR-0023 ⚠ *Verify at provisioning*). A password manager entry next to the server's other details does. Never commit the values.
