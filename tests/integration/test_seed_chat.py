@@ -6,6 +6,7 @@ import re
 from datetime import timedelta
 from pathlib import Path
 from types import SimpleNamespace
+from typing import cast
 
 import httpx2
 import pytest
@@ -25,7 +26,7 @@ from ai_trainer.adapters.training_session_repository import SqlAlchemyTrainingSe
 from ai_trainer.application.reply.save import same_session_question
 from ai_trainer.domain.sports.registry import default_sport_registry
 from ai_trainer.domain.training import SessionDraft, continuity
-from ai_trainer.llm.conversation import SAME_SESSION_QUESTION_REPLY_ID, build_prompt_registry
+from ai_trainer.llm.conversation import LlmConversation, build_prompt_registry
 from ai_trainer.settings import Settings
 from tests.activity_support import STORES
 from tests.chat_support import FROZEN_NOW
@@ -119,10 +120,11 @@ async def test_draft_question_card_can_be_answered(
     assert log is not None
     window = timedelta(minutes=Settings().session_merge_window_min)
     assert continuity(stored, log.created_at, latest, window) == "ask"
-    text = build_prompt_registry(_PROMPTS, default_sport_registry()).load_fixed_reply(
-        SAME_SESSION_QUESTION_REPLY_ID, 1
-    )
-    reply = SimpleNamespace(text=text)
+    # The app's own service picks the reply's version, so a bump there fails this test.
+    registry = build_prompt_registry(_PROMPTS, default_sport_registry())
+    service = cast(LlmConversation, SimpleNamespace(_registry=registry))
+    reply = LlmConversation.same_session_question(service)
+    text = reply.text
     conversation = SimpleNamespace(same_session_question=lambda: reply)
     expected = same_session_question(
         stored,
