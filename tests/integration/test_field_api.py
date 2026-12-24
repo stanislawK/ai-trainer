@@ -28,6 +28,7 @@ from ai_trainer.adapters.feedback_repository import SqlAlchemyFeedbackEventsRepo
 from ai_trainer.adapters.field_chat_repository import SqlAlchemyFieldChatRepository
 from ai_trainer.adapters.log_records import configure_logging
 from ai_trainer.adapters.orm import ChatMessageOrm, ConversationOrm
+from ai_trainer.adapters.ride_import_repository import SqlAlchemyRideImportRepository
 from ai_trainer.adapters.session_draft_repository import SqlAlchemySessionDraftRepository
 from ai_trainer.adapters.sessions_repository import SqlAlchemySessionsRepository
 from ai_trainer.adapters.users_repository import SqlAlchemyUsersRepository
@@ -37,9 +38,12 @@ from ai_trainer.application.chat import format_photo_message
 from ai_trainer.application.drafts import discard_draft, edit_draft, undo_log
 from ai_trainer.application.feedback import FeedbackRecorder
 from ai_trainer.application.field_export import FieldExport
+from ai_trainer.application.ports.conversation import FixedReply, TemplateRef
+from ai_trainer.application.ports.cycling_platform import RideImport, RideImports
 from ai_trainer.domain.admin_tokens import TokenScope
 from ai_trainer.domain.field_export import FIELD_MAX_CONVERSATIONS, FIELD_MAX_TURNS
 from ai_trainer.domain.sessions import NewSession
+from ai_trainer.domain.sports.cycling.imports import PlatformRide, ride_to_draft
 from ai_trainer.domain.sports.registry import default_sport_registry
 from ai_trainer.domain.training import SessionDraft, StoredDraft
 from ai_trainer.domain.users import NewUser, User, UserStatus
@@ -559,6 +563,40 @@ async def test_a_draft_stored_before_the_proposal_was_kept_has_none(api: _Api) -
     (exported,) = response.json()["conversations"][0]["turns"][0]["drafts"]
     assert exported["proposed_payload"] is None
     assert exported["confirmed_payload"] == CLIMB_EXPORTED
+
+
+async def test_an_imported_ride_has_no_proposal(api: _Api) -> None:
+    """No model proposed it (ADR-0040), so it must not read as a proposal the athlete accepted."""
+    ride = PlatformRide(
+        provider="intervals_icu",
+        external_id="i1",
+        occurred_on=date(2026, 12, 20),
+        moving_time_s=3600,
+    )
+    draft = ride_to_draft(ride, "Europe/Warsaw")
+    assert draft is not None
+    imports = RideImports(
+        provider="intervals_icu",
+        sport_id="cycling",
+        payload_version=2,
+        rides=[RideImport(external_id="i1", draft=draft)],
+        request="Import rides from Intervals.icu",
+        reply=FixedReply(text="Here.", template=TemplateRef("rides_imported", 1)),
+    )
+    await SqlAlchemyRideImportRepository(api.factory).add_new(api.owner.id, imports, now=NOW)
+
+    response = api.client.get(CHATS, params=SINCE, headers=await api.bearer())
+
+    request, reply = response.json()["conversations"][0]["turns"]
+    assert request["drafts"] == [
+        {
+            "proposed_payload": None,
+            "confirmed_payload": None,
+            "edited": False,
+            "discarded": False,
+        }
+    ]
+    assert reply["drafts"] == []
 
 
 async def test_only_conversations_active_since_the_date_and_inside_retention_are_returned(

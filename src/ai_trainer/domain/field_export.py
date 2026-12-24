@@ -49,8 +49,8 @@ class StoredTurn(_ChatText):
 
 class StoredFieldDraft(_ChatText):
     """A draft as stored, unscrubbed, with the athlete's turn it was extracted from. `proposed`
-    is `None` for a draft made before the proposal was kept, `confirmed` for one with no saved
-    session: pending, discarded, undone, or its session deleted."""
+    is `None` for a draft made before the proposal was kept and for an imported ride, `confirmed`
+    for one with no saved session: pending, discarded, undone, or its session deleted."""
 
     message_id: UUID
     proposed: dict[str, JsonValue] | None

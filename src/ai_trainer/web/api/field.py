@@ -49,7 +49,8 @@ FIELD_CHATS_QUERY_SANITIZERS: Mapping[str, ParamSanitizer] = MappingProxyType(
 
 class ApiFieldDraft(BaseModel):
     """`confirmed_payload` is the draft as the athlete confirmed it, `null` without a saved
-    session; `proposed_payload` is `null` for a draft made before the proposal was kept."""
+    session; `proposed_payload` is `null` for a draft made before the proposal was kept, and
+    for an imported ride."""
 
     model_config = ConfigDict(from_attributes=True)
 

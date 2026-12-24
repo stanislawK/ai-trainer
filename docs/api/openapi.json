@@ -57,7 +57,7 @@
         "type": "object"
       },
       "ApiFieldDraft": {
-        "description": "`confirmed_payload` is the draft as the athlete confirmed it, `null` without a saved\nsession; `proposed_payload` is `null` for a draft made before the proposal was kept.",
+        "description": "`confirmed_payload` is the draft as the athlete confirmed it, `null` without a saved\nsession; `proposed_payload` is `null` for a draft made before the proposal was kept, and\nfor an imported ride.",
         "properties": {
           "confirmed_payload": {
             "anyOf": [
