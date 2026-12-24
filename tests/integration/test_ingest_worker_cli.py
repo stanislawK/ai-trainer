@@ -314,7 +314,7 @@ async def test_the_polling_worker_configures_the_apps_logging(
     """The `ingest` container is a long-running service (#462): its warnings go out through the
     app's handler, JSON with `LOG_FORMAT=json`, not as bare stderr text (ADR-0030)."""
     configured: list[Settings] = []
-    monkeypatch.setattr(cli, "configure_logging", configured.append)
+    monkeypatch.setattr(cli_knowledge, "configure_logging", configured.append)
     seen: list[dict[str, object]] = []
     output = io.StringIO()
     slept = asyncio.Event()

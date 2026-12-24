@@ -56,7 +56,6 @@ from typing import TextIO
 
 import httpx2
 from opentelemetry.sdk.trace.export import SpanExporter
-from sqlalchemy.ext.asyncio import AsyncSession
 
 from ai_trainer import cli_media, cli_media_wger
 from ai_trainer.adapters.admin_api_read_repository import SqlAlchemyAdminApiReadsRepository
@@ -69,7 +68,6 @@ from ai_trainer.adapters.exercises_dataset import PinnedDatasetCatalogueSource
 from ai_trainer.adapters.feedback_repository import SqlAlchemyFeedbackEventsRepository
 from ai_trainer.adapters.gym_backfill import SqlAlchemyGymBackfillStore
 from ai_trainer.adapters.knowledge_index import PostgresKnowledgeIndex
-from ai_trainer.adapters.log_records import configure_logging
 from ai_trainer.application.exercise_catalogue import CatalogueQueueing, import_catalogue
 from ai_trainer.application.feedback import count_signals
 from ai_trainer.application.gym_backfill import backfill_gym_sessions as run_gym_backfill
@@ -92,20 +90,14 @@ from ai_trainer.cli_knowledge import (
     REBUILD_KNOWLEDGE_INDEX,
     STORAGE_CHECK,
     build_memory_mb,
-    idle_unconfigured,
-    ingest_worker,
     rebuild_knowledge_index,
+    run_ingest_worker,
     storage_check,
 )
 from ai_trainer.domain.admin_api_reads import ADMIN_API_READ_RETENTION_DAYS
 from ai_trainer.domain.exercises import ExerciseCatalogueError, ExerciseDatasetError
 from ai_trainer.llm.debug_report import report
-from ai_trainer.main import (
-    build_ingest_spans,
-    build_knowledge_ingestion,
-    build_routing_decisions,
-    build_uploads_storage,
-)
+from ai_trainer.main import build_routing_decisions
 from ai_trainer.settings import Settings
 
 PURGE_CONVERSATIONS = "purge-conversations"
@@ -256,47 +248,6 @@ async def feedback_report(
     return 0
 
 
-async def _run_ingest_worker(
-    settings: Settings,
-    session_factory: Callable[[], AsyncSession],
-    *,
-    once: bool,
-    output: TextIO,
-    sleep: Callable[[float], Awaitable[None]],
-    embedding_transport: httpx2.AsyncBaseTransport | None,
-    pmc_transport: httpx2.AsyncBaseTransport | None,
-    span_exporter: SpanExporter | None,
-) -> int:
-    storage = build_uploads_storage(settings)
-    if storage is None:
-        if once:
-            output.write(f"{INGEST_WORKER}: result=failed reason=not_configured\n")
-            return 1
-        return await idle_unconfigured(output)
-    if not once:
-        # A long-running service (the `ingest` container, #462): its warnings go out through
-        # the app's handler, JSON with LOG_FORMAT=json (ADR-0030).
-        configure_logging(settings)
-    spans = build_ingest_spans(settings, span_exporter)
-    service = build_knowledge_ingestion(
-        settings,
-        storage,
-        session_factory,
-        sleep=sleep,
-        spans=spans,
-        embedding_transport=embedding_transport,
-        pmc_transport=pmc_transport,
-    )
-    try:
-        return await ingest_worker(
-            service, once=once, poll_seconds=settings.knowledge_ingest_poll_seconds, output=output
-        )
-    finally:
-        # Every source is written or handed back by now, so an Alloy that is down holds up only
-        # the exit, for the exporter's timeout, and never a source (ADR-0030 invariant 5).
-        spans.close()
-
-
 def _import_failed(reason: str, error: Exception, output: TextIO) -> int:
     detail = " ".join(str(error).split())
     output.write(f"import-exercises: result=failed reason={reason} detail={detail}\n")
@@ -347,7 +298,7 @@ async def run(
                 store=SqlAlchemyGymBackfillStore(build_session_factory(engine)), output=output
             )
         if args.command == INGEST_WORKER:
-            return await _run_ingest_worker(
+            return await run_ingest_worker(
                 settings,
                 build_session_factory(engine),
                 once=args.once,
