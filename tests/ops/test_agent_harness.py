@@ -2047,6 +2047,9 @@ def test_plan_critic_fails_a_module_near_the_limit_without_a_split(critic: Path)
         _critic_size_item(critic),
         "Every plan has a `Module size:` line",
         "380 lines or more",
+        # The plan's own figures aren't evidence: a false `n/a` names no size to doubt.
+        "Open each `src/` module the plan's steps edit and count its lines",
+        "check the exemptions in that test file",
         "A missing line, such a module left out, one with neither a move nor `exempt`",
         CONTRADICTED_NA,
         "is an ordinary FAIL, never `FAIL (budget)`",
