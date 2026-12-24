@@ -10,7 +10,7 @@
 } %}
 {#- "connected" is only true with a connection to show for it: the flag comes from the URL. #}
 {%- set outcome = outcomes.get(cycling.outcome) if cycling.outcome != "connected" or connected else none %}
-{%- set sync_attrs %}hx-post="/integrations/intervals/sync" hx-target="#cycling-sync" hx-swap="outerHTML" hx-indicator="#cycling-sync" hx-disable="#cycling-sync button" hx-status:429="swap:none" hx-status:500="swap:none"{% endset %}
+{%- set sync_attrs %}hx-post="/integrations/intervals/sync" hx-target="#cycling-sync" hx-swap="outerHTML" hx-indicator="#cycling-sync" hx-disable="#cycling-sync button" hx-status:409="swap:outerHTML" hx-status:503="swap:outerHTML" hx-status:4xx="swap:none" hx-status:5xx="swap:none"{% endset %}
 <section id="cycling-sync" class="group/cycling flex flex-col gap-2" aria-label="Cycling sync">
   <h2 class="text-[13px] font-medium text-base-content/70 px-1">Cycling sync</h2>
   <div class="mat-content rounded-box flex flex-col gap-4 p-4{% if cycling.error != "retry" %} lg:p-5{% endif %}">

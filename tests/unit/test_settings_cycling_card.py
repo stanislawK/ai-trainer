@@ -296,3 +296,15 @@ async def test_a_failed_disconnect_swaps_nothing_into_the_button() -> None:
     button = page[page.index(DISCONNECT) :].split(">", 1)[0]
     assert 'hx-status:4xx="swap:none"' in button
     assert 'hx-status:5xx="swap:none"' in button
+
+
+async def test_sync_swaps_only_the_answers_the_card_renders() -> None:
+    user = _cyclist()
+
+    page = _client(user, await _connections(user.id)).get("/settings").text
+
+    button = page[page.index(SYNC) :].split(">", 1)[0]
+    assert 'hx-status:409="swap:outerHTML"' in button
+    assert 'hx-status:503="swap:outerHTML"' in button
+    assert 'hx-status:4xx="swap:none"' in button
+    assert 'hx-status:5xx="swap:none"' in button
