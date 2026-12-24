@@ -81,10 +81,9 @@ _OPS = (
     "src/ai_trainer/llm/router.py",
     "src/ai_trainer/llm/evals/**",
 )
-# Local seed data, which no test in tests/ops reaches, except the guard the review controller
-# shares (#881).
-_NOT_OPS = ("scripts/seed/**",)
-_OPS_ANYWAY = ("scripts/seed/guard.py",)
+# Local seed data, which the seeder discovers by name. The review controller, checked by
+# tests/ops, imports the rest of `scripts/seed/` (#885).
+_NOT_OPS = ("scripts/seed/scenarios/**", "scripts/seed/builders/**")
 _E2E = (
     "src/**",
     "migrations/**",
@@ -137,8 +136,8 @@ def flags(paths: Sequence[str]) -> dict[str, bool]:
     for path in paths:
         if _matches(path, _SKIPPABLE) and not _matches(path, _NOT_SKIPPABLE):
             continue
-        exempt = _matches(path, _NOT_OPS) and not _matches(path, _OPS_ANYWAY)
-        ops, e2e = _matches(path, _OPS) and not exempt, _matches(path, _E2E)
+        ops = _matches(path, _OPS) and not _matches(path, _NOT_OPS)
+        e2e = _matches(path, _E2E)
         if not (ops or e2e or _matches(path, _STATIC_TEST_ONLY)):
             return dict.fromkeys(JOBS, True)
         needed["static"] = needed["test"] = True
