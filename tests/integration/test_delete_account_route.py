@@ -292,6 +292,54 @@ async def test_no_user_owned_row_references_the_deleted_user_id(
     assert [m.text for m in await chat.list_recent(target.id, kept.id, 50)] == ["stays"]
 
 
+async def _routing_decision(factory: Callable[[], AsyncSession], user_id: UUID) -> None:
+    """One stored routing decision of the user's own message (ADR-0039)."""
+    ids = {"user": user_id, "conversation": uuid4(), "message": uuid4()}
+    async with factory() as db:
+        for statement in (
+            "INSERT INTO conversations (id, user_id, last_message_at)"
+            " VALUES (:conversation, :user, now())",
+            "INSERT INTO chat_messages (id, user_id, conversation_id, role, text)"
+            " VALUES (:message, :user, :conversation, 'user', 'hi')",
+            "INSERT INTO routing_decision_accounts (user_id) VALUES (:user)",
+            "INSERT INTO routing_decisions (user_id, conversation_id, message_id, sequence, stage,"
+            " stage_outcome) VALUES (:user, :conversation, :message, 1, 'tool', 'skipped')",
+        ):
+            await db.execute(text(statement), ids)
+        await db.commit()
+
+
+async def _routing_decision_counts(
+    factory: Callable[[], AsyncSession], user_id: UUID
+) -> list[int | None]:
+    async with factory() as db:
+        return [
+            await db.scalar(
+                text(f"SELECT count(*) FROM {table} WHERE user_id = :id"), {"id": user_id}
+            )
+            for table in ("routing_decisions", "routing_decision_accounts")
+        ]
+
+
+async def test_account_deletion_removes_routing_decisions(
+    db_session_factory: Callable[[], AsyncSession],
+) -> None:
+    users = SqlAlchemyUsersRepository(db_session_factory)
+    sessions = SqlAlchemySessionsRepository(db_session_factory)
+    leaving = await _create_active_user(users, sub="delete-me-decisions")
+    await _routing_decision(db_session_factory, leaving.id)
+    client = _client(users=users, sessions=sessions)
+    client.cookies.set(SESSION_COOKIE_NAME, str(await _create_session(sessions, leaving)))
+    token = _csrf_token(client)
+
+    response = client.post(
+        "/settings/delete-account", headers={CSRF_HEADER_NAME: token, "HX-Request": "true"}
+    )
+
+    assert response.status_code == 200
+    assert await _routing_decision_counts(db_session_factory, leaving.id) == [0, 0]
+
+
 async def test_deleting_one_user_leaves_another_users_rows_intact(
     db_session_factory: Callable[[], AsyncSession],
 ) -> None:
@@ -301,6 +349,8 @@ async def test_deleting_one_user_leaves_another_users_rows_intact(
     other = await _create_active_user(users, sub="delete-me-tenancy-other")
     victim_session_id = await _create_session(sessions, victim)
     other_session_id = await _create_session(sessions, other)
+    for user in (victim, other):
+        await _routing_decision(db_session_factory, user.id)
     client = _client(users=users, sessions=sessions)
     client.cookies.set(SESSION_COOKIE_NAME, str(victim_session_id))
     token = _csrf_token(client)
@@ -312,6 +362,8 @@ async def test_deleting_one_user_leaves_another_users_rows_intact(
     assert response.status_code == 200
     assert await users.get(other.id) is not None
     assert await sessions.get(other_session_id) is not None
+    assert await _routing_decision_counts(db_session_factory, victim.id) == [0, 0]
+    assert await _routing_decision_counts(db_session_factory, other.id) == [1, 1]
 
 
 async def test_account_deletion_empties_the_gym_tables(

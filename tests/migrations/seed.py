@@ -84,6 +84,20 @@ def _rows() -> dict[str, tuple[Row, ...]]:
                 "created_at": _at(n, 9),
             }
         )
+        rows.setdefault("routing_decision_accounts", []).append({"user_id": user})
+        rows.setdefault("routing_decisions", []).append(
+            {
+                "message_id": message,
+                "sequence": n,
+                "user_id": user,
+                "conversation_id": conversation,
+                "stage": "router" if a else "tool",
+                "stage_outcome": "completed" if a else "failed",
+                "intent_kind": "log_session" if a else None,
+                "sport": "climbing" if a else None,
+                "tool_name": None if a else "query_sessions",
+            }
+        )
         rows.setdefault("training_sessions", []).append(
             {
                 "id": training,

@@ -36,5 +36,6 @@ Never duplicate message text, intent text spans, prompts, completions, tool argu
 ## Consequences
 
 - **2026-12-24:** accepted by the project owner.
+- **2026-12-24:** settled in #812's plan, approved by the project owner. The settings key is `ROUTING_DECISION_USER_IDS`, empty by default; `FIELD_EXPORT_USER_IDS` is not reused. A second table, `routing_decision_accounts`, mirrors it and the decisions cascade from it, so removing an account also deletes a write in flight; it is synced at startup and by `purge-conversations`. The stage outcomes are `completed`, `skipped` (the stage never ran) and `failed` (it raised, timed out or was cut off).
 - After owner acceptance, create implementation tickets for an expand-only schema change, allow-list lifecycle, authenticated capture and retention/tenancy tests. Settle the precise settings key and closed-set stage outcome values during implementation planning.
 - Keep the existing hand-labelled field evals and review actual outcomes before promoting them to reusable, anonymised eval cases. This proposal changes no runtime behavior or accepted ADR.

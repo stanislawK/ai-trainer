@@ -22,6 +22,10 @@ from ai_trainer.adapters.orm.profile import (
     OnboardingAnswerOrm,
     SportProfileOrm,
 )
+from ai_trainer.adapters.orm.routing_decisions import (
+    RoutingDecisionAccountOrm,
+    RoutingDecisionOrm,
+)
 from ai_trainer.adapters.orm.sports.cycling import CyclingRideOrm
 from ai_trainer.adapters.orm.sports.gym import (
     AthleteBandOrm,
@@ -69,6 +73,8 @@ __all__ = [
     "LlmCallOrm",
     "MediaAssetOrm",
     "OnboardingAnswerOrm",
+    "RoutingDecisionAccountOrm",
+    "RoutingDecisionOrm",
     "SessionDraftOrm",
     "SessionOrm",
     "SportProfileOrm",

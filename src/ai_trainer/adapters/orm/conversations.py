@@ -57,6 +57,14 @@ class ChatMessageOrm(Base):
         Index("ix_chat_messages_conversation_id_created_at", "conversation_id", "created_at"),
         # The target of the training tables' composite keys (ADR-0022, ticket #154).
         UniqueConstraint("id", "user_id", name="chat_messages_id_user_id_key"),
+        # The target of `routing_decisions`' composite key (ADR-0039 invariant 1).
+        Index(
+            "ix_chat_messages_id_conversation_id_user_id",
+            "id",
+            "conversation_id",
+            "user_id",
+            unique=True,
+        ),
         # A message joins only a conversation of its own user (ADR-0021 invariant 1).
         ForeignKeyConstraint(
             ["conversation_id", "user_id"],

@@ -88,6 +88,7 @@ from ai_trainer.adapters.picture_subject_repository import SqlAlchemyPictureSubj
 from ai_trainer.adapters.pillow_photos import PillowPhotoReencoder
 from ai_trainer.adapters.pmc import PmcCloudFiles, PmcCloudMetadata
 from ai_trainer.adapters.ride_import_repository import SqlAlchemyRideImportRepository
+from ai_trainer.adapters.routing_decision_repository import SqlAlchemyRoutingDecisionRepository
 from ai_trainer.adapters.session_draft_repository import SqlAlchemySessionDraftRepository
 from ai_trainer.adapters.sessions_repository import SqlAlchemySessionsRepository
 from ai_trainer.adapters.telemetry import ScrubbingSpanExporter
@@ -170,6 +171,7 @@ from ai_trainer.application.ports.metrics import NO_METRICS, MetricsPort
 from ai_trainer.application.ports.object_storage import ObjectStoragePort
 from ai_trainer.application.reply import ReplyServices
 from ai_trainer.application.reply.shared import ReplyTurnLocks
+from ai_trainer.application.routing_decisions import RoutingDecisionLog
 from ai_trainer.application.session_history import (
     GymSessionDelete,
     GymSessionEdit,
@@ -1101,6 +1103,17 @@ def build_cycling_sync(
     )
 
 
+def build_routing_decisions(
+    settings: Settings, session_factory: Callable[[], AsyncSession]
+) -> RoutingDecisionLog:
+    """What a listed account's replies decided (ADR-0039), for the app and the daily purge."""
+    return RoutingDecisionLog(
+        SqlAlchemyRoutingDecisionRepository(session_factory),
+        user_ids=settings.routing_decision_user_ids,
+        sports=default_sport_registry(),
+    )
+
+
 def create_app(  # noqa: PLR0915 -- composition root: objects are built only here (ADR-0003)
     settings: Settings,
     *,
@@ -1129,9 +1142,16 @@ def create_app(  # noqa: PLR0915 -- composition root: objects are built only her
     picture_http = httpx2.AsyncClient(timeout=settings.image_generation_timeout_seconds)
     intervals_http = build_intervals_http(intervals_client_kwargs)
 
+    session_factory = build_session_factory(engine)
+    routing_decisions = build_routing_decisions(settings, session_factory)
+
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        # Deletes what is stored for an account no longer listed (ADR-0039 invariant 1); a
+        # failure is logged and the daily purge tries again.
+        await routing_decisions.sync_accounts()
         yield
+        await routing_decisions.drain()
         # A read cut off here stays `pending`; the summary reads it again (ADR-0028).
         await reads.close()
         await search_http.aclose()
@@ -1153,7 +1173,6 @@ def create_app(  # noqa: PLR0915 -- composition root: objects are built only her
         https_only=settings.session_cookie_secure,
     )
 
-    session_factory = build_session_factory(engine)
     users = SqlAlchemyUsersRepository(session_factory)
     sessions = SqlAlchemySessionsRepository(session_factory)
     status_changer = SqlAlchemyUserStatusChanger(session_factory)
@@ -1287,6 +1306,7 @@ def create_app(  # noqa: PLR0915 -- composition root: objects are built only her
         recent_sessions=settings.extract_recent_sessions,
         metrics=metrics,
         feedback=feedback,
+        decisions=routing_decisions,
         settlers={"gym": gym_exercises},
         band_orders={"gym": SqlAlchemyBandOrder(session_factory)},
         pending_photos=PendingPhotoStore(clock=clock),

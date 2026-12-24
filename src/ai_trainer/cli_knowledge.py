@@ -9,6 +9,11 @@ from collections.abc import Awaitable, Callable, Sequence
 from typing import TextIO
 from uuid import uuid4
 
+import httpx2
+from opentelemetry.sdk.trace.export import SpanExporter
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from ai_trainer.adapters.log_records import configure_logging
 from ai_trainer.adapters.object_storage import UrllibPresignedLinks
 from ai_trainer.application.knowledge_ingestion import KnowledgeIngestion
 from ai_trainer.application.ports.knowledge import KnowledgeIndexPort
@@ -22,7 +27,12 @@ from ai_trainer.application.storage_check import (
 )
 from ai_trainer.domain.knowledge_ingestion import IngestReport
 from ai_trainer.domain.object_storage import media_public_url
-from ai_trainer.main import build_media_storage, build_uploads_storage
+from ai_trainer.main import (
+    build_ingest_spans,
+    build_knowledge_ingestion,
+    build_media_storage,
+    build_uploads_storage,
+)
 from ai_trainer.settings import Settings
 
 INGEST_WORKER = "ingest-worker"
@@ -101,6 +111,47 @@ async def idle_unconfigured(output: TextIO) -> int:
     output.flush()
     await asyncio.Event().wait()
     return 0  # pragma: no cover -- the wait returns only by cancellation
+
+
+async def run_ingest_worker(
+    settings: Settings,
+    session_factory: Callable[[], AsyncSession],
+    *,
+    once: bool,
+    output: TextIO,
+    sleep: Callable[[float], Awaitable[None]],
+    embedding_transport: httpx2.AsyncBaseTransport | None,
+    pmc_transport: httpx2.AsyncBaseTransport | None,
+    span_exporter: SpanExporter | None,
+) -> int:
+    storage = build_uploads_storage(settings)
+    if storage is None:
+        if once:
+            output.write(f"{INGEST_WORKER}: result=failed reason=not_configured\n")
+            return 1
+        return await idle_unconfigured(output)
+    if not once:
+        # A long-running service (the `ingest` container, #462): its warnings go out through
+        # the app's handler, JSON with LOG_FORMAT=json (ADR-0030).
+        configure_logging(settings)
+    spans = build_ingest_spans(settings, span_exporter)
+    service = build_knowledge_ingestion(
+        settings,
+        storage,
+        session_factory,
+        sleep=sleep,
+        spans=spans,
+        embedding_transport=embedding_transport,
+        pmc_transport=pmc_transport,
+    )
+    try:
+        return await ingest_worker(
+            service, once=once, poll_seconds=settings.knowledge_ingest_poll_seconds, output=output
+        )
+    finally:
+        # Every source is written or handed back by now, so an Alloy that is down holds up only
+        # the exit, for the exporter's timeout, and never a source (ADR-0030 invariant 5).
+        spans.close()
 
 
 async def rebuild_knowledge_index(

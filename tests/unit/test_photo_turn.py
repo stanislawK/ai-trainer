@@ -52,6 +52,7 @@ from ai_trainer.application.reply.photo_turn import (
 )
 from ai_trainer.application.reply.route import route_photo_message
 from ai_trainer.application.reply.shared import Answer
+from ai_trainer.application.routing_decisions import TurnDecisions
 from ai_trainer.domain.chat import ChatRole
 from ai_trainer.domain.clarification import (
     MACHINE_CANDIDATE_COPY_KEY,
@@ -74,6 +75,7 @@ from ai_trainer.domain.exercises import (
     ExercisePick,
 )
 from ai_trainer.domain.llm_calls import LlmCallOutcome
+from ai_trainer.domain.routing_decisions import RoutingDecision
 from ai_trainer.domain.sports.gym.extraction import (
     ExtractedExercise,
     ExtractedLoad,
@@ -95,6 +97,7 @@ from ai_trainer.domain.sports.gym.payload import (
     Load,
     MachineNew,
 )
+from ai_trainer.domain.sports.registry import default_sport_registry
 from ai_trainer.domain.training import DraftStatus, SessionDraft, SessionSpan, StoredDraft
 from tests.chat_support import (
     FROZEN_NOW,
@@ -403,6 +406,41 @@ class _FakeMachineResolver:
         sets: Sequence[GymSet] | None = None,
     ) -> MachineDrafted:
         raise NotImplementedError
+
+
+async def test_route_photo_message_notes_the_routers_own_sport_not_the_coerced_one() -> None:
+    """ADR-0039 (#812): the decision is the router's, and so is the screen's."""
+    chat = InMemoryChatRepository()
+    user_id = uuid4()
+    services = reply_services(
+        chat,
+        conversation=ScriptedConversation(
+            intents=[[Intent(kind="log_session", sport="climbing")]],
+        ),
+        safety_screen=ScriptedSafetyScreen(pain=True),
+    )
+    ctx = ReplyContext(
+        user_id=user_id,
+        conversation_id=await chat.start(user_id),
+        message="my knee hurts, 3x10 60",
+        history=(),
+        athlete_sports=("climbing", "gym"),
+        goals=(),
+        now=FROZEN_NOW,
+        timezone="Europe/Warsaw",
+    )
+    decisions = TurnDecisions(sports=default_sport_registry())
+
+    routing = await route_photo_message("my knee hurts, 3x10 60", ctx, services, decisions)
+
+    assert Intent(kind="log_session", sport="gym") in routing.intents
+    assert decisions.rows() == (
+        RoutingDecision(
+            stage="router", stage_outcome="completed", intent_kind="log_session", sport="climbing"
+        ),
+        RoutingDecision(stage="safety", stage_outcome="completed", safety_result="pain"),
+        RoutingDecision(stage="tool", stage_outcome="skipped"),
+    )
 
 
 async def test_route_photo_message_propagates_router_failure() -> None:
@@ -941,6 +979,37 @@ async def test_start_reply_routes_photo_turn_and_fails_safely_when_missing() -> 
     )
     cached_events = [event async for event in cached_stream]
     assert isinstance(cached_events[-1], ReplyDone)
+
+
+async def test_a_photo_reply_that_cannot_be_saved_fails_and_keeps_the_reading_for_a_retry() -> None:
+    class _RefusesReplies(InMemoryChatRepository):
+        async def add(self, *args: Any, **kwargs: Any) -> Any:
+            if ChatRole.ASSISTANT in args:
+                raise RuntimeError("database is down")
+            return await super().add(*args, **kwargs)
+
+    chat = _RefusesReplies()
+    user_id = uuid4()
+    conv = await chat.conversations.create(user_id, "Gym", FROZEN_NOW)
+    msg = await send_photo_message(
+        user_id, conv.id, "hi", clock=_SteppingClock(), chat=chat, conversations=chat.conversations
+    )
+    services = reply_services(
+        chat,
+        machine_reader=_FakeMachineReader(
+            result=MachineReading(is_machine=True, kind="leg press", likely_exercises=["Leg Press"])
+        ),
+        conversation=ScriptedConversation(intents=[[Intent(kind="chitchat")]]),
+    )
+    pending = AcceptedPhoto(image=ImageInput(data=b"x", media_type="image/jpeg"), text="hi")
+
+    events = [
+        e async for e in run_photo_turn(user_id, msg, "Europe/Warsaw", services, pending=pending)
+    ]
+
+    assert events[-1] == ReplyFailed(outcome=LlmCallOutcome.ERROR)
+    assert services.pending_photos is not None
+    assert services.pending_photos.pop_reading(user_id, msg.id) is not None
 
 
 async def test_run_photo_turn_keeps_partial_chitchat_when_extract_fails() -> None:

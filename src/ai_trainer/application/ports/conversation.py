@@ -4,7 +4,7 @@ from datetime import datetime
 from typing import Protocol
 from uuid import UUID
 
-from ai_trainer.application.ports.llm_gateway import LlmStreamEvent
+from ai_trainer.application.ports.llm_gateway import LlmStreamEvent, ToolCallObserver
 from ai_trainer.domain.chat import ChatMessage
 from ai_trainer.domain.conversation import Intent
 from ai_trainer.domain.goals import Goal
@@ -18,7 +18,8 @@ class ReplyContext:
     before it, the athlete's sports and goals, and the time context (ADR-0014). `now` is a UTC
     moment from the `Clock` port; `timezone` is the athlete's. `conversation_id` names the
     thread the message is in, so its calls can share one upstream (ADR-0026 step 4). `limits` is
-    the athlete's own note of injuries and limits from their profile, if any (ADR-0028, B46)."""
+    the athlete's own note of injuries and limits from their profile, if any (ADR-0028, B46).
+    `tool_calls` watches the tools the answer specialist calls (ADR-0039); no prompt reads it."""
 
     user_id: UUID
     conversation_id: UUID
@@ -29,6 +30,7 @@ class ReplyContext:
     now: datetime
     timezone: str
     limits: str | None = None
+    tool_calls: ToolCallObserver | None = None
 
 
 @dataclass(frozen=True, slots=True)

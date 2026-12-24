@@ -322,7 +322,7 @@ make latency-scenario [sport=gym]            # replay latency scenario on `make 
 ## Data, catalogue & knowledge CLIs
 
 ```bash
-uv run ai-trainer purge-conversations        # delete conversations past CONVERSATION_RETENTION_DAYS (ADR-0021)
+uv run ai-trainer purge-conversations        # delete conversations past CONVERSATION_RETENTION_DAYS (ADR-0021) and unlisted accounts' routing decisions (ADR-0039)
 uv run ai-trainer llm-debug-report [--since <ISO time>]       # summarize LLM_DEBUG_LOG lines per template (ADR-0018)
 uv run ai-trainer import-exercises           # upsert exercise catalogue from pinned dataset commit; idempotent (ADR-0031)
 uv run ai-trainer backfill-gym-sessions      # write pre-typed-table gym sessions into typed tables; idempotent (ADR-0032)

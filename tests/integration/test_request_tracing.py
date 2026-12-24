@@ -8,7 +8,7 @@ import json
 import re
 from collections.abc import AsyncIterator, Iterator, Sequence
 from datetime import UTC, datetime
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import httpcore2
 import pytest
@@ -91,8 +91,14 @@ async def athlete() -> AsyncIterator[tuple[User, str]]:
         await engine.dispose()
 
 
-def _traced_client(exporter: InMemorySpanExporter, session_id: str) -> TestClient:
-    settings = Settings(otel_enabled=True, otel_exporter_otlp_endpoint=UNREACHABLE_ENDPOINT)
+def _traced_client(
+    exporter: InMemorySpanExporter, session_id: str, *, listed: Sequence[UUID] = ()
+) -> TestClient:
+    settings = Settings(
+        otel_enabled=True,
+        otel_exporter_otlp_endpoint=UNREACHABLE_ENDPOINT,
+        routing_decision_user_ids=list(listed),
+    )
     client = TestClient(
         create_app(settings, span_exporter=exporter, metric_reader=InMemoryMetricReader())
     )
@@ -219,3 +225,40 @@ async def test_no_span_carries_the_user_their_email_their_message_or_a_query_val
         )
         for value in forbidden:
             assert value not in exported, f"{value!r} in span {span.name!r}: {exported}"
+
+
+async def test_no_span_carries_a_stored_routing_decision(
+    athlete: tuple[User, str], openrouter_refuses: list[str]
+) -> None:
+    """ADR-0039 (#812): the rows are written through the real app, and only there."""
+    exporter = InMemorySpanExporter()
+    user = athlete[0]
+
+    with _traced_client(exporter, athlete[1], listed=[user.id]) as client:
+        _send_and_read_reply(client, exporter)
+    spans = _finished(exporter)
+
+    engine = build_engine(str(Settings().database_url))
+    async with engine.connect() as connection:
+        stored = await connection.execute(
+            text(
+                "SELECT stage, stage_outcome FROM routing_decisions"
+                " WHERE user_id = :id ORDER BY sequence"
+            ),
+            {"id": user.id},
+        )
+        rows = [tuple(row) for row in stored]
+    await engine.dispose()
+    assert rows == [("router", "failed"), ("safety", "failed"), ("tool", "skipped")]
+    writes = [s for s in spans if "INSERT INTO routing_decisions" in str(dict(s.attributes or {}))]
+    assert writes
+    for span in spans:
+        exported = json.dumps(
+            [
+                span.name,
+                dict(span.attributes or {}),
+                [dict(e.attributes or {}) for e in span.events],
+            ],
+            default=str,
+        )
+        assert "skipped" not in exported, f"a decision in span {span.name!r}: {exported}"
