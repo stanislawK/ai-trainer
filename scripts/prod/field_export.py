@@ -3,7 +3,8 @@
 Calls `GET /api/admin/field/chats` once and writes one Markdown transcript per conversation to
 `evals/field/inbox/<sport>/`, then one candidate eval case per confirmed draft to
 `evals/field/inbox/candidates/` (`field_candidates.py`, #808). The candidates use the project's own
-models and PyYAML, so run it in the project's environment. It prints file names and counts, never
+models and PyYAML, so run it in the project's environment; without them the transcripts are still
+written and expired, and the run exits 1. It prints file names and counts, never
 chat text.
 
     uv run python scripts/prod/field_export.py --since <Nd|YYYY-MM-DD> [--url <base>]
@@ -26,6 +27,7 @@ import sys
 from collections.abc import Mapping, Sequence
 from datetime import date, datetime, timedelta
 from pathlib import Path
+from types import ModuleType
 from typing import Any
 from urllib.parse import urlencode, urlsplit
 from urllib.request import Request
@@ -35,7 +37,7 @@ _REPO_ROOT = Path(__file__).resolve().parents[2]
 # Run by path, only this file's folder is on `sys.path`.
 sys.path.insert(0, str(_REPO_ROOT))
 
-from scripts.prod import api, field_candidates  # noqa: E402 -- needs the repo root first
+from scripts.prod import api  # noqa: E402 -- needs the repo root on `sys.path` first
 from scripts.prod.field_inbox import (  # noqa: E402 -- needs the repo root on `sys.path` first
     Chat,
     Draft,
@@ -194,10 +196,27 @@ def _read_token(base_url: str) -> str:
     return token
 
 
-def _export(base_url: str, since: date, *, inbox: Path, cutoff: datetime) -> None:
+def _candidates() -> ModuleType | None:
+    """The candidates script, or `None` when the environment lacks a package it needs."""
+    try:
+        from scripts.prod import field_candidates  # here: transcripts need no package
+    except ImportError as error:
+        print(
+            f"field_export: no candidates, and none expired ({type(error).__name__}); "
+            "run `uv sync`",
+            file=sys.stderr,
+        )
+        return None
+    return field_candidates
+
+
+def _export(base_url: str, since: date, *, inbox: Path, cutoff: datetime) -> bool:
+    """False when the transcripts were written but the candidates couldn't be."""
     # Before anything that can fail, so an expired token doesn't keep old chats around.
     print(f"expired: {_delete_expired(inbox, cutoff)}")
-    field_candidates.delete_expired(inbox, cutoff)
+    candidates = _candidates()
+    if candidates is not None:
+        candidates.delete_expired(inbox, cutoff)
     if not base_url:
         raise api.ApiClientError("OPS_API_URL is not set (or pass --url)")
     api.check_base_url(base_url)
@@ -214,10 +233,12 @@ def _export(base_url: str, since: date, *, inbox: Path, cutoff: datetime) -> Non
     if len(recent) < len(chats):
         print(f"left out {len(chats) - len(recent)} older than {RETENTION_DAYS} days")
     _save(recent, inbox)
-    # Every recent chat: a draft can be confirmed after its transcript was written.
-    field_candidates.add(recent, inbox, cutoff)
+    if candidates is not None:
+        # Every recent chat: a draft can be confirmed after its transcript was written.
+        candidates.add(recent, inbox, cutoff)
     if payload.get("truncated"):
         print("field_export: the export was truncated; use a later --since", file=sys.stderr)
+    return candidates is not None
 
 
 def main(
@@ -239,7 +260,9 @@ def main(
     base_url = (args.url if args.url is not None else os.environ.get("OPS_API_URL", "")).strip()
 
     try:
-        _export(base_url, since, inbox=inbox, cutoff=now - timedelta(days=RETENTION_DAYS))
+        complete = _export(
+            base_url, since, inbox=inbox, cutoff=now - timedelta(days=RETENTION_DAYS)
+        )
     except api.MissingTokenError as error:
         print(f"field_export: {error}", file=sys.stderr)
         return api.EXIT_NO_TOKEN
@@ -249,7 +272,7 @@ def main(
     except OSError as error:
         print(f"field_export: the inbox failed ({type(error).__name__})", file=sys.stderr)
         return api.EXIT_FAILED
-    return 0
+    return 0 if complete else api.EXIT_FAILED
 
 
 if __name__ == "__main__":  # pragma: no cover -- CLI entry point, not imported

@@ -6,6 +6,7 @@ from __future__ import annotations
 import io
 import json
 import os
+import sys
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -20,6 +21,7 @@ from pydantic_ai.models.function import AgentInfo, FunctionModel
 
 from ai_trainer.domain.sports.registry import default_sport_registry
 from ai_trainer.llm.evals import cli
+from scripts import prod
 from scripts.prod import api, field_export
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -588,3 +590,30 @@ def test_a_broken_file_goes_once_all_it_can_hold_has_expired(
     assert not broken.exists()
     assert foreign.exists()
     assert "deleted candidates/gym.extract.yaml: unreadable" in capsys.readouterr().out
+
+
+def test_transcripts_are_exported_and_expired_without_the_projects_packages(
+    app: _FakeApp,
+    inbox: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The weekly job runs in the checkout's environment, which a pull can leave out of date."""
+    app.turns = [_log()]
+    assert _run(inbox) == 0
+    [first] = inbox.glob("gym/*.md")
+    old = first.rename(first.with_name("2026-12-01-000000000001.md"))
+    old.write_text(old.read_text().replace("2026-12-20T23:40", "2026-12-01T23:40"))
+    _file(inbox).unlink()
+    monkeypatch.setitem(sys.modules, "scripts.prod.field_candidates", None)
+    monkeypatch.delattr(prod, "field_candidates", raising=False)
+    capsys.readouterr()
+
+    assert _run(inbox) == api.EXIT_FAILED
+
+    assert not old.exists()
+    assert first.exists()
+    assert not _file(inbox).exists()
+    captured = capsys.readouterr()
+    assert "expired: 1" in captured.out
+    assert "no candidates, and none expired (ModuleNotFoundError); run `uv sync`" in captured.err

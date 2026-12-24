@@ -1117,6 +1117,7 @@ exit=1
 | `new: <n>, rewritten: <n>, …` and `exit=0` | It worked | Review the new files |
 | `the export was truncated` and `exit=0` | You had more than 50 chats or 1,000 messages in 14 days, so the oldest were left out. A later `--since` can't reach them | Open the ones you want in the app and copy them before they turn 14 days old. Run the job more than once a week while you chat that much |
 | All four counts 0 and `exit=0` | Your ID isn't in `FIELD_EXPORT_USER_IDS`, or you had no chats in the last 14 days | 17.1 |
+| `no candidates, and none expired` and `exit=1` | The transcripts are fine, but the checkout's environment lacks a package the eval candidates need | Run `uv sync` in the main checkout, then the job again (17.3 step 3) |
 | `HTTP 401` and `exit=1` | The token expired or was revoked | Renew it (17.2) |
 | `HTTP 403` and `exit=1` | The token has another scope, or your account is no longer active or in `ADMIN_EMAILS`. If all of that is right, Cloudflare may be refusing the script | Check the token's scope at `/admin/tokens` |
 | `HTTP 5xx` (such as 502 or 521) and `exit=1` | The app is down or being deployed | Run it again once the app is up (17.3 step 3) |
