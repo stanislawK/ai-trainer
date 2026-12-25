@@ -2,7 +2,8 @@
 timezone, and a UTC fallback for an unknown zone; gym sessions and rides in one list, a ride
 placed by its start when known (ticket #932). The athlete's edit of a saved session (ticket
 #516): a rejected value names its field, an unreadable session is not editable, and neither
-writes anything. The athlete's delete of a saved session (ticket #518): it reaches the
+writes anything; a ride's edit is the same, and moves the session's length only when that was its
+moving time (ticket #933). The athlete's delete of a saved session (ticket #518): it reaches the
 deleter with the user's id, and an unknown session is not found."""
 
 from collections.abc import Mapping, Sequence
@@ -16,12 +17,15 @@ from ai_trainer.application.session_history import (
     GymSessionDelete,
     GymSessionEdit,
     GymSessionHistory,
+    RideSessionEdit,
+    SessionEdit,
     SessionHistory,
 )
 from ai_trainer.domain.history import (
     HistoryRide,
     SessionChangedError,
     SessionEditError,
+    SessionLength,
     SessionNotEditableError,
     StoredGymSession,
     StoredRideSession,
@@ -64,6 +68,7 @@ class FakeEditor:
     def __init__(self) -> None:
         self.saved: list[tuple[UUID, str, Mapping[str, JsonValue]]] = []
         self.versions: list[datetime] = []
+        self.lengths: list[SessionLength | None] = []
 
     async def replace_activities(
         self,
@@ -73,9 +78,11 @@ class FakeEditor:
         sport_id: str,
         payload: Mapping[str, JsonValue],
         expected_updated_at: datetime,
+        length: SessionLength | None = None,
     ) -> None:
         self.saved.append((session_id, sport_id, payload))
         self.versions.append(expected_updated_at)
+        self.lengths.append(length)
 
 
 async def test_orders_newest_first_and_converts_to_user_timezone() -> None:
@@ -139,6 +146,7 @@ def _ride(
         span=SessionSpan(
             id=uuid4(), occurred_on=day, first_logged_at=logged, last_logged_at=logged
         ),
+        updated_at=logged,
         started_at=started_at,
         rides=tuple(Ride(moving_time_min=minutes) for minutes in moving),
         duration_min=duration_min,
@@ -154,6 +162,9 @@ class FakeRides:
     async def list_sessions(self, user_id: UUID) -> Sequence[StoredRideSession]:
         self.asked_for.append(user_id)
         return self._sessions
+
+    async def get_session(self, user_id: UUID, session_id: UUID) -> StoredRideSession | None:
+        return next((s for s in self._sessions if s.span.id == session_id), None)
 
 
 async def test_lists_gym_and_rides_together_by_day_then_start() -> None:
@@ -365,6 +376,104 @@ async def test_missing_or_unreadable_version_is_changed(version: str | None) -> 
         )
 
     assert editor.saved == []
+
+
+# --- #933: the athlete's edit of a saved ride -----------------------------------------------
+
+
+def _saved_ride(
+    *, moving: tuple[int | None, ...] = (45,), duration_min: int | None = None
+) -> StoredRideSession:
+    return _ride(date(2026, 11, 5), _FIRST, moving=moving, duration_min=duration_min)
+
+
+async def test_ride_edit_names_every_rejected_field() -> None:
+    stored, editor = _saved_ride(moving=(45, 30)), FakeEditor()
+    rows: list[JsonValue] = [{"distance": "100000"}, {"moving_time_min": "0", "elevation": "-1"}]
+
+    with pytest.raises(SessionEditError) as raised:
+        await RideSessionEdit(FakeRides(stored), editor).save(
+            uuid4(), stored.span.id, {"activities": rows}, version=_TOKEN
+        )
+
+    assert raised.value.fields == frozenset(
+        {"activities.0.distance", "activities.1.moving_time_min", "activities.1.elevation"}
+    )
+    assert editor.saved == []
+
+
+async def test_unreadable_ride_is_not_editable() -> None:
+    stored, editor = _saved_ride(moving=()), FakeEditor()
+
+    with pytest.raises(SessionNotEditableError):
+        await RideSessionEdit(FakeRides(stored), editor).save(
+            uuid4(), stored.span.id, {}, version=_TOKEN
+        )
+
+    assert editor.saved == []
+
+
+async def test_ride_edit_without_a_version_is_changed() -> None:
+    stored, editor = _saved_ride(), FakeEditor()
+
+    with pytest.raises(SessionChangedError):
+        await RideSessionEdit(FakeRides(stored), editor).save(
+            uuid4(), stored.span.id, {}, version=None
+        )
+
+    assert editor.saved == []
+
+
+@pytest.mark.parametrize(
+    ("moving", "duration_min", "typed", "length"),
+    [
+        ((45,), 45, ["50"], SessionLength(duration_min=50)),
+        ((45, 30), 75, ["60"], SessionLength(duration_min=90)),
+        ((45,), 60, ["50"], None),
+        ((45,), None, ["50"], None),
+        ((45,), 45, [""], SessionLength(duration_min=None)),
+        ((700, 700), 1400, ["740"], SessionLength(duration_min=1440)),
+        ((700, 700), 1400, ["741"], SessionLength(duration_min=None)),
+    ],
+    ids=["follows", "follows-total", "stated", "not-given", "cleared", "longest", "over-a-day"],
+)
+async def test_ride_edit_moves_the_length_only_when_it_was_the_moving_time(
+    moving: tuple[int | None, ...],
+    duration_min: int | None,
+    typed: list[str],
+    length: SessionLength | None,
+) -> None:
+    stored, editor = _saved_ride(moving=moving, duration_min=duration_min), FakeEditor()
+
+    await RideSessionEdit(FakeRides(stored), editor).save(
+        uuid4(),
+        stored.span.id,
+        {"activities": [{"moving_time_min": minutes} for minutes in typed]},
+        version=_TOKEN,
+    )
+
+    assert editor.lengths == [length]
+    assert editor.versions == [_FIRST]
+
+
+async def test_edit_reaches_the_sport_that_knows_the_session() -> None:
+    gym = _stored(date(2026, 11, 5), _FIRST, (_BENCH,))
+    ride, unknown = _saved_ride(), uuid4()
+    editor = FakeEditor()
+    editing = SessionEdit(
+        GymSessionEdit(FakeReader(gym), editor), RideSessionEdit(FakeRides(ride), editor)
+    )
+
+    for session_id in (gym.span.id, ride.span.id):
+        await editing.save(uuid4(), session_id, {}, version=_TOKEN)
+    with pytest.raises(SessionNotFoundError):
+        await editing.save(uuid4(), unknown, {}, version=_TOKEN)
+
+    assert [(saved, sport) for saved, sport, _ in editor.saved] == [
+        (gym.span.id, "gym"),
+        (ride.span.id, "cycling"),
+    ]
+    assert editor.lengths == [None, None]
 
 
 # --- #518: the athlete's delete of a saved session -----------------------------------------

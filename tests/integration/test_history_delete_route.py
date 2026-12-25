@@ -32,6 +32,7 @@ from ai_trainer.application.session_history import (
     GymSessionDelete,
     GymSessionEdit,
     GymSessionHistory,
+    SessionEdit,
     SessionHistory,
 )
 from ai_trainer.application.training_history import ExerciseTrainingHistory
@@ -63,8 +64,10 @@ def _client(factory: SessionFactory, user: User) -> TestClient:
             templates,
             sports=default_sport_registry(),
             history=SessionHistory(history, SqlAlchemyRideSessionReader(factory)),
-            editing=GymSessionEdit(
-                reader, SqlAlchemySessionEditor(factory, stores=STORES, clock=FixedClock())
+            editing=SessionEdit(
+                GymSessionEdit(
+                    reader, SqlAlchemySessionEditor(factory, stores=STORES, clock=FixedClock())
+                )
             ),
             deleting=GymSessionDelete(SqlAlchemySessionDeleter(factory, clock=FixedClock())),
         )

@@ -2,7 +2,7 @@
 and local time, and its exercises or rides in the shape of the sport's payload, so the page
 formats them like the chat's logged card does."""
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from datetime import date, datetime, time
 from uuid import UUID
 
@@ -52,25 +52,57 @@ class HistorySession(BaseModel):
     duration_min: int | None = None
     rpe: int | None = None
 
+    @property
+    def editable(self) -> bool:
+        return True
+
+
+# The longest session `training_sessions.duration_min` holds.
+_MAX_DURATION_MIN = 1440
+
+
+class SessionLength(BaseModel):
+    """A session's length as an edit leaves it, `None` when there is none to state."""
+
+    model_config = ConfigDict(frozen=True)
+
+    duration_min: int | None
+
+
+def _moving_total(rides: Sequence[Ride]) -> int:
+    return sum(ride.moving_time_min or 0 for ride in rides)
+
 
 class StoredRideSession(BaseModel):
     """What a reader returns for one cycling session: the span of its logs (in UTC), when it
     started when that is known, and its rides in the order logged. `rides` is empty when the
-    stored payload no longer reads."""
+    stored payload no longer reads. `updated_at` is the session row's, as in
+    `StoredGymSession`."""
 
     model_config = ConfigDict(frozen=True)
 
     span: SessionSpan
+    updated_at: datetime
     started_at: datetime | None = None
     rides: tuple[Ride, ...]
     duration_min: int | None = None
     rpe: int | None = None
 
+    def length_after(self, edited: Sequence[Ride]) -> SessionLength | None:
+        """The session's length once its rides are `edited`, or `None` to leave it as it is
+        (ADR-0032, ticket #933). A length equal to the moving time is that same time stored
+        twice, as an import does, so it follows the new total; any other the athlete stated."""
+        if self.duration_min != _moving_total(self.rides):
+            return None
+        total = _moving_total(edited)
+        return SessionLength(duration_min=total if 1 <= total <= _MAX_DURATION_MIN else None)
+
 
 class HistoryRide(BaseModel):
     """A stored cycling session for the athlete, as `HistorySession` is for the gym. `start` is
     when it started when that is known, else when its first log was sent: the rides of one
-    import share one log time, which says when they were imported, not ridden."""
+    import share one log time, which says when they were imported, not ridden. `updated_at` is
+    the edit form's version token (ticket #933)."""
 
     model_config = ConfigDict(frozen=True)
 
@@ -79,6 +111,7 @@ class HistoryRide(BaseModel):
     day: date
     time: time
     start: datetime
+    updated_at: datetime
     rides: tuple[Ride, ...]
     duration_min: int | None = None
     rpe: int | None = None
@@ -86,8 +119,12 @@ class HistoryRide(BaseModel):
     @property
     def other_duration_min(self) -> int | None:
         """The session's length when it says more than the rides' moving time already does."""
-        moving = sum(ride.moving_time_min or 0 for ride in self.rides)
-        return None if self.duration_min == moving else self.duration_min
+        return None if self.duration_min == _moving_total(self.rides) else self.duration_min
+
+    @property
+    def editable(self) -> bool:
+        """A ride whose payload no longer reads has nothing to edit (ticket #933)."""
+        return bool(self.rides)
 
 
 # One item of History's list; each sport brings its own shape.

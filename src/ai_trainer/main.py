@@ -177,6 +177,8 @@ from ai_trainer.application.session_history import (
     GymSessionDelete,
     GymSessionEdit,
     GymSessionHistory,
+    RideSessionEdit,
+    SessionEdit,
     SessionHistory,
 )
 from ai_trainer.application.training_history import ExerciseTrainingHistory, TrainingHistory
@@ -1428,15 +1430,17 @@ def create_app(  # noqa: PLR0915 -- composition root: objects are built only her
         )
     )
     gym_sessions = SqlAlchemyGymSessionReader(session_factory)
+    ride_sessions = SqlAlchemyRideSessionReader(session_factory)
+    session_editor = SqlAlchemySessionEditor(session_factory, stores=activity_stores, clock=clock)
     session_history = GymSessionHistory(gym_sessions)
     app.include_router(
         build_history_router(
             templates,
             sports=sport_registry,
-            history=SessionHistory(session_history, SqlAlchemyRideSessionReader(session_factory)),
-            editing=GymSessionEdit(
-                gym_sessions,
-                SqlAlchemySessionEditor(session_factory, stores=activity_stores, clock=clock),
+            history=SessionHistory(session_history, ride_sessions),
+            editing=SessionEdit(
+                GymSessionEdit(gym_sessions, session_editor),
+                RideSessionEdit(ride_sessions, session_editor),
             ),
             deleting=GymSessionDelete(SqlAlchemySessionDeleter(session_factory, clock=clock)),
         )

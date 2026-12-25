@@ -30,6 +30,8 @@ from ai_trainer.application.session_history import (
     GymSessionDelete,
     GymSessionEdit,
     GymSessionHistory,
+    RideSessionEdit,
+    SessionEdit,
     SessionHistory,
 )
 from ai_trainer.domain.sports.registry import default_sport_registry
@@ -142,13 +144,14 @@ async def _session(
 def _client(factory: Callable[[], AsyncSession], user: User) -> TestClient:
     app = FastAPI()
     reader = SqlAlchemyGymSessionReader(factory)
+    rides = SqlAlchemyRideSessionReader(factory)
     editor = SqlAlchemySessionEditor(factory, stores=STORES, clock=FixedClock())
     app.include_router(
         build_history_router(
             build_templates(),
             sports=default_sport_registry(),
-            history=SessionHistory(GymSessionHistory(reader), SqlAlchemyRideSessionReader(factory)),
-            editing=GymSessionEdit(reader, editor),
+            history=SessionHistory(GymSessionHistory(reader), rides),
+            editing=SessionEdit(GymSessionEdit(reader, editor), RideSessionEdit(rides, editor)),
             deleting=GymSessionDelete(SqlAlchemySessionDeleter(factory, clock=FixedClock())),
         )
     )

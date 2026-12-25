@@ -1,7 +1,7 @@
 """Saved rides in History on PostgreSQL (PRD 0015 B4, F3, ADR-0022, ADR-0032, ticket #932): gym
 sessions and rides share one list, an open ride shows only the measures it has, a ride saved
-before `cycling_rides` still shows, deleting one takes its rows, and neither the edit form nor
-another athlete's ride is found."""
+before `cycling_rides` still shows, deleting one takes its rows, and another athlete's ride isn't
+found. Editing one is in `test_history_ride_edit_route.py`."""
 
 import html
 import json
@@ -302,7 +302,7 @@ async def test_an_unreadable_ride_does_not_break_the_page(
     assert client.delete(f"/history/{broken}", headers=_HTMX).status_code == 200
 
 
-# --- AC 5: no edit form yet, and nobody else's ride ------------------------------------------
+# --- AC 5: nobody else's ride ----------------------------------------------------------------
 
 
 async def _stored(factory: Factory, session_id: UUID) -> Any:
@@ -313,23 +313,6 @@ async def _stored(factory: Factory, session_id: UUID) -> Any:
                 {"id": session_id},
             )
         ).one_or_none()
-
-
-async def test_a_ride_has_no_edit_form(db_session_factory: Factory) -> None:
-    athlete, user = await _rider(db_session_factory, "edit")
-    ride = await _save(athlete, datetime(2026, 11, 3, 8, 0, tzinfo=UTC), _TYPED)
-    before = await _stored(db_session_factory, ride)
-    form = {"version": before.updated_at.isoformat(), "activities.0.moving_time_min": "10"}
-    client = _client(db_session_factory, user)
-
-    opened = client.get(f"/history/{ride}")
-    edit = client.get(f"/history/{ride}/edit")
-    saved = client.post(f"/history/{ride}/edit", data=form)
-
-    assert opened.status_code == 200
-    assert f"/history/{ride}/edit" not in opened.text
-    assert (edit.status_code, saved.status_code) == (404, 404)
-    assert await _stored(db_session_factory, ride) == before
 
 
 async def test_another_athletes_ride_is_not_found(db_session_factory: Factory) -> None:

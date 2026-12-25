@@ -1,0 +1,8 @@
+{#- A saved ride's edit form (#933, mock `docs/design/mocks/history-rides.html`, state `edit`): the gym form's sheet and panel, but only as tall as its fields, with Save right under them; several rides scroll under the title and footer when they don't fit. -#}
+{% extends "partials/history/edit.html" %}
+{% from "components/icon.html" import icon %}
+{% from "components/cycling_edit_fields.html" import cycling_edit_fields %}
+{% block sheet_height %}max-h-[calc(100dvh-48px)] {% endblock %}
+{% block panel_height %}lg:max-h-[calc(100dvh-124px)]{% endblock %}
+{% block summary %}{{ icon(sport_icons[open.sport_id], "size-4") }}Ride{% endblock %}
+{% block fields %}{{ cycling_edit_fields(open.rides, values, errors, open.id) }}{% endblock %}
