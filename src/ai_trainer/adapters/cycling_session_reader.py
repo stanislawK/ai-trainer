@@ -19,14 +19,18 @@ from ai_trainer.domain.training import SessionSpan
 logger = logging.getLogger(__name__)
 
 
-def _rides(payload: Mapping[str, object], version: int) -> tuple[Ride, ...]:
+def _rides(session_id: UUID, payload: Mapping[str, object], version: int) -> tuple[Ride, ...]:
     """The payload's rides, or none when it no longer reads: one bad row must not take the
     athlete's whole history down with it."""
     try:
         return tuple(upcast_cycling_payload(payload, version=version).activities)
     except ValueError:
         # The error itself quotes the athlete's values, so it is left out (ADR-0030).
-        logger.warning("a saved cycling payload no longer reads; History shows it with no rides")
+        logger.warning(
+            "cycling session %s (payload v%s) no longer reads; History shows it with no rides",
+            session_id,
+            version,
+        )
         return ()
 
 
@@ -59,7 +63,7 @@ class SqlAlchemyRideSessionReader:
                     last_logged_at=last_logged_at,
                 ),
                 started_at=started_at,
-                rides=_rides(payload, version),
+                rides=_rides(session_id, payload, version),
                 duration_min=duration_min,
                 rpe=rpe,
             )

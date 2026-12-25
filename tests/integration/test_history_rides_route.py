@@ -294,8 +294,11 @@ async def test_an_unreadable_ride_does_not_break_the_page(
     assert _words(_card(page, fine)).endswith("45 min")
     assert _tiles(_opened(page)) == []
     assert "no longer reads" in caplog.text
+    assert str(broken) in caplog.text
     assert str(user.id) not in caplog.text
-    assert "62" not in " ".join(record.getMessage() for record in caplog.records)
+    # The ID is random, so it can hold a "62" of its own.
+    logged = " ".join(record.getMessage() for record in caplog.records)
+    assert "62" not in logged.replace(str(broken), "")
     assert client.delete(f"/history/{broken}", headers=_HTMX).status_code == 200
 
 
