@@ -131,7 +131,9 @@ async def test_cycling_saves_distance_elevation_zones_and_chat_shows_them(
     rides = await rows_of(db_session_factory, CyclingRideOrm, user.id)
     assert len(sessions) >= 3
     assert {ride.training_session_id for ride in rides} == {s.id for s in sessions}
-    for ride in rides:
+    typed = [ride for ride in rides if ride.external_provider is None]
+    assert len(typed) >= 3
+    for ride in typed:
         assert ride.distance_km > Decimal(0)
         assert ride.elevation_m > 0
         assert ride.zones
@@ -141,6 +143,22 @@ async def test_cycling_saves_distance_elevation_zones_and_chat_shows_them(
     conversations = await rows_of(db_session_factory, ConversationOrm, user.id)
     assert len(conversations) == len(sessions)
     assert all("km ride" in row or "rides" in row for row in _confirmed_rows(app, conversations))
+
+
+async def test_cycling_seeds_an_imported_ride_that_history_shows(
+    db_session_factory: Factory, tmp_path: Path
+) -> None:
+    user, app = await seeded(db_session_factory, tmp_path, "cycling")
+
+    rides = await rows_of(db_session_factory, CyclingRideOrm, user.id)
+    (imported,) = [ride for ride in rides if ride.external_provider == "intervals_icu"]
+    assert None not in (imported.avg_watts, imported.avg_hr, imported.training_load)
+    listed = app.page("/history")
+    sessions = await rows_of(db_session_factory, TrainingSessionOrm, user.id)
+    assert all(f'href="/history/{session.id}"' in listed for session in sessions)
+    opened = app.page(f"/history/{imported.training_session_id}")
+    assert "Imported from Intervals.icu" in opened
+    assert f"{imported.avg_watts} W" in opened
 
 
 async def _snapshot(factory: Factory, user_id: UUID) -> list[list[tuple[object, ...]]]:
@@ -176,6 +194,6 @@ async def test_each_scenario_repeats_identically_and_all_combine_with_gym(
     assert capsys.readouterr().out == first_output
     sports = {row[0] for row in first[3]}
     assert sports == {"gym", "climbing", "cycling"}
-    # 8 gym, 4 climbing, 4 cycling and the session the draft-question asks about.
-    assert "17 sessions, 3 sports, 3 goals, 2 drafts, 3 chats" in first_output
+    # 8 gym, 4 climbing, 5 cycling and the session the draft-question asks about.
+    assert "18 sessions, 3 sports, 3 goals, 2 drafts, 3 chats" in first_output
     assert "http://testserver/  http://testserver/history" in first_output

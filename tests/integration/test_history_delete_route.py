@@ -15,6 +15,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from ai_trainer.adapters.cycling_session_reader import SqlAlchemyRideSessionReader
 from ai_trainer.adapters.exercise_history import SqlAlchemyExerciseHistory
 from ai_trainer.adapters.exercise_repository import SqlAlchemyExerciseRepository
 from ai_trainer.adapters.gym_band_order import SqlAlchemyBandOrder
@@ -31,9 +32,11 @@ from ai_trainer.application.session_history import (
     GymSessionDelete,
     GymSessionEdit,
     GymSessionHistory,
+    SessionHistory,
 )
 from ai_trainer.application.training_history import ExerciseTrainingHistory
 from ai_trainer.domain.sports.gym.payload import GymPayload
+from ai_trainer.domain.sports.registry import default_sport_registry
 from ai_trainer.domain.users import User
 from ai_trainer.web.exercise_progress import build_exercise_progress_router
 from ai_trainer.web.history import build_history_router
@@ -58,7 +61,8 @@ def _client(factory: SessionFactory, user: User) -> TestClient:
     app.include_router(
         build_history_router(
             templates,
-            history=history,
+            sports=default_sport_registry(),
+            history=SessionHistory(history, SqlAlchemyRideSessionReader(factory)),
             editing=GymSessionEdit(
                 reader, SqlAlchemySessionEditor(factory, stores=STORES, clock=FixedClock())
             ),

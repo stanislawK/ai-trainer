@@ -19,7 +19,7 @@
     {% if open and editing %}
       {% include "partials/history/edit.html" %}
     {% elif open %}
-      {% include "partials/history/session.html" %}
+      {% include "partials/history/session_" ~ open.sport_id ~ ".html" %}
     {% endif %}
   </div>
 </div>

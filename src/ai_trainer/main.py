@@ -45,6 +45,7 @@ from ai_trainer.adapters.clock import UtcClock
 from ai_trainer.adapters.cloudflare_cache import CloudflareCdnCache
 from ai_trainer.adapters.conversation_repository import SqlAlchemyConversationRepository
 from ai_trainer.adapters.cycling_activity_store import SqlAlchemyCyclingActivityStore
+from ai_trainer.adapters.cycling_session_reader import SqlAlchemyRideSessionReader
 from ai_trainer.adapters.db import build_engine, build_session_factory
 from ai_trainer.adapters.exercise_history import SqlAlchemyExerciseHistory
 from ai_trainer.adapters.exercise_repository import SqlAlchemyExerciseRepository
@@ -176,6 +177,7 @@ from ai_trainer.application.session_history import (
     GymSessionDelete,
     GymSessionEdit,
     GymSessionHistory,
+    SessionHistory,
 )
 from ai_trainer.application.training_history import ExerciseTrainingHistory, TrainingHistory
 from ai_trainer.application.wger_picture_import import ImportWgerPictures, ShortlistLimits
@@ -1430,7 +1432,8 @@ def create_app(  # noqa: PLR0915 -- composition root: objects are built only her
     app.include_router(
         build_history_router(
             templates,
-            history=session_history,
+            sports=sport_registry,
+            history=SessionHistory(session_history, SqlAlchemyRideSessionReader(session_factory)),
             editing=GymSessionEdit(
                 gym_sessions,
                 SqlAlchemySessionEditor(session_factory, stores=activity_stores, clock=clock),

@@ -54,6 +54,7 @@ make next-tickets                            # ready, parallel-safe todo tickets
 make seed-list                               # every scenario, what it holds and what it combines with
 make seed                                    # an onboarded athlete with no training (scenario `athlete`)
 make seed s="gym"                            # the athlete with gym history
+make seed s="gym cycling" open=1              # gym sessions and rides in one History list (lands on /history)
 make seed s="admin gym"                      # the same for seed-admin@example.com
 make seed s="fresh" open=1                   # active un-onboarded empty account (lands on onboarding); rejects training scenarios
 make seed s="pending" open=1                 # pending empty account (lands on waiting page); rejects training scenarios
@@ -185,7 +186,7 @@ uv run python -m scripts.codex_review_browser --mock 'History (F3, B4)' \
 | `--route` | Local app route. Default `/history` |
 | `--criterion` | Criterion ID, repeatable. Required outside `/history`, and there with a seed account |
 | `--expect` | Exact text at the first decision that only this page shows, not a menu label. Required outside `/history` and onboarding, and on `/history` with a seed account, unless the account is `pending` or `signed-out` |
-| `--account` | `history`, `fresh`, `empty`, `pending` or `signed-out`. Default `fresh` for onboarding, else `history`. `fresh` opens only onboarding, Settings and Admin. `seed:<scenario>[,<scenario>]` signs in as the user those `make seed-list` scenarios rebuild, except `fresh` and `pending`, which have their own accounts. History shows gym sessions only, so review rides and climbs in Chat (`/`). Opening the review rebuilds the user, so `--route` can't name one of its records: start at a list page and open the record from there |
+| `--account` | `history`, `fresh`, `empty`, `pending` or `signed-out`. Default `fresh` for onboarding, else `history`. `fresh` opens only onboarding, Settings and Admin. `seed:<scenario>[,<scenario>]` signs in as the user those `make seed-list` scenarios rebuild, except `fresh` and `pending`, which have their own accounts. History shows gym sessions and rides, so review climbs in Chat (`/`). Opening the review rebuilds the user, so `--route` can't name one of its records: start at a list page and open the record from there |
 | `--also` | Edge window: `empty`, `pending` or `signed-out`, repeatable. Default `empty` for `/history`, else `signed-out` |
 | `--edge-expect` | Exact text for `--also empty`. Required with it outside `/history`, and there with a seed account |
 | `--mock` | Screen name in the [design map](design/README.md) |

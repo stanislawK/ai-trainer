@@ -21,6 +21,14 @@
 {{ "%g" | format(value | round(1)) }}
 {%- endmacro %}
 
+{#- What was typed when a distance or climbing isn't in km or m, then the training zones: "Typed: 40 mi · Z2 1 h 10 min, Z4 12 min"; nothing when the ride has neither. -#}
+{% macro typed_note(ride) -%}
+{%- set typed = [] -%}
+{%- if ride.distance and ride.distance.unit != "km" %}{% set _ = typed.append(ride.distance.original) %}{% endif -%}
+{%- if ride.elevation and ride.elevation.unit != "m" %}{% set _ = typed.append(ride.elevation.original) %}{% endif -%}
+{%- if typed %}Typed: {{ typed | join(" · ") }}{% endif %}{% if typed and ride.zones %} · {% endif %}{% for zone in ride.zones %}Z{{ zone.zone }}{% if zone.minutes %} {{ minutes(zone.minutes) }}{% endif %}{% if not loop.last %}, {% endif %}{% endfor -%}
+{%- endmacro %}
+
 {#- Where an imported ride came from (ADR-0040); nothing for a manual ride or an unknown provider. -#}
 {% macro source_note(provider) -%}
 {%- if provider == "intervals_icu" -%}Imported from Intervals.icu{%- endif -%}

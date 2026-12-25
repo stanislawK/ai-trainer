@@ -1,5 +1,6 @@
 """The History read model (ticket #515): newest first, the time of day in the athlete's
-timezone, and a UTC fallback for an unknown zone. The athlete's edit of a saved session (ticket
+timezone, and a UTC fallback for an unknown zone; gym sessions and rides in one list, a ride
+placed by its start when known (ticket #932). The athlete's edit of a saved session (ticket
 #516): a rejected value names its field, an unreadable session is not editable, and neither
 writes anything. The athlete's delete of a saved session (ticket #518): it reaches the
 deleter with the user's id, and an unknown session is not found."""
@@ -15,13 +16,17 @@ from ai_trainer.application.session_history import (
     GymSessionDelete,
     GymSessionEdit,
     GymSessionHistory,
+    SessionHistory,
 )
 from ai_trainer.domain.history import (
+    HistoryRide,
     SessionChangedError,
     SessionEditError,
     SessionNotEditableError,
     StoredGymSession,
+    StoredRideSession,
 )
+from ai_trainer.domain.sports.cycling.payload import Ride
 from ai_trainer.domain.sports.gym.payload import Exercise
 from ai_trainer.domain.training import SessionNotFoundError, SessionSpan
 
@@ -117,6 +122,124 @@ async def test_unknown_timezone_falls_back_to_utc() -> None:
     sessions = await history.list(uuid4(), "Not/AZone")
 
     assert sessions[0].time.isoformat() == "17:40:00"
+
+
+# --- #932: rides in the same list ----------------------------------------------------------
+
+
+def _ride(
+    day: date,
+    logged: datetime,
+    *,
+    started_at: datetime | None = None,
+    moving: tuple[int | None, ...] = (45,),
+    duration_min: int | None = None,
+) -> StoredRideSession:
+    return StoredRideSession(
+        span=SessionSpan(
+            id=uuid4(), occurred_on=day, first_logged_at=logged, last_logged_at=logged
+        ),
+        started_at=started_at,
+        rides=tuple(Ride(moving_time_min=minutes) for minutes in moving),
+        duration_min=duration_min,
+        rpe=6,
+    )
+
+
+class FakeRides:
+    def __init__(self, *sessions: StoredRideSession) -> None:
+        self._sessions = sessions
+        self.asked_for: list[UUID] = []
+
+    async def list_sessions(self, user_id: UUID) -> Sequence[StoredRideSession]:
+        self.asked_for.append(user_id)
+        return self._sessions
+
+
+async def test_lists_gym_and_rides_together_by_day_then_start() -> None:
+    third, second = date(2026, 11, 3), date(2026, 11, 2)
+    # Both were logged by one import on the 5th, so only their start says when they were ridden.
+    imported = datetime(2026, 11, 5, 20, 0, tzinfo=UTC)
+    morning = _ride(third, imported, started_at=datetime(2026, 11, 3, 7, 15, tzinfo=UTC))
+    before = _ride(second, imported, started_at=datetime(2026, 11, 2, 7, 15, tzinfo=UTC))
+    noon = _stored(third, datetime(2026, 11, 3, 11, 0, tzinfo=UTC))
+    evening = _ride(third, datetime(2026, 11, 3, 17, 40, tzinfo=UTC))
+    # Trained on the 2nd but logged after midnight: its day still places it below the 3rd.
+    late = _stored(second, datetime(2026, 11, 3, 23, 30, tzinfo=UTC))
+    rides, user_id = FakeRides(before, morning, evening), uuid4()
+    history = SessionHistory(GymSessionHistory(FakeReader(late, noon)), rides)
+
+    listed = await history.list(user_id, "Asia/Tokyo")
+
+    assert [session.id for session in listed] == [
+        stored.span.id for stored in (evening, noon, morning, late, before)
+    ]
+    assert [session.time.isoformat() for session in listed] == [
+        "02:40:00", "20:00:00", "16:15:00", "08:30:00", "16:15:00",
+    ]  # fmt: skip
+    assert [session.sport_id for session in listed] == [
+        "cycling",
+        "gym",
+        "cycling",
+        "gym",
+        "cycling",
+    ]
+    assert rides.asked_for == [user_id]
+
+
+async def test_rides_with_the_same_start_keep_one_order_however_they_are_read() -> None:
+    logged = datetime(2026, 11, 3, 17, 40, tzinfo=UTC)
+    rides = [_ride(date(2026, 11, 3), logged) for _ in range(3)]
+    gym = GymSessionHistory(FakeReader())
+
+    one, other = [
+        [s.id for s in await SessionHistory(gym, FakeRides(*read)).list(uuid4(), "UTC")]
+        for read in (rides, rides[::-1])
+    ]
+
+    assert one == other
+
+
+async def test_a_session_logged_a_day_late_sorts_by_its_log_among_that_days_rides() -> None:
+    """Only the log's moment is known for it, so gym order stays as it was before rides."""
+    day = date(2026, 11, 3)
+    evening = _ride(
+        day,
+        datetime(2026, 11, 5, 20, 0, tzinfo=UTC),
+        started_at=datetime(2026, 11, 3, 17, 40, tzinfo=UTC),
+    )
+    noon = _stored(day, datetime(2026, 11, 3, 11, 0, tzinfo=UTC))
+    next_morning = _stored(day, datetime(2026, 11, 4, 7, 0, tzinfo=UTC))
+    gym = GymSessionHistory(FakeReader(noon, next_morning))
+
+    listed = await SessionHistory(gym, FakeRides(evening)).list(uuid4(), "Europe/Warsaw")
+
+    assert [s.id for s in listed] == [s.span.id for s in (next_morning, evening, noon)]
+    assert [s.time.isoformat() for s in listed] == ["08:00:00", "18:40:00", "12:00:00"]
+
+
+@pytest.mark.parametrize(
+    ("moving", "duration_min", "shown"),
+    [
+        ((45,), 45, None),
+        ((45, 30), 75, None),
+        ((45,), 60, 60),
+        ((None,), 60, 60),
+        ((45,), None, None),
+    ],
+    ids=["same", "same-total", "longer", "no-moving-time", "not-given"],
+)
+async def test_a_rides_session_length_counts_only_when_it_differs_from_the_moving_time(
+    moving: tuple[int | None, ...], duration_min: int | None, shown: int | None
+) -> None:
+    logged = datetime(2026, 11, 3, 17, 40, tzinfo=UTC)
+    stored = _ride(date(2026, 11, 3), logged, moving=moving, duration_min=duration_min)
+    history = SessionHistory(GymSessionHistory(FakeReader()), FakeRides(stored))
+
+    [listed] = await history.list(uuid4(), "Europe/Warsaw")
+
+    assert isinstance(listed, HistoryRide)
+    assert (listed.duration_min, listed.other_duration_min, listed.rpe) == (duration_min, shown, 6)
 
 
 _BENCH = Exercise.model_validate(

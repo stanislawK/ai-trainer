@@ -1,0 +1,42 @@
+{#- A saved ride (#932, mock `docs/design/mocks/history-rides.html`): its measures as tiles, up to three in a row, which widen to fill it. A measure the ride lacks is left out with its label. Rides are headed only when the session has several. The session's length shows only when it differs from the moving time. A ride has no Edit until #933. -#}
+{% extends "partials/history/session.html" %}
+{% from "components/icon.html" import icon %}
+{% from "components/cycling_copy.html" import km, load, minutes, source_note, typed_note %}
+{% from "components/session_meta.html" import session_meta %}
+{% block summary %}
+      <span class="flex items-center gap-1 text-[14px] lbl-2 tabular-nums">{{ open.time.strftime("%H:%M") }} · {{ icon(sport_icons[open.sport_id], "size-4") }}<span>Ride</span></span>
+      {{ session_meta(open.other_duration_min, open.rpe) }}
+{% endblock %}
+{% block body %}
+  {%- set several = open.rides | length > 1 %}
+  {%- for ride in open.rides %}
+  {%- set tiles = [] %}
+  {%- if ride.distance is not none %}{% set _ = tiles.append((km(ride.distance.km) ~ " km", "Distance")) %}{% endif %}
+  {%- if ride.moving_time_min is not none %}{% set _ = tiles.append((minutes(ride.moving_time_min), "Moving")) %}{% endif %}
+  {%- if ride.elevation is not none %}{% set _ = tiles.append((ride.elevation.m ~ " m", "Climbing")) %}{% endif %}
+  {%- if ride.avg_watts is not none %}{% set _ = tiles.append((ride.avg_watts ~ " W", "Avg power")) %}{% endif %}
+  {%- if ride.weighted_watts is not none %}{% set _ = tiles.append((ride.weighted_watts ~ " W", "Weighted")) %}{% endif %}
+  {%- if ride.avg_hr is not none %}{% set _ = tiles.append((ride.avg_hr ~ " bpm", "Avg HR")) %}{% endif %}
+  {%- if ride.training_load is not none %}{% set _ = tiles.append((load(ride.training_load), "Load")) %}{% endif %}
+  {%- set source = source_note(ride.external_provider) %}
+  {%- set note = typed_note(ride) %}
+  <div class="flex flex-col gap-2"{% if several %} role="group" aria-label="Ride {{ loop.index }}"{% endif %}>
+    {%- if several %}
+    <h3 class="text-[13px] font-medium lbl-2">Ride {{ loop.index }}</h3>
+    {%- endif %}
+    {%- if tiles %}
+    <div class="flex flex-wrap gap-2">
+      {%- for value, label in tiles %}
+      <div data-tile class="flex flex-col grow basis-[30%] rounded-2xl bg-base-content/5 px-3 py-2.5"><span class="text-[16px] font-medium tabular-nums">{{ value }}</span><span class="text-[12px] lbl-2">{{ label }}</span></div>
+      {%- endfor %}
+    </div>
+    {%- endif %}
+    {%- if source %}
+    <span class="text-[13px] lbl-2">{{ source }}</span>
+    {%- endif %}
+    {%- if note %}
+    <span class="text-[13px] lbl-2 tabular-nums">{{ note }}</span>
+    {%- endif %}
+  </div>
+  {%- endfor %}
+{% endblock %}

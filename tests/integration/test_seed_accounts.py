@@ -200,6 +200,17 @@ async def test_today_older_than_retention_warns(
     assert await cli.main(["gym", "--today", "2020-01-01"]) == 0
     output = capsys.readouterr()
     assert "Warning: --today 2020-01-01 dates chats older than" in output.out
+    assert "Only gym sessions and rides stay visible, in History." in output.out
+
+
+async def test_today_that_leaves_rides_in_history_does_not_warn(
+    db_session_factory: Factory,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # The oldest ride is past the 14 days, but History keeps showing it.
+    today = (FROZEN_NOW - timedelta(days=8)).date().isoformat()
+    assert await cli.main(["cycling", "--today", today]) == 0
+    assert "Warning" not in capsys.readouterr().out
 
 
 @pytest.mark.parametrize(

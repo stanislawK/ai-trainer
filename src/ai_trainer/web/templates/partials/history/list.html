@@ -1,42 +1,6 @@
-{% from "components/gym_copy.html" import done, exercise_name, rounds_word %}
+{#- The cards, newest first, each drawn by its sport's `card_<sport id>.html`. -#}
 <div class="gap-2 {% if open %}flex flex-col{% else %}flex flex-col lg:grid lg:grid-cols-2 lg:items-start{% endif %}">
   {% for session in sessions %}
-  {%- set selected = open and open.id == session.id %}
-  <a
-    href="/history/{{ session.id }}"
-    hx-get="/history/{{ session.id }}"
-    hx-target="#history-content"
-    hx-swap="outerHTML"
-    hx-push-url="true"
-    class="mat-content rounded-box p-3 flex gap-3 min-h-11 self-start w-full{% if selected %} ring-2 ring-primary/60{% endif %}"
-    aria-current="{{ 'true' if selected else 'false' }}"
-  >
-    <span class="flex flex-col items-center w-11 shrink-0">
-      <span class="text-[11px] font-semibold uppercase lbl-2">{{ session.day.strftime("%a") }}</span>
-      <span class="text-[24px]/[28px] font-semibold tabular-nums">{{ session.day.day }}</span>
-      <span class="text-[11px] lbl-2">{{ session.day.strftime("%b") }}</span>
-    </span>
-    <span class="flex flex-col flex-1 min-w-0 gap-1 border-l border-base-content/10 pl-3">
-      <span class="text-[12px] lbl-2 tabular-nums">{{ session.time.strftime("%H:%M") }} · {{ session.exercises | length }} exercise{{ "" if session.exercises | length == 1 else "s" }}</span>
-      {% for block in circuit_blocks(session.exercises) %}
-      {%- if block.rounds is not none %}
-      {#- A circuit (#632): "N rounds of", then each exercise numbered with its round. -#}
-      <span class="flex flex-col text-[13px] leading-[18px]" data-circuit>
-        <span><span class="font-medium tabular-nums">{{ rounds_word(block.rounds) }}</span><span class="lbl-2"> of</span></span>
-        {%- for item in block.items %}
-        {%- set label = session.labels.get(item.exercise.name_as_typed) %}
-        {%- set line = done(item.round_line, [label.name] if label else []) | trim %}
-        <span class="flex gap-2"><span class="w-3 shrink-0 text-center lbl-2 tabular-nums">{{ loop.index }}</span><span class="min-w-0"><span class="font-medium">{{ label.name if label else exercise_name(item.exercise.name_as_typed) }}</span>{% if line %}<span class="lbl-2"> · </span><span class="lbl-2 tabular-nums">{{ line }}</span>{% endif %}</span></span>
-        {%- endfor %}
-      </span>
-      {%- else %}
-      {%- set exercise = block.items[0].exercise %}
-      {%- set label = session.labels.get(exercise.name_as_typed) %}
-      {%- set line = done(exercise, [label.name] if label else []) | trim %}
-      <span class="text-[13px] leading-[18px]"><span class="font-medium">{{ label.name if label else exercise_name(exercise.name_as_typed) }}</span>{% if line %}<span class="lbl-2"> · </span><span class="lbl-2 tabular-nums">{{ line }}</span>{% endif %}</span>
-      {%- endif %}
-      {% endfor %}
-    </span>
-  </a>
+  {% include "partials/history/card_" ~ session.sport_id ~ ".html" %}
   {% endfor %}
 </div>

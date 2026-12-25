@@ -39,6 +39,8 @@ from scripts.seed.shared_writer import write_catalogue, write_knowledge
 from scripts.seed.writer import write
 from scripts.worktree import _served_checkout, current_checkout, subprocess_run
 
+# The sports whose sessions History lists; the others show only in Chat until M2.
+_IN_HISTORY = frozenset({"gym", "cycling"})
 _AS_SLUG = re.compile(r"^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$")
 
 
@@ -96,12 +98,19 @@ def _parse_anchor(today_arg: str | None, clock: ClockPort) -> datetime:
 
 
 def _oldest_chat_only(data: SeedData, anchor: datetime) -> datetime:
-    """The anchor, or the oldest thing dated before it that only Chat shows. Gym sessions are
-    left out: History keeps showing them."""
-    logs = [s for s in data.sessions if s.sport_id != "gym"]
+    """The anchor, or the oldest thing dated before it that only Chat shows. Gym sessions and
+    rides are left out: History keeps showing them."""
+    logs = [s for s in data.sessions if s.sport_id not in _IN_HISTORY]
     logs += [d.session for d in data.drafts] + [d.asks_about for d in data.drafts if d.asks_about]
     asked = [turn.asked_at for chat in data.chats for turn in chat.turns]
     return min([anchor, *(log.logged_at for log in logs), *asked])
+
+
+def in_chat(data: SeedData) -> bool:
+    """Whether the run seeded something only Chat shows, so its window opens there."""
+    return bool(data.drafts or data.chats) or any(
+        s.sport_id not in _IN_HISTORY for s in data.sessions
+    )
 
 
 async def _seed_shared(
@@ -155,11 +164,7 @@ async def seed(
             host = urlsplit(settings.public_base_url).hostname
             if host is not None:
                 payload = {**payload, "domain": host}
-            # History reads only gym sessions, so anything else the run seeded is in Chat.
-            in_chat = bool(data.drafts or data.chats) or any(
-                s.sport_id != "gym" for s in data.sessions
-            )
-            url = landing_url(settings.public_base_url, account, in_chat=in_chat)
+            url = landing_url(settings.public_base_url, account, in_chat=in_chat(data))
             browser_target = (payload, url)
     # With `--cookie -` stdout holds the cookie's JSON alone, ready for a pipe.
     out = sys.stderr if cookie == "-" else sys.stdout
@@ -189,7 +194,7 @@ async def seed(
             f"Warning: --today {anchor.date().isoformat()} dates chats older than "
             f"CONVERSATION_RETENTION_DAYS ({settings.conversation_retention_days}); "
             "they are hidden from chat and eligible for purge. Only gym sessions "
-            "stay visible, in History.",
+            "and rides stay visible, in History.",
             file=out,
         )
     return browser_target

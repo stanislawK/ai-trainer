@@ -1,0 +1,60 @@
+{#- A saved gym session: Edit `lg-clear` opens the edit form in the same sheet or panel (#516); each exercise row opens its progress (#517). -#}
+{% extends "partials/history/session.html" %}
+{% from "components/icon.html" import icon %}
+{% from "components/gym_copy.html" import done, exercise_name, rounds_heading %}
+{% from "components/session_meta.html" import session_meta %}
+{% block summary %}
+      <span class="text-[14px] lbl-2 tabular-nums">{{ open.time.strftime("%H:%M") }} · Gym · {{ open.exercises | length }} exercise{{ "" if open.exercises | length == 1 else "s" }}</span>
+      {{ session_meta(open.duration_min, open.rpe) }}
+{% endblock %}
+{% block edit %}
+    <a
+      href="/history/{{ open.id }}/edit"
+      hx-get="/history/{{ open.id }}/edit"
+      hx-target="#history-content"
+      hx-swap="outerHTML"
+      hx-push-url="true"
+      class="lg lg-clear flex-1"
+    >{{ icon("pencil", "size-4") }}Edit</a>
+{% endblock %}
+{% block body %}
+  <ul class="flex flex-col" aria-label="Exercises">
+    {% for block in circuit_blocks(open.exercises) %}
+    {%- if block.rounds is not none %}
+    {#- A circuit (#632, Gym Measures v2): "N rounds of" over its numbered exercises, each still opening its own progress. -#}
+    <li class="flex flex-col pt-2.5 border-t border-base-content/10 first:border-t-0 first:pt-0" data-circuit>
+      {{ rounds_heading(block.rounds) }}
+      <ol class="flex flex-col">
+        {%- for item in block.items %}
+        {%- set label = open.labels.get(item.exercise.name_as_typed) %}
+        {%- set line = done(item.round_line, [label.name] if label else []) | trim %}
+        <li>
+          <a href="/history/{{ open.id }}/exercises/{{ item.index }}" class="flex items-center gap-2 py-2 min-h-11">
+            <span class="w-4 shrink-0 text-center text-[14px] lbl-2 tabular-nums">{{ loop.index }}</span>
+            <span class="flex flex-col flex-1 min-w-0">
+              <span class="text-[15px] font-medium">{{ label.name if label else exercise_name(item.exercise.name_as_typed) }}</span>
+              {% if line %}<span class="text-[14px] tabular-nums lbl-2">{{ line }}</span>{% endif %}
+            </span>
+            {{ icon("chevron-right", "size-4 lbl-2 shrink-0") }}
+          </a>
+        </li>
+        {%- endfor %}
+      </ol>
+    </li>
+    {%- else %}
+    {%- set exercise = block.items[0].exercise %}
+    {%- set label = open.labels.get(exercise.name_as_typed) %}
+    {%- set line = done(exercise, [label.name] if label else []) | trim %}
+    <li class="border-t border-base-content/10 first:border-t-0">
+      <a href="/history/{{ open.id }}/exercises/{{ block.items[0].index }}" class="flex items-center gap-3 py-2.5 min-h-11">
+        <span class="flex flex-col flex-1 min-w-0">
+          <span class="text-[15px] font-medium">{{ label.name if label else exercise_name(exercise.name_as_typed) }}</span>
+          {% if line %}<span class="text-[14px] tabular-nums lbl-2">{{ line }}</span>{% endif %}
+        </span>
+        {{ icon("chevron-right", "size-4 lbl-2 shrink-0") }}
+      </a>
+    </li>
+    {%- endif %}
+    {% endfor %}
+  </ul>
+{% endblock %}
