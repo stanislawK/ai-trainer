@@ -10,7 +10,7 @@ from fastmcp import FastMCP
 from ai_trainer.application.exercise_lookup import ExerciseFinder
 from ai_trainer.application.exercise_resolution import ResolutionLimits
 from ai_trainer.application.knowledge_search import KnowledgeSearch
-from ai_trainer.application.ports.activities import ExerciseDigest
+from ai_trainer.application.ports.activities import SessionDigest
 from ai_trainer.application.ports.knowledge import PassageRelevancePort
 from ai_trainer.application.training_history import ExerciseTrainingHistory, TrainingHistory
 from ai_trainer.domain.embeddings import Embedded, EmbeddingOutcome, QueryTask
@@ -144,7 +144,7 @@ class NoSessions:
 
     async def digests(
         self, user_id: UUID, sessions: Sequence[SessionSummary]
-    ) -> Mapping[UUID, ExerciseDigest]:
+    ) -> Mapping[UUID, SessionDigest]:
         return {}
 
 

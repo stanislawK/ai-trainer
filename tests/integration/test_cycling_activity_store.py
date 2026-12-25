@@ -4,6 +4,8 @@ log's rows (single-log cascade and merged multi-log withdraw), edit updates rows
 cascades (G7), and external ride deduplication is enforced per `(user_id, external_provider,
 external_activity_id)`."""
 
+import json
+import logging
 from collections.abc import Callable
 from datetime import timedelta
 from decimal import Decimal
@@ -600,3 +602,76 @@ async def test_external_activity_uniqueness_is_per_user(
     )
     assert await _ride_count_for_user(db_session_factory, alice.user_id) == 3
     assert CYCLING_PAYLOAD_VERSION == 2
+
+
+# --- #941: digests() from training_sessions.payload ------------------------------------------
+
+
+async def test_digests_skips_unreadable_payload_and_logs_without_values(
+    db_session_factory: Callable[[], AsyncSession],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """AC 4: Unreadable cycling payload is omitted from digests and logged without athlete data."""
+    athlete = await _athlete(db_session_factory, "cycling-digest-bad-payload")
+    valid = await _logged_ride(
+        athlete,
+        "Valid 40 km",
+        _cycling_draft(
+            {"distance": {"original": "40 km", "value": 40.0, "unit": "km", "km": 40.0}}
+        ),
+    )
+    bad = await _logged_ride(
+        athlete,
+        "Will corrupt",
+        _cycling_draft({"moving_time_min": 30}),
+        at=_LATER,
+    )
+    assert valid.session_id is not None
+    assert bad.session_id is not None
+
+    secret_marker = "ATHLETE_SECRET_VALUE_941"
+    bad_payload = json.dumps(
+        {
+            "sport": "cycling",
+            "activities": [{"moving_time_min": -77, "external_provider": secret_marker}],
+        }
+    )
+    async with db_session_factory() as db:
+        await db.execute(
+            text("UPDATE training_sessions SET payload = CAST(:payload AS jsonb) WHERE id = :id"),
+            {"id": bad.session_id, "payload": bad_payload},
+        )
+        await db.commit()
+
+    store = STORES("cycling")
+    with caplog.at_level(logging.WARNING, logger="ai_trainer.adapters.cycling_activity_store"):
+        async with db_session_factory() as db:
+            assert await store.digests(db, athlete.user_id, []) == {}
+            found = await store.digests(db, athlete.user_id, [valid.session_id, bad.session_id])
+
+    assert list(found.keys()) == [valid.session_id]
+    assert bad.session_id not in found
+    assert len(caplog.records) == 1
+    message = caplog.records[0].getMessage()
+    assert str(bad.session_id) in message
+    assert secret_marker not in message
+    assert "-77" not in message
+
+
+async def test_digests_excludes_other_users_sessions(
+    db_session_factory: Callable[[], AsyncSession],
+) -> None:
+    """AC 5: digests() returns only the caller's own cycling sessions."""
+    alice = await _athlete(db_session_factory, "cycling-digest-alice")
+    bob = await _athlete(db_session_factory, "cycling-digest-bob")
+    alice_ride = await _logged_ride(alice, "Alice 50 km", _cycling_draft({"moving_time_min": 90}))
+    bob_ride = await _logged_ride(bob, "Bob 40 km", _cycling_draft({"moving_time_min": 75}))
+    assert alice_ride.session_id is not None
+    assert bob_ride.session_id is not None
+
+    store = STORES("cycling")
+    async with db_session_factory() as db:
+        found = await store.digests(db, alice.user_id, [alice_ride.session_id, bob_ride.session_id])
+
+    assert list(found.keys()) == [alice_ride.session_id]
+    assert bob_ride.session_id not in found

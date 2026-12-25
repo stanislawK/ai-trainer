@@ -5,12 +5,18 @@ value, never a raise."""
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
+from decimal import Decimal
 from uuid import UUID, uuid4
 
 import pytest
 from pydantic import ValidationError
 
-from ai_trainer.application.ports.activities import ExerciseDigest
+from ai_trainer.application.ports.activities import (
+    ExerciseDigest,
+    RideDigest,
+    RideDigestFigures,
+    SessionDigest,
+)
 from ai_trainer.application.training_history import (
     ExerciseHistoryPage,
     ExerciseTrainingHistory,
@@ -85,13 +91,13 @@ class _FakeHistory:
 class _FakeDigests:
     """Implements `SessionDigestPort` over fixed digests, recording what it was asked for."""
 
-    def __init__(self, found: Mapping[UUID, ExerciseDigest] | None = None) -> None:
+    def __init__(self, found: Mapping[UUID, SessionDigest] | None = None) -> None:
         self._found = found or {}
         self.calls: list[tuple[UUID, list[UUID]]] = []
 
     async def digests(
         self, user_id: UUID, sessions: Sequence[SessionSummary]
-    ) -> Mapping[UUID, ExerciseDigest]:
+    ) -> Mapping[UUID, SessionDigest]:
         self.calls.append((user_id, [listed.id for listed in sessions]))
         return {s.id: self._found[s.id] for s in sessions if s.id in self._found}
 
@@ -341,3 +347,156 @@ async def test_history_set_without_both_has_no_pace() -> None:
 
     assert isinstance(result, ExerciseHistoryPage)
     assert [s.pace for s in result.entries[0].sets] == [None, None, None, None]
+
+
+# --- #941: cycling rides & page totals -------------------------------------------------------
+
+
+async def test_query_returns_cycling_rides_and_page_totals() -> None:
+    s1 = _summary(date(2026, 10, 22), "cycling")
+    s2 = _summary(date(2026, 10, 21), "cycling")
+    s3 = _summary(date(2026, 10, 20), "gym")
+    digests = _FakeDigests(
+        {
+            s1.id: RideDigest(
+                lines=("42.5 km, 1 h 35 min, 650 m climbing",),
+                truncated=True,
+                figures=RideDigestFigures(
+                    rides=9,
+                    distance_km=Decimal("42.505"),
+                    distance_rides=2,
+                    moving_time_min=95,
+                    moving_time_rides=2,
+                    elevation_m=650,
+                    elevation_rides=1,
+                ),
+            ),
+            s2.id: RideDigest(
+                lines=("ride: no measures logged",),
+                truncated=False,
+                figures=RideDigestFigures(
+                    rides=1,
+                    distance_km=Decimal("0"),
+                    distance_rides=0,
+                    moving_time_min=0,
+                    moving_time_rides=0,
+                    elevation_m=0,
+                    elevation_rides=0,
+                ),
+            ),
+            s3.id: ExerciseDigest(lines=("Row: last set 8 reps",), truncated=False),
+        }
+    )
+    history, _ = _history({_USER: [s1, s2, s3]}, digests)
+
+    outcome = await history.query(_USER, SessionQuery())
+
+    assert isinstance(outcome, SessionPage)
+    dumped = outcome.model_dump(mode="json")
+    first, second, third = dumped["sessions"]
+    assert first["rides"] == ["42.5 km, 1 h 35 min, 650 m climbing"]
+    assert first["rides_truncated"] is True
+    assert "exercises" not in first
+    assert second["rides"] == ["ride: no measures logged"]
+    assert "rides_truncated" not in second
+    assert third["exercises"] == ["Row: last set 8 reps"]
+    assert "rides" not in third
+    assert dumped["ride_totals"] == {
+        "rides": 10,
+        "distance": {"km": 42.51, "rides": 2},
+        "moving_time": {"minutes": 95, "rides": 2},
+        "climbing": {"m": 650, "rides": 1},
+        "partial": False,
+    }
+
+
+async def test_query_marks_ride_totals_partial_when_page_truncated() -> None:
+    newer = _summary(date(2026, 10, 22), "cycling")
+    older = _summary(date(2026, 10, 21), "cycling")
+    digests = _FakeDigests(
+        {
+            newer.id: RideDigest(
+                lines=("30 km",),
+                truncated=False,
+                figures=RideDigestFigures(
+                    rides=1,
+                    distance_km=Decimal("30"),
+                    distance_rides=1,
+                    moving_time_min=0,
+                    moving_time_rides=0,
+                    elevation_m=0,
+                    elevation_rides=0,
+                ),
+            ),
+            older.id: RideDigest(
+                lines=("50 km",),
+                truncated=False,
+                figures=RideDigestFigures(
+                    rides=1,
+                    distance_km=Decimal("50"),
+                    distance_rides=1,
+                    moving_time_min=100,
+                    moving_time_rides=1,
+                    elevation_m=500,
+                    elevation_rides=1,
+                ),
+            ),
+        }
+    )
+    history, _ = _history({_USER: [newer, older]}, digests)
+
+    outcome = await history.query(_USER, SessionQuery(limit=1))
+
+    assert isinstance(outcome, SessionPage)
+    dumped = outcome.model_dump(mode="json")
+    assert dumped["truncated"] is True
+    assert dumped["ride_totals"] == {
+        "rides": 1,
+        "distance": {"km": 30.0, "rides": 1},
+        "partial": True,
+    }
+
+
+async def test_query_gym_page_omits_ride_fields_and_totals() -> None:
+    gym = _summary(date(2026, 10, 22), "gym")
+    digests = _FakeDigests(
+        {gym.id: ExerciseDigest(lines=("Squat: last set 5 reps",), truncated=False)}
+    )
+    history, _ = _history({_USER: [gym]}, digests)
+
+    outcome = await history.query(_USER, SessionQuery(sport_id="gym"))
+
+    assert isinstance(outcome, SessionPage)
+    dumped = outcome.model_dump(mode="json")
+    assert "ride_totals" not in dumped
+    (session,) = dumped["sessions"]
+    assert session["exercises"] == ["Squat: last set 5 reps"]
+    assert "rides" not in session
+    assert "rides_truncated" not in session
+
+
+async def test_query_omits_zero_count_measures_from_ride_totals() -> None:
+    ride = _summary(date(2026, 10, 22), "cycling")
+    digests = _FakeDigests(
+        {
+            ride.id: RideDigest(
+                lines=("ride: no measures logged",),
+                truncated=False,
+                figures=RideDigestFigures(
+                    rides=1,
+                    distance_km=Decimal("0"),
+                    distance_rides=0,
+                    moving_time_min=0,
+                    moving_time_rides=0,
+                    elevation_m=0,
+                    elevation_rides=0,
+                ),
+            )
+        }
+    )
+    history, _ = _history({_USER: [ride]}, digests)
+
+    outcome = await history.query(_USER, SessionQuery(sport_id="cycling"))
+
+    assert isinstance(outcome, SessionPage)
+    assert outcome.model_dump(mode="json")["ride_totals"] == {"rides": 1, "partial": False}

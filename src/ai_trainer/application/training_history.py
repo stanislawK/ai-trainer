@@ -4,12 +4,18 @@
 
 from collections.abc import Mapping, Sequence
 from datetime import date
-from typing import Any, Literal
+from decimal import ROUND_HALF_UP, Decimal
+from typing import Any, Literal, assert_never
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, SerializerFunctionWrapHandler, model_serializer
 
-from ai_trainer.application.ports.activities import ExerciseDigest, SessionDigestPort
+from ai_trainer.application.ports.activities import (
+    ExerciseDigest,
+    RideDigest,
+    SessionDigest,
+    SessionDigestPort,
+)
 from ai_trainer.application.ports.exercises import ExerciseHistoryPort, ExerciseRepositoryPort
 from ai_trainer.application.ports.training import SessionHistoryPort
 from ai_trainer.domain.exercise_progress import best_of
@@ -47,22 +53,64 @@ class _WithoutNulls(BaseModel):
 
 
 class SessionOverview(_WithoutNulls, SessionSummary):
-    """A session as `query_sessions` lists it (ticket #665): its envelope and, for a sport with
-    its own tables, `exercises`, one line per entry with its last set, built in code by the
-    sport's store. `exercises_truncated` is true only when the session has more entries than
-    lines; a session with no digest has neither field."""
+    """A session as `query_sessions` lists it (tickets #665, #941): its envelope and its
+    sport's digest built in code (`exercises` / `exercises_truncated`, or `rides` /
+    `rides_truncated`). A session with no digest has neither."""
 
     exercises: tuple[str, ...] | None = None
     exercises_truncated: bool | None = None
+    rides: tuple[str, ...] | None = None
+    rides_truncated: bool | None = None
 
 
-class SessionPage(BaseModel):
+class DistanceTotal(BaseModel):
+    """Summed distance across returned rides that recorded one (ticket #941)."""
+
+    model_config = ConfigDict(frozen=True)
+
+    km: float
+    rides: int
+
+
+class MovingTimeTotal(BaseModel):
+    """Summed moving time in minutes across returned rides that recorded one (ticket #941)."""
+
+    model_config = ConfigDict(frozen=True)
+
+    minutes: int
+    rides: int
+
+
+class ClimbingTotal(BaseModel):
+    """Summed elevation gain in metres across returned rides that recorded one (ticket #941)."""
+
+    model_config = ConfigDict(frozen=True)
+
+    m: int
+    rides: int
+
+
+class RideTotals(_WithoutNulls):
+    """Code-computed totals across the returned rides on a page (PRD 0015 B54, ticket #941).
+    Any measure with zero recorded rides is omitted; `partial` is true when the page was cut."""
+
+    model_config = ConfigDict(frozen=True)
+
+    rides: int
+    distance: DistanceTotal | None = None
+    moving_time: MovingTimeTotal | None = None
+    climbing: ClimbingTotal | None = None
+    partial: bool
+
+
+class SessionPage(_WithoutNulls):
     """The sessions found, the latest day first; `truncated` when more matched than `limit`."""
 
     model_config = ConfigDict(frozen=True)
 
     sessions: list[SessionOverview]
     truncated: bool
+    ride_totals: RideTotals | None = None
 
 
 type SessionQueryFailure = Literal["unknown_sport", "since_after_until", "no_sessions"]
@@ -111,19 +159,67 @@ class TrainingHistory:
             return SessionQueryFailed(reason="no_sessions")
         page = found[: query.limit]
         digests = await self._digests.digests(user_id, page)
+        truncated = len(found) > query.limit
         return SessionPage(
             sessions=[_overview(listed, digests.get(listed.id)) for listed in page],
-            truncated=len(found) > query.limit,
+            truncated=truncated,
+            ride_totals=_ride_totals(page, digests, truncated=truncated),
         )
 
 
-def _overview(listed: SessionSummary, digest: ExerciseDigest | None) -> SessionOverview:
-    if digest is None:
-        return SessionOverview(**listed.model_dump())
-    return SessionOverview(
-        **listed.model_dump(),
-        exercises=digest.lines,
-        exercises_truncated=True if digest.truncated else None,
+def _overview(listed: SessionSummary, digest: SessionDigest | None) -> SessionOverview:
+    match digest:
+        case None:
+            return SessionOverview(**listed.model_dump())
+        case ExerciseDigest():
+            return SessionOverview(
+                **listed.model_dump(),
+                exercises=digest.lines,
+                exercises_truncated=True if digest.truncated else None,
+            )
+        case RideDigest():
+            return SessionOverview(
+                **listed.model_dump(),
+                rides=digest.lines,
+                rides_truncated=True if digest.truncated else None,
+            )
+        case _ as unreachable:  # pragma: no cover -- closed union
+            assert_never(unreachable)
+
+
+def _ride_totals(
+    page: Sequence[SessionSummary],
+    digests: Mapping[UUID, SessionDigest],
+    *,
+    truncated: bool,
+) -> RideTotals | None:
+    ride_digests = [
+        digest for listed in page if isinstance((digest := digests.get(listed.id)), RideDigest)
+    ]
+    if not ride_digests:
+        return None
+    rides = sum(d.figures.rides for d in ride_digests)
+    distance_km = sum((d.figures.distance_km for d in ride_digests), Decimal(0))
+    distance_rides = sum(d.figures.distance_rides for d in ride_digests)
+    moving_time_min = sum(d.figures.moving_time_min for d in ride_digests)
+    moving_time_rides = sum(d.figures.moving_time_rides for d in ride_digests)
+    elevation_m = sum(d.figures.elevation_m for d in ride_digests)
+    elevation_rides = sum(d.figures.elevation_rides for d in ride_digests)
+    return RideTotals(
+        rides=rides,
+        distance=DistanceTotal(
+            km=float(distance_km.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)),
+            rides=distance_rides,
+        )
+        if distance_rides > 0
+        else None,
+        moving_time=MovingTimeTotal(minutes=moving_time_min, rides=moving_time_rides)
+        if moving_time_rides > 0
+        else None,
+        climbing=ClimbingTotal(m=elevation_m, rides=elevation_rides)
+        if elevation_rides > 0
+        else None,
+        partial=truncated,
     )
 
 
