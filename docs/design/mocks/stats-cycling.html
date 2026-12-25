@@ -1,0 +1,766 @@
+<!doctype html>
+<html lang="en" data-theme="trainer-dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Cycling Statistics &amp; Report · ai-trainer</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/studio.css">
+  <script src="/mocks/studio-shell.js" defer></script>
+</head>
+<body class="wallpaper min-h-screen p-6 text-base-content antialiased">
+  <header class="mx-auto mb-8 max-w-[1440px]">
+    <div class="mat-content rounded-3xl p-6">
+      <p class="lbl-3 text-xs font-medium uppercase tracking-wider">Final Mock · #940 · Option B (Hero Distance + Metric Switcher) · Liquid Glass v4</p>
+      <h1 class="lbl-1 mt-1 text-2xl font-semibold">Cycling Statistics &amp; Weekly Report</h1>
+      <p class="lbl-2 mt-1 text-sm">Sport switch shows Gym and Cycling only. Core metrics: sessions, distance, moving time, and climbing. Owner-selected optional measures: avg power (W), avg heart rate (bpm), and training load — omitted or shown as “—” when unlogged, never invented zeros. Every state is drawn at 390×844 and 1440×900 in both themes.</p>
+    </div>
+  </header>
+
+  <main class="mx-auto flex max-w-[1900px] flex-col gap-16">
+
+    <!-- ============================================================ -->
+    <!-- 1. STATISTICS — POPULATED (Cycling · 30d)                    -->
+    <!-- ============================================================ -->
+    <section class="flex flex-col gap-4">
+      <div class="px-1">
+        <h2 class="lbl-1 text-lg font-semibold">1. Statistics — Populated (Cycling · 30d)</h2>
+        <p class="lbl-2 text-sm">Interactive Statistics | Report switcher, Gym/Cycling sport switch, date range chips, Distance hero card, switchable metric chart (Distance, Time, Climbing, Power, HR, Load), and optional measures summary.</p>
+      </div>
+      <div class="flex flex-wrap items-start gap-8">
+        <!-- Mobile 390x844 -->
+        <div
+          data-screen-label="Stats Populated — Mobile (390×844)"
+          data-stats-scope="pop-mob"
+          class="wallpaper relative flex h-[844px] w-[390px] shrink-0 flex-col overflow-hidden rounded-[40px] border border-base-content/10"
+        >
+          <header class="flex items-center justify-between px-5 pt-5 pb-3">
+            <div class="flex items-center gap-3">
+              <span class="lg lg-clear lg-mark flex items-center justify-center"><studio-icon name="chart-no-axes-column" class="size-4 text-primary"></studio-icon></span>
+              <h3 class="lbl-1 text-lg font-semibold">Statistics</h3>
+            </div>
+            <span class="lbl-3 text-xs tabular-nums">Cycling · 30d</span>
+          </header>
+          <div class="px-5 pt-1 pb-4">
+            <div class="mat-content relative grid grid-cols-2 rounded-full p-1" role="tablist" aria-label="Statistics sections">
+              <button type="button" role="tab" aria-selected="true" data-tab-btn="stats" class="lg lg-clear lg-seg-on relative w-full"><span>Statistics</span><span aria-hidden="true" class="absolute inset-0 -inset-y-1"></span></button>
+              <button type="button" role="tab" aria-selected="false" data-tab-btn="report" class="lg-seg-item relative w-full"><span>Report</span><span aria-hidden="true" class="absolute inset-0 -inset-y-1"></span></button>
+            </div>
+          </div>
+          <div class="flex-1 space-y-4 overflow-y-auto px-5 pt-1 pb-24">
+            <div class="space-y-3">
+              <div class="flex flex-wrap gap-2" role="group" aria-label="Sport">
+                <button type="button" class="lg lg-clear lg-chip relative"><studio-icon name="dumbbell" class="size-3.5"></studio-icon><span>Gym</span><span aria-hidden="true" class="absolute -inset-x-1 -inset-y-1.5"></span></button>
+                <button type="button" class="lg lg-tinted lg-chip relative" aria-pressed="true"><studio-icon name="bike" class="size-3.5"></studio-icon><span>Cycling</span><span aria-hidden="true" class="absolute -inset-x-1 -inset-y-1.5"></span></button>
+              </div>
+              <div class="flex flex-wrap gap-2" role="group" aria-label="Date range">
+                <button type="button" class="lg lg-clear lg-chip relative"><span>7d</span><span aria-hidden="true" class="absolute -inset-x-1 -inset-y-1.5"></span></button>
+                <button type="button" class="lg lg-tinted lg-chip relative" aria-pressed="true"><span>30d</span><span aria-hidden="true" class="absolute -inset-x-1 -inset-y-1.5"></span></button>
+                <button type="button" class="lg lg-clear lg-chip relative"><span>90d</span><span aria-hidden="true" class="absolute -inset-x-1 -inset-y-1.5"></span></button>
+                <button type="button" class="lg lg-clear lg-chip relative"><studio-icon name="calendar" class="size-3.5"></studio-icon><span>Custom</span><span aria-hidden="true" class="absolute -inset-x-1 -inset-y-1.5"></span></button>
+              </div>
+            </div>
+
+            <div data-tab-panel="stats" class="space-y-4">
+              <div class="mat-content rounded-3xl p-5">
+                <div class="flex items-start justify-between gap-2">
+                  <div>
+                    <p class="lbl-3 text-xs">Total distance</p>
+                    <p class="lbl-1 mt-1 font-mono text-3xl font-semibold tabular-nums">312.4 km</p>
+                  </div>
+                  <span class="badge badge-soft badge-primary badge-sm">14 rides</span>
+                </div>
+                <div class="mt-4 grid grid-cols-3 divide-x divide-base-content/10 border-t border-base-content/10 pt-3.5 text-center">
+                  <div class="px-1"><p class="lbl-3 text-[11px]">Moving time</p><p class="lbl-1 mt-0.5 font-mono text-sm font-semibold tabular-nums">12h 18m</p></div>
+                  <div class="px-1"><p class="lbl-3 text-[11px]">Climbing</p><p class="lbl-1 mt-0.5 font-mono text-sm font-semibold tabular-nums">2 840 m</p></div>
+                  <div class="px-1"><p class="lbl-3 text-[11px]">Sessions</p><p class="lbl-1 mt-0.5 font-mono text-sm font-semibold tabular-nums">14</p></div>
+                </div>
+              </div>
+
+              <div class="mat-content rounded-3xl p-4" data-metric-chart="pop-mob">
+                <div class="flex items-center justify-between gap-2">
+                  <div>
+                    <h4 class="lbl-1 text-sm font-semibold" data-mc-title>Weekly distance (km)</h4>
+                    <p class="lbl-3 text-xs" data-mc-sub>14/14 rides logged · Chart.js</p>
+                  </div>
+                  <span class="lbl-1 font-mono text-xs font-semibold tabular-nums" data-mc-val>78.1 km/wk</span>
+                </div>
+                <div class="mt-3 flex flex-wrap gap-2" role="group" aria-label="Chart metric">
+                  <button type="button" data-mc-btn="dist" class="lg lg-tinted lg-chip relative" aria-pressed="true"><span>Distance</span><span aria-hidden="true" class="absolute -inset-x-1 -inset-y-1.5"></span></button>
+                  <button type="button" data-mc-btn="time" class="lg lg-clear lg-chip relative"><span>Time</span><span aria-hidden="true" class="absolute -inset-x-1 -inset-y-1.5"></span></button>
+                  <button type="button" data-mc-btn="climb" class="lg lg-clear lg-chip relative"><span>Climbing</span><span aria-hidden="true" class="absolute -inset-x-1 -inset-y-1.5"></span></button>
+                  <button type="button" data-mc-btn="power" class="lg lg-clear lg-chip relative"><span>Power</span><span aria-hidden="true" class="absolute -inset-x-1 -inset-y-1.5"></span></button>
+                  <button type="button" data-mc-btn="hr" class="lg lg-clear lg-chip relative"><span>HR</span><span aria-hidden="true" class="absolute -inset-x-1 -inset-y-1.5"></span></button>
+                  <button type="button" data-mc-btn="load" class="lg lg-clear lg-chip relative"><span>Load</span><span aria-hidden="true" class="absolute -inset-x-1 -inset-y-1.5"></span></button>
+                </div>
+                <div class="relative mt-4 flex h-36 items-end gap-3 px-1">
+                  <canvas aria-label="Cycling metric chart" class="pointer-events-none absolute inset-0 h-full w-full opacity-0"></canvas>
+                  <div class="flex flex-1 flex-col items-center gap-1"><div data-mc-bar="0" class="w-full rounded-t-lg bg-primary/40" style="height:60px"></div><span class="lbl-3 text-[11px]">W1</span></div>
+                  <div class="flex flex-1 flex-col items-center gap-1"><div data-mc-bar="1" class="w-full rounded-t-lg bg-primary/50" style="height:84px"></div><span class="lbl-3 text-[11px]">W2</span></div>
+                  <div class="flex flex-1 flex-col items-center gap-1"><div data-mc-bar="2" class="w-full rounded-t-lg bg-primary/40" style="height:68px"></div><span class="lbl-3 text-[11px]">W3</span></div>
+                  <div class="flex flex-1 flex-col items-center gap-1"><div data-mc-bar="3" class="w-full rounded-t-lg bg-primary/80" style="height:116px"></div><span class="lbl-1 text-[11px] font-medium">W4</span></div>
+                </div>
+              </div>
+
+              <div class="mat-content rounded-2xl p-4">
+                <div class="flex items-center justify-between gap-2">
+                  <p class="lbl-3 text-xs">Optional measures</p>
+                  <studio-icon name="gauge" class="size-3.5 text-primary"></studio-icon>
+                </div>
+                <div class="mt-2.5 grid grid-cols-3 divide-x divide-base-content/10 text-center">
+                  <div class="px-1"><p class="lbl-3 text-[11px]">Avg power</p><p class="lbl-1 mt-0.5 font-mono text-sm font-semibold tabular-nums">196 W</p><p class="lbl-3 text-[10px]">9/14 rides</p></div>
+                  <div class="px-1"><p class="lbl-3 text-[11px]">Avg HR</p><p class="lbl-1 mt-0.5 font-mono text-sm font-semibold tabular-nums">148 bpm</p><p class="lbl-3 text-[10px]">11/14 rides</p></div>
+                  <div class="px-1"><p class="lbl-3 text-[11px]">Load</p><p class="lbl-1 mt-0.5 font-mono text-sm font-semibold tabular-nums">482</p><p class="lbl-3 text-[10px]">9/14 rides</p></div>
+                </div>
+              </div>
+            </div>
+
+            <div data-tab-panel="report" class="hidden space-y-4">
+              <div class="mat-content rounded-3xl p-4">
+                <div class="flex items-center justify-between"><h4 class="lbl-1 text-sm font-semibold">Rides vs schedule</h4><span class="badge badge-soft badge-primary badge-sm">On track</span></div>
+                <div class="mt-3 flex items-baseline justify-between"><span class="lbl-2 text-xs">Completed</span><span class="lbl-1 font-mono text-sm font-semibold tabular-nums">3 / 3 planned</span></div>
+                <progress class="progress progress-primary mt-2 w-full" value="100" max="100"></progress>
+              </div>
+              <div class="mat-content rounded-3xl p-4">
+                <h4 class="lbl-1 text-sm font-semibold">Change from last week</h4>
+                <p class="lbl-2 mt-1.5 text-xs">94.6 km (+18.2 km) · 3h 42m (+36 min) · 920 m (+210 m)</p>
+              </div>
+              <div class="mat-content rounded-3xl p-4">
+                <h4 class="lbl-1 text-sm font-semibold">Longest ride</h4>
+                <p class="lbl-1 mt-1 font-mono text-lg font-semibold tabular-nums">52.4 km</p>
+                <p class="lbl-2 mt-1 text-xs">Dec 21 · 2h 08m · 610 m · 198 W · 152 bpm · Load 142</p>
+              </div>
+            </div>
+          </div>
+          <nav class="lgs absolute inset-x-4 bottom-4 flex h-14 items-center justify-around rounded-full px-2" aria-label="Bottom dock">
+            <a href="#top" class="lg-dock-item flex flex-col items-center gap-0.5 text-[10px]"><studio-icon name="message-circle" class="size-4"></studio-icon><span>Chat</span></a>
+            <a href="#top" class="lg-dock-item flex flex-col items-center gap-0.5 text-[10px]"><studio-icon name="history" class="size-4"></studio-icon><span>History</span></a>
+            <a href="#top" aria-current="page" class="flex h-11 items-center gap-1.5 rounded-full bg-primary/15 px-3 text-xs font-medium text-primary"><studio-icon name="chart-no-axes-column" class="size-4"></studio-icon><span>Stats</span></a>
+            <a href="#top" class="lg-dock-item flex flex-col items-center gap-0.5 text-[10px]"><studio-icon name="settings" class="size-4"></studio-icon><span>Settings</span></a>
+          </nav>
+        </div>
+
+        <!-- Desktop 1440x900 -->
+        <div
+          data-screen-label="Stats Populated — Desktop (1440×900)"
+          data-stats-scope="pop-desk"
+          class="wallpaper relative flex h-[900px] w-[1440px] shrink-0 overflow-hidden rounded-3xl border border-base-content/10 p-6"
+        >
+          <aside class="mat-content mr-6 flex w-64 shrink-0 flex-col rounded-3xl p-4">
+            <div class="flex items-center gap-3 px-2 py-2">
+              <span class="lg lg-clear lg-mark flex items-center justify-center"><studio-icon name="trending-up" class="size-4 text-primary"></studio-icon></span>
+              <span class="lbl-1 text-sm font-semibold">AI Trainer</span>
+            </div>
+            <nav class="mt-4 flex flex-col gap-1">
+              <a href="#top" class="lg lg-ghost lg-nav relative"><studio-icon name="message-circle" class="size-4"></studio-icon><span>Chat</span></a>
+              <a href="#top" class="lg lg-ghost lg-nav relative"><studio-icon name="history" class="size-4"></studio-icon><span>History</span></a>
+              <a href="#top" aria-current="page" class="lg lg-tinted lg-nav relative"><studio-icon name="chart-no-axes-column" class="size-4"></studio-icon><span>Stats</span></a>
+              <a href="#top" class="lg lg-ghost lg-nav relative"><studio-icon name="settings" class="size-4"></studio-icon><span>Settings</span></a>
+            </nav>
+          </aside>
+          <div class="mx-auto flex min-w-0 max-w-[1100px] flex-1 flex-col gap-5 overflow-y-auto pt-2 pr-1">
+            <div class="flex items-center justify-between gap-4">
+              <div class="flex items-center gap-3">
+                <span class="lg lg-clear lg-mark flex items-center justify-center"><studio-icon name="chart-no-axes-column" class="size-4 text-primary"></studio-icon></span>
+                <div>
+                  <h3 class="lbl-1 text-2xl font-semibold tracking-tight">Statistics</h3>
+                  <p class="lbl-2 text-sm">Cycling distance, moving time, climbing, and logged performance metrics</p>
+                </div>
+              </div>
+              <div class="mat-content relative grid w-64 shrink-0 grid-cols-2 rounded-full p-1" role="tablist" aria-label="Statistics sections">
+                <button type="button" role="tab" aria-selected="true" data-tab-btn="stats" class="lg lg-clear lg-seg-on relative w-full"><span>Statistics</span><span aria-hidden="true" class="absolute inset-0 -inset-y-1"></span></button>
+                <button type="button" role="tab" aria-selected="false" data-tab-btn="report" class="lg-seg-item relative w-full"><span>Report</span><span aria-hidden="true" class="absolute inset-0 -inset-y-1"></span></button>
+              </div>
+            </div>
+            <div class="flex items-center justify-between gap-3">
+              <div class="flex gap-2" role="group" aria-label="Sport">
+                <button type="button" class="lg lg-clear lg-chip relative"><studio-icon name="dumbbell" class="size-3.5"></studio-icon><span>Gym</span><span aria-hidden="true" class="absolute -inset-x-1 -inset-y-1.5"></span></button>
+                <button type="button" class="lg lg-tinted lg-chip relative" aria-pressed="true"><studio-icon name="bike" class="size-3.5"></studio-icon><span>Cycling</span><span aria-hidden="true" class="absolute -inset-x-1 -inset-y-1.5"></span></button>
+              </div>
+              <div class="flex gap-2" role="group" aria-label="Date range">
+                <button type="button" class="lg lg-clear lg-chip relative"><span>7d</span><span aria-hidden="true" class="absolute -inset-x-1 -inset-y-1.5"></span></button>
+                <button type="button" class="lg lg-tinted lg-chip relative" aria-pressed="true"><span>30d</span><span aria-hidden="true" class="absolute -inset-x-1 -inset-y-1.5"></span></button>
+                <button type="button" class="lg lg-clear lg-chip relative"><span>90d</span><span aria-hidden="true" class="absolute -inset-x-1 -inset-y-1.5"></span></button>
+                <button type="button" class="lg lg-clear lg-chip relative"><studio-icon name="calendar" class="size-3.5"></studio-icon><span>Custom</span><span aria-hidden="true" class="absolute -inset-x-1 -inset-y-1.5"></span></button>
+              </div>
+            </div>
+
+            <div data-tab-panel="stats" class="space-y-5">
+              <div class="mat-content flex items-center justify-between gap-8 rounded-3xl p-6">
+                <div>
+                  <p class="lbl-3 text-xs uppercase tracking-wider">Total distance · 30 days</p>
+                  <p class="lbl-1 mt-1 font-mono text-4xl font-semibold tabular-nums">312.4 km</p>
+                  <p class="lbl-2 mt-1 text-sm">14 rides · 3.3 rides / week</p>
+                </div>
+                <div class="grid grid-cols-3 gap-6 border-l border-base-content/10 pl-8">
+                  <div><p class="lbl-3 text-xs">Moving time</p><p class="lbl-1 mt-1 font-mono text-2xl font-semibold tabular-nums">12h 18m</p><p class="lbl-2 text-xs">53 min avg</p></div>
+                  <div><p class="lbl-3 text-xs">Climbing</p><p class="lbl-1 mt-1 font-mono text-2xl font-semibold tabular-nums">2 840 m</p><p class="lbl-2 text-xs">203 m avg</p></div>
+                  <div><p class="lbl-3 text-xs">Sessions</p><p class="lbl-1 mt-1 font-mono text-2xl font-semibold tabular-nums">14</p><p class="lbl-2 text-xs">22.3 km avg</p></div>
+                </div>
+              </div>
+
+              <div class="mat-content rounded-3xl p-6" data-metric-chart="pop-desk">
+                <div class="flex flex-wrap items-center justify-between gap-4">
+                  <div>
+                    <h4 class="lbl-1 text-lg font-semibold" data-mc-title>Weekly distance (km)</h4>
+                    <p class="lbl-3 text-xs" data-mc-sub>14/14 rides logged · Chart.js</p>
+                  </div>
+                  <div class="flex flex-wrap gap-2" role="group" aria-label="Chart metric">
+                    <button type="button" data-mc-btn="dist" class="lg lg-tinted lg-chip relative" aria-pressed="true"><span>Distance</span><span aria-hidden="true" class="absolute -inset-x-1 -inset-y-1.5"></span></button>
+                    <button type="button" data-mc-btn="time" class="lg lg-clear lg-chip relative"><span>Time</span><span aria-hidden="true" class="absolute -inset-x-1 -inset-y-1.5"></span></button>
+                    <button type="button" data-mc-btn="climb" class="lg lg-clear lg-chip relative"><span>Climbing</span><span aria-hidden="true" class="absolute -inset-x-1 -inset-y-1.5"></span></button>
+                    <button type="button" data-mc-btn="power" class="lg lg-clear lg-chip relative"><span>Power</span><span aria-hidden="true" class="absolute -inset-x-1 -inset-y-1.5"></span></button>
+                    <button type="button" data-mc-btn="hr" class="lg lg-clear lg-chip relative"><span>HR</span><span aria-hidden="true" class="absolute -inset-x-1 -inset-y-1.5"></span></button>
+                    <button type="button" data-mc-btn="load" class="lg lg-clear lg-chip relative"><span>Load</span><span aria-hidden="true" class="absolute -inset-x-1 -inset-y-1.5"></span></button>
+                  </div>
+                </div>
+                <div class="relative mt-6 flex h-56 items-end gap-8 px-4">
+                  <canvas aria-label="Cycling metric chart" class="pointer-events-none absolute inset-0 h-full w-full opacity-0"></canvas>
+                  <div class="flex flex-1 flex-col items-center gap-2"><div data-mc-bar="0" class="w-full rounded-t-xl bg-primary/40" style="height:98px"></div><span class="lbl-3 text-xs">W1</span></div>
+                  <div class="flex flex-1 flex-col items-center gap-2"><div data-mc-bar="1" class="w-full rounded-t-xl bg-primary/50" style="height:136px"></div><span class="lbl-3 text-xs">W2</span></div>
+                  <div class="flex flex-1 flex-col items-center gap-2"><div data-mc-bar="2" class="w-full rounded-t-xl bg-primary/40" style="height:112px"></div><span class="lbl-3 text-xs">W3</span></div>
+                  <div class="flex flex-1 flex-col items-center gap-2"><div data-mc-bar="3" class="w-full rounded-t-xl bg-primary/80" style="height:184px"></div><span class="lbl-1 text-xs font-medium">W4</span></div>
+                </div>
+                <p class="lbl-3 mt-4 text-xs" data-mc-val>Average: 78.1 km / week</p>
+              </div>
+
+              <div class="mat-content flex items-center justify-between gap-6 rounded-2xl px-5 py-3.5">
+                <div class="flex shrink-0 items-center gap-2">
+                  <studio-icon name="gauge" class="size-4 text-primary"></studio-icon>
+                  <span class="lbl-2 text-xs font-medium">Optional measures</span>
+                </div>
+                <div class="flex flex-1 items-center justify-around divide-x divide-base-content/10">
+                  <div class="flex flex-1 items-baseline justify-center gap-2 px-4"><span class="lbl-3 text-xs">Avg power</span><span class="lbl-1 font-mono text-base font-semibold tabular-nums">196 W</span><span class="lbl-3 text-[11px]">(9/14 rides)</span></div>
+                  <div class="flex flex-1 items-baseline justify-center gap-2 px-4"><span class="lbl-3 text-xs">Avg HR</span><span class="lbl-1 font-mono text-base font-semibold tabular-nums">148 bpm</span><span class="lbl-3 text-[11px]">(11/14 rides)</span></div>
+                  <div class="flex flex-1 items-baseline justify-center gap-2 px-4"><span class="lbl-3 text-xs">Training load</span><span class="lbl-1 font-mono text-base font-semibold tabular-nums">482</span><span class="lbl-3 text-[11px]">(9/14 rides)</span></div>
+                </div>
+              </div>
+            </div>
+
+            <div data-tab-panel="report" class="hidden grid grid-cols-2 gap-5">
+              <div class="mat-content rounded-3xl p-5">
+                <div class="flex items-center justify-between"><h4 class="lbl-1 text-base font-semibold">Rides vs schedule</h4><span class="badge badge-soft badge-primary badge-sm">On track</span></div>
+                <progress class="progress progress-primary mt-4 w-full" value="100" max="100"></progress>
+                <p class="lbl-2 mt-3 text-sm">3 / 3 rides · 3h 42m / 3h 30m planned</p>
+              </div>
+              <div class="mat-content rounded-3xl p-5">
+                <h4 class="lbl-1 text-base font-semibold">Longest ride</h4>
+                <p class="lbl-1 mt-2 font-mono text-2xl font-semibold tabular-nums">52.4 km</p>
+                <p class="lbl-2 mt-1 text-sm">Dec 21 · 2h 08m · 610 m · 198 W · 152 bpm · Load 142</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================================================ -->
+    <!-- 2. STATISTICS — PARTIAL MEASURES (No invented zeros)         -->
+    <!-- ============================================================ -->
+    <section class="flex flex-col gap-4">
+      <div class="px-1">
+        <h2 class="lbl-1 text-lg font-semibold">2. Statistics — Rides lacking optional measures</h2>
+        <p class="lbl-2 text-sm">Rides without power, heart rate, or training load show “—” (“Not logged”), never invented zeros. Unlogged optional metric tabs explain that no data was logged.</p>
+      </div>
+      <div class="flex flex-wrap items-start gap-8">
+        <!-- Mobile 390x844 -->
+        <div
+          data-screen-label="Stats Partial Measures — Mobile (390×844)"
+          class="wallpaper relative flex h-[844px] w-[390px] shrink-0 flex-col overflow-hidden rounded-[40px] border border-base-content/10"
+        >
+          <header class="flex items-center justify-between px-5 pt-5 pb-3">
+            <div class="flex items-center gap-3">
+              <span class="lg lg-clear lg-mark flex items-center justify-center"><studio-icon name="chart-no-axes-column" class="size-4 text-primary"></studio-icon></span>
+              <h3 class="lbl-1 text-lg font-semibold">Statistics</h3>
+            </div>
+            <span class="lbl-3 text-xs tabular-nums">Cycling · 30d</span>
+          </header>
+          <div class="flex-1 space-y-4 overflow-y-auto px-5 pt-2 pb-24">
+            <div class="flex flex-wrap gap-2" role="group" aria-label="Sport">
+              <button type="button" class="lg lg-clear lg-chip relative"><studio-icon name="dumbbell" class="size-3.5"></studio-icon><span>Gym</span><span aria-hidden="true" class="absolute -inset-x-1 -inset-y-1.5"></span></button>
+              <button type="button" class="lg lg-tinted lg-chip relative" aria-pressed="true"><studio-icon name="bike" class="size-3.5"></studio-icon><span>Cycling</span><span aria-hidden="true" class="absolute -inset-x-1 -inset-y-1.5"></span></button>
+            </div>
+            <div class="mat-content rounded-3xl p-5">
+              <div class="flex items-start justify-between gap-2">
+                <div>
+                  <p class="lbl-3 text-xs">Total distance</p>
+                  <p class="lbl-1 mt-1 font-mono text-3xl font-semibold tabular-nums">148.0 km</p>
+                </div>
+                <span class="badge badge-soft badge-sm">6 rides</span>
+              </div>
+              <div class="mt-4 grid grid-cols-3 divide-x divide-base-content/10 border-t border-base-content/10 pt-3.5 text-center">
+                <div class="px-1"><p class="lbl-3 text-[11px]">Moving time</p><p class="lbl-1 mt-0.5 font-mono text-sm font-semibold tabular-nums">5h 40m</p></div>
+                <div class="px-1"><p class="lbl-3 text-[11px]">Climbing</p><p class="lbl-1 mt-0.5 font-mono text-sm font-semibold tabular-nums">—</p></div>
+                <div class="px-1"><p class="lbl-3 text-[11px]">Sessions</p><p class="lbl-1 mt-0.5 font-mono text-sm font-semibold tabular-nums">6</p></div>
+              </div>
+            </div>
+            <div class="mat-content rounded-3xl p-4">
+              <h4 class="lbl-1 text-sm font-semibold">Avg power (W)</h4>
+              <p class="lbl-3 text-xs">No power data logged in this range</p>
+              <div class="mt-4 flex h-28 flex-col items-center justify-center rounded-2xl border border-dashed border-base-content/20 px-4 text-center">
+                <p class="lbl-2 text-xs">No chart to show — no ride in this range includes power.</p>
+              </div>
+            </div>
+            <div class="mat-content rounded-2xl p-4">
+              <p class="lbl-3 text-xs">Optional measures</p>
+              <div class="mt-2.5 grid grid-cols-3 divide-x divide-base-content/10 text-center">
+                <div class="px-1"><p class="lbl-3 text-[11px]">Avg power</p><p class="lbl-1 mt-0.5 font-mono text-sm font-semibold tabular-nums">—</p><p class="lbl-3 text-[10px]">Not logged</p></div>
+                <div class="px-1"><p class="lbl-3 text-[11px]">Avg HR</p><p class="lbl-1 mt-0.5 font-mono text-sm font-semibold tabular-nums">—</p><p class="lbl-3 text-[10px]">Not logged</p></div>
+                <div class="px-1"><p class="lbl-3 text-[11px]">Load</p><p class="lbl-1 mt-0.5 font-mono text-sm font-semibold tabular-nums">—</p><p class="lbl-3 text-[10px]">Not logged</p></div>
+              </div>
+            </div>
+          </div>
+          <nav class="lgs absolute inset-x-4 bottom-4 flex h-14 items-center justify-around rounded-full px-2" aria-label="Bottom dock">
+            <a href="#top" class="lg-dock-item flex flex-col items-center gap-0.5 text-[10px]"><studio-icon name="message-circle" class="size-4"></studio-icon><span>Chat</span></a>
+            <a href="#top" class="lg-dock-item flex flex-col items-center gap-0.5 text-[10px]"><studio-icon name="history" class="size-4"></studio-icon><span>History</span></a>
+            <a href="#top" aria-current="page" class="flex h-11 items-center gap-1.5 rounded-full bg-primary/15 px-3 text-xs font-medium text-primary"><studio-icon name="chart-no-axes-column" class="size-4"></studio-icon><span>Stats</span></a>
+            <a href="#top" class="lg-dock-item flex flex-col items-center gap-0.5 text-[10px]"><studio-icon name="settings" class="size-4"></studio-icon><span>Settings</span></a>
+          </nav>
+        </div>
+
+        <!-- Desktop 1440x900 -->
+        <div
+          data-screen-label="Stats Partial Measures — Desktop (1440×900)"
+          class="wallpaper relative flex h-[900px] w-[1440px] shrink-0 overflow-hidden rounded-3xl border border-base-content/10 p-6"
+        >
+          <aside class="mat-content mr-6 flex w-64 shrink-0 flex-col rounded-3xl p-4">
+            <div class="flex items-center gap-3 px-2 py-2"><span class="lg lg-clear lg-mark flex items-center justify-center"><studio-icon name="trending-up" class="size-4 text-primary"></studio-icon></span><span class="lbl-1 text-sm font-semibold">AI Trainer</span></div>
+            <nav class="mt-4 flex flex-col gap-1">
+              <a href="#top" class="lg lg-ghost lg-nav relative"><studio-icon name="message-circle" class="size-4"></studio-icon><span>Chat</span></a>
+              <a href="#top" class="lg lg-ghost lg-nav relative"><studio-icon name="history" class="size-4"></studio-icon><span>History</span></a>
+              <a href="#top" aria-current="page" class="lg lg-tinted lg-nav relative"><studio-icon name="chart-no-axes-column" class="size-4"></studio-icon><span>Stats</span></a>
+              <a href="#top" class="lg lg-ghost lg-nav relative"><studio-icon name="settings" class="size-4"></studio-icon><span>Settings</span></a>
+            </nav>
+          </aside>
+          <div class="mx-auto flex min-w-0 max-w-[1100px] flex-1 flex-col gap-5 pt-2">
+            <div class="flex items-center justify-between">
+              <h3 class="lbl-1 text-2xl font-semibold">Statistics · Partial measures</h3>
+              <div class="flex gap-2"><button type="button" class="lg lg-clear lg-chip relative"><studio-icon name="dumbbell" class="size-3.5"></studio-icon><span>Gym</span><span aria-hidden="true" class="absolute -inset-x-1 -inset-y-1.5"></span></button><button type="button" class="lg lg-tinted lg-chip relative" aria-pressed="true"><studio-icon name="bike" class="size-3.5"></studio-icon><span>Cycling</span><span aria-hidden="true" class="absolute -inset-x-1 -inset-y-1.5"></span></button></div>
+            </div>
+            <div class="mat-content flex items-center justify-between gap-8 rounded-3xl p-6">
+              <div><p class="lbl-3 text-xs uppercase tracking-wider">Total distance · 30 days</p><p class="lbl-1 mt-1 font-mono text-4xl font-semibold tabular-nums">148.0 km</p><p class="lbl-2 mt-1 text-sm">6 rides · climbing not logged</p></div>
+              <div class="grid grid-cols-3 gap-6 border-l border-base-content/10 pl-8">
+                <div><p class="lbl-3 text-xs">Moving time</p><p class="lbl-1 mt-1 font-mono text-2xl font-semibold tabular-nums">5h 40m</p></div>
+                <div><p class="lbl-3 text-xs">Climbing</p><p class="lbl-1 mt-1 font-mono text-2xl font-semibold tabular-nums">—</p><p class="lbl-3 text-xs">Not logged</p></div>
+                <div><p class="lbl-3 text-xs">Sessions</p><p class="lbl-1 mt-1 font-mono text-2xl font-semibold tabular-nums">6</p></div>
+              </div>
+            </div>
+            <div class="mat-content rounded-3xl p-6">
+              <h4 class="lbl-1 text-lg font-semibold">Avg power (W)</h4>
+              <p class="lbl-3 text-xs">No rides in this range include power data</p>
+              <div class="mt-5 flex h-44 items-center justify-center rounded-2xl border border-dashed border-base-content/20"><p class="lbl-2 text-sm">No power values logged — chart omitted instead of plotting zeros.</p></div>
+            </div>
+            <div class="mat-content flex items-center justify-between gap-6 rounded-2xl px-5 py-3.5">
+              <span class="lbl-2 text-xs font-medium">Optional measures</span>
+              <div class="flex flex-1 items-center justify-around divide-x divide-base-content/10">
+                <div class="flex flex-1 items-baseline justify-center gap-2 px-4"><span class="lbl-3 text-xs">Avg power</span><span class="lbl-1 font-mono text-base font-semibold">—</span><span class="lbl-3 text-[11px]">Not logged</span></div>
+                <div class="flex flex-1 items-baseline justify-center gap-2 px-4"><span class="lbl-3 text-xs">Avg HR</span><span class="lbl-1 font-mono text-base font-semibold">—</span><span class="lbl-3 text-[11px]">Not logged</span></div>
+                <div class="flex flex-1 items-baseline justify-center gap-2 px-4"><span class="lbl-3 text-xs">Training load</span><span class="lbl-1 font-mono text-base font-semibold">—</span><span class="lbl-3 text-[11px]">Not logged</span></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================================================ -->
+    <!-- 3. STATISTICS — EMPTY RANGE (No rides)                       -->
+    <!-- ============================================================ -->
+    <section class="flex flex-col gap-4">
+      <div class="px-1">
+        <h2 class="lbl-1 text-lg font-semibold">3. Statistics — Empty range (No rides)</h2>
+        <p class="lbl-2 text-sm">No invented zeros for distance, moving time, climbing, or sessions.</p>
+      </div>
+      <div class="flex flex-wrap items-start gap-8">
+        <!-- Mobile 390x844 -->
+        <div
+          data-screen-label="Stats Empty — Mobile (390×844)"
+          class="wallpaper relative flex h-[844px] w-[390px] shrink-0 flex-col overflow-hidden rounded-[40px] border border-base-content/10"
+        >
+          <header class="flex items-center justify-between px-5 pt-5 pb-3">
+            <div class="flex items-center gap-3"><span class="lg lg-clear lg-mark flex items-center justify-center"><studio-icon name="chart-no-axes-column" class="size-4 text-primary"></studio-icon></span><h3 class="lbl-1 text-lg font-semibold">Statistics</h3></div>
+            <span class="lbl-3 text-xs tabular-nums">Cycling · 7d</span>
+          </header>
+          <div class="flex flex-1 flex-col items-center justify-center px-5 pb-24">
+            <div class="mat-content flex w-full flex-col items-center rounded-3xl p-6 text-center">
+              <span class="lg lg-clear lg-mark flex items-center justify-center"><studio-icon name="bike" class="size-5 text-primary"></studio-icon></span>
+              <h4 class="lbl-1 mt-4 text-base font-semibold">No rides in this range</h4>
+              <p class="lbl-2 mt-2 text-sm">Log a ride in Chat or pick a wider date range to see your distance, moving time, and climbing.</p>
+              <a href="#top" class="lg lg-tinted mt-5 relative">Log a ride in Chat</a>
+            </div>
+          </div>
+          <nav class="lgs absolute inset-x-4 bottom-4 flex h-14 items-center justify-around rounded-full px-2" aria-label="Bottom dock">
+            <a href="#top" class="lg-dock-item flex flex-col items-center gap-0.5 text-[10px]"><studio-icon name="message-circle" class="size-4"></studio-icon><span>Chat</span></a>
+            <a href="#top" class="lg-dock-item flex flex-col items-center gap-0.5 text-[10px]"><studio-icon name="history" class="size-4"></studio-icon><span>History</span></a>
+            <a href="#top" aria-current="page" class="flex h-11 items-center gap-1.5 rounded-full bg-primary/15 px-3 text-xs font-medium text-primary"><studio-icon name="chart-no-axes-column" class="size-4"></studio-icon><span>Stats</span></a>
+            <a href="#top" class="lg-dock-item flex flex-col items-center gap-0.5 text-[10px]"><studio-icon name="settings" class="size-4"></studio-icon><span>Settings</span></a>
+          </nav>
+        </div>
+
+        <!-- Desktop 1440x900 -->
+        <div
+          data-screen-label="Stats Empty — Desktop (1440×900)"
+          class="wallpaper relative flex h-[900px] w-[1440px] shrink-0 overflow-hidden rounded-3xl border border-base-content/10 p-6"
+        >
+          <aside class="mat-content mr-6 flex w-64 shrink-0 flex-col rounded-3xl p-4">
+            <div class="flex items-center gap-3 px-2 py-2"><span class="lg lg-clear lg-mark flex items-center justify-center"><studio-icon name="trending-up" class="size-4 text-primary"></studio-icon></span><span class="lbl-1 text-sm font-semibold">AI Trainer</span></div>
+            <nav class="mt-4 flex flex-col gap-1">
+              <a href="#top" class="lg lg-ghost lg-nav relative"><studio-icon name="message-circle" class="size-4"></studio-icon><span>Chat</span></a>
+              <a href="#top" class="lg lg-ghost lg-nav relative"><studio-icon name="history" class="size-4"></studio-icon><span>History</span></a>
+              <a href="#top" aria-current="page" class="lg lg-tinted lg-nav relative"><studio-icon name="chart-no-axes-column" class="size-4"></studio-icon><span>Stats</span></a>
+              <a href="#top" class="lg lg-ghost lg-nav relative"><studio-icon name="settings" class="size-4"></studio-icon><span>Settings</span></a>
+            </nav>
+          </aside>
+          <div class="mx-auto flex min-w-0 max-w-[1100px] flex-1 flex-col items-center justify-center">
+            <div class="mat-content flex max-w-md flex-col items-center rounded-3xl p-8 text-center">
+              <span class="lg lg-clear lg-mark flex items-center justify-center"><studio-icon name="bike" class="size-5 text-primary"></studio-icon></span>
+              <h4 class="lbl-1 mt-4 text-lg font-semibold">No rides in this range</h4>
+              <p class="lbl-2 mt-2 text-sm">Log a ride in Chat or pick a wider date range to see your distance, moving time, and climbing.</p>
+              <a href="#top" class="lg lg-tinted mt-6 relative">Log a ride in Chat</a>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================================================ -->
+    <!-- 4. WEEKLY REPORT — POPULATED                                 -->
+    <!-- ============================================================ -->
+    <section class="flex flex-col gap-4">
+      <div class="px-1">
+        <h2 class="lbl-1 text-lg font-semibold">4. Weekly Report — Populated</h2>
+        <p class="lbl-2 text-sm">Rides against schedule, change from last week, longest ride (with optional measures when logged), and cycling goals.</p>
+      </div>
+      <div class="flex flex-wrap items-start gap-8">
+        <!-- Mobile 390x844 -->
+        <div
+          data-screen-label="Report Populated — Mobile (390×844)"
+          class="wallpaper relative flex h-[844px] w-[390px] shrink-0 flex-col overflow-hidden rounded-[40px] border border-base-content/10"
+        >
+          <header class="flex items-center justify-between px-5 pt-5 pb-3">
+            <div class="flex items-center gap-3"><span class="lg lg-clear lg-mark flex items-center justify-center"><studio-icon name="chart-no-axes-column" class="size-4 text-primary"></studio-icon></span><h3 class="lbl-1 text-lg font-semibold">Weekly Report</h3></div>
+            <span class="lbl-3 text-xs tabular-nums">Dec 18 – 24</span>
+          </header>
+          <div class="px-5 pt-1 pb-3">
+            <div class="flex items-center justify-between">
+              <div class="flex gap-2">
+                <button type="button" class="lg lg-clear lg-chip relative"><studio-icon name="dumbbell" class="size-3.5"></studio-icon><span>Gym</span><span aria-hidden="true" class="absolute -inset-x-1 -inset-y-1.5"></span></button>
+                <button type="button" class="lg lg-tinted lg-chip relative" aria-pressed="true"><studio-icon name="bike" class="size-3.5"></studio-icon><span>Cycling</span><span aria-hidden="true" class="absolute -inset-x-1 -inset-y-1.5"></span></button>
+              </div>
+              <div class="flex items-center gap-2">
+                <button type="button" class="lg lg-clear lg-icon lg-sm relative" aria-label="Previous week"><studio-icon name="chevron-left" class="size-4"></studio-icon><span aria-hidden="true" class="absolute -inset-1"></span></button>
+                <button type="button" disabled aria-disabled="true" class="lg lg-clear lg-icon lg-sm relative" aria-label="Next week"><studio-icon name="chevron-right" class="size-4"></studio-icon></button>
+              </div>
+            </div>
+          </div>
+          <div class="flex-1 space-y-4 overflow-y-auto px-5 pb-24">
+            <div class="mat-content rounded-3xl p-4">
+              <div class="flex items-center justify-between"><h4 class="lbl-1 text-sm font-semibold">Rides vs schedule</h4><span class="badge badge-soft badge-primary badge-sm">On track</span></div>
+              <div class="mt-3 flex items-baseline justify-between"><span class="lbl-2 text-xs">Rides completed</span><span class="lbl-1 font-mono text-sm font-semibold tabular-nums">3 / 3 planned</span></div>
+              <progress class="progress progress-primary mt-2 w-full" value="100" max="100"></progress>
+              <div class="mt-2 flex items-baseline justify-between"><span class="lbl-2 text-xs">Moving time</span><span class="lbl-1 font-mono text-xs font-semibold tabular-nums">3h 42m / 3h 30m</span></div>
+            </div>
+            <div class="mat-content rounded-3xl p-4">
+              <h4 class="lbl-1 text-sm font-semibold">Change from last week</h4>
+              <div class="mt-3 grid grid-cols-2 gap-2.5">
+                <div class="rounded-2xl bg-base-content/5 p-3"><p class="lbl-3 text-xs">Distance</p><p class="lbl-1 mt-1 font-mono text-sm font-semibold tabular-nums">94.6 km</p><p class="mt-0.5 text-xs text-primary">+18.2 km</p></div>
+                <div class="rounded-2xl bg-base-content/5 p-3"><p class="lbl-3 text-xs">Climbing</p><p class="lbl-1 mt-1 font-mono text-sm font-semibold tabular-nums">920 m</p><p class="mt-0.5 text-xs text-primary">+210 m</p></div>
+                <div class="rounded-2xl bg-base-content/5 p-3"><p class="lbl-3 text-xs">Moving time</p><p class="lbl-1 mt-1 font-mono text-sm font-semibold tabular-nums">3h 42m</p><p class="lbl-2 mt-0.5 text-xs">+36 min</p></div>
+                <div class="rounded-2xl bg-base-content/5 p-3"><p class="lbl-3 text-xs">Rides</p><p class="lbl-1 mt-1 font-mono text-sm font-semibold tabular-nums">3</p><p class="lbl-2 mt-0.5 text-xs">+1 vs last week</p></div>
+              </div>
+            </div>
+            <div class="mat-content rounded-3xl p-4">
+              <div class="flex items-center justify-between"><h4 class="lbl-1 text-sm font-semibold">Longest ride</h4><studio-icon name="route" class="size-4 text-primary"></studio-icon></div>
+              <p class="lbl-1 mt-2 font-mono text-lg font-semibold tabular-nums">52.4 km</p>
+              <p class="lbl-2 mt-1 text-xs">Dec 21 · 2h 08m · 610 m climbing · 198 W · 152 bpm · Load 142</p>
+            </div>
+            <div class="mat-content rounded-3xl p-4">
+              <h4 class="lbl-1 text-sm font-semibold">Cycling goals</h4>
+              <div class="mt-3 rounded-2xl bg-base-content/5 p-3">
+                <div class="flex items-start justify-between gap-2"><span class="lbl-1 text-sm font-medium">Ride 100 km in one day</span><span class="badge badge-soft badge-info badge-xs shrink-0">Endurance</span></div>
+                <p class="lbl-3 mt-1 text-xs">Cycling · Target 2027-06-15 · 172 days left</p>
+              </div>
+            </div>
+          </div>
+          <nav class="lgs absolute inset-x-4 bottom-4 flex h-14 items-center justify-around rounded-full px-2" aria-label="Bottom dock">
+            <a href="#top" class="lg-dock-item flex flex-col items-center gap-0.5 text-[10px]"><studio-icon name="message-circle" class="size-4"></studio-icon><span>Chat</span></a>
+            <a href="#top" class="lg-dock-item flex flex-col items-center gap-0.5 text-[10px]"><studio-icon name="history" class="size-4"></studio-icon><span>History</span></a>
+            <a href="#top" aria-current="page" class="flex h-11 items-center gap-1.5 rounded-full bg-primary/15 px-3 text-xs font-medium text-primary"><studio-icon name="chart-no-axes-column" class="size-4"></studio-icon><span>Stats</span></a>
+            <a href="#top" class="lg-dock-item flex flex-col items-center gap-0.5 text-[10px]"><studio-icon name="settings" class="size-4"></studio-icon><span>Settings</span></a>
+          </nav>
+        </div>
+
+        <!-- Desktop 1440x900 -->
+        <div
+          data-screen-label="Report Populated — Desktop (1440×900)"
+          class="wallpaper relative flex h-[900px] w-[1440px] shrink-0 overflow-hidden rounded-3xl border border-base-content/10 p-6"
+        >
+          <aside class="mat-content mr-6 flex w-64 shrink-0 flex-col rounded-3xl p-4">
+            <div class="flex items-center gap-3 px-2 py-2"><span class="lg lg-clear lg-mark flex items-center justify-center"><studio-icon name="trending-up" class="size-4 text-primary"></studio-icon></span><span class="lbl-1 text-sm font-semibold">AI Trainer</span></div>
+            <nav class="mt-4 flex flex-col gap-1">
+              <a href="#top" class="lg lg-ghost lg-nav relative"><studio-icon name="message-circle" class="size-4"></studio-icon><span>Chat</span></a>
+              <a href="#top" class="lg lg-ghost lg-nav relative"><studio-icon name="history" class="size-4"></studio-icon><span>History</span></a>
+              <a href="#top" aria-current="page" class="lg lg-tinted lg-nav relative"><studio-icon name="chart-no-axes-column" class="size-4"></studio-icon><span>Stats</span></a>
+              <a href="#top" class="lg lg-ghost lg-nav relative"><studio-icon name="settings" class="size-4"></studio-icon><span>Settings</span></a>
+            </nav>
+          </aside>
+          <div class="mx-auto flex min-w-0 max-w-[1100px] flex-1 flex-col gap-5 pt-2">
+            <div class="flex items-center justify-between">
+              <h3 class="lbl-1 text-2xl font-semibold">Weekly Report · Dec 18 – Dec 24</h3>
+              <div class="flex items-center gap-3">
+                <button type="button" class="lg lg-clear lg-chip relative"><studio-icon name="dumbbell" class="size-3.5"></studio-icon><span>Gym</span><span aria-hidden="true" class="absolute -inset-x-1 -inset-y-1.5"></span></button>
+                <button type="button" class="lg lg-tinted lg-chip relative" aria-pressed="true"><studio-icon name="bike" class="size-3.5"></studio-icon><span>Cycling</span><span aria-hidden="true" class="absolute -inset-x-1 -inset-y-1.5"></span></button>
+                <button type="button" class="lg lg-clear lg-icon lg-sm relative" aria-label="Previous week"><studio-icon name="chevron-left" class="size-4"></studio-icon><span aria-hidden="true" class="absolute -inset-1"></span></button>
+                <button type="button" disabled aria-disabled="true" class="lg lg-clear lg-icon lg-sm relative" aria-label="Next week"><studio-icon name="chevron-right" class="size-4"></studio-icon></button>
+              </div>
+            </div>
+            <div class="grid grid-cols-2 gap-5">
+              <div class="mat-content rounded-3xl p-5">
+                <div class="flex items-center justify-between"><h4 class="lbl-1 text-base font-semibold">Rides vs schedule</h4><span class="badge badge-soft badge-primary badge-sm">On track</span></div>
+                <div class="mt-4 flex items-baseline justify-between"><span class="lbl-2 text-sm">Rides completed</span><span class="lbl-1 font-mono text-sm font-semibold tabular-nums">3 / 3 planned</span></div>
+                <progress class="progress progress-primary mt-2.5 w-full" value="100" max="100"></progress>
+                <div class="mt-3 flex items-baseline justify-between"><span class="lbl-2 text-sm">Moving time</span><span class="lbl-1 font-mono text-sm font-semibold tabular-nums">3h 42m / 3h 30m</span></div>
+              </div>
+              <div class="mat-content rounded-3xl p-5">
+                <h4 class="lbl-1 text-base font-semibold">Change from last week</h4>
+                <div class="mt-3 grid grid-cols-2 gap-3">
+                  <div class="rounded-2xl bg-base-content/5 p-3"><p class="lbl-3 text-xs">Distance</p><p class="lbl-1 mt-1 font-mono text-base font-semibold tabular-nums">94.6 km</p><p class="mt-0.5 text-xs text-primary">+18.2 km vs last week</p></div>
+                  <div class="rounded-2xl bg-base-content/5 p-3"><p class="lbl-3 text-xs">Climbing</p><p class="lbl-1 mt-1 font-mono text-base font-semibold tabular-nums">920 m</p><p class="mt-0.5 text-xs text-primary">+210 m vs last week</p></div>
+                  <div class="rounded-2xl bg-base-content/5 p-3"><p class="lbl-3 text-xs">Moving time</p><p class="lbl-1 mt-1 font-mono text-base font-semibold tabular-nums">3h 42m</p><p class="lbl-2 mt-0.5 text-xs">+36 min vs last week</p></div>
+                  <div class="rounded-2xl bg-base-content/5 p-3"><p class="lbl-3 text-xs">Rides</p><p class="lbl-1 mt-1 font-mono text-base font-semibold tabular-nums">3</p><p class="lbl-2 mt-0.5 text-xs">+1 vs last week</p></div>
+                </div>
+              </div>
+              <div class="mat-content rounded-3xl p-5">
+                <div class="flex items-center justify-between"><h4 class="lbl-1 text-base font-semibold">Longest ride</h4><studio-icon name="route" class="size-4 text-primary"></studio-icon></div>
+                <p class="lbl-1 mt-3 font-mono text-2xl font-semibold tabular-nums">52.4 km</p>
+                <p class="lbl-2 mt-1 text-sm">Dec 21 · 2h 08m · 610 m climbing · 198 W avg · 152 bpm · Load 142</p>
+              </div>
+              <div class="mat-content rounded-3xl p-5">
+                <h4 class="lbl-1 text-base font-semibold">Cycling goals</h4>
+                <div class="mt-3 rounded-2xl bg-base-content/5 p-3.5">
+                  <div class="flex items-start justify-between gap-2"><span class="lbl-1 text-sm font-medium">Ride 100 km in one day</span><span class="badge badge-soft badge-info badge-xs shrink-0">Endurance</span></div>
+                  <p class="lbl-3 mt-1.5 text-xs">Cycling · Target 2027-06-15 · 172 days left</p>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================================================ -->
+    <!-- 5. REPORT — NO SCHEDULE / NO GOALS / EMPTY WEEK              -->
+    <!-- ============================================================ -->
+    <section class="flex flex-col gap-4">
+      <div class="px-1">
+        <h2 class="lbl-1 text-lg font-semibold">5. Weekly Report — No schedule, no goals &amp; empty week</h2>
+        <p class="lbl-2 text-sm">Clean empty states with no invented zeros, no 0/0 planned bar, and no fabricated deltas.</p>
+      </div>
+      <div class="flex flex-wrap items-start gap-8">
+        <!-- Mobile 390x844 -->
+        <div
+          data-screen-label="Report Empty — Mobile (390×844)"
+          class="wallpaper relative flex h-[844px] w-[390px] shrink-0 flex-col overflow-hidden rounded-[40px] border border-base-content/10"
+        >
+          <header class="flex items-center justify-between px-5 pt-5 pb-3">
+            <div class="flex items-center gap-3"><span class="lg lg-clear lg-mark flex items-center justify-center"><studio-icon name="chart-no-axes-column" class="size-4 text-primary"></studio-icon></span><h3 class="lbl-1 text-lg font-semibold">Weekly Report</h3></div>
+            <span class="lbl-3 text-xs tabular-nums">Dec 18 – 24</span>
+          </header>
+          <div class="flex-1 space-y-4 overflow-y-auto px-5 pt-2 pb-24">
+            <div class="mat-content rounded-3xl p-5">
+              <h4 class="lbl-1 text-sm font-semibold">This week</h4>
+              <p class="lbl-2 mt-2 text-sm">No rides logged this week yet.</p>
+              <p class="lbl-3 mt-1.5 text-xs">No weekly cycling schedule set.</p>
+            </div>
+            <div class="mat-content flex flex-col items-center rounded-3xl p-6 text-center">
+              <span class="lg lg-clear lg-mark flex items-center justify-center"><studio-icon name="target" class="size-5 text-primary"></studio-icon></span>
+              <h4 class="lbl-1 mt-4 text-base font-semibold">No active cycling goals</h4>
+              <p class="lbl-2 mt-2 text-sm">Set a cycling goal in Chat to track weekly progress here.</p>
+              <a href="#top" class="lg lg-clear mt-5 relative">Set a goal in Chat</a>
+            </div>
+          </div>
+          <nav class="lgs absolute inset-x-4 bottom-4 flex h-14 items-center justify-around rounded-full px-2" aria-label="Bottom dock">
+            <a href="#top" class="lg-dock-item flex flex-col items-center gap-0.5 text-[10px]"><studio-icon name="message-circle" class="size-4"></studio-icon><span>Chat</span></a>
+            <a href="#top" class="lg-dock-item flex flex-col items-center gap-0.5 text-[10px]"><studio-icon name="history" class="size-4"></studio-icon><span>History</span></a>
+            <a href="#top" aria-current="page" class="flex h-11 items-center gap-1.5 rounded-full bg-primary/15 px-3 text-xs font-medium text-primary"><studio-icon name="chart-no-axes-column" class="size-4"></studio-icon><span>Stats</span></a>
+            <a href="#top" class="lg-dock-item flex flex-col items-center gap-0.5 text-[10px]"><studio-icon name="settings" class="size-4"></studio-icon><span>Settings</span></a>
+          </nav>
+        </div>
+
+        <!-- Desktop 1440x900 -->
+        <div
+          data-screen-label="Report Empty — Desktop (1440×900)"
+          class="wallpaper relative flex h-[900px] w-[1440px] shrink-0 overflow-hidden rounded-3xl border border-base-content/10 p-6"
+        >
+          <aside class="mat-content mr-6 flex w-64 shrink-0 flex-col rounded-3xl p-4">
+            <div class="flex items-center gap-3 px-2 py-2"><span class="lg lg-clear lg-mark flex items-center justify-center"><studio-icon name="trending-up" class="size-4 text-primary"></studio-icon></span><span class="lbl-1 text-sm font-semibold">AI Trainer</span></div>
+            <nav class="mt-4 flex flex-col gap-1">
+              <a href="#top" class="lg lg-ghost lg-nav relative"><studio-icon name="message-circle" class="size-4"></studio-icon><span>Chat</span></a>
+              <a href="#top" class="lg lg-ghost lg-nav relative"><studio-icon name="history" class="size-4"></studio-icon><span>History</span></a>
+              <a href="#top" aria-current="page" class="lg lg-tinted lg-nav relative"><studio-icon name="chart-no-axes-column" class="size-4"></studio-icon><span>Stats</span></a>
+              <a href="#top" class="lg lg-ghost lg-nav relative"><studio-icon name="settings" class="size-4"></studio-icon><span>Settings</span></a>
+            </nav>
+          </aside>
+          <div class="mx-auto flex min-w-0 max-w-[1100px] flex-1 flex-col gap-5 pt-2">
+            <h3 class="lbl-1 text-2xl font-semibold">Weekly Report · Dec 18 – Dec 24</h3>
+            <div class="grid grid-cols-2 gap-5">
+              <div class="mat-content rounded-3xl p-6">
+                <h4 class="lbl-1 text-base font-semibold">This week</h4>
+                <p class="lbl-2 mt-2 text-sm">No rides logged this week yet.</p>
+                <p class="lbl-3 mt-1.5 text-xs">No weekly cycling schedule set.</p>
+              </div>
+              <div class="mat-content flex flex-col items-center rounded-3xl p-8 text-center">
+                <span class="lg lg-clear lg-mark flex items-center justify-center"><studio-icon name="target" class="size-5 text-primary"></studio-icon></span>
+                <h4 class="lbl-1 mt-4 text-lg font-semibold">No active cycling goals</h4>
+                <p class="lbl-2 mt-2 text-sm">Set a cycling goal in Chat to track weekly progress here.</p>
+                <a href="#top" class="lg lg-clear mt-6 relative">Set a goal in Chat</a>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================================================ -->
+    <!-- 6. LOADING SKELETON & ERROR STATE                            -->
+    <!-- ============================================================ -->
+    <section class="flex flex-col gap-4">
+      <div class="px-1">
+        <h2 class="lbl-1 text-lg font-semibold">6. Loading skeleton &amp; error state</h2>
+        <p class="lbl-2 text-sm">Skeleton matches Option B's hero card + metric chart layout; error banner provides Retry.</p>
+      </div>
+      <div class="flex flex-wrap items-start gap-8">
+        <!-- Mobile 390x844 -->
+        <div
+          data-screen-label="Loading &amp; Error — Mobile (390×844)"
+          class="wallpaper relative flex h-[844px] w-[390px] shrink-0 flex-col overflow-hidden rounded-[40px] border border-base-content/10"
+        >
+          <header class="flex items-center justify-between px-5 pt-5 pb-3">
+            <div class="flex items-center gap-3"><span class="lg lg-clear lg-mark flex items-center justify-center"><studio-icon name="chart-no-axes-column" class="size-4 text-primary"></studio-icon></span><h3 class="lbl-1 text-lg font-semibold">Statistics</h3></div>
+            <span class="lbl-3 text-xs">Loading…</span>
+          </header>
+          <div class="flex-1 space-y-4 overflow-y-auto px-5 pt-2 pb-24">
+            <div class="mat-content rounded-3xl p-5" aria-busy="true" aria-label="Loading cycling totals">
+              <div class="skeleton h-3 w-24"></div>
+              <div class="skeleton mt-2 h-8 w-40"></div>
+              <div class="mt-4 grid grid-cols-3 gap-3 border-t border-base-content/10 pt-3.5">
+                <div class="skeleton h-8 w-full"></div>
+                <div class="skeleton h-8 w-full"></div>
+                <div class="skeleton h-8 w-full"></div>
+              </div>
+            </div>
+            <div class="mat-content rounded-3xl p-4" aria-busy="true" aria-label="Loading chart">
+              <div class="skeleton h-4 w-36"></div>
+              <div class="skeleton mt-3 h-36 w-full rounded-2xl"></div>
+            </div>
+            <div class="mat-content rounded-3xl p-4" role="alert">
+              <div class="flex items-start gap-3">
+                <studio-icon name="circle-alert" class="mt-0.5 size-5 shrink-0 text-error"></studio-icon>
+                <div class="min-w-0 flex-1">
+                  <h4 class="lbl-1 text-sm font-semibold">Couldn't load ride stats</h4>
+                  <p class="lbl-2 mt-1 text-xs">The server didn't respond in time. Your rides are safe.</p>
+                  <button type="button" class="lg lg-clear lg-sm mt-3 relative"><studio-icon name="refresh-cw" class="size-3.5"></studio-icon><span>Retry</span><span aria-hidden="true" class="absolute -inset-x-1 -inset-y-1"></span></button>
+                </div>
+              </div>
+            </div>
+          </div>
+          <nav class="lgs absolute inset-x-4 bottom-4 flex h-14 items-center justify-around rounded-full px-2" aria-label="Bottom dock">
+            <a href="#top" class="lg-dock-item flex flex-col items-center gap-0.5 text-[10px]"><studio-icon name="message-circle" class="size-4"></studio-icon><span>Chat</span></a>
+            <a href="#top" class="lg-dock-item flex flex-col items-center gap-0.5 text-[10px]"><studio-icon name="history" class="size-4"></studio-icon><span>History</span></a>
+            <a href="#top" aria-current="page" class="flex h-11 items-center gap-1.5 rounded-full bg-primary/15 px-3 text-xs font-medium text-primary"><studio-icon name="chart-no-axes-column" class="size-4"></studio-icon><span>Stats</span></a>
+            <a href="#top" class="lg-dock-item flex flex-col items-center gap-0.5 text-[10px]"><studio-icon name="settings" class="size-4"></studio-icon><span>Settings</span></a>
+          </nav>
+        </div>
+
+        <!-- Desktop 1440x900 -->
+        <div
+          data-screen-label="Loading &amp; Error — Desktop (1440×900)"
+          class="wallpaper relative flex h-[900px] w-[1440px] shrink-0 overflow-hidden rounded-3xl border border-base-content/10 p-6"
+        >
+          <aside class="mat-content mr-6 flex w-64 shrink-0 flex-col rounded-3xl p-4">
+            <div class="flex items-center gap-3 px-2 py-2"><span class="lg lg-clear lg-mark flex items-center justify-center"><studio-icon name="trending-up" class="size-4 text-primary"></studio-icon></span><span class="lbl-1 text-sm font-semibold">AI Trainer</span></div>
+            <nav class="mt-4 flex flex-col gap-1">
+              <a href="#top" class="lg lg-ghost lg-nav relative"><studio-icon name="message-circle" class="size-4"></studio-icon><span>Chat</span></a>
+              <a href="#top" class="lg lg-ghost lg-nav relative"><studio-icon name="history" class="size-4"></studio-icon><span>History</span></a>
+              <a href="#top" aria-current="page" class="lg lg-tinted lg-nav relative"><studio-icon name="chart-no-axes-column" class="size-4"></studio-icon><span>Stats</span></a>
+              <a href="#top" class="lg lg-ghost lg-nav relative"><studio-icon name="settings" class="size-4"></studio-icon><span>Settings</span></a>
+            </nav>
+          </aside>
+          <div class="mx-auto flex min-w-0 max-w-[1100px] flex-1 flex-col gap-5 pt-2">
+            <div class="mat-content rounded-3xl p-6" aria-busy="true" aria-label="Loading cycling totals">
+              <div class="skeleton h-3 w-36"></div>
+              <div class="skeleton mt-2 h-10 w-56"></div>
+            </div>
+            <div class="mat-content rounded-3xl p-6" aria-busy="true" aria-label="Loading chart">
+              <div class="skeleton h-5 w-48"></div>
+              <div class="skeleton mt-5 h-52 w-full rounded-2xl"></div>
+            </div>
+            <div class="mat-content flex items-center justify-between rounded-3xl p-5" role="alert">
+              <div class="flex items-center gap-3">
+                <studio-icon name="circle-alert" class="size-5 shrink-0 text-error"></studio-icon>
+                <div>
+                  <h4 class="lbl-1 text-sm font-semibold">Couldn't load ride stats</h4>
+                  <p class="lbl-2 text-xs">The server didn't respond in time. Your rides are safe.</p>
+                </div>
+              </div>
+              <button type="button" class="lg lg-clear lg-sm relative"><studio-icon name="refresh-cw" class="size-3.5"></studio-icon><span>Retry</span><span aria-hidden="true" class="absolute -inset-x-1 -inset-y-1"></span></button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <script>
+    document.querySelectorAll('[data-stats-scope]').forEach((scope) => {
+      const buttons = scope.querySelectorAll('[data-tab-btn]');
+      const panels = scope.querySelectorAll('[data-tab-panel]');
+      buttons.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const target = btn.dataset.tabBtn;
+          buttons.forEach((b) => {
+            const active = b.dataset.tabBtn === target;
+            b.setAttribute('aria-selected', String(active));
+            b.className = active ? 'lg lg-clear lg-seg-on relative w-full' : 'lg-seg-item relative w-full';
+          });
+          panels.forEach((p) => { p.classList.toggle('hidden', p.dataset.tabPanel !== target); });
+        });
+      });
+    });
+
+    const MC_DATA = {
+      dist:  { title: 'Weekly distance (km)', sub: '14/14 rides logged · Chart.js', val: '78.1 km/wk',  h: [60, 84, 68, 116] },
+      time:  { title: 'Moving time (hours)',  sub: '14/14 rides logged · Chart.js', val: '3h 05m/wk',   h: [52, 74, 62, 108] },
+      climb: { title: 'Weekly climbing (m)',  sub: '14/14 rides logged · Chart.js', val: '710 m/wk',    h: [44, 96, 56, 102] },
+      power: { title: 'Avg power (W)',        sub: '9/14 rides logged · Chart.js',  val: '196 W avg',   h: [78, 86, 80, 94]  },
+      hr:    { title: 'Avg heart rate (bpm)', sub: '11/14 rides logged · Chart.js', val: '148 bpm avg', h: [74, 80, 76, 84]  },
+      load:  { title: 'Training load',        sub: '9/14 rides logged · Chart.js',  val: '482 total',   h: [48, 92, 64, 110] },
+    };
+    document.querySelectorAll('[data-metric-chart]').forEach((card) => {
+      const btns = card.querySelectorAll('[data-mc-btn]');
+      const title = card.querySelector('[data-mc-title]');
+      const sub = card.querySelector('[data-mc-sub]');
+      const val = card.querySelector('[data-mc-val]');
+      const bars = card.querySelectorAll('[data-mc-bar]');
+      const isDesk = card.dataset.metricChart.endsWith('desk');
+      const scale = isDesk ? 1.55 : 1;
+      btns.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const d = MC_DATA[btn.dataset.mcBtn];
+          if (!d) return;
+          btns.forEach((b) => {
+            const on = b === btn;
+            b.setAttribute('aria-pressed', String(on));
+            b.className = on ? 'lg lg-tinted lg-chip relative' : 'lg lg-clear lg-chip relative';
+          });
+          if (title) title.textContent = d.title;
+          if (sub) sub.textContent = d.sub;
+          if (val) val.textContent = d.val;
+          bars.forEach((bar, i) => { bar.style.height = Math.round(d.h[i] * scale) + 'px'; });
+        });
+      });
+    });
+  </script>
+</body>
+</html>
