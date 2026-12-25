@@ -107,7 +107,8 @@ class SessionHistory:
         rides = [_local_ride(stored, zone) for stored in await self._rides.list_sessions(user_id)]
         return sorted(
             [*await self._gym.list(user_id, timezone), *rides],
-            key=lambda session: (session.day, session.start),
+            # Rides of one import can share a start; the ID keeps their order between page loads.
+            key=lambda session: (session.day, session.start, session.id),
             reverse=True,
         )
 

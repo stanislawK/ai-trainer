@@ -187,6 +187,19 @@ async def test_lists_gym_and_rides_together_by_day_then_start() -> None:
     assert rides.asked_for == [user_id]
 
 
+async def test_rides_with_the_same_start_keep_one_order_however_they_are_read() -> None:
+    logged = datetime(2026, 11, 3, 17, 40, tzinfo=UTC)
+    rides = [_ride(date(2026, 11, 3), logged) for _ in range(3)]
+    gym = GymSessionHistory(FakeReader())
+
+    one, other = [
+        [s.id for s in await SessionHistory(gym, FakeRides(*read)).list(uuid4(), "UTC")]
+        for read in (rides, rides[::-1])
+    ]
+
+    assert one == other
+
+
 async def test_a_session_logged_a_day_late_sorts_by_its_log_among_that_days_rides() -> None:
     """Only the log's moment is known for it, so gym order stays as it was before rides."""
     day = date(2026, 11, 3)
