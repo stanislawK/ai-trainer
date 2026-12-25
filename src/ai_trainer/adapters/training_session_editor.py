@@ -72,9 +72,9 @@ class SqlAlchemySessionEditor:
 
 
 class SqlAlchemySessionDeleter:
-    """Implements `SessionDeleterPort`. It locks the drafts first, then the session, as a confirm
-    and a chat undo do, so it waits for one of them and can't deadlock with it. The row lock the
-    `DELETE` takes orders it with an edit (`SELECT ... FOR UPDATE` above)."""
+    """Implements `SessionDeleterPort`. It locks the drafts that made the session first, then the
+    session, the order a chat undo takes, so it waits for an undo and can't deadlock with it. The
+    row lock the `DELETE` takes orders it with an edit (`SELECT ... FOR UPDATE` above)."""
 
     def __init__(self, session_factory: Callable[[], AsyncSession], *, clock: ClockPort) -> None:
         self._session_factory = session_factory
