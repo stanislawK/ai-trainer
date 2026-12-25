@@ -101,7 +101,8 @@ class SessionHistory:
 
     async def list(self, user_id: UUID, timezone: str) -> Sequence[ListedSession]:
         """The user's gym sessions and rides, the latest day first, and within a day the latest
-        start."""
+        start. A session with no known start counts from its first log, so one logged a day late
+        comes first on its day, whatever its clock time."""
         zone = _zone(timezone)
         rides = [_local_ride(stored, zone) for stored in await self._rides.list_sessions(user_id)]
         return sorted(

@@ -187,6 +187,24 @@ async def test_lists_gym_and_rides_together_by_day_then_start() -> None:
     assert rides.asked_for == [user_id]
 
 
+async def test_a_session_logged_a_day_late_sorts_by_its_log_among_that_days_rides() -> None:
+    """Only the log's moment is known for it, so gym order stays as it was before rides."""
+    day = date(2026, 11, 3)
+    evening = _ride(
+        day,
+        datetime(2026, 11, 5, 20, 0, tzinfo=UTC),
+        started_at=datetime(2026, 11, 3, 17, 40, tzinfo=UTC),
+    )
+    noon = _stored(day, datetime(2026, 11, 3, 11, 0, tzinfo=UTC))
+    next_morning = _stored(day, datetime(2026, 11, 4, 7, 0, tzinfo=UTC))
+    gym = GymSessionHistory(FakeReader(noon, next_morning))
+
+    listed = await SessionHistory(gym, FakeRides(evening)).list(uuid4(), "Europe/Warsaw")
+
+    assert [s.id for s in listed] == [s.span.id for s in (next_morning, evening, noon)]
+    assert [s.time.isoformat() for s in listed] == ["08:00:00", "18:40:00", "12:00:00"]
+
+
 @pytest.mark.parametrize(
     ("moving", "duration_min", "shown"),
     [
