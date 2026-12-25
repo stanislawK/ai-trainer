@@ -59,7 +59,7 @@
       { id: "duration", title: "Duration-only ride open", week: WEEK, open: DURATION,
         note: "Tiles share the width of their row, up to three, so a single measure fills it." },
       { id: "edit", title: "Edit form, distance rejected", week: WEEK, open: TYPED, edit: true,
-        note: "The same sheet and panel as a gym session's edit form, with the fields and error text of the chat's draft." },
+        note: "The gym edit form's sheet and panel, but only as tall as the fields, with Save right under them. Fields and error text are the chat draft's." },
       { id: "delete", title: "Delete confirm", week: WEEK, open: TYPED, remove: true,
         note: "Unchanged from History v4." },
       { id: "two-list", title: "Edge: two rides in one session, list", week: WEEK_TWO,
@@ -135,8 +135,8 @@
       const hint = `edit-${view}-distance-error`;
       return `
       <form data-session aria-label="Edit session" novalidate class="${view === "phone"
-        ? "mat-content absolute inset-x-0 top-12 bottom-0 z-40 rounded-t-[32px] px-4 pt-2 pb-8 flex flex-col gap-3"
-        : "mat-content mt-[60px] w-[460px] h-[776px] shrink-0 rounded-box p-5 flex flex-col gap-3"}">
+        ? "mat-content absolute inset-x-0 bottom-0 max-h-[calc(100%-48px)] z-40 rounded-t-[32px] px-4 pt-2 pb-8 flex flex-col gap-3"
+        : "mat-content mt-[60px] w-[460px] max-h-[776px] shrink-0 rounded-box p-5 flex flex-col gap-3"}">
         ${handle(view)}
         <div class="flex items-center justify-between gap-3 shrink-0">
           <div class="flex flex-col min-w-0">
@@ -145,7 +145,7 @@
           </div>
           <a href="#typed-${view}" class="lg lg-ghost lg-icon shrink-0" aria-label="Close">${icon("x", "size-5")}</a>
         </div>
-        <div class="flex-1 min-h-0 overflow-y-auto flex flex-col gap-4 border-t border-base-content/10 pt-3">
+        <div class="min-h-0 overflow-y-auto flex flex-col gap-4 border-t border-base-content/10 pt-3">
           <fieldset class="flex flex-col gap-1">
             <legend class="sr-only">Ride</legend>
             <div class="grid grid-cols-3 gap-2">${FIELDS.map(([label, value, mode], i) => `
