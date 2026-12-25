@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="en" data-theme="trainer-dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Rides in History, options · ai-trainer</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/studio.css">
+  <script src="/mocks/studio-shell.js" defer></script>
+</head>
+<body class="wallpaper min-h-screen py-6 text-base-content antialiased">
+  <header class="mb-12 px-6">
+    <div class="mat-content rounded-3xl p-6 flex flex-col gap-4 max-w-[1392px]">
+      <div class="flex flex-col gap-1">
+        <p class="text-[13px]/[20px] lbl-2">Design options · #930 · PRD 0015 B4, F3</p>
+        <h1 class="text-[24px]/[30px] font-semibold tracking-tight">Saved rides in History</h1>
+        <p class="text-[15px]/[22px] lbl-2 max-w-[90ch]">Each option shows the same week: two gym sessions, a ride typed in the chat, a ride imported from Intervals.icu and a ride with only a duration. A measure a ride lacks is left out with its label. All dates and numbers are sample data.</p>
+      </div>
+      <nav class="flex flex-wrap gap-2" aria-label="Options">
+        <a href="#option-a" class="lg lg-clear">A · Same card, one more line</a>
+        <a href="#option-b" class="lg lg-clear">B · Headline number</a>
+        <a href="#option-c" class="lg lg-clear">C · Sport lens, grouped sections</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="options" class="flex flex-col gap-20"></main>
+
+  <script>
+    // One definition per option draws its phone and desktop frames. Class names stay whole
+    // strings, so Tailwind finds them.
+    const icon = (name, cls) => `<studio-icon name="${name}" class="${cls}"></studio-icon>`;
+    const sportIcon = (sport, cls) =>
+      `<studio-icon data-sport-icon name="${sport === "gym" ? "dumbbell" : "bike"}" class="${cls}"></studio-icon>`;
+    const WORD = { gym: "Gym", ride: "Ride" };
+
+    // Newest first. `m` holds only the measures the ride has.
+    const WEEK = [
+      { dow: "Thu", n: 24, time: "10:12", sport: "ride", kind: "imported",
+        m: { distance: "48.3 km", moving: "1 h 45 min", power: "178 W", weighted: "195 W", hr: "139 bpm", load: "84.5" } },
+      { dow: "Wed", n: 23, time: "18:40", sport: "gym",
+        ex: [["Bench Press", "3 × 8 · 60 kg"], ["Pull-up", "3 × 6"], ["Plank", "3 × 45 s"]] },
+      { dow: "Tue", n: 22, time: "09:15", sport: "ride", kind: "typed",
+        m: { distance: "62 km", moving: "2 h 15 min", climbing: "640 m" } },
+      { dow: "Mon", n: 21, time: "17:30", sport: "ride", kind: "duration", m: { moving: "45 min" } },
+      { dow: "Sat", n: 19, time: "11:05", sport: "gym",
+        ex: [["Goblet Squat", "3 × 10 · 20 kg"], ["Romanian Deadlift", "3 × 8 · 60 kg"]] },
+    ];
+    const OPEN = WEEK[0];
+    const LABEL = { distance: "Distance", moving: "Moving", climbing: "Climbing", power: "Avg power", weighted: "Weighted", hr: "Avg HR", load: "Load" };
+    const has = (ride, keys) => keys.filter((key) => ride.m[key]);
+
+    const exercises = (s) => s.ex.map(([name, line]) =>
+      `<span class="text-[13px] leading-[18px]"><span class="font-medium">${name}</span><span class="lbl-2"> · </span><span class="lbl-2 tabular-nums">${line}</span></span>`).join("");
+    const metaText = (s) => (s.sport === "gym" ? ` · ${s.ex.length} exercises` : "");
+    const metaLine = (s) =>
+      `<span class="flex items-center gap-1 text-[12px] lbl-2 tabular-nums">${s.time} · ${sportIcon(s.sport, "size-3.5")}<span>${WORD[s.sport]}${metaText(s)}</span></span>`;
+    const source = `<span class="text-[13px] lbl-2">Imported from Intervals.icu</span>`;
+
+    const OPTIONS = [
+      {
+        id: "a", title: "A · Same card, one more line",
+        idea: "A ride reads like a gym session: same meta line, then its measures as one line of text. Open, every measure is an equal tile, as on the draft card.",
+        trade: "Calmest list, and the least new to build. No ride stands out when you scan, and the open view doesn't say which number matters.",
+        meta: metaLine,
+        ride: (s) => {
+          const [first, ...rest] = has(s, ["distance", "moving", "climbing"]).map((key) => (key === "climbing" ? `${s.m[key]} climbing` : s.m[key]));
+          return `<span data-measures data-fig class="text-[13px] leading-[18px] tabular-nums"><span class="font-medium">${first}</span>${rest.map((text) => `<span class="lbl-2"> · ${text}</span>`).join("")}</span>`;
+        },
+        open: (s) => `
+          <div class="grid grid-cols-3 gap-2">${has(s, ["distance", "moving", "climbing", "power", "weighted", "hr", "load"]).map((key) => `
+            <div class="flex flex-col rounded-2xl bg-base-content/5 px-3 py-2.5"><span data-fig class="text-[16px] font-medium tabular-nums">${s.m[key]}</span><span class="text-[12px] lbl-2">${LABEL[key]}</span></div>`).join("")}
+          </div>
+          ${source}`,
+      },
+      {
+        id: "b", title: "B · Headline number",
+        idea: "Each ride leads with one large figure: its distance, or its time when that is all there is. Open, the same figure sits over a list of labelled rows.",
+        trade: "Fastest to scan for big and small rides. Rides look louder than gym sessions, and the figure changes meaning when a ride has no distance.",
+        meta: metaLine,
+        ride: (s) => {
+          const [first, ...rest] = has(s, ["distance", "moving", "climbing"]).map((key) => (key === "climbing" ? `${s.m[key]} climbing` : s.m[key]));
+          return `<span data-measures class="flex flex-col"><span data-fig class="text-[28px]/[34px] font-semibold tracking-tight tabular-nums">${first}</span>${rest.length ? `<span data-fig class="text-[13px] leading-[18px] lbl-2 tabular-nums">${rest.join(" · ")}</span>` : ""}</span>`;
+        },
+        open: (s) => {
+          const [first, ...rest] = has(s, ["distance", "moving", "climbing", "power", "weighted", "hr", "load"]);
+          return `
+          <div class="flex flex-col gap-1 pt-1">
+            <span data-fig class="text-[52px]/[56px] font-semibold tracking-tight tabular-nums">${s.m[first]}</span>
+            ${source}
+          </div>
+          <dl class="flex flex-col">${rest.map((key) => `
+            <div class="flex items-center justify-between gap-3 min-h-11 border-t border-base-content/10"><dt class="text-[15px] lbl-2">${LABEL[key]}</dt><dd data-fig class="text-[17px] font-medium tabular-nums">${s.m[key]}</dd></div>`).join("")}
+          </dl>`;
+        },
+      },
+      {
+        id: "c", title: "C · Sport lens, grouped sections",
+        idea: "A glass lens on the right carries each card's sport, and a ride's measures are small labelled pairs. Open, they split into Ride (what you did) and Effort (how hard it was).",
+        trade: "Sport is the easiest to spot, and the groups explain the numbers. The lens takes width from every card, so a long ride (102.4 km, 1240 m) wraps to two rows on a phone, and this is the most to build.",
+        lens: true,
+        meta: (s) => `<span class="text-[12px] lbl-2 tabular-nums">${s.time} · ${WORD[s.sport]}${metaText(s)}</span>`,
+        ride: (s) => `<span data-measures class="flex flex-wrap gap-x-4 gap-y-1">${has(s, ["distance", "moving", "climbing", "load"]).map((key) =>
+          `<span class="flex flex-col"><span data-fig class="text-[15px]/[20px] font-medium tabular-nums">${s.m[key]}</span><span class="text-[12px] lbl-2">${LABEL[key]}</span></span>`).join("")}</span>`,
+        open: (s) => [["Ride", ["distance", "moving", "climbing"]], ["Effort", ["power", "weighted", "hr", "load"]]]
+          .filter(([, keys]) => has(s, keys).length)
+          .map(([name, keys]) => `
+          <section class="flex flex-col gap-3 border-t border-base-content/10 pt-3">
+            <h3 class="text-[15px] font-semibold">${name}</h3>
+            <dl class="grid grid-cols-2 gap-x-4 gap-y-3">${has(s, keys).map((key) => `
+              <div class="flex flex-col-reverse"><dt class="text-[13px] lbl-2">${LABEL[key]}</dt><dd data-fig class="text-[22px]/[28px] font-semibold tabular-nums">${s.m[key]}</dd></div>`).join("")}
+            </dl>
+          </section>`).join("") + source,
+      },
+    ];
+
+    const lens = (sport) => `<span class="lg lg-clear lg-mark [--m:44px] shrink-0 self-center">${sportIcon(sport, "size-5")}</span>`;
+
+    const card = (o, s, view, open) => {
+      const selected = open && s === OPEN;
+      return `
+      <a href="#${o.id}-${s === OPEN ? "open" : "list"}-${view}" data-card="${s.sport}" ${s.kind ? `data-ride="${s.kind}"` : ""} aria-current="${selected}"
+        class="mat-content rounded-box p-3 flex gap-3 min-h-11 self-start w-full ${selected ? "ring-2 ring-primary/60" : ""}">
+        <span class="flex flex-col items-center w-11 shrink-0"><span class="text-[11px] font-semibold uppercase lbl-2">${s.dow}</span><span class="text-[24px]/[28px] font-semibold tabular-nums">${s.n}</span><span class="text-[11px] lbl-2">Dec</span></span>
+        <span class="flex flex-col flex-1 min-w-0 gap-1 border-l border-base-content/10 pl-3">${o.meta(s)}${s.sport === "gym" ? exercises(s) : o.ride(s)}</span>
+        ${o.lens ? lens(s.sport) : ""}
+      </a>`;
+    };
+
+    const session = (o, view) => `
+      <section data-session aria-label="Saved session" class="${view === "phone"
+        ? "mat-content absolute inset-x-0 bottom-0 z-40 rounded-t-[32px] px-4 pt-2 pb-8 flex flex-col gap-3"
+        : "mat-content mt-[60px] w-[460px] shrink-0 rounded-box p-5 flex flex-col gap-3"}">
+        ${view === "phone" ? `<span class="self-center w-9 h-1.5 rounded-full bg-base-content/25" aria-hidden="true"></span>` : ""}
+        <div class="flex items-start justify-between gap-3">
+          <div class="flex items-center gap-3 min-w-0">
+            ${o.lens ? lens("ride") : ""}
+            <div class="flex flex-col min-w-0">
+              <h2 class="text-[24px]/[30px] font-semibold tracking-tight">${OPEN.dow} ${OPEN.n} Dec</h2>
+              <span class="flex items-center gap-1 text-[14px] lbl-2 tabular-nums">${OPEN.time} · ${o.lens ? "" : sportIcon("ride", "size-4")}<span>Ride</span></span>
+            </div>
+          </div>
+          <a href="#${o.id}-list-${view}" class="lg lg-ghost lg-icon shrink-0" aria-label="Close">${icon("x", "size-5")}</a>
+        </div>
+        <div class="flex gap-2">
+          <button type="button" class="lg lg-clear flex-1">${icon("pencil", "size-4")}Edit</button>
+          <button type="button" class="lg lg-quiet flex-1">${icon("trash-2", "size-4")}Delete</button>
+        </div>
+        ${o.open(OPEN)}
+      </section>`;
+
+    const NAV = [["message-circle", "Chat"], ["history", "History"], ["chart-no-axes-column", "Stats"], ["settings", "Settings"]];
+    const navLinks = (id, on, off) => NAV.map(([name, label]) =>
+      `<a href="#${id}" class="${label === "History" ? on : off}" ${label === "History" ? `aria-current="page"` : ""}>${icon(name, "size-5")}<span>${label}</span></a>`).join("");
+
+    const sidebar = (id) => `
+      <aside class="mat-content absolute inset-y-4 left-4 w-72 rounded-[28px] p-3 flex flex-col" aria-label="Primary">
+        <div class="flex items-center gap-3 px-2 h-14 shrink-0">
+          <span class="size-9 rounded-[22%] grid place-items-center bg-[radial-gradient(120%_120%_at_22%_0%,color-mix(in_oklch,var(--color-primary)_38%,var(--color-base-100)),var(--color-base-300))]" aria-hidden="true">${icon("trending-up", "size-5")}</span>
+          <span class="text-[17px] font-semibold tracking-tight lbl-1">ai-trainer</span>
+        </div>
+        <div class="flex flex-col gap-1 mt-2">${navLinks(id, "lg lg-tinted lg-nav", "lg lg-ghost lg-nav")}</div>
+        <div class="mt-auto flex items-center gap-3 px-2 pt-3 border-t border-base-content/10">
+          <span class="size-9 shrink-0 rounded-full bg-base-content/10 grid place-items-center text-[13px] font-semibold" aria-hidden="true">MN</span>
+          <div class="flex flex-col min-w-0 flex-1"><span class="text-[14px] font-medium lbl-1">Marta Nowak</span><span class="text-[12px] lbl-2">marta@example.com</span></div>
+          <button type="button" class="lg lg-clear size-11 p-0" aria-label="Sign out">${icon("log-out", "size-4")}</button>
+        </div>
+      </aside>`;
+    const dock = (id) => `
+      <nav data-dock class="lgs absolute bottom-5 inset-x-3 h-16 rounded-full px-1.5 flex items-center z-20" aria-label="Sections">${navLinks(id, "lg lg-tinted lg-tab", "lg-dock-item")}</nav>`;
+
+    const frame = (o, state, view) => {
+      const phone = view === "phone", open = state === "open", id = `${o.id}-${state}-${view}`;
+      const list = `
+        <div class="flex flex-col gap-4 flex-1 min-w-0">
+          <div class="flex items-center min-h-11"><h3 class="${phone ? "text-[34px]/[40px] font-semibold tracking-tight" : "text-[28px]/[34px] font-semibold tracking-tight"}">History</h3></div>
+          <div class="${phone || open ? "flex flex-col gap-2" : "grid grid-cols-2 items-start gap-2"}">${WEEK.map((s) => card(o, s, view, open)).join("")}</div>
+        </div>`;
+      return `
+      <div class="flex flex-col gap-2">
+        <p class="${phone ? "text-[13px]/[20px] lbl-2" : "text-[13px]/[20px] lbl-2 px-6"}">${open ? "Imported ride open" : "Gym and ride days"} · ${phone ? "390 × 844" : "1440 × 900"}</p>
+        <div id="${id}" data-screen-label="Option ${o.id.toUpperCase()} · ${open ? "Imported ride open" : "List"} · ${phone ? "Phone" : "Desktop"}"
+          class="${phone ? "wallpaper relative w-[390px] h-[844px] shrink-0 overflow-hidden" : "wallpaper relative w-[1440px] h-[900px] shrink-0 overflow-hidden"}">
+          ${phone ? "" : sidebar(id)}
+          <div class="${phone ? "px-4 pt-14" : "ml-80 px-4 pt-8"}">
+            <div class="${phone ? "flex" : "flex gap-6 items-start w-full max-w-[1100px] mx-auto"}">${list}${open && !phone ? session(o, view) : ""}</div>
+          </div>
+          ${phone ? dock(id) : ""}
+          ${phone && open ? `<a href="#${o.id}-list-phone" class="absolute inset-0 z-30 bg-base-300/60" aria-label="Close session" tabindex="-1"></a>${session(o, view)}` : ""}
+        </div>
+      </div>`;
+    };
+
+    document.getElementById("options").innerHTML = OPTIONS.map((o) => `
+      <section id="option-${o.id}" class="flex flex-col gap-6 scroll-mt-6" aria-labelledby="option-${o.id}-title">
+        <div class="flex flex-col gap-1 px-6">
+          <h2 id="option-${o.id}-title" class="text-[22px]/[28px] font-semibold tracking-tight">${o.title}</h2>
+          <p class="text-[15px]/[22px] max-w-[90ch]">${o.idea}</p>
+          <p class="text-[15px]/[22px] lbl-2 max-w-[90ch]"><span class="font-medium">Trade-off:</span> ${o.trade}</p>
+        </div>
+        <div class="flex flex-wrap gap-8 px-6">${frame(o, "list", "phone")}${frame(o, "open", "phone")}</div>
+        ${frame(o, "list", "desktop")}
+        ${frame(o, "open", "desktop")}
+      </section>`).join("");
+  </script>
+</body>
+</html>
