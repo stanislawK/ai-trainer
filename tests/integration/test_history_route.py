@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from ai_trainer.adapters.cycling_session_reader import SqlAlchemyRideSessionReader
 from ai_trainer.adapters.gym_session_reader import SqlAlchemyGymSessionReader
 from ai_trainer.adapters.orm import (
     ExerciseOrm,
@@ -29,10 +30,13 @@ from ai_trainer.application.session_history import (
     GymSessionDelete,
     GymSessionEdit,
     GymSessionHistory,
+    SessionHistory,
 )
+from ai_trainer.domain.sports.registry import default_sport_registry
 from ai_trainer.domain.users import NewUser, User, UserStatus
 from ai_trainer.web.csrf import CsrfMiddleware
 from ai_trainer.web.history import build_history_router
+from ai_trainer.web.icons import render_icon
 from ai_trainer.web.templating import build_templates
 from tests.activity_support import STORES
 from tests.chat_support import FixedClock, sign_in_as
@@ -142,7 +146,8 @@ def _client(factory: Callable[[], AsyncSession], user: User) -> TestClient:
     app.include_router(
         build_history_router(
             build_templates(),
-            history=GymSessionHistory(reader),
+            sports=default_sport_registry(),
+            history=SessionHistory(GymSessionHistory(reader), SqlAlchemyRideSessionReader(factory)),
             editing=GymSessionEdit(reader, editor),
             deleting=GymSessionDelete(SqlAlchemySessionDeleter(factory, clock=FixedClock())),
         )
@@ -176,7 +181,7 @@ async def test_lists_three_gym_sessions_newest_first_with_canonical_names_and_se
     assert page.index("Barbell Bench Press") < page.index("Pull-up") < page.index("Squat")
     assert "3 \u00d7 8 · 60 kg" in page
     assert "3 \u00d7 8" in page
-    assert "18:40 · 1 exercise" in page
+    assert f"18:40 · {render_icon('dumbbell', 'size-3.5')}<span>Gym · 1 exercise</span>" in page
 
 
 async def test_empty_history_shows_empty_state(

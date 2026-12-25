@@ -1,11 +1,12 @@
 """`GET /history`, `GET`/`DELETE /history/{session_id}` and `GET`/`POST
-/history/{session_id}/edit` (PRD 0011 F3, B4, tickets #515, #516 and #518): the athlete's saved
-gym sessions, newest first, one of them open beside the list, and its edit form in the same sheet
-or panel. Saving answers with the session view; a rejected value is a 422 with the form as typed
-and that field marked, and nothing saved. Deleting, confirmed in the session's dialog, answers
-with the list. Progress is #517 (`web/exercise_progress.py`). An unknown id, or another
-athlete's, is a 404 (ADR-0021); a delete of one answers with the list and a notice that the
-session was already deleted, since another tab's delete looks the same."""
+/history/{session_id}/edit` (PRD 0015 F3, B4, tickets #515, #516, #518 and #932): the athlete's
+saved gym sessions and rides, newest first, one of them open beside the list, and a gym session's
+edit form in the same sheet or panel. A ride has no edit form yet, so its edit is a 404. Saving
+answers with the session view; a rejected value is a 422 with the form as typed and that field
+marked, and nothing saved. Deleting, confirmed in the session's dialog, answers with the list.
+Progress is #517 (`web/exercise_progress.py`). An unknown id, or another athlete's, is a 404
+(ADR-0021); a delete of one answers with the list and a notice that the session was already
+deleted, since another tab's delete looks the same."""
 
 from collections.abc import Mapping, Sequence
 from uuid import UUID
@@ -17,23 +18,33 @@ from starlette.templating import Jinja2Templates
 from ai_trainer.application.session_history import (
     GymSessionDelete,
     GymSessionEdit,
-    GymSessionHistory,
+    SessionHistory,
 )
 from ai_trainer.domain.history import (
     HistorySession,
+    ListedSession,
     SessionChangedError,
     SessionEditError,
     SessionNotEditableError,
 )
+from ai_trainer.domain.sports.registry import SportRegistry
 from ai_trainer.domain.training import SessionNotFoundError
 from ai_trainer.domain.users import User
 from ai_trainer.web.chat.context import CONFLICT, NOT_FOUND, UNPROCESSABLE, is_htmx, parse_id
 from ai_trainer.web.drafts import form_changes
 
 
-def _opened(sessions: Sequence[HistorySession], wanted: UUID) -> HistorySession:
+def _opened(sessions: Sequence[ListedSession], wanted: UUID) -> ListedSession:
     opened = next((session for session in sessions if session.id == wanted), None)
     if opened is None:
+        raise HTTPException(status_code=NOT_FOUND)
+    return opened
+
+
+def _editable(sessions: Sequence[ListedSession], wanted: UUID) -> HistorySession:
+    """The session to edit: only a gym session has an edit form."""
+    opened = _opened(sessions, wanted)
+    if not isinstance(opened, HistorySession):
         raise HTTPException(status_code=NOT_FOUND)
     return opened
 
@@ -61,16 +72,18 @@ async def _deleted(deleting: GymSessionDelete, user_id: UUID, session_id: UUID) 
 def build_history_router(
     templates: Jinja2Templates,
     *,
-    history: GymSessionHistory,
+    sports: SportRegistry,
+    history: SessionHistory,
     editing: GymSessionEdit,
     deleting: GymSessionDelete,
 ) -> APIRouter:
     router = APIRouter()
+    sport_icons = {sport.id: sport.icon for sport in sports.all()}
 
     def render(
         request: Request,
-        sessions: Sequence[HistorySession],
-        opened: HistorySession | None,
+        sessions: Sequence[ListedSession],
+        opened: ListedSession | None,
         *,
         edit: bool = False,
         values: Mapping[str, str] | None = None,
@@ -82,6 +95,7 @@ def build_history_router(
             _template(request),
             {
                 "sessions": sessions,
+                "sport_icons": sport_icons,
                 "open": opened,
                 "editing": edit,
                 "values": values or {},
@@ -119,7 +133,7 @@ def build_history_router(
         """The session's Edit: its exercises and sets as a form in the same sheet or panel."""
         user: User = request.state.user
         sessions = await history.list(user.id, user.timezone)
-        return render(request, sessions, _opened(sessions, parse_id(session_id)), edit=True)
+        return render(request, sessions, _editable(sessions, parse_id(session_id)), edit=True)
 
     @router.post("/history/{session_id}/edit", response_class=HTMLResponse)
     async def history_save(request: Request, session_id: str) -> HTMLResponse:

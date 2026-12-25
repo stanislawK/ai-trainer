@@ -1,6 +1,6 @@
-"""A saved gym session as the History page reads it (PRD 0011 F3, B4, ticket #515): its day and
-local time, and its exercises in the shape of the gym payload, so the page formats them like the
-chat's logged card does."""
+"""A saved session as the History page reads it (PRD 0015 F3, B4, tickets #515 and #932): its day
+and local time, and its exercises or rides in the shape of the sport's payload, so the page
+formats them like the chat's logged card does."""
 
 from collections.abc import Mapping
 from datetime import date, datetime, time
@@ -9,6 +9,9 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict
 
 from ai_trainer.domain.exercises import ExerciseLabel
+from ai_trainer.domain.sports.cycling.imports import CYCLING_SPORT_ID
+from ai_trainer.domain.sports.cycling.payload import Ride
+from ai_trainer.domain.sports.gym.names import GYM_SPORT_ID
 from ai_trainer.domain.sports.gym.payload import Exercise
 from ai_trainer.domain.training import SessionSpan
 
@@ -31,20 +34,64 @@ class StoredGymSession(BaseModel):
 
 
 class HistorySession(BaseModel):
-    """A stored session for the athlete: `day` is the day it happened on, `time` is when its
-    first log was sent, in the athlete's timezone (ADR-0014). `updated_at` is the session row's
-    last write, in UTC, as the edit form's version token (ticket #516)."""
+    """A stored gym session for the athlete: `day` is the day it happened on, `time` is when its
+    first log was sent, in the athlete's timezone (ADR-0014), and `start` that same moment, which
+    orders the day's sessions. `updated_at` is the session row's last write, in UTC, as the edit
+    form's version token (ticket #516). `sport_id` names the sport's templates."""
 
     model_config = ConfigDict(frozen=True)
 
+    sport_id: str = GYM_SPORT_ID
     id: UUID
     day: date
     time: time
+    start: datetime
     updated_at: datetime
     exercises: tuple[Exercise, ...]
     labels: Mapping[str, ExerciseLabel]
     duration_min: int | None = None
     rpe: int | None = None
+
+
+class StoredRideSession(BaseModel):
+    """What a reader returns for one cycling session: the span of its logs (in UTC), when it
+    started when that is known, and its rides in the order logged. `rides` is empty when the
+    stored payload no longer reads."""
+
+    model_config = ConfigDict(frozen=True)
+
+    span: SessionSpan
+    started_at: datetime | None = None
+    rides: tuple[Ride, ...]
+    duration_min: int | None = None
+    rpe: int | None = None
+
+
+class HistoryRide(BaseModel):
+    """A stored cycling session for the athlete, as `HistorySession` is for the gym. `start` is
+    when it started when that is known, else when its first log was sent: the rides of one
+    import share one log time, which says when they were imported, not ridden."""
+
+    model_config = ConfigDict(frozen=True)
+
+    sport_id: str = CYCLING_SPORT_ID
+    id: UUID
+    day: date
+    time: time
+    start: datetime
+    rides: tuple[Ride, ...]
+    duration_min: int | None = None
+    rpe: int | None = None
+
+    @property
+    def other_duration_min(self) -> int | None:
+        """The session's length when it says more than the rides' moving time already does."""
+        moving = sum(ride.moving_time_min or 0 for ride in self.rides)
+        return None if self.duration_min == moving else self.duration_min
+
+
+# One item of History's list; each sport brings its own shape.
+type ListedSession = HistorySession | HistoryRide
 
 
 class SessionEditError(Exception):

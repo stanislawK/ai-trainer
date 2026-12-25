@@ -1,0 +1,15 @@
+{#- A ride's card (#932): one line per ride of its distance, moving time and climbing, leaving out what it lacks. -#}
+{% extends "partials/history/card.html" %}
+{% from "components/cycling_copy.html" import km, minutes %}
+{% block sport %}Ride{% endblock %}
+{% block lines %}
+    {%- for ride in session.rides %}
+    {%- set measures = [] %}
+    {%- if ride.distance is not none %}{% set _ = measures.append(km(ride.distance.km) ~ " km") %}{% endif %}
+    {%- if ride.moving_time_min is not none %}{% set _ = measures.append(minutes(ride.moving_time_min)) %}{% endif %}
+    {%- if ride.elevation is not none %}{% set _ = measures.append(ride.elevation.m ~ " m climbing") %}{% endif %}
+    {%- if measures %}
+    <span class="text-[13px] leading-[18px] tabular-nums" data-measures><span class="font-medium">{{ measures[0] }}</span>{% for measure in measures[1:] %}<span class="lbl-2"> · {{ measure }}</span>{% endfor %}</span>
+    {%- endif %}
+    {%- endfor %}
+{% endblock %}

@@ -1,26 +1,30 @@
-"""The History page's read model and the athlete's edit and delete of a saved session (PRD 0011
-F3, B4, B38, tickets #515, #516 and #518): the athlete's saved gym sessions, newest first, with
-the time of day in their timezone (ADR-0014), an edit of one session's exercises and sets
-validated as the draft edit is, and a delete of one session."""
+"""The History page's read model and the athlete's edit and delete of a saved session (PRD 0015
+F3, B4, B38, tickets #515, #516, #518 and #932): the athlete's saved gym sessions and rides,
+newest first, with the time of day in their timezone (ADR-0014), an edit of one gym session's
+exercises and sets validated as the draft edit is, and a delete of one session."""
 
 from collections.abc import Mapping, Sequence
-from datetime import datetime
+from datetime import datetime, time
 from uuid import UUID
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import JsonValue, ValidationError
 
+from ai_trainer.application.ports.cycling_history import RideSessionReaderPort
 from ai_trainer.application.ports.gym_history import (
     GymSessionReaderPort,
     SessionDeleterPort,
     SessionEditorPort,
 )
 from ai_trainer.domain.history import (
+    HistoryRide,
     HistorySession,
+    ListedSession,
     SessionChangedError,
     SessionEditError,
     SessionNotEditableError,
     StoredGymSession,
+    StoredRideSession,
 )
 from ai_trainer.domain.sports.gym.edit import apply_gym_edit
 from ai_trainer.domain.sports.gym.names import GYM_SPORT_ID
@@ -28,15 +32,32 @@ from ai_trainer.domain.sports.gym.payload import GymPayload
 from ai_trainer.domain.training import SessionNotFoundError
 
 
+def _clock_time(moment: datetime, timezone: ZoneInfo) -> time:
+    return moment.astimezone(timezone).time().replace(microsecond=0)
+
+
 def _local(stored: StoredGymSession, timezone: ZoneInfo) -> HistorySession:
-    first = stored.span.first_logged_at.astimezone(timezone)
     return HistorySession(
         id=stored.span.id,
         day=stored.span.occurred_on,
-        time=first.time().replace(microsecond=0),
+        time=_clock_time(stored.span.first_logged_at, timezone),
+        start=stored.span.first_logged_at,
         updated_at=stored.updated_at,
         exercises=stored.exercises,
         labels=stored.labels,
+        duration_min=stored.duration_min,
+        rpe=stored.rpe,
+    )
+
+
+def _local_ride(stored: StoredRideSession, timezone: ZoneInfo) -> HistoryRide:
+    start = stored.started_at or stored.span.first_logged_at
+    return HistoryRide(
+        id=stored.span.id,
+        day=stored.span.occurred_on,
+        time=_clock_time(start, timezone),
+        start=start,
+        rides=stored.rides,
         duration_min=stored.duration_min,
         rpe=stored.rpe,
     )
@@ -69,6 +90,25 @@ class GymSessionHistory:
         """One of the user's sessions, or `None` for an unknown one or another user's."""
         stored = await self._reader.get_session(user_id, session_id)
         return None if stored is None else _local(stored, _zone(timezone))
+
+
+class SessionHistory:
+    """Every sport History lists, in one list (ticket #932)."""
+
+    def __init__(self, gym: GymSessionHistory, rides: RideSessionReaderPort) -> None:
+        self._gym = gym
+        self._rides = rides
+
+    async def list(self, user_id: UUID, timezone: str) -> Sequence[ListedSession]:
+        """The user's gym sessions and rides, the latest day first, and within a day the latest
+        start."""
+        zone = _zone(timezone)
+        rides = [_local_ride(stored, zone) for stored in await self._rides.list_sessions(user_id)]
+        return sorted(
+            [*await self._gym.list(user_id, timezone), *rides],
+            key=lambda session: (session.day, session.start),
+            reverse=True,
+        )
 
 
 def _without_names(changes: Mapping[str, JsonValue]) -> dict[str, JsonValue]:
