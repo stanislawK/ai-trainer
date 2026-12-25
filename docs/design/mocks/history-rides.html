@@ -32,8 +32,8 @@
 
     // Newest first. A ride holds only the measures it has; `kind` is also the state that opens it.
     const WEEK = [
-      { dow: "Thu", n: 24, time: "10:12", sport: "ride", kind: "imported", source: "Imported from Intervals.icu",
-        rides: [{ distance: "48.3 km", moving: "1 h 45 min", power: "178 W", weighted: "195 W", hr: "139 bpm", load: "84.5" }] },
+      { dow: "Thu", n: 24, time: "10:12", sport: "ride", kind: "imported",
+        rides: [{ distance: "48.3 km", moving: "1 h 45 min", power: "178 W", weighted: "195 W", hr: "139 bpm", load: "84.5", source: "Imported from Intervals.icu" }] },
       { dow: "Wed", n: 23, time: "18:40", sport: "gym",
         ex: [["Bench Press", "3 × 8 · 60 kg"], ["Pull-up", "3 × 6"], ["Plank", "3 × 45 s"]] },
       { dow: "Tue", n: 22, time: "09:15", sport: "ride", kind: "typed",
@@ -103,6 +103,7 @@
         <div class="flex flex-wrap gap-2">${has(ride, ["distance", "moving", "climbing", "power", "weighted", "hr", "load"]).map((key) => `
           <div data-tile class="flex flex-col grow basis-[30%] rounded-2xl bg-base-content/5 px-3 py-2.5"><span data-fig class="text-[16px] font-medium tabular-nums">${ride[key]}</span><span class="text-[12px] lbl-2">${LABEL[key]}</span></div>`).join("")}
         </div>
+        ${ride.source ? `<span class="text-[13px] lbl-2">${ride.source}</span>` : ""}
         ${ride.note ? `<span class="text-[13px] lbl-2 tabular-nums">${ride.note}</span>` : ""}
       </div>`;
 
@@ -126,7 +127,6 @@
           <a href="#delete-${view}" class="lg lg-quiet flex-1">${icon("trash-2", "size-4")}Delete</a>
         </div>
         ${s.rides.map(rideBody).join("")}
-        ${s.source ? `<span class="text-[13px] lbl-2">${s.source}</span>` : ""}
       </section>`;
     };
 
