@@ -1435,7 +1435,7 @@ def create_app(  # noqa: PLR0915 -- composition root: objects are built only her
                 gym_sessions,
                 SqlAlchemySessionEditor(session_factory, stores=activity_stores, clock=clock),
             ),
-            deleting=GymSessionDelete(SqlAlchemySessionDeleter(session_factory)),
+            deleting=GymSessionDelete(SqlAlchemySessionDeleter(session_factory, clock=clock)),
         )
     )
     app.include_router(

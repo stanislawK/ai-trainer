@@ -62,7 +62,7 @@ def _client(factory: SessionFactory, user: User) -> TestClient:
             editing=GymSessionEdit(
                 reader, SqlAlchemySessionEditor(factory, stores=STORES, clock=FixedClock())
             ),
-            deleting=GymSessionDelete(SqlAlchemySessionDeleter(factory)),
+            deleting=GymSessionDelete(SqlAlchemySessionDeleter(factory, clock=FixedClock())),
         )
     )
     app.include_router(

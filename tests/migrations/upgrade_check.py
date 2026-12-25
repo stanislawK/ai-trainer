@@ -61,6 +61,8 @@ BACKFILLED: Mapping[tuple[str, str], object] = {
     # No original is left to copy, and an old event names no draft (ADR-0022, ADR-0034, #806).
     ("session_drafts", "proposed_draft"): None,
     ("feedback_events", "draft_id"): None,
+    # Nothing records which old drafts' sessions were deleted (ADR-0022, #931).
+    ("session_drafts", "session_deleted_at"): None,
 }
 
 _VERSIONS = "migrations/versions"

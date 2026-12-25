@@ -336,7 +336,82 @@ async def test_an_undone_ride_can_be_imported_again(
             assert _post(client, f"/drafts/{draft['id']}/{action}", athlete).status_code == 200
         assert _sync(client, athlete) == _counts(1)
 
-    assert [row["status"] for row in await _drafts(engine, athlete)] == ["confirmed", "pending"]
+    drafts = await _drafts(engine, athlete)
+    assert [row["status"] for row in drafts] == ["confirmed", "pending"]
+    assert [row["session_deleted_at"] for row in drafts] == [None, None]
+
+
+async def _delete_in_history(client: TestClient, engine: AsyncEngine, athlete: Athlete) -> None:
+    (session,) = await _table(engine, "training_sessions", athlete)
+    token = generate_csrf_token(athlete.session_id, CSRF_SECRET.encode())
+    response = client.delete(f"/history/{session['id']}", headers={CSRF_HEADER_NAME: token})
+    assert response.status_code == 200
+
+
+async def test_a_deleted_ride_is_not_imported_again(
+    add_athlete: AddAthlete, engine: AsyncEngine
+) -> None:
+    athlete = await add_athlete()
+    intervals = FakeIntervals(activities=_answers(RIDE))
+
+    with _browser(intervals, athlete) as client:
+        _connect(client)
+        _sync(client, athlete)
+        (draft,) = await _drafts(engine, athlete)
+        assert _post(client, f"/drafts/{draft['id']}/confirm", athlete).status_code == 200
+        await _delete_in_history(client, engine, athlete)
+        assert _sync(client, athlete) == _counts(0, already_imported=1)
+
+    assert [row["status"] for row in await _drafts(engine, athlete)] == ["confirmed"]
+    # The delete is still a hard one (ADR-0022): only the draft remembers it.
+    for table in ("training_sessions", "cycling_rides"):
+        assert await _table(engine, table, athlete) == [], table
+
+
+async def test_a_ride_undone_then_imported_again_and_deleted_stays_gone(
+    add_athlete: AddAthlete, engine: AsyncEngine
+) -> None:
+    athlete = await add_athlete()
+    intervals = FakeIntervals(activities=_answers(RIDE))
+
+    with _browser(intervals, athlete) as client:
+        _connect(client)
+        _sync(client, athlete)
+        (undone,) = await _drafts(engine, athlete)
+        for action in ("confirm", "undo"):
+            assert _post(client, f"/drafts/{undone['id']}/{action}", athlete).status_code == 200
+        assert _sync(client, athlete) == _counts(1)
+        _, again = await _drafts(engine, athlete)
+        assert _post(client, f"/drafts/{again['id']}/confirm", athlete).status_code == 200
+        await _delete_in_history(client, engine, athlete)
+        assert _sync(client, athlete) == _counts(0, already_imported=1)
+
+    assert len(await _drafts(engine, athlete)) == 2
+
+
+async def test_a_ride_deleted_by_one_athlete_still_imports_for_another(
+    add_athlete: AddAthlete, engine: AsyncEngine
+) -> None:
+    deleting, other = await add_athlete(), await add_athlete()
+    intervals = FakeIntervals(activities=_answers(RIDE))
+
+    with _browser(intervals, deleting) as client:
+        # The other athlete undid the same external ride, so they can still import it.
+        for athlete in (deleting, other):
+            _sign_in(client, athlete)
+            _connect(client)
+            assert _sync(client, athlete) == _counts(1)
+            (draft,) = await _drafts(engine, athlete)
+            assert _post(client, f"/drafts/{draft['id']}/confirm", athlete).status_code == 200
+        (undone,) = await _drafts(engine, other)
+        assert _post(client, f"/drafts/{undone['id']}/undo", other).status_code == 200
+        _sign_in(client, deleting)
+        await _delete_in_history(client, engine, deleting)
+        assert _sync(client, deleting) == _counts(0, already_imported=1)
+        _sign_in(client, other)
+        assert _sync(client, other) == _counts(1)
+
+    assert [row["status"] for row in await _drafts(engine, other)] == ["confirmed", "pending"]
 
 
 def _imports(*external_ids: str, timezone: str = "UTC") -> RideImports:
