@@ -85,4 +85,4 @@ Release commands (`git tag`, the `production` approval, deployment APIs) are the
 
 ## Status
 
-Production is live, so production data is never deleted (ADR-0024). Current Approved PRD: **PRD 0015 (v1.6)** — full history in `docs/prd/README.md`. Accepted ADRs: `0001–0016`, `0018–0040` (`0017` stays Proposed). Run `make next-tickets` for the live queue; real chats live in `evals/field/`.
+Production is live, so production data is never deleted (ADR-0024). Current Approved PRD: **PRD 0015 (v1.7)** — full history in `docs/prd/README.md`. Accepted ADRs: `0001–0016`, `0018–0040` (`0017` stays Proposed). Run `make next-tickets` for the live queue; real chats live in `evals/field/`.
