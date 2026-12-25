@@ -64,7 +64,14 @@ async def _user(factory: Callable[[], AsyncSession], sub: str) -> UUID:
 
 
 async def _session(
-    factory: Callable[[], AsyncSession], user_id: UUID, day: date, notes: str, sport_id: str
+    factory: Callable[[], AsyncSession],
+    user_id: UUID,
+    day: date,
+    notes: str,
+    sport_id: str,
+    *,
+    payload: Any = None,
+    payload_version: int = 1,
 ) -> UUID:
     session_id = uuid4()
     row = TrainingSessionOrm(
@@ -77,8 +84,8 @@ async def _session(
         rpe=7,
         feeling="tired",
         notes=notes,
-        payload={"sport": sport_id, "activities": []},
-        payload_version=1,
+        payload={"sport": sport_id, "activities": []} if payload is None else payload,
+        payload_version=payload_version,
         created_at=_AT,
         updated_at=_AT,
     )
@@ -362,3 +369,244 @@ async def test_tool_call_spans_carry_no_user_id_or_athlete_text(
         text = _span_text(span)
         for value in forbidden:
             assert value not in text, (span.name, value)
+
+
+# --- #941: cycling ride figures & page totals ------------------------------------------------
+
+
+async def _page_data(
+    world: _World,
+    user_id: UUID,
+    *,
+    sport: str | None = None,
+    limit: int = 50,
+) -> dict[str, Any]:
+    server = build_mcp_server(world.history_use_case, *no_exercise_tools())
+    args: dict[str, Any] = {"limit": limit}
+    if sport is not None:
+        args["sport"] = sport
+    async with Client(server) as client:
+        result = await client.call_tool(
+            "query_sessions", args, meta={USER_ID_META_KEY: str(user_id)}
+        )
+    assert result.structured_content is not None
+    assert result.structured_content["success"] is True
+    data: dict[str, Any] = result.structured_content["data"]
+    return data
+
+
+async def test_query_sessions_returns_pre_table_cycling_rides_and_totals(
+    world: _World, db_session_factory: Callable[[], AsyncSession]
+) -> None:
+    """AC 1: A ride saved before `cycling_rides` existed (payload only, no `cycling_rides` rows)
+    returns its line and counts in `ride_totals`."""
+    ride_1_id = await _session(
+        db_session_factory,
+        world.alice,
+        date(2026, 10, 22),
+        "hill loop",
+        "cycling",
+        payload={
+            "sport": "cycling",
+            "activities": [
+                {
+                    "distance": {"original": "42.5 km", "value": 42.5, "unit": "km", "km": 42.5},
+                    "moving_time_min": 95,
+                    "elevation": {"original": "650 m", "value": 650.0, "unit": "m", "m": 650},
+                }
+            ],
+        },
+        payload_version=1,
+    )
+    ride_2_id = await _session(
+        db_session_factory,
+        world.alice,
+        date(2026, 10, 21),
+        "flat spin",
+        "cycling",
+        payload={
+            "sport": "cycling",
+            "activities": [
+                {
+                    "distance": {"original": "20 km", "value": 20.0, "unit": "km", "km": 20.0},
+                    "moving_time_min": 45,
+                }
+            ],
+        },
+        payload_version=1,
+    )
+
+    data = await _page_data(world, world.alice, sport="cycling")
+
+    first, second = data["sessions"]
+    assert first["id"] == str(ride_1_id)
+    assert first["rides"] == ["42.5 km, 1 h 35 min, 650 m climbing"]
+    assert "rides_truncated" not in first
+    assert second["id"] == str(ride_2_id)
+    assert second["rides"] == ["20 km, 45 min"]
+    assert data["ride_totals"] == {
+        "rides": 2,
+        "distance": {"km": 62.5, "rides": 2},
+        "moving_time": {"minutes": 140, "rides": 2},
+        "climbing": {"m": 650, "rides": 1},
+        "partial": False,
+    }
+
+
+async def test_query_sessions_marks_ride_totals_partial_when_truncated(
+    world: _World, db_session_factory: Callable[[], AsyncSession]
+) -> None:
+    """AC 2: Totals are marked partial when the page is truncated."""
+    await _session(
+        db_session_factory,
+        world.alice,
+        date(2026, 10, 22),
+        "newer ride",
+        "cycling",
+        payload={
+            "sport": "cycling",
+            "activities": [
+                {"distance": {"original": "30 km", "value": 30.0, "unit": "km", "km": 30.0}}
+            ],
+        },
+    )
+    await _session(
+        db_session_factory,
+        world.alice,
+        date(2026, 10, 21),
+        "older ride",
+        "cycling",
+        payload={
+            "sport": "cycling",
+            "activities": [
+                {"distance": {"original": "50 km", "value": 50.0, "unit": "km", "km": 50.0}}
+            ],
+        },
+    )
+
+    data = await _page_data(world, world.alice, sport="cycling", limit=1)
+
+    assert data["truncated"] is True
+    assert len(data["sessions"]) == 1
+    assert data["ride_totals"] == {
+        "rides": 1,
+        "distance": {"km": 30.0, "rides": 1},
+        "partial": True,
+    }
+
+
+async def test_query_sessions_gym_response_unchanged(
+    world: _World, db_session_factory: Callable[[], AsyncSession]
+) -> None:
+    """AC 3: Gym sessions return exactly what they do today — no ride fields or `ride_totals`."""
+    await _entry(db_session_factory, world.bob, world.bobs_session, "Squat", 5)
+
+    data = await _page_data(world, world.bob, sport="gym")
+
+    assert set(data.keys()) == {"sessions", "truncated"}
+    assert "ride_totals" not in data
+    (gym,) = data["sessions"]
+    assert gym["exercises"] == ["Squat: last set 5 reps"]
+    assert "rides" not in gym
+    assert "rides_truncated" not in gym
+
+
+async def test_query_sessions_omits_rides_for_unreadable_cycling_payload(
+    world: _World, db_session_factory: Callable[[], AsyncSession]
+) -> None:
+    """AC 4: An unreadable cycling payload returns its session without ride figures,
+    not an error."""
+    valid_id = await _session(
+        db_session_factory,
+        world.alice,
+        date(2026, 10, 22),
+        "good ride",
+        "cycling",
+        payload={
+            "sport": "cycling",
+            "activities": [
+                {"distance": {"original": "25 km", "value": 25.0, "unit": "km", "km": 25.0}}
+            ],
+        },
+    )
+    broken_id = await _session(
+        db_session_factory,
+        world.alice,
+        date(2026, 10, 21),
+        "bad payload ride",
+        "cycling",
+        payload={"sport": "cycling", "activities": [{"moving_time_min": -5}]},
+        payload_version=1,
+    )
+
+    data = await _page_data(world, world.alice, sport="cycling")
+
+    first, second = data["sessions"]
+    assert first["id"] == str(valid_id)
+    assert first["rides"] == ["25 km"]
+    assert second["id"] == str(broken_id)
+    assert "rides" not in second
+    assert "rides_truncated" not in second
+    assert data["ride_totals"] == {
+        "rides": 1,
+        "distance": {"km": 25.0, "rides": 1},
+        "partial": False,
+    }
+
+
+async def test_query_sessions_excludes_other_athletes_rides_from_lines_and_totals(
+    world: _World, db_session_factory: Callable[[], AsyncSession]
+) -> None:
+    """AC 5: Another athlete's rides never appear in lines or totals."""
+    await _session(
+        db_session_factory,
+        world.alice,
+        date(2026, 10, 22),
+        "alice ride",
+        "cycling",
+        payload={
+            "sport": "cycling",
+            "activities": [
+                {
+                    "distance": {"original": "31 km", "value": 31.0, "unit": "km", "km": 31.0},
+                    "moving_time_min": 60,
+                }
+            ],
+        },
+    )
+    await _session(
+        db_session_factory,
+        world.bob,
+        date(2026, 10, 22),
+        "bob ride",
+        "cycling",
+        payload={
+            "sport": "cycling",
+            "activities": [
+                {
+                    "distance": {"original": "99 km", "value": 99.0, "unit": "km", "km": 99.0},
+                    "moving_time_min": 180,
+                }
+            ],
+        },
+    )
+
+    alice_data = await _page_data(world, world.alice, sport="cycling")
+    bob_data = await _page_data(world, world.bob, sport="cycling")
+
+    assert alice_data["sessions"][0]["rides"] == ["31 km, 1 h"]
+    assert "99 km" not in str(alice_data)
+    assert alice_data["ride_totals"] == {
+        "rides": 1,
+        "distance": {"km": 31.0, "rides": 1},
+        "moving_time": {"minutes": 60, "rides": 1},
+        "partial": False,
+    }
+    assert bob_data["sessions"][0]["rides"] == ["99 km, 3 h"]
+    assert "31 km" not in str(bob_data)
+    assert bob_data["ride_totals"] == {
+        "rides": 1,
+        "distance": {"km": 99.0, "rides": 1},
+        "moving_time": {"minutes": 180, "rides": 1},
+        "partial": False,
+    }

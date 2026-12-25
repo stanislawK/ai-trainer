@@ -3,6 +3,7 @@ rides go into `cycling_rides` while dual-writing `training_sessions.payload` (AD
 existing history and edit views stay compatible across releases. Every statement filters by
 `user_id` (ADR-0022 invariant 6)."""
 
+import logging
 from collections.abc import Mapping, Sequence
 from decimal import Decimal
 from uuid import UUID, uuid4
@@ -14,13 +15,22 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ai_trainer.adapters.orm import CyclingRideOrm, TrainingSessionOrm
 from ai_trainer.application.ports.activities import (
     EditedActivities,
-    ExerciseDigest,
     LoggedActivities,
+    RideDigest,
+    RideDigestFigures,
+    SessionDigest,
 )
 from ai_trainer.domain.clarification import Clarification
 from ai_trainer.domain.history import SessionChangedError
 from ai_trainer.domain.sports.base import extend_payload, withdraw_payload
-from ai_trainer.domain.sports.cycling.payload import CyclingPayload, Ride
+from ai_trainer.domain.sports.cycling.digest import summarize_rides
+from ai_trainer.domain.sports.cycling.payload import (
+    CyclingPayload,
+    Ride,
+    upcast_cycling_payload,
+)
+
+logger = logging.getLogger(__name__)
 
 
 def _to_decimal(value: float | None) -> Decimal | None:
@@ -269,8 +279,51 @@ class SqlAlchemyCyclingActivityStore:
 
     async def digests(
         self, tx: AsyncSession, user_id: UUID, session_ids: Sequence[UUID]
-    ) -> Mapping[UUID, ExerciseDigest]:
-        return {}
+    ) -> Mapping[UUID, SessionDigest]:
+        """Reads rides from `training_sessions.payload` (so pre-table sessions work too,
+        ticket #941), upcasts via `upcast_cycling_payload`, and omits any unreadable row
+        with a content-free warning (ADR-0030)."""
+        if not session_ids:
+            return {}
+        rows = (
+            await tx.execute(
+                select(
+                    TrainingSessionOrm.id,
+                    TrainingSessionOrm.payload,
+                    TrainingSessionOrm.payload_version,
+                ).where(
+                    TrainingSessionOrm.user_id == user_id,
+                    TrainingSessionOrm.id.in_(session_ids),
+                )
+            )
+        ).all()
+        found: dict[UUID, SessionDigest] = {}
+        for session_id, payload, version in rows:
+            try:
+                parsed = upcast_cycling_payload(payload, version=version)
+            except ValueError:
+                # The error itself quotes the athlete's values, so it is left out (ADR-0030).
+                logger.warning(
+                    "cycling session %s (payload v%s) no longer reads; omitting rides",
+                    session_id,
+                    version,
+                )
+                continue
+            summary = summarize_rides(parsed.activities)
+            found[session_id] = RideDigest(
+                lines=summary.lines,
+                truncated=summary.truncated,
+                figures=RideDigestFigures(
+                    rides=summary.rides,
+                    distance_km=summary.distance_km,
+                    distance_rides=summary.distance_rides,
+                    moving_time_min=summary.moving_time_min,
+                    moving_time_rides=summary.moving_time_rides,
+                    elevation_m=summary.elevation_m,
+                    elevation_rides=summary.elevation_rides,
+                ),
+            )
+        return found
 
     async def recent(
         self, tx: AsyncSession, user_id: UUID, session_ids: Sequence[UUID]
