@@ -1,0 +1,9 @@
+{#- A saved gym session's edit form (#516): the sheet is taller than the session view's, from just under the top. Its fields are the Gym measures ones (`components/gym_edit_fields.html`), with the exercise's name shown as text and never posted: renaming stays with the chat's exercise card (B37). -#}
+{% extends "partials/history/edit.html" %}
+{% from "components/icon.html" import icon %}
+{% from "components/gym_edit_fields.html" import gym_edit_fields %}
+{% block sheet_height %}top-12 {% endblock %}
+{% block panel_height %}lg:h-[calc(100dvh-124px)]{% endblock %}
+{% block body_height %}flex-1 {% endblock %}
+{% block summary %}{{ icon("dumbbell", "size-4") }}Gym · {{ open.exercises | length }} exercise{{ "" if open.exercises | length == 1 else "s" }}{% endblock %}
+{% block fields %}{{ gym_edit_fields(open.exercises, values, errors, open.id, name_editable=false, labels=open.labels) }}{% endblock %}

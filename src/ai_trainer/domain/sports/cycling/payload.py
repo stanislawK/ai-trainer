@@ -25,7 +25,8 @@ MAX_ZONE = 7
 
 # Bounds matching PostgreSQL column types in `cycling_rides` (ADR-0032).
 _MAX_PG_INT = 2_147_483_647
-_MAX_DISTANCE_KM = 99999.99
+MAX_DISTANCE_KM = 99999.99
+MAX_ELEVATION_M = _MAX_PG_INT
 _MAX_TRAINING_LOAD = 99999.9
 _MAX_INTENSITY = 99.999
 
@@ -51,7 +52,7 @@ class Distance(BaseModel):
     value: float = Field(gt=0, allow_inf_nan=False)
     unit: DistanceUnit
     # A tiny typed distance can round to 0 km; only what was typed must be above 0.
-    km: float = Field(ge=0, le=_MAX_DISTANCE_KM, allow_inf_nan=False)
+    km: float = Field(ge=0, le=MAX_DISTANCE_KM, allow_inf_nan=False)
 
     @field_validator("km")
     @classmethod
@@ -67,7 +68,7 @@ class Elevation(BaseModel):
     original: str = Field(min_length=1)
     value: float = Field(ge=0, allow_inf_nan=False)
     unit: ElevationUnit
-    m: int = Field(ge=0, le=_MAX_PG_INT)
+    m: int = Field(ge=0, le=MAX_ELEVATION_M)
 
 
 class ZoneTime(BaseModel):

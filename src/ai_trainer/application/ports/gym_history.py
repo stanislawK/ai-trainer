@@ -5,7 +5,7 @@ from uuid import UUID
 
 from pydantic import JsonValue
 
-from ai_trainer.domain.history import StoredGymSession
+from ai_trainer.domain.history import SessionLength, StoredGymSession
 
 
 class GymSessionReaderPort(Protocol):
@@ -44,9 +44,11 @@ class SessionEditorPort(Protocol):
         sport_id: str,
         payload: Mapping[str, JsonValue],
         expected_updated_at: datetime,
+        length: SessionLength | None = None,
     ) -> None:
         """In one transaction, replaces the session's activities with `payload` through its
-        sport's activity store and bumps `updated_at`. Raises `SessionNotFoundError` for an
+        sport's activity store, sets its `duration_min` when a `length` is given (ticket #933),
+        and bumps `updated_at`. Raises `SessionNotFoundError` for an
         unknown session, another user's, or one of another sport, and `SessionChangedError`
         when the locked row's `updated_at` is not `expected_updated_at` (the session changed
         since the form was rendered) or it no longer holds the activities the edit was made

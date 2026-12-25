@@ -80,6 +80,7 @@ from ai_trainer.application.session_history import (
     GymSessionDelete,
     GymSessionEdit,
     GymSessionHistory,
+    SessionEdit,
     SessionHistory,
 )
 from ai_trainer.application.training_history import ExerciseTrainingHistory
@@ -703,9 +704,11 @@ def machine_flow_app(page: Page) -> Iterator[_FlowBrowserApp]:
             templates,
             sports=sports,
             history=SessionHistory(session_history, SqlAlchemyRideSessionReader(factory)),
-            editing=GymSessionEdit(
-                gym_sessions,
-                SqlAlchemySessionEditor(factory, stores=stores, clock=clock),
+            editing=SessionEdit(
+                GymSessionEdit(
+                    gym_sessions,
+                    SqlAlchemySessionEditor(factory, stores=stores, clock=clock),
+                )
             ),
             deleting=GymSessionDelete(SqlAlchemySessionDeleter(factory, clock=clock)),
         )

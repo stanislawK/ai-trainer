@@ -121,6 +121,25 @@ def test_a_rejected_value_is_located_where_the_form_names_it(
     }
 
 
+@pytest.mark.parametrize(
+    ("field", "largest", "too_large"),
+    [
+        ("distance", "99999.99", "100000"),
+        ("elevation", "2147483647", "2147483648"),
+    ],
+)
+def test_out_of_range_value_is_located_at_its_field(
+    field: str, largest: str, too_large: str
+) -> None:
+    """The form row holds what a ride can store, so the field is named, not its `km` or `m`."""
+    assert apply_cycling_edit(_PAYLOAD, _rides({}, {field: largest})).activities[1] is not None
+
+    with pytest.raises(ValidationError) as raised:
+        apply_cycling_edit(_PAYLOAD, _rides({}, {field: too_large}))
+
+    assert [error["loc"] for error in raised.value.errors()] == [("activities", 1, field)]
+
+
 def test_editing_a_ride_preserves_v2_optional_metrics_and_external_source() -> None:
     payload: dict[str, JsonValue] = {
         "sport": "cycling",

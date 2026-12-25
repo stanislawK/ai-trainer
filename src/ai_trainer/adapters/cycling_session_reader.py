@@ -1,12 +1,14 @@
-"""Reads an athlete's cycling sessions for the History page (ADR-0032, ticket #932): the span of
-each session's logs and its rides, from the payload that stays cycling's record, so a ride saved
-before `cycling_rides` existed shows too. The statement filters by `user_id` (ADR-0022
+"""Reads an athlete's cycling sessions for the History page (ADR-0032, tickets #932 and #933): the
+span of each session's logs and its rides, from the payload that stays cycling's record, so a ride
+saved before `cycling_rides` existed shows too. The statement filters by `user_id` (ADR-0022
 invariant 6)."""
 
 import logging
 from collections.abc import Callable, Mapping, Sequence
+from datetime import date, datetime
 from uuid import UUID
 
+from sqlalchemy import Select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ai_trainer.adapters.orm import TrainingSessionOrm
@@ -41,17 +43,24 @@ class SqlAlchemyRideSessionReader:
         self._session_factory = session_factory
 
     async def list_sessions(self, user_id: UUID) -> Sequence[StoredRideSession]:
-        query = (
-            select_spans(user_id)
-            .add_columns(
-                TrainingSessionOrm.started_at,
-                TrainingSessionOrm.payload,
-                TrainingSessionOrm.payload_version,
-                TrainingSessionOrm.duration_min,
-                TrainingSessionOrm.rpe,
-            )
-            .where(TrainingSessionOrm.sport_id == CYCLING_SPORT_ID)
-        )
+        return await self._read(select_spans(user_id))
+
+    async def get_session(self, user_id: UUID, session_id: UUID) -> StoredRideSession | None:
+        found = await self._read(select_spans(user_id).where(TrainingSessionOrm.id == session_id))
+        return found[0] if found else None
+
+    async def _read(
+        self, spans: Select[UUID, date, datetime, datetime]
+    ) -> Sequence[StoredRideSession]:
+        """The cycling sessions `spans` selects, with their rides."""
+        query = spans.add_columns(
+            TrainingSessionOrm.updated_at,
+            TrainingSessionOrm.started_at,
+            TrainingSessionOrm.payload,
+            TrainingSessionOrm.payload_version,
+            TrainingSessionOrm.duration_min,
+            TrainingSessionOrm.rpe,
+        ).where(TrainingSessionOrm.sport_id == CYCLING_SPORT_ID)
         async with self._session_factory() as db:
             rows = (await db.execute(query)).all()
         return [
@@ -62,6 +71,7 @@ class SqlAlchemyRideSessionReader:
                     first_logged_at=first_logged_at,
                     last_logged_at=last_logged_at,
                 ),
+                updated_at=updated_at,
                 started_at=started_at,
                 rides=_rides(session_id, payload, version),
                 duration_min=duration_min,
@@ -72,6 +82,7 @@ class SqlAlchemyRideSessionReader:
                 occurred_on,
                 first_logged_at,
                 last_logged_at,
+                updated_at,
                 started_at,
                 payload,
                 version,

@@ -1,10 +1,11 @@
 """The History page's read model and the athlete's edit and delete of a saved session (PRD 0015
-F3, B4, B38, tickets #515, #516, #518 and #932): the athlete's saved gym sessions and rides,
-newest first, with the time of day in their timezone (ADR-0014), an edit of one gym session's
-exercises and sets validated as the draft edit is, and a delete of one session."""
+F3, B4, B38, tickets #515, #516, #518, #932 and #933): the athlete's saved gym sessions and rides,
+newest first, with the time of day in their timezone (ADR-0014), an edit of one session's
+exercises and sets, or of its rides, validated as the draft edit is, and a delete of one session."""
 
 from collections.abc import Mapping, Sequence
 from datetime import datetime, time
+from typing import Protocol
 from uuid import UUID
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -26,6 +27,9 @@ from ai_trainer.domain.history import (
     StoredGymSession,
     StoredRideSession,
 )
+from ai_trainer.domain.sports.cycling.edit import apply_cycling_edit
+from ai_trainer.domain.sports.cycling.imports import CYCLING_SPORT_ID
+from ai_trainer.domain.sports.cycling.payload import CyclingPayload
 from ai_trainer.domain.sports.gym.edit import apply_gym_edit
 from ai_trainer.domain.sports.gym.names import GYM_SPORT_ID
 from ai_trainer.domain.sports.gym.payload import GymPayload
@@ -57,6 +61,7 @@ def _local_ride(stored: StoredRideSession, timezone: ZoneInfo) -> HistoryRide:
         day=stored.span.occurred_on,
         time=_clock_time(start, timezone),
         start=start,
+        updated_at=stored.updated_at,
         rides=stored.rides,
         duration_min=stored.duration_min,
         rpe=stored.rpe,
@@ -147,6 +152,48 @@ def _version(token: str | None, session_id: UUID) -> datetime:
     return version
 
 
+class SportSessionEdit(Protocol):
+    """One sport's edit of a saved session (tickets #516 and #933)."""
+
+    async def save(
+        self,
+        user_id: UUID,
+        session_id: UUID,
+        changes: Mapping[str, JsonValue],
+        *,
+        version: str | None,
+    ) -> None:
+        """Applies the athlete's form and saves the result. Raises `SessionNotFoundError` for a
+        session that isn't the user's or isn't of this sport."""
+        ...
+
+
+class SessionEdit:
+    """The athlete's edit of one saved session, whatever its sport: each sport's edit in turn,
+    until one knows the session (ticket #933)."""
+
+    def __init__(self, *edits: SportSessionEdit) -> None:
+        self._edits = edits
+
+    async def save(
+        self,
+        user_id: UUID,
+        session_id: UUID,
+        changes: Mapping[str, JsonValue],
+        *,
+        version: str | None,
+    ) -> None:
+        """Raises what the session's own sport raises, and `SessionNotFoundError` when no sport
+        knows the session."""
+        for edit in self._edits:
+            try:
+                await edit.save(user_id, session_id, changes, version=version)
+            except SessionNotFoundError:
+                continue
+            return
+        raise SessionNotFoundError(session_id)
+
+
 class GymSessionEdit:
     """The athlete's edit of one saved gym session (B4, ticket #516)."""
 
@@ -190,6 +237,45 @@ class GymSessionEdit:
             sport_id=GYM_SPORT_ID,
             payload=edited.model_dump(mode="json"),
             expected_updated_at=_version(version, session_id),
+        )
+
+
+class RideSessionEdit:
+    """The athlete's edit of one saved cycling session (B4, ticket #933)."""
+
+    def __init__(self, reader: RideSessionReaderPort, editor: SessionEditorPort) -> None:
+        self._reader = reader
+        self._editor = editor
+
+    async def save(
+        self,
+        user_id: UUID,
+        session_id: UUID,
+        changes: Mapping[str, JsonValue],
+        *,
+        version: str | None,
+    ) -> None:
+        """Applies the athlete's form to the session's stored rides as the draft edit does: zones,
+        imported metrics and source stay, and the session's length follows a changed moving time
+        when it was that same time (ADR-0032). `version` and the errors are `GymSessionEdit`'s,
+        with `SessionNotEditableError` for a payload that no longer reads."""
+        stored = await self._reader.get_session(user_id, session_id)
+        if stored is None:
+            raise SessionNotFoundError(session_id)
+        if not stored.rides:
+            raise SessionNotEditableError(session_id)
+        current = CyclingPayload(activities=list(stored.rides))
+        try:
+            edited = apply_cycling_edit(current.model_dump(mode="json"), changes)
+        except ValidationError as error:
+            raise SessionEditError(_fields(error)) from None
+        await self._editor.replace_activities(
+            user_id,
+            session_id,
+            sport_id=CYCLING_SPORT_ID,
+            payload=edited.model_dump(mode="json"),
+            expected_updated_at=_version(version, session_id),
+            length=stored.length_after(edited.activities),
         )
 
 

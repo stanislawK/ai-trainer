@@ -1,4 +1,4 @@
-{#- A saved ride (#932, mock `docs/design/mocks/history-rides.html`): its measures as tiles, up to three in a row, which widen to fill it. A measure the ride lacks is left out with its label. Rides are headed only when the session has several. The session's length shows only when it differs from the moving time. A ride has no Edit until #933. -#}
+{#- A saved ride (#932, mock `docs/design/mocks/history-rides.html`): its measures as tiles, up to three in a row, which widen to fill it. A measure the ride lacks is left out with its label. Rides are headed only when the session has several. The session's length shows only when it differs from the moving time. Edit `lg-clear` opens the edit form in the same sheet or panel (#933), unless the ride no longer reads. -#}
 {% extends "partials/history/session.html" %}
 {% from "components/icon.html" import icon %}
 {% from "components/cycling_copy.html" import km, load, minutes, source_note, typed_note %}
@@ -6,6 +6,18 @@
 {% block summary %}
       <span class="flex items-center gap-1 text-[14px] lbl-2 tabular-nums">{{ open.time.strftime("%H:%M") }} · {{ icon(sport_icons[open.sport_id], "size-4") }}<span>Ride</span></span>
       {{ session_meta(open.other_duration_min, open.rpe) }}
+{% endblock %}
+{% block edit %}
+    {%- if open.editable %}
+    <a
+      href="/history/{{ open.id }}/edit"
+      hx-get="/history/{{ open.id }}/edit"
+      hx-target="#history-content"
+      hx-swap="outerHTML"
+      hx-push-url="true"
+      class="lg lg-clear flex-1"
+    >{{ icon("pencil", "size-4") }}Edit</a>
+    {%- endif %}
 {% endblock %}
 {% block body %}
   {%- set several = open.rides | length > 1 %}

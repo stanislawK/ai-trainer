@@ -17,7 +17,7 @@
       {% endif %}
     </div>
     {% if open and editing %}
-      {% include "partials/history/edit.html" %}
+      {% include "partials/history/edit_" ~ open.sport_id ~ ".html" %}
     {% elif open %}
       {% include "partials/history/session_" ~ open.sport_id ~ ".html" %}
     {% endif %}

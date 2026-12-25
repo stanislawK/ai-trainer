@@ -8,18 +8,22 @@ from collections.abc import Mapping
 from pydantic import BaseModel, Field, JsonValue
 
 from ai_trainer.domain.sports.cycling.normalize import normalize_distance, normalize_elevation
-from ai_trainer.domain.sports.cycling.payload import CyclingPayload
+from ai_trainer.domain.sports.cycling.payload import (
+    MAX_DISTANCE_KM,
+    MAX_ELEVATION_M,
+    CyclingPayload,
+)
 
 _EDITABLE = ("distance", "moving_time_min", "elevation")
 
 
 class _RideForm(BaseModel):
     """One form row, so a rejected value is located at `activities.<i>.<field>` as the form
-    names it."""
+    names it. The upper bounds are the payload's own (ticket #933)."""
 
-    distance: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+    distance: float | None = Field(default=None, gt=0, le=MAX_DISTANCE_KM, allow_inf_nan=False)
     moving_time_min: int | None = Field(default=None, ge=1, le=1440)
-    elevation: float | None = Field(default=None, ge=0, allow_inf_nan=False)
+    elevation: float | None = Field(default=None, ge=0, le=MAX_ELEVATION_M, allow_inf_nan=False)
 
 
 class _Form(BaseModel):
