@@ -9,7 +9,7 @@ from datetime import datetime
 from uuid import UUID
 
 from pydantic import JsonValue
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ai_trainer.adapters.activity_stores import ActivityStore
@@ -20,130 +20,51 @@ from ai_trainer.adapters.orm import (
     TrainingSessionOrm,
     TrainingSessionSourceOrm,
 )
-from ai_trainer.adapters.training_session_repository import spans_of
+from ai_trainer.adapters.session_draft_rows import (
+    CONFIRMED as CONFIRMED,
+)
+from ai_trainer.adapters.session_draft_rows import (
+    DISCARDED as DISCARDED,
+)
+from ai_trainer.adapters.session_draft_rows import (
+    OPEN as OPEN,
+)
+from ai_trainer.adapters.session_draft_rows import (
+    PENDING as PENDING,
+)
+from ai_trainer.adapters.session_draft_rows import (
+    SKIPPED as SKIPPED,
+)
+from ai_trainer.adapters.session_draft_rows import (
+    ask as ask,
+)
+from ai_trainer.adapters.session_draft_rows import (
+    close_question,
+    locked_draft,
+    locked_pending,
+)
+from ai_trainer.adapters.session_draft_rows import (
+    to_domain as to_domain,
+)
+from ai_trainer.adapters.session_draft_rows import (
+    with_span as with_span,
+)
+from ai_trainer.adapters.session_draft_undo import undo as undo
 from ai_trainer.application.ports.activities import LoggedActivities
-from ai_trainer.domain.clarification import Clarification, ClarificationResolvedError
+from ai_trainer.domain.clarification import Clarification
 from ai_trainer.domain.sports.base import ExtractionSpec
 from ai_trainer.domain.training import (
     DraftAwaitingAnswerError,
     DraftConfirmedError,
     DraftDiscardedError,
-    DraftNotFoundError,
-    DraftStatus,
     SessionDraft,
-    SessionNotFoundError,
-    SessionSpan,
     StoredDraft,
     joins_day,
 )
 
-PENDING: DraftStatus = "pending"
-CONFIRMED: DraftStatus = "confirmed"
-DISCARDED: DraftStatus = "discarded"
-# A question on a draft's card is open until the athlete picks (ticket #166).
-OPEN = "open"
 _CHAT_SOURCE = "chat"
 # The envelope fields an addition to a session fills when the session has none (ticket #165).
 _FILLED_FIELDS = ("started_at", "duration_min", "rpe", "feeling", "notes")
-# "Let me type instead" on a card's question: answered with no option (ticket #397).
-SKIPPED: list[str] = []
-
-
-def to_domain(row: SessionDraftOrm, spans: Mapping[UUID, SessionSpan]) -> StoredDraft:
-    extends = None if row.extends_session_id is None else spans.get(row.extends_session_id)
-    return StoredDraft.model_validate(
-        {
-            "id": row.id,
-            "conversation_id": row.conversation_id,
-            "message_id": row.message_id,
-            "sport_id": row.sport_id,
-            "draft": SessionDraft.model_validate(row.draft),
-            "payload_version": row.payload_version,
-            "status": row.status,
-            "session_id": row.session_id,
-            "extends": extends,
-            "template_id": row.template_id,
-            "template_version": row.template_version,
-            "created_at": row.created_at,
-        }
-    )
-
-
-async def with_span(session: AsyncSession, user_id: UUID, row: SessionDraftOrm) -> StoredDraft:
-    ids = [] if row.extends_session_id is None else [row.extends_session_id]
-    return to_domain(row, await spans_of(session, user_id, ids))
-
-
-async def _locked_draft(session: AsyncSession, user_id: UUID, draft_id: UUID) -> SessionDraftOrm:
-    row = await session.scalar(
-        select(SessionDraftOrm)
-        .where(SessionDraftOrm.id == draft_id, SessionDraftOrm.user_id == user_id)
-        .with_for_update()
-    )
-    if row is None:
-        raise DraftNotFoundError(draft_id)
-    return row
-
-
-async def _locked_pending(session: AsyncSession, user_id: UUID, draft_id: UUID) -> SessionDraftOrm:
-    row = await _locked_draft(session, user_id, draft_id)
-    if row.status == CONFIRMED:
-        raise DraftConfirmedError(draft_id)
-    if row.status == DISCARDED:
-        raise DraftDiscardedError(draft_id)
-    return row
-
-
-def ask(
-    session: AsyncSession, row: SessionDraftOrm, asks: Clarification | None, at: datetime
-) -> None:
-    """A question on the draft's card, added in the draft's own transaction (ticket #166)."""
-    if asks is None:
-        return
-    session.add(
-        ClarificationOrm(
-            user_id=row.user_id,
-            conversation_id=row.conversation_id,
-            message_id=row.message_id,
-            draft_id=row.id,
-            purpose=asks.card_purpose,
-            clarification=asks.model_dump(mode="json"),
-            status=OPEN,
-            created_at=at,
-        )
-    )
-
-
-async def _close_question(
-    session: AsyncSession,
-    user_id: UUID,
-    draft_id: UUID,
-    clarification_id: UUID,
-    option_id: str | None,
-    *,
-    closed_at: datetime,
-) -> None:
-    """Moves the question off `open` with one conditional UPDATE, so two taps at once close it
-    once: answered with `option_id`, or abandoned with `None`. The athlete's own skip stores an
-    empty answer, which a question dropped by an edit or a sport change (no answer) never has,
-    so only a skip keeps its name from being asked again on the card (ticket #397)."""
-    closed = await session.scalar(
-        update(ClarificationOrm)
-        .where(
-            ClarificationOrm.user_id == user_id,
-            ClarificationOrm.id == clarification_id,
-            ClarificationOrm.draft_id == draft_id,
-            ClarificationOrm.status == OPEN,
-        )
-        .values(
-            status="abandoned" if option_id is None else "answered",
-            answer_option_ids=SKIPPED if option_id is None else [option_id],
-            answered_at=closed_at,
-        )
-        .returning(ClarificationOrm.id)
-    )
-    if closed is None:
-        raise ClarificationResolvedError(clarification_id)
 
 
 async def _awaits_answer(session: AsyncSession, user_id: UUID, draft_id: UUID) -> bool:
@@ -201,7 +122,7 @@ async def confirm(
     an undo, so two additions to it land one after the other. A draft whose card still asks
     whether it is the same session is refused (ticket #166); the answer locks the draft row
     too, so a confirm racing it sees the session it settled."""
-    row = await _locked_draft(session, user_id, draft_id)
+    row = await locked_draft(session, user_id, draft_id)
     if row.status == DISCARDED:
         raise DraftDiscardedError(draft_id)
     if row.status == CONFIRMED:
@@ -316,8 +237,8 @@ async def settle_session(
     the question moves from `open` to `answered` with one conditional UPDATE, so two taps
     at once settle it once, and the draft extends the picked session while it is the
     user's, in the draft's sport. The card's next question goes in with it (ticket #397)."""
-    row = await _locked_pending(session, user_id, draft_id)
-    await _close_question(
+    row = await locked_pending(session, user_id, draft_id)
+    await close_question(
         session, user_id, draft_id, clarification_id, option_id, closed_at=answered_at
     )
     ask(session, row, asks, answered_at)
@@ -352,8 +273,8 @@ async def settle_name(
     """One transaction (ticket #397), locked and closed as `settle_session` is: the payload is
     read under the draft row's lock, so an edit racing the tap isn't lost, and the card's next
     question goes in with it. `typed_name` goes on the closed question for its row (#402)."""
-    row = await _locked_pending(session, user_id, draft_id)
-    await _close_question(
+    row = await locked_pending(session, user_id, draft_id)
+    await close_question(
         session, user_id, draft_id, clarification_id, option_id, closed_at=answered_at
     )
     if typed_name is not None:
@@ -379,7 +300,7 @@ async def discard(
     """Marks the draft `discarded`; it writes no session (ADR-0022 invariant 3). The row is
     locked first, so a discard racing a confirm either finds it confirmed and is refused,
     or goes first and makes the confirm refuse."""
-    row = await _locked_draft(session, user_id, draft_id)
+    row = await locked_draft(session, user_id, draft_id)
     if row.status == CONFIRMED:
         raise DraftConfirmedError(draft_id)
     if row.status == PENDING:
@@ -389,92 +310,3 @@ async def discard(
     discarded = await with_span(session, user_id, row)
     await session.commit()
     return discarded
-
-
-async def undo(
-    session: AsyncSession,
-    user_id: UUID,
-    draft_id: UUID,
-    *,
-    undone_at: datetime,
-    spec_of: Callable[[str], ExtractionSpec],
-    store_of: Callable[[str], ActivityStore],
-) -> StoredDraft:
-    """Takes back the draft's own log (B4, ticket #165): its source row goes, and so do the
-    activities it brought, through its sport's `ActivityStore` (ADR-0032). When it was the
-    session's last log, the session goes too, with its sources and a sport's own rows, and its
-    other drafts' `session_id` is cleared by their own key (`SET NULL (session_id)`). The
-    draft stays `confirmed` without a session. The draft row is locked first, then the
-    session, as in a confirm, so a second undo waits for the first and then finds no
-    session."""
-    row = await _locked_draft(session, user_id, draft_id)
-    if row.session_id is None:
-        raise SessionNotFoundError(draft_id)
-    training = await session.scalar(
-        select(TrainingSessionOrm)
-        .where(
-            TrainingSessionOrm.id == row.session_id,
-            TrainingSessionOrm.user_id == user_id,
-        )
-        .with_for_update()
-    )
-    assert training is not None  # its key clears `session_id` when the session goes
-    log = (
-        await session.execute(
-            select(ChatMessageOrm.text, ChatMessageOrm.created_at).where(
-                ChatMessageOrm.id == row.message_id, ChatMessageOrm.user_id == user_id
-            )
-        )
-    ).one()
-    source_id = await session.scalar(
-        select(TrainingSessionSourceOrm.id)
-        .where(
-            TrainingSessionSourceOrm.session_id == training.id,
-            TrainingSessionSourceOrm.user_id == user_id,
-            TrainingSessionSourceOrm.raw_text == log.text,
-            TrainingSessionSourceOrm.logged_at == log.created_at,
-        )
-        .limit(1)
-    )
-    assert source_id is not None  # a confirmed draft's log has its source row in its session
-    left = await session.scalar(
-        select(func.count()).where(
-            TrainingSessionSourceOrm.session_id == training.id,
-            TrainingSessionSourceOrm.user_id == user_id,
-            TrainingSessionSourceOrm.id != source_id,
-        )
-    )
-    if left:
-        # The sport takes back only this log's activities, before its source row goes.
-        training.payload = await store_of(row.sport_id).withdraw(
-            session,
-            user_id,
-            LoggedActivities(
-                session_id=training.id,
-                source_id=source_id,
-                session_payload=training.payload,
-                addition=SessionDraft.model_validate(row.draft).payload,
-            ),
-        )
-        training.payload_version = spec_of(row.sport_id).payload_version
-        training.updated_at = undone_at
-        await session.execute(
-            delete(TrainingSessionSourceOrm).where(
-                TrainingSessionSourceOrm.id == source_id,
-                TrainingSessionSourceOrm.user_id == user_id,
-            )
-        )
-        row.session_id = None
-        await session.flush()
-    else:
-        # Its sources and a sport's own rows go with it, by their keys.
-        await session.execute(
-            delete(TrainingSessionOrm).where(
-                TrainingSessionOrm.id == training.id,
-                TrainingSessionOrm.user_id == user_id,
-            )
-        )
-        await session.refresh(row)
-    undone = await with_span(session, user_id, row)
-    await session.commit()
-    return undone

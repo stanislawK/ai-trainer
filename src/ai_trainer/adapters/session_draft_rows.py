@@ -1,0 +1,127 @@
+"""Shared draft lifecycle constants, row-to-domain conversion, row locks, and clarification
+card helpers (ADR-0022, tickets #166, #397)."""
+
+from collections.abc import Mapping
+from datetime import datetime
+from uuid import UUID
+
+from sqlalchemy import select, update
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from ai_trainer.adapters.orm import ClarificationOrm, SessionDraftOrm
+from ai_trainer.adapters.training_session_repository import spans_of
+from ai_trainer.domain.clarification import Clarification, ClarificationResolvedError
+from ai_trainer.domain.training import (
+    DraftConfirmedError,
+    DraftDiscardedError,
+    DraftNotFoundError,
+    DraftStatus,
+    SessionDraft,
+    SessionSpan,
+    StoredDraft,
+)
+
+PENDING: DraftStatus = "pending"
+CONFIRMED: DraftStatus = "confirmed"
+DISCARDED: DraftStatus = "discarded"
+# A question on a draft's card is open until the athlete picks (ticket #166).
+OPEN = "open"
+# "Let me type instead" on a card's question: answered with no option (ticket #397).
+SKIPPED: list[str] = []
+
+
+def to_domain(row: SessionDraftOrm, spans: Mapping[UUID, SessionSpan]) -> StoredDraft:
+    extends = None if row.extends_session_id is None else spans.get(row.extends_session_id)
+    return StoredDraft.model_validate(
+        {
+            "id": row.id,
+            "conversation_id": row.conversation_id,
+            "message_id": row.message_id,
+            "sport_id": row.sport_id,
+            "draft": SessionDraft.model_validate(row.draft),
+            "payload_version": row.payload_version,
+            "status": row.status,
+            "session_id": row.session_id,
+            "extends": extends,
+            "template_id": row.template_id,
+            "template_version": row.template_version,
+            "created_at": row.created_at,
+        }
+    )
+
+
+async def with_span(session: AsyncSession, user_id: UUID, row: SessionDraftOrm) -> StoredDraft:
+    ids = [] if row.extends_session_id is None else [row.extends_session_id]
+    return to_domain(row, await spans_of(session, user_id, ids))
+
+
+async def locked_draft(session: AsyncSession, user_id: UUID, draft_id: UUID) -> SessionDraftOrm:
+    row = await session.scalar(
+        select(SessionDraftOrm)
+        .where(SessionDraftOrm.id == draft_id, SessionDraftOrm.user_id == user_id)
+        .with_for_update()
+    )
+    if row is None:
+        raise DraftNotFoundError(draft_id)
+    return row
+
+
+async def locked_pending(session: AsyncSession, user_id: UUID, draft_id: UUID) -> SessionDraftOrm:
+    row = await locked_draft(session, user_id, draft_id)
+    if row.status == CONFIRMED:
+        raise DraftConfirmedError(draft_id)
+    if row.status == DISCARDED:
+        raise DraftDiscardedError(draft_id)
+    return row
+
+
+def ask(
+    session: AsyncSession, row: SessionDraftOrm, asks: Clarification | None, at: datetime
+) -> None:
+    """A question on the draft's card, added in the draft's own transaction (ticket #166)."""
+    if asks is None:
+        return
+    session.add(
+        ClarificationOrm(
+            user_id=row.user_id,
+            conversation_id=row.conversation_id,
+            message_id=row.message_id,
+            draft_id=row.id,
+            purpose=asks.card_purpose,
+            clarification=asks.model_dump(mode="json"),
+            status=OPEN,
+            created_at=at,
+        )
+    )
+
+
+async def close_question(
+    session: AsyncSession,
+    user_id: UUID,
+    draft_id: UUID,
+    clarification_id: UUID,
+    option_id: str | None,
+    *,
+    closed_at: datetime,
+) -> None:
+    """Moves the question off `open` with one conditional UPDATE, so two taps at once close it
+    once: answered with `option_id`, or abandoned with `None`. The athlete's own skip stores an
+    empty answer, which a question dropped by an edit or a sport change (no answer) never has,
+    so only a skip keeps its name from being asked again on the card (ticket #397)."""
+    closed = await session.scalar(
+        update(ClarificationOrm)
+        .where(
+            ClarificationOrm.user_id == user_id,
+            ClarificationOrm.id == clarification_id,
+            ClarificationOrm.draft_id == draft_id,
+            ClarificationOrm.status == OPEN,
+        )
+        .values(
+            status="abandoned" if option_id is None else "answered",
+            answer_option_ids=SKIPPED if option_id is None else [option_id],
+            answered_at=closed_at,
+        )
+        .returning(ClarificationOrm.id)
+    )
+    if closed is None:
+        raise ClarificationResolvedError(clarification_id)
