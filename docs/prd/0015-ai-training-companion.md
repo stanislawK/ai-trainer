@@ -406,6 +406,8 @@ G7 is delivered in M0 and must stay complete in every later milestone: each new 
 
 B4 is split across milestones, owner-directed 2026-10-12. M1 creates sessions and deletes a just-saved one from the chat (the Chat mock's "Undo"). Reading, editing and deleting a saved session come with the History view (F3), the first screen that lists them: M2g builds it for gym sessions and M2 extends it to the other sports, owner-directed 2026-11-02.
 
+Cycling's History (B4 and F3 for rides: reading, editing and deleting them) comes before the rest of M2, owner-directed 2026-12-25. A confirmed ride can otherwise be seen only in the chat, which is purged after 14 days (ADR-0021). Rides show no grades, so this part doesn't wait for M2a or M2b. Climbing's History stays in the rest of M2.
+
 M2a and M2b come after M1z and before M2, owner-delegated 2026-10-22: M2's history and statistics show grades, so gym grades should be recorded right before then. M2a needs no grade conversion, so it doesn't wait for M5. B20's conversion skips gym grades (B28).
 
 M1o comes after M1 and before M1z, owner-directed 2026-10-24: a working onboarding is a POC priority, so the first production deploy waits for it too. In onboarding, F18's gyms and F19's location check come after the climbing chats and before "Add another sport?"; until M2a and M2b they are absent.

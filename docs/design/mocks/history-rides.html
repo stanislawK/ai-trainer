@@ -1,0 +1,237 @@
+<!doctype html>
+<html lang="en" data-theme="trainer-dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Rides in History · ai-trainer</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/studio.css">
+  <script src="/mocks/studio-shell.js" defer></script>
+</head>
+<body class="wallpaper min-h-screen py-6 text-base-content antialiased">
+  <header class="mb-12 px-6">
+    <div class="mat-content rounded-3xl p-6 flex flex-col gap-4 max-w-[1392px]">
+      <div class="flex flex-col gap-1">
+        <p class="text-[13px]/[20px] lbl-2">Final mock · #930 · PRD 0015 B4, F3 · Option A, owner-chosen 2026-12-25</p>
+        <h1 class="text-[24px]/[30px] font-semibold tracking-tight">Saved rides in History</h1>
+        <p class="text-[15px]/[22px] lbl-2 max-w-[90ch]">A measure a ride lacks is left out with its label. The empty list and everything about gym sessions stay as in History v4; the page renders on the server, so there is no loading state. All dates and numbers are sample data.</p>
+      </div>
+      <nav id="state-links" class="flex flex-wrap gap-2" aria-label="States"></nav>
+    </div>
+  </header>
+
+  <main id="states" class="flex flex-col gap-20"></main>
+
+  <script>
+    // One definition per state draws its phone and desktop frames. Class names stay whole
+    // strings, so Tailwind finds them.
+    const icon = (name, cls) => `<studio-icon name="${name}" class="${cls}"></studio-icon>`;
+    const sportIcon = (sport, cls) =>
+      `<studio-icon data-sport-icon name="${sport === "gym" ? "dumbbell" : "bike"}" class="${cls}"></studio-icon>`;
+    const WORD = { gym: "Gym", ride: "Ride" };
+
+    // Newest first. A ride holds only the measures it has; `kind` is also the state that opens it.
+    const WEEK = [
+      { dow: "Thu", n: 24, time: "10:12", sport: "ride", kind: "imported",
+        rides: [{ distance: "48.3 km", moving: "1 h 45 min", power: "178 W", weighted: "195 W", hr: "139 bpm", load: "84.5", source: "Imported from Intervals.icu" }] },
+      { dow: "Wed", n: 23, time: "18:40", sport: "gym",
+        ex: [["Bench Press", "3 × 8 · 60 kg"], ["Pull-up", "3 × 6"], ["Plank", "3 × 45 s"]] },
+      { dow: "Tue", n: 22, time: "09:15", sport: "ride", kind: "typed",
+        rides: [{ distance: "62 km", moving: "2 h 15 min", climbing: "640 m" }] },
+      { dow: "Mon", n: 21, time: "17:30", sport: "ride", kind: "duration", rides: [{ moving: "45 min" }] },
+      { dow: "Sat", n: 19, time: "11:05", sport: "gym",
+        ex: [["Goblet Squat", "3 × 10 · 20 kg"], ["Romanian Deadlift", "3 × 8 · 60 kg"]] },
+    ];
+    const [IMPORTED, , TYPED, DURATION] = WEEK;
+    const TWO = { dow: "Fri", n: 25, time: "09:05", sport: "ride", kind: "two", rpe: 7, rides: [
+      { distance: "64.4 km", moving: "2 h 30 min", climbing: "520 m", note: "Typed: 40 mi · Z2 1 h 10 min, Z4 12 min" },
+      { distance: "18 km", moving: "45 min" },
+    ] };
+    const WEEK_TWO = [TWO, ...WEEK.slice(0, 4)];
+
+    const STATES = [
+      { id: "list", title: "List with gym and ride days", week: WEEK,
+        note: "Each card names its sport by icon and word. A ride's measures are one line: distance, moving time, climbing." },
+      { id: "typed", title: "Typed ride open", week: WEEK, open: TYPED,
+        note: "Moving time is the ride's only time: the session's length has no row of its own when it says the same." },
+      { id: "imported", title: "Imported ride open", week: WEEK, open: IMPORTED,
+        note: "Adds the power, heart rate and load it has. The source shows here only, not on the card." },
+      { id: "duration", title: "Duration-only ride open", week: WEEK, open: DURATION,
+        note: "Tiles share the width of their row, up to three, so a single measure fills it." },
+      { id: "edit", title: "Edit form, distance rejected", week: WEEK, open: TYPED, edit: true,
+        note: "The gym edit form's sheet and panel, but only as tall as the fields, with Save right under them. Fields and error text are the chat draft's." },
+      { id: "delete", title: "Delete confirm", week: WEEK, open: TYPED, remove: true,
+        note: "Unchanged from History v4." },
+      { id: "two-list", title: "Edge: two rides in one session, list", week: WEEK_TWO,
+        note: "One line per ride on the session's card." },
+      { id: "two-open", title: "Edge: two rides in one session, open", week: WEEK_TWO, open: TWO,
+        note: "Rides are headed only when there are several. A distance typed in miles shows in km, with what was typed and the training zones below. RPE is shown when given." },
+    ];
+
+    const LABEL = { distance: "Distance", moving: "Moving", climbing: "Climbing", power: "Avg power", weighted: "Weighted", hr: "Avg HR", load: "Load" };
+    const has = (ride, keys) => keys.filter((key) => ride[key]);
+    const dayName = (s) => `${s.dow} ${s.n} Dec`;
+
+    const exercises = (s) => s.ex.map(([name, line]) =>
+      `<span class="text-[13px] leading-[18px]"><span class="font-medium">${name}</span><span class="lbl-2"> · </span><span class="lbl-2 tabular-nums">${line}</span></span>`).join("");
+    const rideLines = (s) => s.rides.map((ride) => {
+      const [first, ...rest] = has(ride, ["distance", "moving", "climbing"]).map((key) => (key === "climbing" ? `${ride[key]} climbing` : ride[key]));
+      return `<span data-measures data-fig class="text-[13px] leading-[18px] tabular-nums"><span class="font-medium">${first}</span>${rest.map((text) => `<span class="lbl-2"> · ${text}</span>`).join("")}</span>`;
+    }).join("");
+
+    const card = (s, state, view) => {
+      const selected = s === state.open;
+      const target = { two: "two-open" }[s.kind] || s.kind || state.id;
+      return `
+      <a href="#${target}-${view}" data-card="${s.sport}" ${s.kind ? `data-ride="${s.kind}"` : ""} aria-current="${selected}"
+        class="mat-content rounded-box p-3 flex gap-3 min-h-11 self-start w-full ${selected ? "ring-2 ring-primary/60" : ""}">
+        <span class="flex flex-col items-center w-11 shrink-0"><span class="text-[11px] font-semibold uppercase lbl-2">${s.dow}</span><span class="text-[24px]/[28px] font-semibold tabular-nums">${s.n}</span><span class="text-[11px] lbl-2">Dec</span></span>
+        <span class="flex flex-col flex-1 min-w-0 gap-1 border-l border-base-content/10 pl-3">
+          <span class="flex items-center gap-1 text-[12px] lbl-2 tabular-nums">${s.time} · ${sportIcon(s.sport, "size-3.5")}<span>${WORD[s.sport]}${s.ex ? ` · ${s.ex.length} exercises` : ""}</span></span>
+          ${s.ex ? exercises(s) : rideLines(s)}
+        </span>
+      </a>`;
+    };
+
+    const handle = (view) => (view === "phone" ? `<span class="self-center w-9 h-1.5 shrink-0 rounded-full bg-base-content/25" aria-hidden="true"></span>` : "");
+    const listOf = (state) => (state.open === TWO ? "two-list" : "list");
+
+    // Tiles grow to fill their row, three at most: 3 + 3 for an imported ride, one full-width tile for a lone time.
+    const rideBody = (ride, i, rides) => `
+      <div class="flex flex-col gap-2" ${rides.length > 1 ? `role="group" aria-label="Ride ${i + 1}"` : ""}>
+        ${rides.length > 1 ? `<h3 class="text-[13px] font-medium lbl-2">Ride ${i + 1}</h3>` : ""}
+        <div class="flex flex-wrap gap-2">${has(ride, ["distance", "moving", "climbing", "power", "weighted", "hr", "load"]).map((key) => `
+          <div data-tile class="flex flex-col grow basis-[30%] rounded-2xl bg-base-content/5 px-3 py-2.5"><span data-fig class="text-[16px] font-medium tabular-nums">${ride[key]}</span><span class="text-[12px] lbl-2">${LABEL[key]}</span></div>`).join("")}
+        </div>
+        ${ride.source ? `<span class="text-[13px] lbl-2">${ride.source}</span>` : ""}
+        ${ride.note ? `<span class="text-[13px] lbl-2 tabular-nums">${ride.note}</span>` : ""}
+      </div>`;
+
+    const session = (state, view) => {
+      const s = state.open;
+      return `
+      <section data-session aria-label="Saved session" class="${view === "phone"
+        ? "mat-content absolute inset-x-0 bottom-0 z-40 rounded-t-[32px] px-4 pt-2 pb-8 flex flex-col gap-3"
+        : "mat-content mt-[60px] w-[460px] shrink-0 rounded-box p-5 flex flex-col gap-3"}">
+        ${handle(view)}
+        <div class="flex items-start justify-between gap-3">
+          <div class="flex flex-col min-w-0">
+            <h2 class="text-[24px]/[30px] font-semibold tracking-tight">${dayName(s)}</h2>
+            <span class="flex items-center gap-1 text-[14px] lbl-2 tabular-nums">${s.time} · ${sportIcon("ride", "size-4")}<span>Ride</span></span>
+            ${s.rpe ? `<span class="flex gap-3 text-[14px] tabular-nums"><span class="flex items-center gap-1">${icon("gauge", "size-3.5")}RPE ${s.rpe}</span></span>` : ""}
+          </div>
+          <a href="#${listOf(state)}-${view}" class="lg lg-ghost lg-icon shrink-0" aria-label="Close">${icon("x", "size-5")}</a>
+        </div>
+        <div class="flex gap-2">
+          <a href="#edit-${view}" class="lg lg-clear flex-1">${icon("pencil", "size-4")}Edit</a>
+          <a href="#delete-${view}" class="lg lg-quiet flex-1">${icon("trash-2", "size-4")}Delete</a>
+        </div>
+        ${s.rides.map(rideBody).join("")}
+      </section>`;
+    };
+
+    const FIELDS = [["Distance (km)", "0", "decimal"], ["Moving (min)", "135", "numeric"], ["Climbing (m)", "640", "numeric"]];
+    const editForm = (state, view) => {
+      const hint = `edit-${view}-distance-error`;
+      return `
+      <form data-session aria-label="Edit session" novalidate class="${view === "phone"
+        ? "mat-content absolute inset-x-0 bottom-0 max-h-[calc(100%-48px)] z-40 rounded-t-[32px] px-4 pt-2 pb-8 flex flex-col gap-3"
+        : "mat-content mt-[60px] w-[460px] max-h-[776px] shrink-0 rounded-box p-5 flex flex-col gap-3"}">
+        ${handle(view)}
+        <div class="flex items-center justify-between gap-3 shrink-0">
+          <div class="flex flex-col min-w-0">
+            <h2 class="text-[20px]/[26px] font-semibold tracking-tight">Edit ${dayName(state.open)}</h2>
+            <span class="flex items-center gap-1.5 text-[13px] lbl-2">${sportIcon("ride", "size-4")}Ride</span>
+          </div>
+          <a href="#typed-${view}" class="lg lg-ghost lg-icon shrink-0" aria-label="Close">${icon("x", "size-5")}</a>
+        </div>
+        <div class="min-h-0 overflow-y-auto flex flex-col gap-4 border-t border-base-content/10 pt-3">
+          <fieldset class="flex flex-col gap-1">
+            <legend class="sr-only">Ride</legend>
+            <div class="grid grid-cols-3 gap-2">${FIELDS.map(([label, value, mode], i) => `
+              <label class="flex flex-col gap-1"><span class="text-[12px] lbl-2">${label}</span><input type="number" inputmode="${mode}" class="lg-field tabular-nums" value="${value}" ${i === 0 ? `aria-invalid="true" aria-describedby="${hint}"` : ""}></label>`).join("")}
+            </div>
+            <span class="text-[12px] text-error" id="${hint}">Enter a distance in km above 0.</span>
+          </fieldset>
+        </div>
+        <div class="flex gap-2 shrink-0 border-t border-base-content/10 pt-3">
+          <button type="button" class="lg lg-tinted flex-1">Save</button>
+          <a href="#typed-${view}" class="lg lg-ghost">Cancel</a>
+        </div>
+      </form>`;
+    };
+
+    const deleteDialog = (view) => `
+      <div class="absolute inset-0 z-50 grid place-items-center bg-base-300/60">
+        <div role="alertdialog" aria-modal="true" aria-labelledby="delete-${view}-title" class="lgs lgs-thick relative rounded-[28px] p-5 w-full max-w-[340px] flex flex-col gap-4">
+          <div class="flex flex-col gap-1.5">
+            <h2 id="delete-${view}-title" class="text-[17px] font-semibold">Delete this session?</h2>
+            <p class="text-[15px] leading-[22px] lbl-2">This can't be undone.</p>
+          </div>
+          <div class="grid grid-cols-2 gap-2">
+            <a href="#typed-${view}" class="lg lg-ghost">Cancel</a>
+            <a href="#list-${view}" class="lg lg-danger">Delete session</a>
+          </div>
+        </div>
+      </div>`;
+
+    const NAV = [["message-circle", "Chat"], ["history", "History"], ["chart-no-axes-column", "Stats"], ["settings", "Settings"]];
+    const navLinks = (id, on, off) => NAV.map(([name, label]) =>
+      `<a href="#${id}" class="${label === "History" ? on : off}" ${label === "History" ? `aria-current="page"` : ""}>${icon(name, "size-5")}<span>${label}</span></a>`).join("");
+
+    const sidebar = (id) => `
+      <aside class="mat-content absolute inset-y-4 left-4 w-72 rounded-[28px] p-3 flex flex-col" aria-label="Primary">
+        <div class="flex items-center gap-3 px-2 h-14 shrink-0">
+          <span class="size-9 rounded-[22%] grid place-items-center bg-[radial-gradient(120%_120%_at_22%_0%,color-mix(in_oklch,var(--color-primary)_38%,var(--color-base-100)),var(--color-base-300))]" aria-hidden="true">${icon("trending-up", "size-5")}</span>
+          <span class="text-[17px] font-semibold tracking-tight lbl-1">ai-trainer</span>
+        </div>
+        <div class="flex flex-col gap-1 mt-2">${navLinks(id, "lg lg-tinted lg-nav", "lg lg-ghost lg-nav")}</div>
+        <div class="mt-auto flex items-center gap-3 px-2 pt-3 border-t border-base-content/10">
+          <span class="size-9 shrink-0 rounded-full bg-base-content/10 grid place-items-center text-[13px] font-semibold" aria-hidden="true">MN</span>
+          <div class="flex flex-col min-w-0 flex-1"><span class="text-[14px] font-medium lbl-1">Marta Nowak</span><span class="text-[12px] lbl-2">marta@example.com</span></div>
+          <button type="button" class="lg lg-clear size-11 p-0" aria-label="Sign out">${icon("log-out", "size-4")}</button>
+        </div>
+      </aside>`;
+    const dock = (id) => `
+      <nav data-dock class="lgs absolute bottom-5 inset-x-3 h-16 rounded-full px-1.5 flex items-center z-20" aria-label="Sections">${navLinks(id, "lg lg-tinted lg-tab", "lg-dock-item")}</nav>`;
+
+    const frame = (state, view) => {
+      const phone = view === "phone", id = `${state.id}-${view}`;
+      const opened = !state.open ? "" : state.edit ? editForm(state, view) : session(state, view);
+      const back = state.edit ? "typed" : listOf(state);
+      return `
+      <div class="flex flex-col gap-2">
+        <p class="${phone ? "text-[13px]/[20px] lbl-2" : "text-[13px]/[20px] lbl-2 px-6"}">${phone ? "390 × 844" : "1440 × 900"}</p>
+        <div id="${id}" data-screen-label="${state.title} · ${phone ? "Phone" : "Desktop"}"
+          class="${phone ? "wallpaper relative w-[390px] h-[844px] shrink-0 overflow-hidden" : "wallpaper relative w-[1440px] h-[900px] shrink-0 overflow-hidden"}">
+          ${phone ? "" : sidebar(id)}
+          <div class="${phone ? "px-4 pt-14" : "ml-80 px-4 pt-8"}">
+            <div class="${phone ? "flex" : "flex gap-6 items-start w-full max-w-[1100px] mx-auto"}">
+              <div class="flex flex-col gap-4 flex-1 min-w-0">
+                <div class="flex items-center min-h-11"><h3 class="${phone ? "text-[34px]/[40px] font-semibold tracking-tight" : "text-[28px]/[34px] font-semibold tracking-tight"}">History</h3></div>
+                <div class="${phone || state.open ? "flex flex-col gap-2" : "grid grid-cols-2 items-start gap-2"}">${state.week.map((s) => card(s, state, view)).join("")}</div>
+              </div>
+              ${phone ? "" : opened}
+            </div>
+          </div>
+          ${phone ? dock(id) : ""}
+          ${phone && opened ? `<a href="#${back}-phone" class="absolute inset-0 z-30 bg-base-300/60" aria-label="${state.edit ? "Cancel edit" : "Close session"}" tabindex="-1"></a>${opened}` : ""}
+          ${state.remove ? deleteDialog(view) : ""}
+        </div>
+      </div>`;
+    };
+
+    document.getElementById("state-links").innerHTML = STATES.map((state) =>
+      `<a href="#state-${state.id}" class="lg lg-clear">${state.title}</a>`).join("");
+    document.getElementById("states").innerHTML = STATES.map((state) => `
+      <section id="state-${state.id}" class="flex flex-col gap-6 scroll-mt-6" aria-labelledby="state-${state.id}-title">
+        <div class="flex flex-col gap-1 px-6">
+          <h2 id="state-${state.id}-title" class="text-[22px]/[28px] font-semibold tracking-tight">${state.title}</h2>
+          <p class="text-[15px]/[22px] lbl-2 max-w-[90ch]">${state.note}</p>
+        </div>
+        <div class="px-6">${frame(state, "phone")}</div>
+        ${frame(state, "desktop")}
+      </section>`).join("");
+  </script>
+</body>
+</html>
