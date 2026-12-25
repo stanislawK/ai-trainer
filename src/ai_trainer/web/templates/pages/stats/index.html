@@ -5,9 +5,12 @@
 {% block app_content %}
   {% if active_tab == "report" %}
     {% include "partials/stats/report.html" %}
+  {% elif active_sport == "cycling" %}
+    {% include "partials/stats/cycling_dashboard.html" %}
   {% else %}
     {% include "partials/stats/dashboard.html" %}
   {% endif %}
   <script src="/static/vendor/chart-4.5.1.umd.min.js" defer></script>
   <script src="/static/js/charts.js" defer></script>
+  <script src="/static/js/stats_cycling.js" defer></script>
 {% endblock %}

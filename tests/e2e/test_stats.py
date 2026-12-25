@@ -88,3 +88,64 @@ def test_new_athlete_sees_empty_state_without_errors(stats_empty_page: Page) -> 
 
     assert console_errors == [], f"Unexpected console errors: {console_errors}"
     assert page_errors == [], f"Unexpected page errors: {page_errors}"
+
+
+def test_stats_switches_between_gym_and_cycling_and_switches_metric_chart(
+    stats_cycling_page: Page,
+) -> None:
+    """AC 5 (#943): Switching Gym -> Cycling keeps the range, changing range keeps Cycling,
+    hero + Chart.js canvas render, and metric chips switch charts and empty-metric states."""
+    page = stats_cycling_page
+    console_errors: list[str] = []
+    page_errors: list[str] = []
+    page.on(
+        "console",
+        lambda msg: console_errors.append(msg.text) if msg.type == "error" else None,
+    )
+    page.on("pageerror", lambda err: page_errors.append(str(err)))
+
+    page.goto(f"{BASE_URL}/stats")
+    content = page.locator("#stats-content")
+    expect(content).to_contain_text("4 400 kg")
+
+    # Switch to Cycling -> keeps default 30d range and shows cycling hero + Chart.js canvas
+    page.get_by_role("group", name="Sport").get_by_role("link", name="Cycling").click()
+    expect(page).to_have_url(f"{BASE_URL}/stats?sport=cycling&range=30d")
+    expect(content).to_contain_text("267.3 km")
+    expect(content).to_contain_text("5 rides")
+    expect(content).to_contain_text("178 W")
+    expect(content).to_contain_text("139 bpm")
+    expect(content).to_contain_text("84.5")
+
+    canvas = content.locator("#stats-cycling-chart")
+    expect(canvas).to_be_visible()
+    has_chart = canvas.evaluate("el => Boolean(window.Chart && window.Chart.getChart(el))")
+    assert has_chart is True
+
+    # Switch metric chip to Power -> chart title updates and stays live
+    metric_group = content.get_by_role("group", name="Chart metric")
+    metric_group.get_by_role("button", name="Power").click()
+    expect(content.locator("[data-mc-title]")).to_have_text("Avg power (W)")
+    expect(canvas).to_be_visible()
+    assert canvas.evaluate("el => Boolean(window.Chart && window.Chart.getChart(el))") is True
+
+    # Change range to 7d -> keeps sport=cycling; the imported power ride is 8 days ago so Power
+    # is now unlogged and shows the dashed empty-metric placeholder
+    page.get_by_role("navigation", name="Date range").get_by_role("link", name="7d").click()
+    expect(page).to_have_url(f"{BASE_URL}/stats?sport=cycling&range=7d")
+    expect(content).to_contain_text("119 km")
+    expect(content).to_contain_text("2 rides")
+    expect(content).to_contain_text("Not logged")
+
+    content.get_by_role("group", name="Chart metric").get_by_role("button", name="Power").click()
+    empty_chart = content.locator("[data-mc-empty]")
+    expect(empty_chart).to_be_visible()
+    expect(empty_chart).to_contain_text("no ride in this range includes power")
+
+    # Switch back to Gym -> preserves range=7d
+    page.get_by_role("group", name="Sport").get_by_role("link", name="Gym").click()
+    expect(page).to_have_url(f"{BASE_URL}/stats?range=7d")
+    expect(content).to_contain_text("2 400 kg")
+
+    assert console_errors == [], f"Unexpected console errors: {console_errors}"
+    assert page_errors == [], f"Unexpected page errors: {page_errors}"

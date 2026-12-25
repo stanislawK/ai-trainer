@@ -1,0 +1,345 @@
+{#- Cycling statistics dashboard (PRD-0015 F12, #943, mock `docs/design/mocks/stats-cycling.html`):
+    Option B "Hero Distance + Metric Switcher" in Liquid Glass v4. Swapped in place via htmx 4
+    (`hx-target="#stats-content"`). All user-facing strings live here (G5). -#}
+{% from "components/icon.html" import icon %}
+{% from "components/stats_header.html" import stats_header %}
+<div id="stats-content" class="flex flex-col gap-5 px-4 pt-14 lg:pt-8 w-full lg:max-w-[1100px] lg:mx-auto">
+  {{ stats_header("stats", "Cycling · " ~ vm.start_label ~ " – " ~ vm.end_label, "Cycling distance, moving time, climbing, and logged performance metrics", active_sport="cycling") }}
+
+  <div class="flex flex-wrap items-center justify-between gap-3">
+    <div class="flex flex-wrap gap-2" role="group" aria-label="Sport">
+      <a
+        href="{{ vm.nav.gym_url }}"
+        hx-get="{{ vm.nav.gym_url }}"
+        hx-target="#stats-content"
+        hx-swap="outerHTML"
+        hx-push-url="true"
+        class="lg lg-clear lg-chip relative"
+        aria-pressed="false"
+      >
+        {{ icon("dumbbell", "size-3.5") }}
+        <span>Gym</span>
+        <span aria-hidden="true" class="absolute -inset-x-1 -inset-y-1.5"></span>
+      </a>
+      <a
+        href="{{ vm.nav.cycling_url }}"
+        hx-get="{{ vm.nav.cycling_url }}"
+        hx-target="#stats-content"
+        hx-swap="outerHTML"
+        hx-push-url="true"
+        class="lg lg-tinted lg-chip relative"
+        aria-pressed="true"
+      >
+        {{ icon("bike", "size-3.5") }}
+        <span>Cycling</span>
+        <span aria-hidden="true" class="absolute -inset-x-1 -inset-y-1.5"></span>
+      </a>
+    </div>
+
+    <nav class="flex flex-wrap gap-2" aria-label="Date range">
+      {% for key, label, href in [("7d", "7d", vm.nav.range_7d_url), ("30d", "30d", vm.nav.range_30d_url), ("90d", "90d", vm.nav.range_90d_url)] %}
+      {%- set active = vm.query.active_range == key %}
+      <a
+        href="{{ href }}"
+        hx-get="{{ href }}"
+        hx-target="#stats-content"
+        hx-swap="outerHTML"
+        hx-push-url="true"
+        class="lg {{ 'lg-tinted' if active else 'lg-clear' }} lg-chip relative"
+        aria-pressed="{{ 'true' if active else 'false' }}"
+      >
+        <span>{{ label }}</span>
+        <span aria-hidden="true" class="absolute -inset-x-1 -inset-y-1.5"></span>
+      </a>
+      {% endfor %}
+      {%- set custom_active = vm.query.active_range == "custom" %}
+      <a
+        href="{{ vm.nav.range_custom_url }}"
+        hx-get="{{ vm.nav.range_custom_url }}"
+        hx-target="#stats-content"
+        hx-swap="outerHTML"
+        hx-push-url="true"
+        class="lg {{ 'lg-tinted' if custom_active else 'lg-clear' }} lg-chip relative"
+        aria-pressed="{{ 'true' if custom_active else 'false' }}"
+      >
+        {{ icon("calendar", "chip-cal size-3.5") }}
+        <span>Custom</span>
+        <span aria-hidden="true" class="absolute -inset-x-1 -inset-y-1.5"></span>
+      </a>
+    </nav>
+  </div>
+
+  {% if vm.query.show_custom %}
+  <form
+    class="mat-content rounded-3xl p-4 flex flex-col gap-3 lg:flex-row lg:flex-wrap lg:items-end lg:gap-4"
+    action="/stats"
+    method="get"
+    novalidate
+    hx-get="/stats"
+    hx-target="#stats-content"
+    hx-swap="outerHTML"
+    hx-push-url="true"
+    aria-label="Custom date range"
+  >
+    <input type="hidden" name="sport" value="cycling">
+    <input type="hidden" name="range" value="custom">
+    <div class="grid grid-cols-2 gap-3 lg:flex lg:gap-4">
+      <label class="block">
+        <span class="lbl-3 text-xs">From</span>
+        <input
+          type="date"
+          name="from"
+          value="{{ vm.query.from_value }}"
+          {% if vm.query.error %}aria-invalid="true" aria-describedby="custom-range-error"{% endif %}
+          class="lg-field mt-1 h-11 w-full rounded-xl px-3 text-sm"
+        >
+      </label>
+      <label class="block">
+        <span class="lbl-3 text-xs">To</span>
+        <input
+          type="date"
+          name="to"
+          value="{{ vm.query.to_value }}"
+          {% if vm.query.error %}aria-invalid="true" aria-describedby="custom-range-error"{% endif %}
+          class="lg-field mt-1 h-11 w-full rounded-xl px-3 text-sm"
+        >
+      </label>
+    </div>
+    {% if vm.query.error %}
+    <p id="custom-range-error" role="alert" class="text-xs text-error lg:order-3 lg:basis-full">
+      {%- if vm.query.error == "inverted" -%}End date must be on or after start date.
+      {%- elif vm.query.error == "incomplete" -%}Enter both a start date and an end date.
+      {%- elif vm.query.error == "unknown_range" -%}Pick a valid date range.
+      {%- else -%}Enter valid start and end dates.{%- endif -%}
+    </p>
+    {% endif %}
+    <button type="submit" class="lg lg-tinted lg-sm w-full lg:w-auto lg:order-2 relative">
+      <span>Apply range</span>
+      <span aria-hidden="true" class="absolute inset-0 -inset-y-1"></span>
+    </button>
+  </form>
+  {% endif %}
+
+  {% if vm.query.error %}
+  {% elif not vm.has_rides %}
+  <div class="mat-content flex flex-col items-center rounded-3xl p-6 lg:p-8 text-center">
+    <span class="lg lg-clear lg-mark flex items-center justify-center">
+      {{ icon("bike", "size-5 text-primary") }}
+    </span>
+    <h2 class="lbl-1 mt-4 text-base lg:text-lg font-semibold">No rides in this range</h2>
+    <p class="lbl-2 mt-2 text-sm max-w-[38ch]">Log a ride in Chat or pick a wider date range to see your distance, moving time, and climbing.</p>
+    <a href="/" class="lg lg-tinted mt-5 lg:mt-6 relative">Log a ride in Chat</a>
+  </div>
+  {% else %}
+  {# Hero Distance card #}
+  <div class="mat-content rounded-3xl p-5 lg:flex lg:items-center lg:justify-between lg:gap-8 lg:p-6">
+    <div class="flex items-start justify-between gap-2 lg:block">
+      <div>
+        <p class="lg:hidden lbl-3 text-xs">Total distance</p>
+        <p class="hidden lg:block lbl-3 text-xs uppercase tracking-wider">
+          Total distance · {{ vm.range_days }} {{ "day" if vm.range_days == 1 else "days" }}
+        </p>
+        <p class="lbl-1 mt-1 font-mono text-3xl lg:text-4xl font-semibold tabular-nums">
+          {{ vm.distance_display ~ " km" if vm.distance_display is not none else "—" }}
+        </p>
+        <p class="hidden lg:block lbl-2 mt-1 text-sm">
+          {{ vm.rides }} {{ "ride" if vm.rides == 1 else "rides" }}
+          {%- if vm.rides_per_week is not none %} · {{ vm.rides_per_week }} / week{% endif -%}
+        </p>
+      </div>
+      <span class="lg:hidden badge badge-soft badge-primary badge-sm shrink-0">
+        {{ vm.rides }} {{ "ride" if vm.rides == 1 else "rides" }}
+      </span>
+    </div>
+
+    <div class="mt-4 grid grid-cols-3 divide-x divide-base-content/10 border-t border-base-content/10 pt-3.5 text-center lg:mt-0 lg:gap-6 lg:divide-x-0 lg:border-t-0 lg:border-l lg:pl-8 lg:pt-0 lg:text-left">
+      <div class="px-1 lg:px-0">
+        <p class="lbl-3 text-[11px] lg:text-xs">Moving time</p>
+        <p class="lbl-1 mt-0.5 lg:mt-1 font-mono text-sm lg:text-2xl font-semibold tabular-nums">
+          {%- if vm.moving_time_hours is not none and vm.moving_time_minutes is not none -%}
+            {%- if vm.moving_time_hours > 0 -%}{{ vm.moving_time_hours }}h {{ vm.moving_time_minutes }}m
+            {%- else -%}{{ vm.moving_time_minutes }} min{%- endif -%}
+          {%- else -%}—{%- endif -%}
+        </p>
+        <p class="hidden lg:block lbl-2 text-xs">
+          {%- if vm.avg_moving_time_min is not none -%}{{ vm.avg_moving_time_min }} min avg
+          {%- else -%}Not logged{%- endif -%}
+        </p>
+      </div>
+      <div class="px-1 lg:px-0">
+        <p class="lbl-3 text-[11px] lg:text-xs">Climbing</p>
+        <p class="lbl-1 mt-0.5 lg:mt-1 font-mono text-sm lg:text-2xl font-semibold tabular-nums">
+          {{ vm.elevation_display ~ " m" if vm.elevation_display is not none else "—" }}
+        </p>
+        <p class="hidden lg:block lbl-2 text-xs">
+          {%- if vm.avg_elevation_display is not none -%}{{ vm.avg_elevation_display }} m avg
+          {%- else -%}Not logged{%- endif -%}
+        </p>
+      </div>
+      <div class="px-1 lg:px-0">
+        <p class="lbl-3 text-[11px] lg:text-xs">Sessions</p>
+        <p class="lbl-1 mt-0.5 lg:mt-1 font-mono text-sm lg:text-2xl font-semibold tabular-nums">{{ vm.sessions }}</p>
+        {% if vm.avg_distance_display is not none %}
+        <p class="hidden lg:block lbl-2 text-xs">{{ vm.avg_distance_display }} km avg</p>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+
+  {# Build localized metric metadata in Jinja (G5) for the interactive Chart.js card #}
+  {%- set period_word = "Daily" if vm.granularity == "daily" else "Weekly" %}
+  {%- set per_unit = "/day" if vm.granularity == "daily" else "/wk" %}
+  {%- set metric_meta = namespace(items={}, active=none) %}
+  {%- for m in vm.metrics %}
+    {%- if m.key == "dist" %}
+      {%- set m_label = "Distance" %}
+      {%- set m_title = period_word ~ " distance (km)" %}
+      {%- set m_avg = (m.avg_display ~ " km" ~ per_unit) if m.avg_display is not none else "" %}
+      {%- set m_empty_sub = "No distance data logged in this range" %}
+      {%- set m_empty_body = "No chart to show — no ride in this range includes distance." %}
+      {%- set m_canvas_label = "Distance (km)" %}
+    {%- elif m.key == "time" %}
+      {%- set m_label = "Time" %}
+      {%- set m_title = period_word ~ " moving time (min)" %}
+      {%- set m_avg = (m.avg_display ~ " min" ~ per_unit) if m.avg_display is not none else "" %}
+      {%- set m_empty_sub = "No moving time logged in this range" %}
+      {%- set m_empty_body = "No chart to show — no ride in this range includes moving time." %}
+      {%- set m_canvas_label = "Moving time (min)" %}
+    {%- elif m.key == "climb" %}
+      {%- set m_label = "Climbing" %}
+      {%- set m_title = period_word ~ " climbing (m)" %}
+      {%- set m_avg = (m.avg_display ~ " m" ~ per_unit) if m.avg_display is not none else "" %}
+      {%- set m_empty_sub = "No climbing data logged in this range" %}
+      {%- set m_empty_body = "No chart to show — no ride in this range includes climbing." %}
+      {%- set m_canvas_label = "Climbing (m)" %}
+    {%- elif m.key == "power" %}
+      {%- set m_label = "Power" %}
+      {%- set m_title = "Avg power (W)" %}
+      {%- set m_avg = (m.avg_display ~ " W avg") if m.avg_display is not none else "" %}
+      {%- set m_empty_sub = "No power data logged in this range" %}
+      {%- set m_empty_body = "No chart to show — no ride in this range includes power." %}
+      {%- set m_canvas_label = "Avg power (W)" %}
+    {%- elif m.key == "hr" %}
+      {%- set m_label = "HR" %}
+      {%- set m_title = "Avg heart rate (bpm)" %}
+      {%- set m_avg = (m.avg_display ~ " bpm avg") if m.avg_display is not none else "" %}
+      {%- set m_empty_sub = "No heart rate data logged in this range" %}
+      {%- set m_empty_body = "No chart to show — no ride in this range includes heart rate." %}
+      {%- set m_canvas_label = "Avg HR (bpm)" %}
+    {%- else %}
+      {%- set m_label = "Load" %}
+      {%- set m_title = period_word ~ " training load" %}
+      {%- set m_avg = (m.avg_display ~ " " ~ per_unit) if m.avg_display is not none else "" %}
+      {%- set m_empty_sub = "No training load logged in this range" %}
+      {%- set m_empty_body = "No chart to show — no ride in this range includes training load." %}
+      {%- set m_canvas_label = "Training load" %}
+    {%- endif %}
+    {%- set m_sub = (m.logged_rides ~ "/" ~ m.total_rides ~ " " ~ ("ride" if m.total_rides == 1 else "rides") ~ " logged") if m.has_data else m_empty_sub %}
+    {%- set entry = {
+      "key": m.key,
+      "label": m_label,
+      "title": m_title,
+      "sub": m_sub,
+      "avg": m_avg,
+      "has_data": m.has_data,
+      "empty_body": m_empty_body,
+      "canvas_label": m_canvas_label,
+      "chart": m.chart_json,
+    } %}
+    {%- set _ = metric_meta.items.update({m.key: entry}) %}
+    {%- if m.key == vm.default_metric %}
+      {%- set metric_meta.active = entry %}
+    {%- endif %}
+  {%- endfor %}
+
+  {# Interactive Chart.js metric card #}
+  <div class="mat-content rounded-3xl p-4 lg:p-6" data-cycling-chart-card>
+    <div class="flex flex-wrap items-center justify-between gap-3 lg:gap-4">
+      <div>
+        <h2 class="lbl-1 text-sm lg:text-lg font-semibold" data-mc-title>{{ metric_meta.active.title }}</h2>
+        <p class="lbl-3 text-xs" data-mc-sub>{{ metric_meta.active.sub }}</p>
+      </div>
+      <span class="lbl-1 font-mono text-xs font-semibold tabular-nums lg:hidden" data-mc-val>{{ metric_meta.active.avg }}</span>
+      <div class="flex w-full flex-wrap gap-2 lg:w-auto" role="group" aria-label="Chart metric">
+        {% for key in ["dist", "time", "climb", "power", "hr", "load"] %}
+        {%- set entry = metric_meta.items[key] %}
+        {%- set is_active = key == vm.default_metric %}
+        <button
+          type="button"
+          data-mc-btn="{{ key }}"
+          class="lg {{ 'lg-tinted' if is_active else 'lg-clear' }} lg-chip relative"
+          aria-pressed="{{ 'true' if is_active else 'false' }}"
+        >
+          <span>{{ entry.label }}</span>
+          <span aria-hidden="true" class="absolute -inset-x-1 -inset-y-1.5"></span>
+        </button>
+        {% endfor %}
+      </div>
+    </div>
+
+    <div
+      data-mc-canvas-wrap
+      class="relative mt-4 lg:mt-6 h-44 lg:h-56 w-full{% if not metric_meta.active.has_data %} hidden{% endif %}"
+    >
+      <canvas
+        id="stats-cycling-chart"
+        {% if metric_meta.active.chart %}data-chart="{{ metric_meta.active.chart | tojson | forceescape }}"{% endif %}
+        data-label="{{ metric_meta.active.canvas_label }}"
+        role="img"
+        aria-label="{{ metric_meta.active.title }} chart"
+      ></canvas>
+    </div>
+
+    <div
+      data-mc-empty
+      class="mt-4 lg:mt-5 flex h-28 lg:h-44 flex-col items-center justify-center rounded-2xl border border-dashed border-base-content/20 px-4 text-center{% if metric_meta.active.has_data %} hidden{% endif %}"
+    >
+      <p class="lbl-2 text-xs lg:text-sm" data-mc-empty-text>{{ metric_meta.active.empty_body }}</p>
+    </div>
+
+    <p class="hidden lg:block lbl-3 mt-4 text-xs font-mono tabular-nums" data-mc-val-desktop>{{ metric_meta.active.avg }}</p>
+
+    <script type="application/json" data-cycling-metrics>{{ metric_meta.items | tojson }}</script>
+  </div>
+
+  {# Optional measures strip #}
+  <div class="mat-content rounded-2xl p-4 lg:flex lg:items-center lg:justify-between lg:gap-6 lg:px-5 lg:py-3.5">
+    <div class="flex shrink-0 items-center justify-between gap-2 lg:justify-start">
+      <p class="lbl-3 lg:lbl-2 text-xs font-medium">Optional measures</p>
+      {{ icon("gauge", "size-3.5 lg:size-4 text-primary lg:order-first") }}
+    </div>
+    <div class="mt-2.5 grid grid-cols-3 divide-x divide-base-content/10 text-center lg:mt-0 lg:flex lg:flex-1 lg:items-center lg:justify-around">
+      <div class="px-1 lg:flex lg:flex-1 lg:items-baseline lg:justify-center lg:gap-2 lg:px-4">
+        <p class="lbl-3 text-[11px] lg:text-xs">Avg power</p>
+        <p class="lbl-1 mt-0.5 lg:mt-0 font-mono text-sm lg:text-base font-semibold tabular-nums">
+          {{ vm.avg_power_display ~ " W" if vm.avg_power_display is not none else "—" }}
+        </p>
+        <p class="lbl-3 text-[10px] lg:text-[11px]">
+          {%- if vm.avg_power_display is not none -%}{{ vm.power_rides }}/{{ vm.rides }} {{ "ride" if vm.rides == 1 else "rides" }}
+          {%- else -%}Not logged{%- endif -%}
+        </p>
+      </div>
+      <div class="px-1 lg:flex lg:flex-1 lg:items-baseline lg:justify-center lg:gap-2 lg:px-4">
+        <p class="lbl-3 text-[11px] lg:text-xs">Avg HR</p>
+        <p class="lbl-1 mt-0.5 lg:mt-0 font-mono text-sm lg:text-base font-semibold tabular-nums">
+          {{ vm.avg_hr_display ~ " bpm" if vm.avg_hr_display is not none else "—" }}
+        </p>
+        <p class="lbl-3 text-[10px] lg:text-[11px]">
+          {%- if vm.avg_hr_display is not none -%}{{ vm.hr_rides }}/{{ vm.rides }} {{ "ride" if vm.rides == 1 else "rides" }}
+          {%- else -%}Not logged{%- endif -%}
+        </p>
+      </div>
+      <div class="px-1 lg:flex lg:flex-1 lg:items-baseline lg:justify-center lg:gap-2 lg:px-4">
+        <p class="lbl-3 text-[11px] lg:text-xs">Training load</p>
+        <p class="lbl-1 mt-0.5 lg:mt-0 font-mono text-sm lg:text-base font-semibold tabular-nums">
+          {{ vm.training_load_display if vm.training_load_display is not none else "—" }}
+        </p>
+        <p class="lbl-3 text-[10px] lg:text-[11px]">
+          {%- if vm.training_load_display is not none -%}{{ vm.load_rides }}/{{ vm.rides }} {{ "ride" if vm.rides == 1 else "rides" }}
+          {%- else -%}Not logged{%- endif -%}
+        </p>
+      </div>
+    </div>
+  </div>
+  {% endif %}
+</div>

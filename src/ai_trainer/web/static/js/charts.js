@@ -259,6 +259,22 @@
     });
   }
 
+  function renderCanvas(canvas) {
+    if (!window.Chart || !canvas) {
+      return;
+    }
+    var existing = charts.get(canvas);
+    if (existing) {
+      existing.chart.destroy();
+      charts.delete(canvas);
+    }
+    if (canvas.getAttribute("data-chart")) {
+      draw(canvas);
+    }
+  }
+
+  window.aiTrainerCharts = { render: renderCanvas };
+
   new MutationObserver(redraw).observe(document.documentElement, {
     attributes: true,
     attributeFilter: ["data-theme"],

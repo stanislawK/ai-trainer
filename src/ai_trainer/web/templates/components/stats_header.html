@@ -2,7 +2,7 @@
     Liquid Glass v4: `mat-content` pill track, `lg lg-clear lg-seg-on` / `lg-seg-item` tabs with
     48 px invisible tap targets). Swaps `#stats-content` via htmx 4. -#}
 {% from "components/icon.html" import icon %}
-{% macro stats_header(active_tab, right_label, subtitle) -%}
+{% macro stats_header(active_tab, right_label, subtitle, active_sport="gym") -%}
 <div class="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
   <header class="flex items-center justify-between gap-3 min-w-0">
     <div class="flex items-center gap-3 min-w-0">
@@ -24,11 +24,12 @@
     role="tablist"
     aria-label="Statistics sections"
   >
+    {%- set stats_href = "/stats?sport=cycling" if active_sport == "cycling" else "/stats" %}
     <a
-      href="/stats"
+      href="{{ stats_href }}"
       role="tab"
       aria-selected="{{ 'true' if active_tab == 'stats' else 'false' }}"
-      hx-get="/stats"
+      hx-get="{{ stats_href }}"
       hx-target="#stats-content"
       hx-swap="outerHTML"
       hx-push-url="true"

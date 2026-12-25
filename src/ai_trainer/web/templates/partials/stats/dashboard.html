@@ -8,19 +8,41 @@
   {{ stats_header("stats", "Gym · " ~ vm.start_label ~ " – " ~ vm.end_label, "Volume, sessions, and training load") }}
 
   <div class="flex flex-wrap items-center justify-between gap-3">
-    <div class="flex flex-wrap gap-2">
-      <span class="lg lg-tinted lg-chip relative pointer-events-none">
+    <div class="flex flex-wrap gap-2" role="group" aria-label="Sport">
+      <a
+        href="{{ vm.nav.gym_url }}"
+        hx-get="{{ vm.nav.gym_url }}"
+        hx-target="#stats-content"
+        hx-swap="outerHTML"
+        hx-push-url="true"
+        class="lg lg-tinted lg-chip relative"
+        aria-pressed="true"
+      >
         {{ icon("dumbbell", "size-3.5") }}
         <span>Gym</span>
-      </span>
+        <span aria-hidden="true" class="absolute -inset-x-1 -inset-y-1.5"></span>
+      </a>
+      <a
+        href="{{ vm.nav.cycling_url }}"
+        hx-get="{{ vm.nav.cycling_url }}"
+        hx-target="#stats-content"
+        hx-swap="outerHTML"
+        hx-push-url="true"
+        class="lg lg-clear lg-chip relative"
+        aria-pressed="false"
+      >
+        {{ icon("bike", "size-3.5") }}
+        <span>Cycling</span>
+        <span aria-hidden="true" class="absolute -inset-x-1 -inset-y-1.5"></span>
+      </a>
     </div>
 
     <nav class="flex flex-wrap gap-2" aria-label="Date range">
-      {% for key, label in [("7d", "7d"), ("30d", "30d"), ("90d", "90d")] %}
+      {% for key, label, href in [("7d", "7d", vm.nav.range_7d_url), ("30d", "30d", vm.nav.range_30d_url), ("90d", "90d", vm.nav.range_90d_url)] %}
       {%- set active = vm.query.active_range == key %}
       <a
-        href="/stats?range={{ key }}"
-        hx-get="/stats?range={{ key }}"
+        href="{{ href }}"
+        hx-get="{{ href }}"
         hx-target="#stats-content"
         hx-swap="outerHTML"
         hx-push-url="true"
@@ -33,8 +55,8 @@
       {% endfor %}
       {%- set custom_active = vm.query.active_range == "custom" %}
       <a
-        href="/stats?range=custom"
-        hx-get="/stats?range=custom"
+        href="{{ vm.nav.range_custom_url }}"
+        hx-get="{{ vm.nav.range_custom_url }}"
         hx-target="#stats-content"
         hx-swap="outerHTML"
         hx-push-url="true"
