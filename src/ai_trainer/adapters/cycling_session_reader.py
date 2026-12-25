@@ -37,7 +37,7 @@ def _rides(session_id: UUID, payload: Mapping[str, object], version: int) -> tup
 
 
 class SqlAlchemyRideSessionReader:
-    """Implements `RideSessionReaderPort`."""
+    """Implements `RideSessionReaderPort` and `RideSessionRangeReaderPort`."""
 
     def __init__(self, session_factory: Callable[[], AsyncSession]) -> None:
         self._session_factory = session_factory
@@ -48,6 +48,16 @@ class SqlAlchemyRideSessionReader:
     async def get_session(self, user_id: UUID, session_id: UUID) -> StoredRideSession | None:
         found = await self._read(select_spans(user_id).where(TrainingSessionOrm.id == session_id))
         return found[0] if found else None
+
+    async def list_sessions_in_range(
+        self, user_id: UUID, *, start_date: date, end_date: date
+    ) -> Sequence[StoredRideSession]:
+        return await self._read(
+            select_spans(user_id).where(
+                TrainingSessionOrm.occurred_on >= start_date,
+                TrainingSessionOrm.occurred_on <= end_date,
+            )
+        )
 
     async def _read(
         self, spans: Select[UUID, date, datetime, datetime]
