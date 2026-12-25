@@ -1,4 +1,4 @@
-"""Climbing to look at in Chat (ADR-0013, #883). History reads gym sessions only until M2."""
+"""Climbing to look at in Chat (ADR-0013, #883). History lists no climbing until M2."""
 
 from datetime import datetime, time, timedelta
 

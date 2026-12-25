@@ -159,9 +159,28 @@ def test_landing_url_for_account_types() -> None:
     assert landing_url(origin, athlete) == "http://localhost:8000/history"
     assert landing_url(origin, fresh) == "http://localhost:8000/onboarding/sport"
     assert landing_url(origin, pending) == "http://localhost:8000/history"
-    # History reads only gym sessions, so anything else a run seeded is in Chat.
+    # What History doesn't list, a climbing session say, is in Chat.
     assert landing_url(origin, athlete, in_chat=True) == "http://localhost:8000/"
     assert landing_url(origin, fresh, in_chat=True) == "http://localhost:8000/onboarding/sport"
+
+
+@pytest.mark.parametrize(
+    ("names", "path"),
+    [
+        (["gym", "cycling"], "/history"),
+        (["cycling"], "/history"),
+        (["gym", "climbing"], "/"),
+        (["cycling", "draft"], "/"),
+        (["gym", "chats"], "/"),
+    ],
+    ids=["gym-cycling", "cycling", "climbing", "draft", "chats"],
+)
+def test_gym_and_cycling_land_on_history(names: list[str], path: str) -> None:
+    account, data = combine(select(names, discover()), _ANCHOR)
+
+    url = landing_url("http://localhost:8000", account, in_chat=cli.in_chat(data))
+
+    assert url == f"http://localhost:8000{path}"
 
 
 def test_open_signed_in_browser_sets_cookie_and_navigates(
