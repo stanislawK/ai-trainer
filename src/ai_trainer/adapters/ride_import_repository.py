@@ -2,7 +2,7 @@ from collections.abc import Callable
 from datetime import datetime, timedelta
 from uuid import UUID
 
-from sqlalchemy import column, func, select, true, union
+from sqlalchemy import column, func, or_, select, true, union
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -40,8 +40,9 @@ class SqlAlchemyRideImportRepository:
 
 
 async def _known_ids(session: AsyncSession, user_id: UUID, provider: str) -> set[str]:
-    """The rides the athlete has saved, left pending or discarded. One statement, so a confirm
-    that commits meanwhile is seen on one side or the other."""
+    """The rides the athlete has saved, left pending, discarded or deleted from History (#931).
+    One statement, so a confirm or a delete that commits meanwhile is seen on one side or the
+    other."""
     saved = select(CyclingRideOrm.external_activity_id).where(
         CyclingRideOrm.user_id == user_id, CyclingRideOrm.external_provider == provider
     )
@@ -56,7 +57,10 @@ async def _known_ids(session: AsyncSession, user_id: UUID, provider: str) -> set
         .where(
             SessionDraftOrm.user_id == user_id,
             SessionDraftOrm.template_id == RIDES_IMPORTED_TEMPLATE_ID,
-            SessionDraftOrm.status.in_((PENDING, DISCARDED)),
+            or_(
+                SessionDraftOrm.status.in_((PENDING, DISCARDED)),
+                SessionDraftOrm.session_deleted_at.is_not(None),
+            ),
             ride["external_provider"].astext == provider,
         )
     )

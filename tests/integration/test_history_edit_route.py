@@ -51,7 +51,7 @@ def _client(factory: Callable[[], AsyncSession], user: User) -> TestClient:
             editing=GymSessionEdit(
                 reader, SqlAlchemySessionEditor(factory, stores=STORES, clock=FixedClock())
             ),
-            deleting=GymSessionDelete(SqlAlchemySessionDeleter(factory)),
+            deleting=GymSessionDelete(SqlAlchemySessionDeleter(factory, clock=FixedClock())),
         )
     )
     sign_in_as(app, user.model_copy(update={"timezone": "Europe/Warsaw"}))

@@ -704,7 +704,7 @@ def machine_flow_app(page: Page) -> Iterator[_FlowBrowserApp]:
                 gym_sessions,
                 SqlAlchemySessionEditor(factory, stores=stores, clock=clock),
             ),
-            deleting=GymSessionDelete(SqlAlchemySessionDeleter(factory)),
+            deleting=GymSessionDelete(SqlAlchemySessionDeleter(factory, clock=clock)),
         )
     )
     app.include_router(

@@ -72,6 +72,7 @@ The envelope's single `raw_text` and `source` from ADR-0006 become this child ta
 | `extends_session_id` | uuid NULL | FK `training_sessions` `ON DELETE SET NULL`, the session B16 offers to add this to |
 | `status` | text NOT NULL | `CHECK (status IN ('pending', 'confirmed', 'discarded'))` |
 | `session_id` | uuid NULL | FK `training_sessions` `ON DELETE SET NULL`, the session a confirm produced |
+| `session_deleted_at` | timestamptz NULL | when the athlete deleted the session this draft made from History; NULL otherwise, an undo included (#931) |
 | `created_at`, `resolved_at` | timestamptz | `resolved_at` is null while the draft is pending |
 
 Index: `(user_id, conversation_id, status)`.
@@ -139,3 +140,4 @@ Index: `(user_id, conversation_id, status)`.
 - Superseded in part by [ADR-0032](0032-per-sport-activity-tables.md), accepted 2026-10-31: "Inside the payload" no longer applies to gym, whose activities live in typed tables, and neither does the ⚠ above about JSON path queries. Climbing and cycling keep their payloads until a ticket moves each.
 - Owner-approved amendment, 2026-12-24, at [#806](https://github.com/stanislawK/ai-trainer/issues/806)'s plan gate: `session_drafts` gains nullable `proposed_draft`, the draft as the extraction first made it. It is set when the draft is stored, and again when a sport change re-extracts it. An edit, a choice answer, a photo fill and a confirm change only `draft`. It goes with its conversation, like the rest of the row, and only the self-chat export reads it ([ADR-0038](0038-agent-production-read-access.md)). Existing rows keep NULL, with no backfill: the original is gone, and a copy of the current draft would label an edit as a proposal. Adding it is an expand-only migration (ADR-0024).
 - Amended by [ADR-0040](0040-cycling-intervals-icu-integration.md), 2026-12-24, at #855: a draft can also come from a ride import, whose log is a fixed line in a conversation of its own; it extends no session and its sport can't be switched.
+- Owner-directed 2026-12-25, at #931: `session_drafts` gains nullable `session_deleted_at`, set in the transaction of a History delete on every draft that made the session. It tells a deleted session from an undone one, which both leave a confirmed draft with no session, so a ride import doesn't offer a deleted ride again (ADR-0040). The delete stays a hard delete. It locks the drafts before the session, as a confirm and an undo do. Existing rows keep NULL, with no backfill: nothing records which of them were deleted. Adding it is an expand-only migration (ADR-0024).

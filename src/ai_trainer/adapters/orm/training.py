@@ -172,6 +172,10 @@ class SessionDraftOrm(Base):
     status: Mapped[str] = mapped_column(nullable=False)
     # The session a confirm produced.
     session_id: Mapped[uuid.UUID | None] = mapped_column(nullable=True)
+    # When the athlete deleted that session from History (#931); NULL otherwise, an undo included.
+    session_deleted_at: Mapped[datetime | None] = mapped_column(
+        TIMESTAMP(timezone=True), nullable=True
+    )
     # timestamptz, UTC; `resolved_at` is null while the draft is pending.
     created_at: Mapped[datetime] = mapped_column(TIMESTAMP(timezone=True), nullable=False)
     resolved_at: Mapped[datetime | None] = mapped_column(TIMESTAMP(timezone=True), nullable=True)
