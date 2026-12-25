@@ -13,7 +13,7 @@ from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy import text
-from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, AsyncSession
 
 from ai_trainer.adapters.db import build_engine, build_session_factory
 from ai_trainer.adapters.exercise_repository import SqlAlchemyExerciseRepository
@@ -199,6 +199,27 @@ async def committed() -> AsyncIterator[tuple[AsyncEngine, _Athlete]]:
         await engine.dispose()
 
 
+async def _takes_the_session_first(
+    factory: Callable[[], AsyncSession],
+    holder: AsyncConnection,
+    deleting: asyncio.Task[None],
+    session_id: UUID,
+) -> None:
+    """Once the delete waits for the draft `holder` has locked, `holder` can lock the session."""
+    blocker = await holder.scalar(text("SELECT pg_backend_pid()"))
+    while not await _count(
+        factory,
+        "SELECT count(*) FROM pg_stat_activity WHERE :pid = ANY(pg_blocking_pids(pid))",
+        pid=blocker,
+    ):
+        assert not deleting.done()
+        await asyncio.sleep(0.01)
+    await holder.execute(
+        text("SELECT id FROM training_sessions WHERE id = :id FOR UPDATE NOWAIT"),
+        {"id": session_id},
+    )
+
+
 async def test_a_delete_waits_for_an_undo_of_the_same_draft(
     committed: tuple[AsyncEngine, _Athlete],
 ) -> None:
@@ -214,19 +235,49 @@ async def test_a_delete_waits_for_an_undo_of_the_same_draft(
         await undo.execute(
             text("SELECT id FROM session_drafts WHERE id = :id FOR UPDATE"), {"id": confirmed.id}
         )
-        blocker = await undo.scalar(text("SELECT pg_backend_pid()"))
         deleting = group.create_task(_deleter(factory).delete(athlete.user_id, session_id))
-        while not await _count(
-            factory,
-            "SELECT count(*) FROM pg_stat_activity WHERE :pid = ANY(pg_blocking_pids(pid))",
-            pid=blocker,
-        ):
-            assert not deleting.done()
-            await asyncio.sleep(0.01)
-        await undo.execute(
-            text("SELECT id FROM training_sessions WHERE id = :id FOR UPDATE NOWAIT"),
-            {"id": session_id},
-        )
+        await _takes_the_session_first(factory, undo, deleting, session_id)
 
     assert await _remaining(factory, session_id) == (0, 0, 0, 0)
     assert await _stamps(factory, athlete) == [FROZEN_NOW]
+
+
+async def test_a_delete_waits_for_a_confirm_that_adds_to_the_session_and_stamps_its_draft(
+    committed: tuple[AsyncEngine, _Athlete],
+) -> None:
+    """A confirm locks its pending draft, then the session the draft extends. The delete's cascade
+    clears `extends_session_id` on that draft, so it would deadlock with the confirm too."""
+    engine, athlete = committed
+    factory = build_session_factory(engine)
+    exercise_id = await _custom(athlete, factory, "Bench")
+    bench = _settled(exercise_id, "bench press")
+    session_id = _id((await _logged(athlete, "bench 3x8 60", bench)).session_id)
+    added = await athlete.draft("more bench", _AFTER, bench, sport_id="gym", extends=session_id)
+
+    async with asyncio.TaskGroup() as group, asyncio.timeout(10), engine.begin() as confirm:
+        await confirm.execute(
+            text("SELECT id FROM session_drafts WHERE id = :id FOR UPDATE"), {"id": added.id}
+        )
+        deleting = group.create_task(_deleter(factory).delete(athlete.user_id, session_id))
+        await _takes_the_session_first(factory, confirm, deleting, session_id)
+        await confirm.execute(
+            text("UPDATE session_drafts SET status = 'confirmed', session_id = :s WHERE id = :id"),
+            {"s": session_id, "id": added.id},
+        )
+
+    assert await _remaining(factory, session_id) == (0, 0, 0, 0)
+    assert await _stamps(factory, athlete) == [FROZEN_NOW, FROZEN_NOW]
+
+
+async def test_a_pending_draft_that_only_extends_the_deleted_session_is_not_stamped(
+    db_session_factory: Callable[[], AsyncSession],
+) -> None:
+    athlete = await _athlete(db_session_factory, "delete-extended")
+    exercise_id = await _custom(athlete, db_session_factory, "Bench")
+    bench = _settled(exercise_id, "bench press")
+    session_id = _id((await _logged(athlete, "bench 3x8 60", bench)).session_id)
+    await athlete.draft("more bench", _AFTER, bench, sport_id="gym", extends=session_id)
+
+    await _deleter(db_session_factory).delete(athlete.user_id, session_id)
+
+    assert await _stamps(db_session_factory, athlete) == [FROZEN_NOW, None]
