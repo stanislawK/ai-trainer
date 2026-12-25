@@ -10,11 +10,18 @@ from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, ConfigDict
 from starlette.templating import Jinja2Templates
 
+from ai_trainer.application.cycling_stats import CyclingStatsService
 from ai_trainer.application.gym_report import GymReportService
 from ai_trainer.application.gym_stats import GymStatsService
 from ai_trainer.application.ports.clock import ClockPort
 from ai_trainer.domain.users import User
 from ai_trainer.web.chat.context import UNPROCESSABLE, is_htmx
+from ai_trainer.web.stats.cycling_dashboard import (
+    CyclingMetricKey,
+    CyclingMetricSeriesView,
+    CyclingStatsViewModel,
+    build_cycling_stats_view,
+)
 from ai_trainer.web.stats.dashboard import (
     BucketGranularity,
     ChartDatasetSpec,
@@ -24,12 +31,17 @@ from ai_trainer.web.stats.dashboard import (
     RangeErrorCode,
     RangeKey,
     RangePreset,
+    SportKey,
     StatsCharts,
+    StatsNavUrls,
     StatsQueryParams,
     StatsViewModel,
     build_chart_specs,
+    build_stats_nav_urls,
     build_stats_view,
     parse_range_query,
+    parse_sport_query,
+    stats_url,
 )
 from ai_trainer.web.stats.formatting import zone_for
 from ai_trainer.web.stats.report import (
@@ -55,6 +67,9 @@ __all__ = [
     "ChartDatasetSpec",
     "ChartSpec",
     "CustomDateRange",
+    "CyclingMetricKey",
+    "CyclingMetricSeriesView",
+    "CyclingStatsViewModel",
     "ExerciseHighlightView",
     "GoalKindTone",
     "ParsedRangeQuery",
@@ -68,17 +83,23 @@ __all__ = [
     "ReportQueryParams",
     "ReportTotalsView",
     "ReportViewModel",
+    "SportKey",
     "StatsCharts",
+    "StatsNavUrls",
     "StatsQueryParams",
     "StatsViewModel",
     "TabKey",
     "WeekErrorCode",
     "build_chart_specs",
+    "build_cycling_stats_view",
     "build_report_view",
+    "build_stats_nav_urls",
     "build_stats_router",
     "build_stats_view",
     "parse_range_query",
+    "parse_sport_query",
     "parse_week_query",
+    "stats_url",
 ]
 
 
@@ -95,11 +116,13 @@ class _StatsHandler:
         templates: Jinja2Templates,
         *,
         stats: GymStatsService,
+        cycling_stats: CyclingStatsService,
         report: GymReportService,
         clock: ClockPort,
     ) -> None:
         self._templates = templates
         self._stats = stats
+        self._cycling_stats = cycling_stats
         self._report = report
         self._clock = clock
 
@@ -108,6 +131,7 @@ class _StatsHandler:
         request: Request,
         user: User,
         *,
+        sport_raw: str | None,
         range_raw: str | None,
         from_raw: str | None,
         to_raw: str | None,
@@ -119,6 +143,28 @@ class _StatsHandler:
         parsed = parse_range_query(
             range_raw=query.range_raw, from_raw=query.from_raw, to_raw=query.to_raw, today=today
         )
+        active_sport = parse_sport_query(sport_raw)
+        if active_sport == "cycling":
+            cycling_stats = (
+                await self._cycling_stats.query(
+                    user.id,
+                    start_date=parsed.start_date,
+                    end_date=parsed.end_date,
+                    timezone=user.timezone,
+                )
+                if parsed.error is None
+                else None
+            )
+            return self._html_response(
+                request,
+                partial="partials/stats/cycling_dashboard.html",
+                context={
+                    "vm": build_cycling_stats_view(parsed, cycling_stats),
+                    "active_tab": "stats",
+                    "active_sport": "cycling",
+                },
+                has_error=parsed.error is not None,
+            )
         gym_stats = (
             await self._stats.query(
                 user.id,
@@ -132,7 +178,11 @@ class _StatsHandler:
         return self._html_response(
             request,
             partial="partials/stats/dashboard.html",
-            context={"vm": build_stats_view(parsed, gym_stats), "active_tab": "stats"},
+            context={
+                "vm": build_stats_view(parsed, gym_stats),
+                "active_tab": "stats",
+                "active_sport": "gym",
+            },
             has_error=parsed.error is not None,
         )
 
@@ -159,6 +209,7 @@ class _StatsHandler:
             context={
                 "vm": build_report_view(parsed, weekly_report, today=today),
                 "active_tab": "report",
+                "active_sport": "gym",
             },
             has_error=parsed.error is not None,
         )
@@ -183,11 +234,14 @@ def build_stats_router(
     templates: Jinja2Templates,
     *,
     stats: GymStatsService,
+    cycling_stats: CyclingStatsService,
     report: GymReportService,
     clock: ClockPort,
 ) -> APIRouter:
-    """Builds the `GET /stats` router serving gym statistics and weekly report tabs."""
-    handler = _StatsHandler(templates, stats=stats, report=report, clock=clock)
+    """Builds the `GET /stats` router serving gym/cycling statistics and weekly report tabs."""
+    handler = _StatsHandler(
+        templates, stats=stats, cycling_stats=cycling_stats, report=report, clock=clock
+    )
     router = APIRouter()
 
     @router.get("/stats", response_class=HTMLResponse)
@@ -195,6 +249,7 @@ def build_stats_router(
         request: Request,
         *,
         tab: Annotated[TabKey, Query()] = "stats",
+        sport: Annotated[str | None, Query()] = None,
         range_raw: Annotated[str | None, Query(alias="range")] = None,
         from_raw: Annotated[str | None, Query(alias="from")] = None,
         to_raw: Annotated[str | None, Query(alias="to")] = None,
@@ -204,7 +259,12 @@ def build_stats_router(
         if tab == "report":
             return await handler.render_report(request, user, week_raw=week)
         return await handler.render_dashboard(
-            request, user, range_raw=range_raw, from_raw=from_raw, to_raw=to_raw
+            request,
+            user,
+            sport_raw=sport,
+            range_raw=range_raw,
+            from_raw=from_raw,
+            to_raw=to_raw,
         )
 
     return router

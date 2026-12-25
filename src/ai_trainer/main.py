@@ -111,6 +111,7 @@ from ai_trainer.application.budgeted_gateways import (
     BudgetedQueryEmbeddings,
 )
 from ai_trainer.application.catalogue_ingestion import CatalogueIngestion
+from ai_trainer.application.cycling_stats import CyclingStatsService
 from ai_trainer.application.cycling_sync import SyncCyclingRides
 from ai_trainer.application.exercise_candidates import (
     KnowledgeExerciseSearch,
@@ -1462,6 +1463,7 @@ def create_app(  # noqa: PLR0915 -- composition root: objects are built only her
         build_stats_router(
             templates,
             stats=GymStatsService(gym_sessions, clock),
+            cycling_stats=CyclingStatsService(ride_sessions, clock),
             report=GymReportService(
                 gym_sessions, SqlAlchemyGymReportReader(session_factory), clock
             ),
