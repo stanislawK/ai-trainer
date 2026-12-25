@@ -1,27 +1,38 @@
 from collections.abc import Callable, Collection, Mapping, Sequence
-from uuid import UUID, uuid4
+from uuid import UUID
 
 from sqlalchemy import (
     ARRAY,
-    Boolean,
-    ColumnElement,
-    Row,
-    SQLColumnExpression,
     Text,
     Uuid,
     and_,
-    case,
     cast,
     column,
     func,
-    literal_column,
     or_,
     select,
-    text,
 )
-from sqlalchemy.dialects.postgresql import distinct_on, insert
+from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from ai_trainer.adapters.exercise_catalogue_write import (
+    catalogue_ids,
+    upsert_exercises,
+    upsert_texts,
+)
+from ai_trainer.adapters.exercise_rows import (
+    ALIAS_COLUMNS,
+    CARD_LANG,
+    MAX_DESCRIPTION,
+    alias_from_row,
+    custom_row,
+    exercise_from_row,
+    flat,
+    name_score,
+    short,
+    visible_to,
+    write_user_alias,
+)
 from ai_trainer.adapters.orm import ExerciseAliasOrm, ExerciseOrm, ExerciseTextOrm
 from ai_trainer.domain.exercises import (
     CatalogueExercise,
@@ -35,194 +46,13 @@ from ai_trainer.domain.exercises import (
     ExerciseMeasure,
 )
 
-_CUSTOM_SOURCE = "custom"
-# A description is the start of the imported instructions, short enough for a tool result.
-MAX_DESCRIPTION = 200
-# The exercise card's how-to text: the app is English only in v1 (G5).
-_CARD_LANG = "en"
-# The full-text configuration of ADR-0031's search indexes.
-_SIMPLE: ColumnElement[str] = literal_column("'simple'::regconfig")
-_IMPORTED_COLUMNS = (
-    "sport_id",
-    "name",
-    "equipment",
-    "body_part",
-    "target",
-    "secondary_muscles",
-    "default_measure",
-    "category",
-    "attribution",
-)
-_TEXT_COLUMNS = ("instructions", "steps")
-_ALIAS_COLUMNS = (
-    ExerciseAliasOrm.exercise_id,
-    ExerciseAliasOrm.alias,
-    ExerciseAliasOrm.alias_norm,
-)
-
-
-def visible_to(user_id: UUID) -> ColumnElement[bool]:
-    """A catalogue row or the athlete's own (ADR-0031 invariant 3)."""
-    return or_(ExerciseOrm.owner_user_id.is_(None), ExerciseOrm.owner_user_id == user_id)
-
-
-def custom_row(user_id: UUID, *, sport_id: str, name: str, measure: str) -> ExerciseOrm:
-    """An athlete's own exercise, not yet added to a session."""
-    return ExerciseOrm(
-        id=uuid4(),
-        sport_id=sport_id,
-        owner_user_id=user_id,
-        source=_CUSTOM_SOURCE,
-        name=name,
-        default_measure=measure,
-    )
-
-
-async def write_user_alias(
-    session: AsyncSession, user_id: UUID, exercise_id: UUID, alias: str
-) -> ExerciseAlias:
-    """Maps the name onto one exercise, in the caller's transaction, replacing any earlier
-    mapping of it. The caller has checked that `user_id` can see the exercise."""
-    statement = insert(ExerciseAliasOrm).values(
-        id=uuid4(), exercise_id=exercise_id, user_id=user_id, alias=alias
-    )
-    written = await session.execute(
-        statement.on_conflict_do_update(
-            index_elements=["user_id", "alias_norm"],
-            index_where=text("user_id IS NOT NULL"),
-            set_={"exercise_id": exercise_id, "alias": alias},
-        ).returning(*_ALIAS_COLUMNS)
-    )
-    return _alias(written.one())
-
-
-def _name_score(
-    column: SQLColumnExpression[str], name: SQLColumnExpression[str], floor: float
-) -> ColumnElement[float]:
-    """How well a stored name fits: its trigram similarity, and at least `floor` when it holds
-    every word of the typed name (`simple` full text, as PostgreSQL has no Polish stemmer)."""
-    words = func.plainto_tsquery(_SIMPLE, name)
-    return func.greatest(
-        func.similarity(column, name),
-        case((func.to_tsvector(_SIMPLE, column).op("@@")(words), floor), else_=0.0),
-    )
-
-
-def _flat(text_: str | None) -> str | None:
-    # One line, whole: the exercise card clamps it and its More shows the rest (#581).
-    return " ".join((text_ or "").split()) or None
-
-
-def _short(text_: str | None) -> str | None:
-    # One line, cut at a word where there is one.
-    flat = _flat(text_)
-    if flat is None:
-        return None
-    if len(flat) <= MAX_DESCRIPTION:
-        return flat
-    cut = flat[: MAX_DESCRIPTION - 1]
-    return (cut.rpartition(" ")[0] or cut) + "…"
-
-
-def _exercise(row: ExerciseOrm) -> Exercise:
-    return Exercise(
-        id=row.id,
-        sport_id=row.sport_id,
-        owner_user_id=row.owner_user_id,
-        name=row.name,
-        default_measure=ExerciseMeasure(row.default_measure),
-    )
-
-
-def _alias(row: Row[UUID, str, str]) -> ExerciseAlias:
-    return ExerciseAlias(exercise_id=row[0], alias=row[1], alias_norm=row[2])
-
-
-async def _upsert_exercises(
-    session: AsyncSession, exercises: Sequence[CatalogueExercise]
-) -> tuple[int, int]:
-    """How many rows were inserted and how many updated."""
-    table = ExerciseOrm.__table__
-    statement = insert(ExerciseOrm).values(
-        [
-            {
-                "id": uuid4(),
-                "source": exercise.source,
-                "source_ref": exercise.source_ref,
-                "sport_id": exercise.sport_id,
-                "name": exercise.name,
-                "equipment": exercise.equipment,
-                "body_part": exercise.body_part,
-                "target": exercise.target,
-                "secondary_muscles": list(exercise.secondary_muscles),
-                "default_measure": exercise.default_measure.value,
-                "category": exercise.category.value,
-                "attribution": exercise.attribution,
-            }
-            for exercise in exercises
-        ]
-    )
-    # An unchanged row isn't rewritten, so a second import leaves every row version alone. `xmax`
-    # is 0 only on a row this statement inserted.
-    written = await session.execute(
-        statement.on_conflict_do_update(
-            constraint="exercises_source_source_ref_key",
-            set_={column: statement.excluded[column] for column in _IMPORTED_COLUMNS},
-            where=or_(
-                *(
-                    table.c[column].is_distinct_from(statement.excluded[column])
-                    for column in _IMPORTED_COLUMNS
-                )
-            ),
-        ).returning(literal_column("xmax = 0", Boolean()))
-    )
-    inserted = [row[0] for row in written]
-    return sum(inserted), len(inserted) - sum(inserted)
-
-
-async def _catalogue_ids(
-    session: AsyncSession, exercises: Sequence[CatalogueExercise]
-) -> Mapping[tuple[str, str | None], UUID]:
-    rows = await session.execute(
-        select(ExerciseOrm.source, ExerciseOrm.source_ref, ExerciseOrm.id).where(
-            ExerciseOrm.source.in_({exercise.source for exercise in exercises}),
-            ExerciseOrm.source_ref.in_({exercise.source_ref for exercise in exercises}),
-        )
-    )
-    return {(source, source_ref): id_ for source, source_ref, id_ in rows}
-
-
-async def _upsert_texts(
-    session: AsyncSession,
-    exercises: Sequence[CatalogueExercise],
-    ids: Mapping[tuple[str, str | None], UUID],
-) -> int:
-    table = ExerciseTextOrm.__table__
-    statement = insert(ExerciseTextOrm).values(
-        [
-            {
-                "exercise_id": ids[exercise.source, exercise.source_ref],
-                "lang": exercise_text.lang,
-                "instructions": exercise_text.instructions,
-                "steps": list(exercise_text.steps),
-            }
-            for exercise in exercises
-            for exercise_text in exercise.texts
-        ]
-    )
-    written = await session.execute(
-        statement.on_conflict_do_update(
-            index_elements=["exercise_id", "lang"],
-            set_={column: statement.excluded[column] for column in _TEXT_COLUMNS},
-            where=or_(
-                *(
-                    table.c[column].is_distinct_from(statement.excluded[column])
-                    for column in _TEXT_COLUMNS
-                )
-            ),
-        ).returning(table.c.exercise_id)
-    )
-    return len(written.all())
+__all__ = [
+    "MAX_DESCRIPTION",
+    "SqlAlchemyExerciseRepository",
+    "custom_row",
+    "visible_to",
+    "write_user_alias",
+]
 
 
 class SqlAlchemyExerciseRepository:
@@ -233,9 +63,9 @@ class SqlAlchemyExerciseRepository:
 
     async def upsert_catalogue(self, exercises: Sequence[CatalogueExercise]) -> CatalogueWrite:
         async with self._session_factory() as session:
-            inserted, updated = await _upsert_exercises(session, exercises)
-            ids = await _catalogue_ids(session, exercises)
-            texts_written = await _upsert_texts(session, exercises, ids)
+            inserted, updated = await upsert_exercises(session, exercises)
+            ids = await catalogue_ids(session, exercises)
+            texts_written = await upsert_texts(session, exercises, ids)
             await session.commit()
         return CatalogueWrite(
             inserted=inserted,
@@ -249,7 +79,7 @@ class SqlAlchemyExerciseRepository:
             row = await session.scalar(
                 select(ExerciseOrm).where(ExerciseOrm.id == exercise_id, visible_to(user_id))
             )
-            return None if row is None else _exercise(row)
+            return None if row is None else exercise_from_row(row)
 
     async def match_user_aliases(
         self, user_id: UUID, *, sport_id: str, names: Sequence[str], near: float
@@ -282,7 +112,7 @@ class SqlAlchemyExerciseRepository:
     ) -> Sequence[ExerciseCandidate]:
         typed = func.exercise_name_norm(name)
         by_alias = (
-            select(func.max(_name_score(ExerciseAliasOrm.alias_norm, typed, floor)))
+            select(func.max(name_score(ExerciseAliasOrm.alias_norm, typed, floor)))
             .where(
                 ExerciseAliasOrm.exercise_id == ExerciseOrm.id,
                 or_(ExerciseAliasOrm.user_id.is_(None), ExerciseAliasOrm.user_id == user_id),
@@ -290,7 +120,7 @@ class SqlAlchemyExerciseRepository:
             .scalar_subquery()
         )
         score = func.greatest(
-            _name_score(func.exercise_name_norm(ExerciseOrm.name), typed, floor),
+            name_score(func.exercise_name_norm(ExerciseOrm.name), typed, floor),
             func.coalesce(by_alias, 0.0),
         )
         base = (
@@ -306,7 +136,7 @@ class SqlAlchemyExerciseRepository:
                 ExerciseTextOrm,
                 and_(
                     ExerciseTextOrm.exercise_id == ExerciseOrm.id,
-                    ExerciseTextOrm.lang == _CARD_LANG,
+                    ExerciseTextOrm.lang == CARD_LANG,
                 ),
             )
             .where(ExerciseOrm.sport_id == sport_id, visible_to(user_id), score >= floor)
@@ -331,7 +161,7 @@ class SqlAlchemyExerciseRepository:
                     name=found,
                     equipment=row_equipment,
                     target=target,
-                    how=_flat(how),
+                    how=flat(how),
                     name_score=float(fit),
                 )
                 for id_, found, row_equipment, target, how, fit in rows
@@ -354,7 +184,7 @@ class SqlAlchemyExerciseRepository:
                     ExerciseTextOrm,
                     and_(
                         ExerciseTextOrm.exercise_id == ExerciseOrm.id,
-                        ExerciseTextOrm.lang == _CARD_LANG,
+                        ExerciseTextOrm.lang == CARD_LANG,
                     ),
                 )
                 .where(ExerciseOrm.id.in_(exercise_ids), visible_to(user_id))
@@ -363,7 +193,7 @@ class SqlAlchemyExerciseRepository:
                 id_: (
                     default == measure,
                     ExerciseCandidate(
-                        id=id_, name=name, equipment=equipment, target=target, how=_flat(how)
+                        id=id_, name=name, equipment=equipment, target=target, how=flat(how)
                     ),
                 )
                 for id_, name, equipment, target, how, default in rows
@@ -438,7 +268,7 @@ class SqlAlchemyExerciseRepository:
                 equipment=by_id[exercise_id].equipment,
                 target=by_id[exercise_id].target,
                 category=ExerciseCategory(by_id[exercise_id].category),
-                description=_short(first.get(exercise_id)),
+                description=short(first.get(exercise_id)),
             )
             for exercise_id in exercise_ids
             if exercise_id in by_id
@@ -450,7 +280,7 @@ class SqlAlchemyExerciseRepository:
         async with self._session_factory() as session:
             row = custom_row(user_id, sport_id=sport_id, name=name, measure=default_measure.value)
             session.add(row)
-            exercise = _exercise(row)
+            exercise = exercise_from_row(row)
             await session.commit()
             return exercise
 
@@ -470,8 +300,8 @@ class SqlAlchemyExerciseRepository:
     async def user_aliases(self, user_id: UUID) -> Sequence[ExerciseAlias]:
         async with self._session_factory() as session:
             rows = await session.execute(
-                select(*_ALIAS_COLUMNS)
+                select(*ALIAS_COLUMNS)
                 .where(ExerciseAliasOrm.user_id == user_id)
                 .order_by(ExerciseAliasOrm.alias_norm)
             )
-            return [_alias(row) for row in rows]
+            return [alias_from_row(row) for row in rows]
