@@ -11,7 +11,6 @@ MAX_MODULE_LINES = 400
 EXEMPTIONS: dict[str, str] = {
     "ai_trainer/main.py": "composition root, ADR-0003",
     "ai_trainer/llm/evals/cli.py": "no split ticket yet",
-    "ai_trainer/adapters/session_draft_lifecycle.py": "no split ticket yet",
 }
 
 
@@ -48,11 +47,10 @@ def test_src_tree_is_within_the_size_rule() -> None:
     assert module_size_problems(SRC_DIR, MAX_MODULE_LINES, EXEMPTIONS) == []
 
 
-def test_exemptions_are_exactly_the_three_known_modules() -> None:
+def test_exemptions_are_exactly_the_two_known_modules() -> None:
     assert set(EXEMPTIONS) == {
         "ai_trainer/main.py",
         "ai_trainer/llm/evals/cli.py",
-        "ai_trainer/adapters/session_draft_lifecycle.py",
     }
     assert EXEMPTIONS["ai_trainer/main.py"] == "composition root, ADR-0003"
 
