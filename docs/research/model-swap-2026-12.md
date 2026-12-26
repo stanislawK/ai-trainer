@@ -1,6 +1,6 @@
 # DeepSeek V4.1 Flash and newer Jev versions against today's defaults
 
-Measured for [#914](https://github.com/stanislawK/ai-trainer/issues/914) on 2026-12-26, on this project's own smoke sets and datasets. It informs a decision and makes none (ADR-0026 owns the text models, ADR-0020 owns Jev). The owner stopped the runs because of their cost, so some comparisons are missing; they are listed under *Not measured*.
+Measured for [#914](https://github.com/stanislawK/ai-trainer/issues/914) on 2026-12-26, on this project's own smoke sets and datasets. It informs a decision and makes none (ADR-0026 owns the text models, ADR-0020 owns Jev). The owner stopped the runs because of their cost, so some comparisons are missing. They are listed under *Not measured*.
 
 - **Text models:** `z-ai/glm-5.3-flash` (today) and `deepseek/deepseek-v4.1-flash-1214`, on fp8/nvfp4 upstreams sorted by latency. How-to and answers used fp8 only.
 - **Jev:** `typesafe/jev-1.13` (today), `jev-1.14` and `jev-1.16`.
@@ -66,6 +66,10 @@ DeepSeek's slowest call took 12.2 s (`cycling.extract`).
 - **1.16 `exercise_shortlist`:** thresholds of 0.95 to 0.99 never fixed "Shrugs" and began losing right picks.
 - `live rising straight arms` fails on every version here, because this setup had no search embeddings.
 
+## How realistic the cases were
+
+Of the 184 smoke cases, 16 name a field transcript (`metadata.field`), and all of them come from one gym session on 2026-10-28. None of the 365 dataset cases names one. Router, climbing and cycling results therefore rest on written cases, not on what athletes typed. Real chats can now be exported (`scripts/prod/field_export.py`, ADR-0038), so a later comparison should start from those.
+
 ## Not measured
 
 - USD per log turn, and p50/p95 from the latency scenario (ADR-0026).
@@ -74,4 +78,4 @@ DeepSeek's slowest call took 12.2 s (`cycling.extract`).
 
 ## Cost
 
-The API key's usage for the whole day was $2.55, which is an upper limit for these runs. The amount per run was not recorded.
+The API key's usage for the whole day was $2.55, which is an upper limit for these runs. The amount per run was not recorded. The runs made more than 5,000 model calls, far too many for what they showed.
