@@ -96,7 +96,7 @@
         <button type="button" class="lg lg-quiet">Discard</button>
       </div>`;
 
-    function renderExerciseWell(stateKey, ex) {
+    function renderExerciseWell(stateKey, ex, viewport = "mobile") {
       if (ex.excluded) {
         return `
           <div class="flex items-center justify-between gap-2 rounded-2xl border border-dashed border-base-content/20 px-3 py-2" data-exercise-row="${ex.id}" data-excluded="true">
@@ -112,8 +112,8 @@
           </div>`;
       }
 
-      const loadErrId = `${stateKey}-${ex.id}-load-error`;
-      const repsErrId = `${stateKey}-${ex.id}-reps-error`;
+      const loadErrId = `${stateKey}-${viewport}-${ex.id}-load-error`;
+      const repsErrId = `${stateKey}-${viewport}-${ex.id}-reps-error`;
       const hasLoadError = ex.errorField === "load";
       const hasRepsError = ex.errorField === "reps";
 
@@ -159,7 +159,7 @@
         </div>`;
     }
 
-    function renderDraftCard(stateKey) {
+    function renderDraftCard(stateKey, viewport = "mobile") {
       const exercises = stateData[stateKey];
       const kept = exercises.filter((e) => !e.excluded).length;
       const hasError = stateKey === "error";
@@ -172,7 +172,7 @@
               <span>Fix the highlighted fields before confirming.</span>
             </p>` : ""}
           <div class="flex flex-col gap-2.5 pt-0.5">
-            ${exercises.map((ex) => renderExerciseWell(stateKey, ex)).join("")}
+            ${exercises.map((ex) => renderExerciseWell(stateKey, ex, viewport)).join("")}
           </div>
           ${dateChip(kept, exercises.length)}
           ${actionRow(hasError)}
@@ -304,7 +304,7 @@
         desc: "All four exercises included, ready to adjust inline or confirm in one click. Shows 'Copied from Mon 21 Dec', canonical names, 'you wrote: …' note (F23), and Assumed date chip.",
         prompt: "Same upper body session as Monday",
         intro: "Here's a draft copied from Mon 21 Dec. Adjust anything you changed, or confirm as-is.",
-        card: () => renderDraftCard("default"),
+        card: (vp) => renderDraftCard("default", vp),
       },
       {
         id: "excluded",
@@ -313,7 +313,7 @@
         desc: "Lat Pulldown is excluded and collapses to a dashed row with a Restore chip. The remaining count updates ('3 of 4 exercises').",
         prompt: "Same upper body session as Monday, skip lat pulldown",
         intro: "Copied from Mon 21 Dec with Lat Pulldown excluded. Tap Restore to bring it back.",
-        card: () => renderDraftCard("excluded"),
+        card: (vp) => renderDraftCard("excluded", vp),
       },
       {
         id: "inline-edit",
@@ -322,7 +322,7 @@
         desc: "Bench Press load adjusted to 72.5 kg and Assisted Pull-up changed to green band directly inside the card, with subtle 'was …' notes showing what changed from Monday.",
         prompt: "Same as Monday but bench 72.5 kg and green band on pull-ups",
         intro: "Updated Bench Press and Assisted Pull-up inline. Check the rest and confirm when ready.",
-        card: () => renderDraftCard("inline-edit"),
+        card: (vp) => renderDraftCard("inline-edit", vp),
       },
       {
         id: "error",
@@ -331,7 +331,7 @@
         desc: "Rejected fields show the lg-field aria-invalid error ring with inline text-error messages linked via aria-describedby, plus an alert banner above the list.",
         prompt: "Same upper body session as Monday",
         intro: "Couldn't save those numbers yet — fix the highlighted fields below.",
-        card: () => renderDraftCard("error"),
+        card: (vp) => renderDraftCard("error", vp),
       },
       {
         id: "no-match",
@@ -373,7 +373,7 @@
                 <div class="flex flex-col gap-3 flex-1">
                   ${userBubble(s.prompt)}
                   ${assistantIntro(s.intro)}
-                  ${s.card()}
+                  ${s.card("mobile")}
                 </div>
                 ${composerShell()}
               </div>
@@ -387,7 +387,7 @@
                     <h3 class="text-[22px] font-semibold lbl-1">Chat</h3>
                     ${userBubble(s.prompt)}
                     ${assistantIntro(s.intro)}
-                    ${s.card()}
+                    ${s.card("desktop")}
                     ${composerShell()}
                   </div>
                 </div>
