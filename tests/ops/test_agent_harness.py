@@ -1847,7 +1847,7 @@ def test_antigravity_handoff_owns_its_sections() -> None:
     top = [title for level, title in headings if level == "##"]
     assert top[-2:] == ["Codex", "Antigravity"]
     nested = [title for level, title in headings if level == "###"]
-    assert nested == ["Stack", "Click", "Parity", "Ask"]
+    assert nested == ["Stack", "Click", "Parity", "Show", "Ask"]
 
 
 PLAN_CRITICS = (
