@@ -207,5 +207,5 @@ def test_answer_deps_give_the_monday_of_this_and_last_week(
     instructions = build_prompt_registry(
         _PROMPTS_ROOT, default_sport_registry()
     ).render_instructions("cycling.answer", 1, deps)
-    assert f"Last week: {last_week} to {deps.last_week_end}" in instructions
-    assert f"This week: from {this_week}" in instructions
+    assert f"Last week: `since` {last_week}, `until` {deps.last_week_end}." in instructions
+    assert f"This week: `since` {this_week}, `until` {deps.today}." in instructions
