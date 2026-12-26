@@ -88,6 +88,35 @@ async def test_a_climbing_log_ends_its_stream_with_a_draft_card_of_both_activiti
     assert all("Boulder" in row for row in rows)
 
 
+async def test_a_climbing_card_shows_length_and_rpe() -> None:
+    timed = ClimbingExtraction.model_validate(
+        {
+            **THREE_6A_TWO_6B.model_dump(),
+            "session_duration": {"value": 2, "unit": "h"},
+            "effort": "hard",
+        }
+    )
+    client, user_id, chat, _ = _client(
+        ScriptedConversation(intents=_CLIMB_INTENTS, extractions=[timed])
+    )
+    asked = await _logged(chat, user_id)
+
+    [card] = _cards(_final(client.get(f"/messages/{asked.id}/reply").text))
+
+    [meta] = re.findall(r"<span[^>]*data-session-meta>.*?</header>", card, re.S)
+    assert "120 min" in meta
+    assert "RPE 7" in meta
+
+
+async def test_a_climbing_card_without_them_shows_no_meta() -> None:
+    client, user_id, chat, _ = _client()
+    asked = await _logged(chat, user_id)
+
+    [card] = _cards(_final(client.get(f"/messages/{asked.id}/reply").text))
+
+    assert "data-session-meta" not in card
+
+
 async def test_the_card_is_still_there_after_a_reload() -> None:
     client, user_id, chat, _ = _client()
     asked = await _logged(chat, user_id)

@@ -69,7 +69,7 @@ def test_deps_default_to_no_recent_kinds_and_no_answers() -> None:
 def test_the_asking_version_offers_the_draft_or_the_question() -> None:
     template = extract_template(_climbing_spec())
 
-    assert template.version == 3
+    assert template.version == 4
     assert template.output_type == (ClimbingExtraction, ClimbingQuestion)
 
 
@@ -80,7 +80,7 @@ def test_a_version_before_the_question_can_only_draft() -> None:
 def test_a_run_that_may_not_ask_can_only_draft() -> None:
     template = extract_template(_climbing_spec(), may_ask=False)
 
-    assert (template.version, template.output_type) == (3, ClimbingExtraction)
+    assert (template.version, template.output_type) == (4, ClimbingExtraction)
 
 
 def test_a_sport_with_no_question_can_only_draft() -> None:

@@ -1,0 +1,3 @@
+{#- The climbing card's session length and effort under its header, as on the gym card (ticket #964). -#}
+{%- from "components/session_meta.html" import session_meta -%}
+{{ session_meta(card.draft.draft.duration_min, card.draft.draft.rpe) }}

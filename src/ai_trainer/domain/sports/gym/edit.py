@@ -22,7 +22,6 @@ from pydantic import BaseModel, Field, JsonValue
 from ai_trainer.domain.sports.gym.normalize import normalize_load
 from ai_trainer.domain.sports.gym.payload import (
     MAX_DISTANCE_M,
-    MAX_DURATION_S,
     MAX_IMPLEMENTS,
     MAX_INCLINE_PCT,
     MAX_MACHINE_LEVEL,
@@ -41,6 +40,7 @@ from ai_trainer.domain.sports.gym.payload import (
     first_given,
     measure_of,
 )
+from ai_trainer.domain.sports.session_fields import MAX_DURATION_S
 
 _EXERCISE_FIELDS = ("name", "measure", "per_side", "implements", "rir", "rounds")
 _SET_FIELDS = ("reps", "load", "duration", "distance", "band", "incline", "level", "watts")

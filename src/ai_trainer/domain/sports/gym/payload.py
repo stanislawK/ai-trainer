@@ -16,6 +16,8 @@ from pydantic import (
     model_validator,
 )
 
+from ai_trainer.domain.sports.session_fields import MAX_DURATION_S
+
 # Version 3 added `keep_name`; a v2 document reads as it is, with the flag off (ticket #397).
 # Version 4 added `jev_pick`, the same way (ticket #399).
 # Version 5 added `candidate_scores`, the same way, with no scores (ticket #579).
@@ -45,8 +47,7 @@ MAX_RIR = 10
 MAX_IMPLEMENTS = 4
 # A count becomes one row each, so it can't be left open.
 MAX_SETS = 100
-# A set past a day is a typo; a distance stops at what `gym_sets.distance_m` holds.
-MAX_DURATION_S = 86_400
+# A distance stops at what `gym_sets.distance_m` holds.
 MAX_DISTANCE_M = 9_999_999.9
 # A machine's settings, bounded as `gym_sets`' CHECKs are (ADR-0032 #618 amendment): incline in
 # %, which a decline takes below 0, the machine's level, and power in watts.

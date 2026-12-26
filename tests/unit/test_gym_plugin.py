@@ -10,7 +10,7 @@ from pydantic import ValidationError
 from ai_trainer.domain.clarification import ChoiceOption
 from ai_trainer.domain.sports.base import SessionEnvelope
 from ai_trainer.domain.sports.gym.edit import apply_gym_edit
-from ai_trainer.domain.sports.gym.extraction import RPE_OF_EFFORT, Effort, GymExtraction
+from ai_trainer.domain.sports.gym.extraction import GymExtraction
 from ai_trainer.domain.sports.gym.normalize import normalize_load, to_kg
 from ai_trainer.domain.sports.gym.payload import (
     GYM_PAYLOAD_VERSION,
@@ -21,6 +21,7 @@ from ai_trainer.domain.sports.gym.payload import (
     measure_of,
 )
 from ai_trainer.domain.sports.registry import default_sport_registry
+from ai_trainer.domain.sports.session_fields import RPE_OF_EFFORT, Effort
 
 
 @pytest.mark.parametrize(

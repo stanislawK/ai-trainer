@@ -408,11 +408,11 @@ async def test_extract_runs_the_sports_extraction_template_through_the_gateway()
 
     assert extraction.outcome is LlmCallOutcome.SUCCESS
     assert extraction.output == ClimbingExtraction.model_validate(_CLIMB_OUTPUT)
-    assert extraction.template == TemplateRef(id="climbing.extract", version=3)
+    assert extraction.template == TemplateRef(id="climbing.extract", version=4)
     [call] = gateway.runs
     assert (call["template_id"], call["template_version"], call["model_id"]) == (
         "climbing.extract",
-        3,
+        4,
         "test/extract-model",
     )
     assert call["output_type"] == (ClimbingExtraction, ClimbingQuestion)
@@ -429,7 +429,7 @@ async def test_extract_runs_the_sports_extraction_template_through_the_gateway()
         history_turns=10,
     )
     expected = build_prompt_registry(_PROMPTS_ROOT, default_sport_registry()).render_instructions(
-        "climbing.extract", 3, deps
+        "climbing.extract", 4, deps
     )
     assert call["instructions"] == expected
     # The athlete's own turn only, and no persona (ADR-0026 step 6).
@@ -468,7 +468,7 @@ async def test_a_run_resumed_with_the_athletes_answer_can_only_draft() -> None:
 
     [call] = gateway.runs
     assert call["output_type"] is ClimbingExtraction
-    assert call["template_version"] == 3
+    assert call["template_version"] == 4
     assert (
         "climbs this log left open were: boulder. Draft the log with that kind"
         in call["instructions"]
