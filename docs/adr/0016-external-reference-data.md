@@ -42,4 +42,4 @@
 - ADR-0006 gains route identity and the French-canonical grade rule; ADR-0007's web search widens beyond Q&A.
 - `.claude/rules/llm.md` carries the privacy and attribution rules.
 - Europe first, 2026-10-25 (PRD 0008 G15): the European scales' conversion tables are complete and tested before V and YDS. A V or YDS grade with no table entry keeps its original string and no French equivalent rather than a guess.
-- Amended by [ADR-0027](0027-venues-gym-grading-and-device-location.md), accepted 2026-10-25: `kurtyka` is one of the scales `grades.py` converts. Conversion skips `gym` grades, which get a French equivalent and an ordinal only from the athlete's mapping for that venue.
+- Amended by [ADR-0027](0027-venues-gym-grading-and-device-location.md), accepted 2026-10-25: `kurtyka` is one of the scales `grades.py` converts. Conversion skips `gym` grades, which have an equivalent only from the athlete's mapping for that venue, derived on read and never stored (amended 2026-12-26).

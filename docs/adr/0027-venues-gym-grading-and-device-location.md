@@ -20,7 +20,7 @@ The owner also wants the app to fill in the gym from the phone's location. That 
 ## Decision
 
 **Venues belong to the athlete.**
-- A new user-owned table, `athlete_venues`: `id`, `user_id` (FK `users` CASCADE, joins account deletion, G7), `name`, `disciplines` (a subset of `boulder`, `lead`, `top_rope`), `boulder_grading` and `route_grading` (each a `VenueGrading`, below), `directory_venue_id` (nullable FK to `venues`, M2b), `created_at`, `updated_at`. `UNIQUE (id, user_id)` and `UNIQUE (user_id, lower(name))`.
+- A new user-owned table, `athlete_venues`: `id`, `user_id` (FK `users` CASCADE, joins account deletion, G7), `name`, `disciplines` (a subset of `boulder`, `lead`, `top_rope`), `boulder_grading` and `route_grading` (each a nullable `VenueGrading`, below; null until the athlete says how the gym grades, amended 2026-12-26), `directory_venue_id` (nullable FK to `venues`, M2b), `created_at`, `updated_at`. `UNIQUE (id, user_id)` and `UNIQUE (user_id, lower(name))`.
 - `training_sessions` and the `session_drafts` draft gain a nullable `athlete_venue_id`, keyed with `user_id` as ADR-0022's 2026-10-13 amendment requires, `ON DELETE SET NULL (athlete_venue_id)`. The venue is part of the session envelope rather than the climbing payload, because a gym sport venue would reuse it. Adding it is an expand-only migration (ADR-0024).
 - Venues are added and edited in onboarding's climbing step and in Settings → My gyms. A draft card can also create one: "new gym: Murall".
 
@@ -29,13 +29,14 @@ The owner also wants the app to fill in the gym from the phone's location. That 
   - `numbers` on a range `{min, max}`;
   - `colours`: an ordered list of colour names;
   - a standard scale: `french`, `font`, `kurtyka` or `uiaa`, or the best-effort `v` or `yds` (PRD 0008 G15).
-- The climbing payload's `GradeScale` gains `gym` and `kurtyka`. A gym grade is stored as `{original: "6", scale: "gym"}`, and the session's venue says whose gym. Adding these values bumps `CLIMBING_PAYLOAD_VERSION` (ADR-0022 invariant 4).
-- A `gym` grade gets `french` and `ordinal` only from a mapping the athlete has entered for that venue (each gym step → a French or Font grade). With no mapping, both stay null, in M5 too. ADR-0016's conversion module skips `gym` grades. Where a page shows grades in the athlete's display scale, it shows a gym grade as typed, with the gym's name.
-- In the extraction context, the athlete's venues reach `climbing.extract` as name, disciplines and grading. The template keeps every grade exactly as typed, which it already does. Scale detection in code reads the venue: a bare number or a colour at a numbers or colours venue is `gym`. A letter grade keeps the scale it is written in. A bare number with no venue keeps `scale: null`.
+- The climbing payload's `GradeScale` gains `gym`, `kurtyka` and `uiaa` (amended 2026-12-26). A gym grade is stored as `{original: "6", scale: "gym"}`, and the session's venue says whose gym. Adding these values bumps `CLIMBING_PAYLOAD_VERSION` (ADR-0022 invariant 4).
+- A `gym` grade has an equivalent only from a mapping the athlete has entered for that venue (each gym step → a French or Font grade). The mapping is stored in the venue's `VenueGrading`, as an optional `{original, scale}` on each step. The equivalent is worked out when the grade is shown ("6 (Murall) ≈ 6B") and never written to the climb: a `gym` grade's `french` and `ordinal` stay null, mapped or not, in M5 too (amended 2026-12-26). ADR-0016's conversion module skips `gym` grades. Where a page shows grades in the athlete's display scale, it shows a gym grade as typed, with the gym's name.
+- In the extraction context, the athlete's venues reach `climbing.extract` as name, disciplines and grading. The template keeps every grade exactly as typed, which it already does. Scale detection in code reads the venue: a bare number or a colour at a numbers or colours venue is `gym`. A letter grade keeps the scale it is written in. A bare number with no venue, or at a venue with no grading, keeps `scale: null`. `uiaa` is set only at a venue graded in UIAA; without one, a UIAA grade stays as typed until M5 (amended 2026-12-26).
 
 **The draft's venue is a closed-set pick.**
-- The draft's venue comes from one of three sources:
+- The draft's venue comes from the first of these that applies:
   - a venue named in the message;
+  - the venue of the session the log joins (ADR-0014, amended 2026-12-26);
   - the athlete's only venue that offers the climb's discipline, when the log reads indoor (a gym number or colour);
   - the device position (M2b).
 - When several venues stay plausible, the athlete gets a choice card (ADR-0015): their venues, plus "Outdoors" and "Another gym". Otherwise the field stays empty.
@@ -63,7 +64,7 @@ The owner also wants the app to fill in the gym from the phone's location. That 
 
 ### Invariants
 
-1. Code never converts a gym grade on its own. A `gym`-scale grade has a French equivalent or an ordinal only from the athlete's own mapping for that venue, and a bare number is never read as Font, French or V.
+1. Code never converts a gym grade on its own. A `gym`-scale grade has an equivalent only from the athlete's own mapping for that venue, worked out on read and never stored on the climb (amended 2026-12-26), and a bare number is never read as Font, French or V.
 2. A device position is never stored, logged or sent anywhere. It never appears in a table, a chat message, a draft, an `llm_calls` row, a trace, `LLM_DEBUG_LOG`, an application log, a prompt or decision state, or a request to any external service. It arrives only in a POST body, never in a URL. A test asserts this.
 3. No geolocation call runs unless `users.location_consent_at` is set. Turning location off takes effect on the next page render.
 4. Position prefills a draft field and nothing more. The athlete confirms or changes the venue on the draft card, as for every AI-made change.
@@ -85,3 +86,8 @@ The owner also wants the app to fill in the gym from the phone's location. That 
 - Design: Claude Design mocks for Settings → My gyms, the onboarding climbing step (gyms and the location opt-in) and the venue chip on the draft card come before the UI tickets (`/implement-design`, ADR-0019).
 - Evals: the `climbing.extract` dataset gains gym cases. "1 6 boulder in 3rd try" at a numbers gym must stay `6`/`gym`, and the same text with no venue must stay `6`/null.
 - `CLAUDE.md` gains the stack line and the location non-negotiable. `.claude/rules/python.md` and `.claude/rules/llm.md` carry invariants 1 and 2.
+- Owner-directed 2026-12-26, with PRD 0015 v1.8, before M2a's first ticket (nothing is built yet):
+  - **Grading may be empty,** so a gym can be added by name alone from the draft card. Its bare numbers get no scale until the athlete says how it grades.
+  - **`uiaa`** joins `GradeScale` for gyms graded in UIAA. Reading UIAA without a gym, and converting it, stay in M5.
+  - **The mapping lives in the venue's grading JSON,** so adding it later needs no migration. Its equivalent is derived on read, so changing or clearing a mapping leaves no stale value on a saved climb. This replaces "gets `french` and `ordinal`" in the Decision and in invariant 1.
+  - **One venue per session.** Which logs join a session at a gym is ADR-0014's (its 2026-12-26 amendment). Deleting a gym keeps its sessions; their grades then show as typed, with no gym name and no equivalent.
