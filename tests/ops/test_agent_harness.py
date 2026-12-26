@@ -1860,6 +1860,7 @@ COST_FIELDS = (
     "code <n> new lines;",
     "tests <n> new lines;",
     "live runs <n>, <length each>;",
+    "paid runs <n> calls, $<max USD>;",
     "owner pauses <n>;",
     "agent <n> min`",
     "the size is the issue's `size:` label",
