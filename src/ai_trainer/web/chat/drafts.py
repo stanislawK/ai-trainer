@@ -7,6 +7,7 @@ from collections.abc import Iterable, Mapping
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import HTMLResponse
 
+from ai_trainer.application.copied_drafts import confirm_copied_draft
 from ai_trainer.application.draft_card_questions import CardQuestions
 from ai_trainer.application.drafts import (
     confirm_draft,
@@ -17,6 +18,7 @@ from ai_trainer.application.drafts import (
     undo_log,
 )
 from ai_trainer.application.reply import MessageNotFoundError, ReplyFailed, change_draft_sport
+from ai_trainer.domain.sports.base import CopiedDraftEditError
 from ai_trainer.domain.sports.gym.machines import MachineLabelError
 from ai_trainer.domain.training import (
     DraftAwaitingAnswerError,
@@ -35,6 +37,7 @@ from ai_trainer.web.chat.context import (
     ChatContext,
     parse_id,
 )
+from ai_trainer.web.draft_form import parse_copied_form
 from ai_trainer.web.drafts import DraftCard, band_questions, draft_card, form_changes
 
 
@@ -133,21 +136,53 @@ class _DraftRoutes:
         user: User = request.state.user
         parsed_id = parse_id(draft_id)
         form = await request.form()
-        machine_labels = _machine_labels(form.multi_items())
+        items = list(form.multi_items())
+        machine_labels = _machine_labels(items)
+        copied_values, copied_excluded = parse_copied_form(items)
         try:
-            draft = await confirm_draft(
-                user.id,
-                parsed_id,
-                drafts=ctx.replies.drafts,
-                clock=ctx.clock,
-                machine_labels=machine_labels,
-                machines=ctx.machines,
-                clarifications=ctx.replies.clarifications,
-            )
+            if copied_values or copied_excluded:
+                draft = await confirm_copied_draft(
+                    user.id,
+                    parsed_id,
+                    values=copied_values,
+                    excluded=copied_excluded,
+                    drafts=ctx.replies.drafts,
+                    sports=ctx.sports,
+                    clock=ctx.clock,
+                    machine_labels=machine_labels,
+                    machines=ctx.machines,
+                    clarifications=ctx.replies.clarifications,
+                )
+            else:
+                draft = await confirm_draft(
+                    user.id,
+                    parsed_id,
+                    drafts=ctx.replies.drafts,
+                    clock=ctx.clock,
+                    machine_labels=machine_labels,
+                    machines=ctx.machines,
+                    clarifications=ctx.replies.clarifications,
+                )
         except DraftNotFoundError:
             raise HTTPException(status_code=NOT_FOUND) from None
         except DraftDiscardedError, DraftAwaitingAnswerError:
             raise HTTPException(status_code=CONFLICT) from None
+        except CopiedDraftEditError as error:
+            stored = await find_draft(user.id, parsed_id, drafts=ctx.replies.drafts)
+            failed_card = await ctx.shown_card(user, stored)
+            return ctx.templates.TemplateResponse(
+                request,
+                failed_card.template,
+                {
+                    "card": failed_card,
+                    "draft": stored,
+                    "copied_values": copied_values,
+                    "copied_excluded": copied_excluded,
+                    "copied_errors": error.errors,
+                    "copied_all_excluded": error.all_excluded,
+                },
+                status_code=UNPROCESSABLE,
+            )
         except MachineLabelError as error:
             stored = await find_draft(user.id, parsed_id, drafts=ctx.replies.drafts)
             failed_card = await ctx.shown_card(user, stored)

@@ -8,6 +8,29 @@ from pydantic import JsonValue
 _MAX_FORM_ROWS = 50
 # An edit form posts at most this many sets of one exercise (a gym exercise's `MAX_SETS`).
 _MAX_FORM_SETS = 100
+_COPIED_FIELDS = frozenset({"sets", "reps", "load", "band", "excluded"})
+
+
+def parse_copied_form(
+    pairs: Iterable[tuple[str, object]],
+) -> tuple[dict[str, str], frozenset[int]]:
+    """Extract `copied.<i>.{sets,reps,load,band,excluded}` raw strings and excluded indices
+    from a copied draft's confirm form (ticket #955)."""
+    values: dict[str, str] = {}
+    excluded: set[int] = set()
+    for key, value in pairs:
+        if not isinstance(value, str) or not key.startswith("copied."):
+            continue
+        parts = key.split(".")
+        if len(parts) != 3 or parts[2] not in _COPIED_FIELDS:
+            continue
+        index = _row_index(parts[1], _MAX_FORM_ROWS)
+        if index is None:
+            continue
+        values[key] = value
+        if parts[2] == "excluded" and value == "1":
+            excluded.add(index)
+    return values, frozenset(excluded)
 
 
 def form_changes(pairs: Iterable[tuple[str, str]]) -> dict[str, JsonValue]:

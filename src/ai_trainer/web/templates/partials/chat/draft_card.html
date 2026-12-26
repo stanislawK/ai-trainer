@@ -10,27 +10,46 @@
 {%- for answer in card.dropped %}
 <div hx-swap-oob="delete:[data-choice-answer='{{ answer.id }}']"></div>
 {%- endfor %}
+{%- set copied_sport_edit = card.draft.draft.copied_from is not none and card.sport.extraction and card.sport.extraction.apply_copied_edit is not none -%}
 <article class="mat-content rounded-box p-4 flex flex-col gap-3" aria-label="Draft session" data-draft-id="{{ card.draft.id }}">
   {%- if card.switch_to %}
   <header class="flex flex-col gap-1"><span class="flex items-center gap-2 text-[13px] font-medium text-base-content/70">{{ icon(card.sport.icon, "size-4") }}<details class="dropdown" data-sport-chip><summary class="lg lg-clear lg-chip list-none [&::-webkit-details-marker]:hidden"><span class="absolute -inset-x-px -inset-y-[6px]" aria-hidden="true"></span>{{ sport_copy[card.sport.label_key].label }}<span class="sr-only">, change sport</span>{{ icon("chevron-down", "size-3.5") }}</summary><ul class="dropdown-content menu glass-thick glass-rim bg-base-100! rounded-box z-10 mt-2 w-52 p-2 gap-0.5 text-[16px] font-normal text-base-content" aria-label="Change sport">
       {%- for sport in card.switch_to %}
       <li><button type="button" class="min-h-11 gap-3" hx-post="/drafts/{{ card.draft.id }}/sport" hx-vals='{{ {"sport_id": sport.id} | tojson }}' hx-target="closest article" hx-swap="outerHTML" hx-disable="[data-draft-id='{{ card.draft.id }}'] button" hx-indicator="closest article" hx-status:4xx="swap:none" data-sport-option="{{ sport.id }}">{{ icon(sport.icon, "size-4") }}{{ sport_copy[sport.label_key].label }}</button></li>
       {%- endfor %}
-    </ul></details> · draft<span class="loading loading-spinner loading-xs hidden [.htmx-request_&]:inline-block" aria-hidden="true"></span></span>{% include card.meta_template ignore missing %}</header>
+    </ul></details> · draft<span class="loading loading-spinner loading-xs hidden [.htmx-request_&]:inline-block" aria-hidden="true"></span></span>{% include card.meta_template ignore missing %}{% if card.draft.draft.copied_from %}<p class="flex items-center gap-1.5 text-[13px] lbl-2" data-copied-from>{{ icon("copy", "size-3.5 shrink-0") }}<span>Copied from <span class="font-medium lbl-1">{{ card.draft.draft.copied_from | dayformat }}</span></span></p>{% endif %}</header>
   {%- else %}
-  <header class="flex flex-col gap-1"><span class="flex items-center gap-2 text-[13px] font-medium text-base-content/70">{{ icon(card.sport.icon, "size-4") }}{{ sport_copy[card.sport.label_key].label }} · draft</span>{% include card.meta_template ignore missing %}</header>
+  <header class="flex flex-col gap-1"><span class="flex items-center gap-2 text-[13px] font-medium text-base-content/70">{{ icon(card.sport.icon, "size-4") }}{{ sport_copy[card.sport.label_key].label }} · draft</span>{% include card.meta_template ignore missing %}{% if card.draft.draft.copied_from %}<p class="flex items-center gap-1.5 text-[13px] lbl-2" data-copied-from>{{ icon("copy", "size-3.5 shrink-0") }}<span>Copied from <span class="font-medium lbl-1">{{ card.draft.draft.copied_from | dayformat }}</span></span></p>{% endif %}</header>
   {%- endif %}
   {%- if sport_error is defined and sport_error %}
   <p class="text-[13px] text-error" role="alert">Couldn't change the sport. Pick it again to try again.</p>
   {%- endif %}
+  {%- if copied_sport_edit and (copied_errors | default({}) or copied_all_excluded | default(false)) %}
+  <p class="flex items-center gap-2 rounded-2xl bg-error/10 px-3 py-2 text-[13px] text-error" role="alert">{{ icon("circle-alert", "size-4 shrink-0") }}<span>{% if copied_all_excluded | default(false) %}Keep at least one exercise before confirming.{% else %}Fix the highlighted fields before confirming.{% endif %}</span></p>
+  {%- endif %}
   {% include card.body_template %}
   {%- set day = card.draft.draft.occurred_on %}
+  {%- if copied_sport_edit %}
+  {%- set total_exercises = card.payload.activities | length %}
+  {%- set excluded_set = copied_excluded | default(none) or [] %}
+  {%- set kept_ns = namespace(count=0) %}
+  {%- for idx in range(total_exercises) %}{% if idx not in excluded_set %}{% set kept_ns.count = kept_ns.count + 1 %}{% endif %}{% endfor %}
+  <div class="flex items-center justify-between gap-2 flex-wrap pt-0.5">
+    <button type="button" class="lg lg-clear lg-chip" data-date-source="{{ card.draft.draft.date_source }}" hx-get="/drafts/{{ card.draft.id }}/edit" hx-target="closest article" hx-swap="outerHTML" hx-status:4xx="swap:none"><span class="absolute -inset-x-px -inset-y-[6px]" aria-hidden="true"></span>{{ icon("calendar", "size-3.5 chip-cal") }}{% if card.draft.draft.date_source == "assumed_today" %}Assumed: {% if card.is_today %}today, {% endif %}{% endif %}{{ day | dayformat }}<span class="sr-only">, change</span>{{ icon("pencil", "size-3 chip-edit") }}</button>
+    <span class="text-[12px] lbl-3 tabular-nums" data-copied-count data-total="{{ total_exercises }}">{{ kept_ns.count }} of {{ total_exercises }} exercises</span>
+  </div>
+  {%- else %}
   <button type="button" class="lg lg-clear lg-chip self-start" data-date-source="{{ card.draft.draft.date_source }}" hx-get="/drafts/{{ card.draft.id }}/edit" hx-target="closest article" hx-swap="outerHTML" hx-status:4xx="swap:none"><span class="absolute -inset-x-px -inset-y-[6px]" aria-hidden="true"></span>{{ icon("calendar", "size-3.5 chip-cal") }}{% if card.draft.draft.date_source == "assumed_today" %}Assumed: {% if card.is_today %}today, {% endif %}{% endif %}{{ day | dayformat }}<span class="sr-only">, change</span>{{ icon("pencil", "size-3 chip-edit") }}</button>
+  {%- endif %}
   {%- if card.question %}
   {{ choice_options(card.question, "closest article", "[data-draft-id='" ~ card.draft.id ~ "'] button:not([disabled])") }}
   {%- elif card.adds_at %}
   <p class="flex items-center gap-1.5 text-[13px] text-base-content/70" data-adds-to-session>{{ icon("layers", "size-4") }}Add to the session at {{ card.adds_at }}</p>
   {%- endif %}
+  {%- if copied_sport_edit %}
+  <div class="flex gap-2"><button type="button" class="lg lg-tinted flex-1" hx-post="/drafts/{{ card.draft.id }}/confirm" hx-include="[data-draft-id='{{ card.draft.id }}'] [data-machine-label], [data-draft-id='{{ card.draft.id }}'] [data-copied-field]" hx-target="closest article" hx-swap="outerHTML" hx-disable="this" hx-status:4xx="swap:none" hx-status:422="swap:outerHTML"{% if card.question %} disabled{% endif %}>{{ icon("check", "size-4") }}Confirm</button><button type="button" class="lg lg-quiet" hx-post="/drafts/{{ card.draft.id }}/discard" hx-target="closest article" hx-swap="outerHTML" hx-disable="this" hx-status:4xx="swap:none">Discard</button></div>
+  {%- else %}
   <div class="flex gap-2"><button type="button" class="lg lg-tinted flex-1" hx-post="/drafts/{{ card.draft.id }}/confirm" hx-include="[data-draft-id='{{ card.draft.id }}'] [data-machine-label]" hx-target="closest article" hx-swap="outerHTML" hx-disable="this" hx-status:4xx="swap:none" hx-status:422="swap:outerHTML"{% if card.question %} disabled{% endif %}>{{ icon("check", "size-4") }}Confirm</button><button type="button" class="lg lg-clear" hx-get="/drafts/{{ card.draft.id }}/edit" hx-target="closest article" hx-swap="outerHTML" hx-status:4xx="swap:none">Edit</button><button type="button" class="lg lg-quiet" hx-post="/drafts/{{ card.draft.id }}/discard" hx-target="closest article" hx-swap="outerHTML" hx-disable="this" hx-status:4xx="swap:none">Discard</button></div>
+  {%- endif %}
 </article>
 {%- endif -%}

@@ -153,3 +153,86 @@
   {%- endfor %}
 </fieldset>
 {%- endmacro %}
+{#- Option B copied-session inline fields on the draft card (Copy session card mock, #955). Renders both the active editable well and the collapsed excluded dashed bar inside each row so `static/js/copied_draft.js` can toggle visibility without losing typed values. -#}
+{% macro gym_copied_fields(activities, labels={}, values={}, errors={}, excluded=none, draft_id="") -%}
+{%- set excluded_set = excluded if excluded is not none else [] -%}
+{%- set safe_values = values if values else {} -%}
+{%- set safe_errors = errors if errors else {} -%}
+<div class="flex flex-col gap-2.5 pt-0.5" data-copied-exercises>
+  {%- for exercise in activities %}
+  {%- set i = loop.index0 %}
+  {%- set prefix = "copied." ~ i ~ "." %}
+  {%- set label = labels.get(exercise.name_as_typed) %}
+  {%- set display_name = label.name if label else exercise_name(exercise.name_as_typed) %}
+  {%- set show_note = label and label.name != exercise.name_as_typed and exercise.exercise_id is not none %}
+  {%- set is_excluded = i in excluded_set %}
+  {%- set first_set = exercise.sets[0] if exercise.sets else none %}
+  {%- set sets_val = safe_values.get(prefix ~ "sets", exercise.sets | length) %}
+  {%- set reps_val = safe_values.get(prefix ~ "reps", first_set.reps if first_set and first_set.reps is not none else "") %}
+  {%- set load_val = safe_values.get(prefix ~ "load", kg_value(first_set.load.kg) if first_set and first_set.load else "") %}
+  {%- set band_val = safe_values.get(prefix ~ "band", first_set.band_label if first_set and first_set.band_label else "") %}
+  {%- set sets_err = safe_errors.get(prefix ~ "sets") %}
+  {%- set reps_err = safe_errors.get(prefix ~ "reps") %}
+  {%- set load_err = safe_errors.get(prefix ~ "load") %}
+  {%- set band_err = safe_errors.get(prefix ~ "band") %}
+  {%- set sets_err_id = "copied-" ~ draft_id ~ "-" ~ i ~ "-sets-error" %}
+  {%- set reps_err_id = "copied-" ~ draft_id ~ "-" ~ i ~ "-reps-error" %}
+  {%- set load_err_id = "copied-" ~ draft_id ~ "-" ~ i ~ "-load-error" %}
+  {%- set band_err_id = "copied-" ~ draft_id ~ "-" ~ i ~ "-band-error" %}
+  <div data-exercise-row="{{ i }}"{% if is_excluded %} data-excluded="true"{% endif %}>
+    <input type="hidden" name="{{ prefix }}excluded" value="{{ '1' if is_excluded else '0' }}" data-copied-field data-copied-excluded-input>
+    <div class="flex flex-col gap-2.5 rounded-2xl bg-base-content/5 p-3{% if is_excluded %} hidden{% endif %}" data-copied-active>
+      <div class="flex items-start justify-between gap-2">
+        <div class="min-w-0">
+          <p class="text-[15px]/[20px] font-medium lbl-1 truncate">{{ display_name }}</p>
+          {%- if show_note %}
+          <p class="text-[12px] lbl-3">you wrote: {{ exercise.name_as_typed }}</p>
+          {%- endif %}
+        </div>
+        <button type="button" class="lg lg-ghost lg-chip shrink-0" data-copied-toggle="exclude" aria-label="Exclude {{ display_name }}">
+          <span class="absolute -inset-x-px -inset-y-[6px]" aria-hidden="true"></span>
+          {{ icon("eye-off", "size-3.5") }}
+          <span>Exclude</span>
+        </button>
+      </div>
+      <div class="grid grid-cols-4 gap-2">
+        <label class="flex flex-col gap-1 min-w-0">
+          <span class="text-[11px] lbl-2">Sets</span>
+          <input type="number" inputmode="numeric" min="1" max="50" name="{{ prefix }}sets" value="{{ sets_val }}" class="lg-field tabular-nums" data-copied-field aria-label="{{ display_name }} sets"{% if sets_err %} aria-invalid="true" aria-describedby="{{ sets_err_id }}"{% endif %}>
+        </label>
+        <label class="flex flex-col gap-1 min-w-0">
+          <span class="text-[11px] lbl-2">Reps</span>
+          <input type="number" inputmode="numeric" min="1" max="200" name="{{ prefix }}reps" value="{{ reps_val }}" class="lg-field tabular-nums" data-copied-field aria-label="{{ display_name }} reps"{% if reps_err %} aria-invalid="true" aria-describedby="{{ reps_err_id }}"{% endif %}>
+        </label>
+        {%- if exercise.measure == "band_reps" %}
+        <label class="flex flex-col gap-1 col-span-2 min-w-0">
+          <span class="text-[11px] lbl-2">Band</span>
+          <input type="text" name="{{ prefix }}band" value="{{ band_val }}" class="lg-field" data-copied-field aria-label="{{ display_name }} band"{% if band_err %} aria-invalid="true" aria-describedby="{{ band_err_id }}"{% endif %}>
+        </label>
+        {%- else %}
+        <label class="flex flex-col gap-1 col-span-2 min-w-0">
+          <span class="text-[11px] lbl-2">kg{% if exercise.implements and exercise.implements > 1 %} (×{{ exercise.implements }}){% endif %}</span>
+          <input type="number" inputmode="decimal" step="any" min="0" name="{{ prefix }}load" value="{{ load_val }}" class="lg-field tabular-nums" data-copied-field aria-label="{{ display_name }} load in kg"{% if load_err %} aria-invalid="true" aria-describedby="{{ load_err_id }}"{% endif %}>
+        </label>
+        {%- endif %}
+      </div>
+      {%- if sets_err %}<p class="text-[12px] text-error" id="{{ sets_err_id }}">Enter sets, 1 to 50.</p>{% endif %}
+      {%- if reps_err %}<p class="text-[12px] text-error" id="{{ reps_err_id }}">Enter reps, 1 to 200.</p>{% endif %}
+      {%- if load_err %}<p class="text-[12px] text-error" id="{{ load_err_id }}">Enter a load in kg above 0.</p>{% endif %}
+      {%- if band_err %}<p class="text-[12px] text-error" id="{{ band_err_id }}">Enter the band's name.</p>{% endif %}
+    </div>
+    <div class="flex items-center justify-between gap-2 rounded-2xl border border-dashed border-base-content/20 px-3 py-2{% if not is_excluded %} hidden{% endif %}" data-copied-collapsed>
+      <div class="min-w-0 flex flex-col">
+        <span class="text-[14px]/[20px] lbl-2 line-through truncate">{{ display_name }}</span>
+        <span class="text-[12px] lbl-3">Excluded from this draft</span>
+      </div>
+      <button type="button" class="lg lg-clear lg-chip shrink-0" data-copied-toggle="restore" aria-label="Restore {{ display_name }}">
+        <span class="absolute -inset-x-px -inset-y-[6px]" aria-hidden="true"></span>
+        {{ icon("undo-2", "size-3.5") }}
+        <span>Restore</span>
+      </button>
+    </div>
+  </div>
+  {%- endfor %}
+</div>
+{%- endmacro %}
