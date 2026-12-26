@@ -8,7 +8,8 @@ from uuid import UUID, uuid4
 import pytest
 from pydantic import JsonValue, ValidationError
 
-from ai_trainer.application.drafts import CardQuestions, confirm_draft, edit_draft
+from ai_trainer.application.draft_card_questions import CardQuestions
+from ai_trainer.application.drafts import confirm_draft, edit_draft
 from ai_trainer.application.exercise_resolution import ResolutionLimits, ResolveExercises
 from ai_trainer.application.feedback import FeedbackRecorder
 from ai_trainer.application.reply import (
