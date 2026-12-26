@@ -134,13 +134,15 @@ async def test_a_climbing_question_gets_not_yet_with_its_sport() -> None:
     )
 
 
-async def test_a_cycling_question_gets_not_yet_even_from_a_gym_athlete() -> None:
+async def test_a_cycling_question_goes_to_the_cycling_specialist() -> None:
+    """Even from an athlete who picked only gym: the question names the sport."""
     events, conversation, _, _, _ = await _reply(
         "What cadence should I ride at?", _ASK, picked="cycling", sports=["gym"]
     )
 
-    assert conversation.answered == []
-    assert _done(events).messages[0].sports == ("cycling",)
+    assert [sport for _, sport in conversation.answered] == ["cycling"]
+    (reply,) = _done(events).messages
+    assert (reply.template_id, reply.sports) == ("cycling.answer", ("cycling",))
 
 
 async def test_a_gym_only_athletes_unplaced_question_goes_to_the_specialist() -> None:
@@ -185,6 +187,16 @@ async def test_pain_with_a_gym_question_is_answered_first() -> None:
     assert len(conversation.answered) == 1
     assert _streamed(events) == f"Hey! Good to hear from you.{PART_BREAK}{_ANSWER}"
     assert [reply.template_id for reply in _done(events).messages] == ["chitchat", "gym.answer"]
+
+
+async def test_pain_with_a_cycling_question_is_answered_first() -> None:
+    events, _, _, _, _ = await _reply(
+        "How far did I ride last week? My knee hurts",
+        [Intent(kind="ask_training_question"), Intent(kind="wellbeing_or_injury")],
+        picked="cycling",
+    )
+
+    assert [reply.template_id for reply in _done(events).messages] == ["chitchat", "cycling.answer"]
 
 
 async def test_pain_the_router_listed_last_still_comes_before_the_answer() -> None:

@@ -6,6 +6,8 @@ import re
 from datetime import UTC, date, datetime
 from pathlib import Path
 
+import pytest
+
 from ai_trainer.domain.goals import Goal, GoalKind
 from ai_trainer.domain.sports.registry import default_sport_registry
 from ai_trainer.llm.answer import AnswerDeps, AnswerGoal, build_answer_deps
@@ -156,9 +158,10 @@ def test_gym_answer_v4_leaves_the_latest_message_out_of_the_instructions() -> No
     assert "## Latest message" not in instructions
 
 
-def test_gym_answer_v5_keeps_eleven_rules() -> None:
-    """AC3 (#707): no prompt rule is added to gym.answer v5."""
-    body = (_PROMPTS_ROOT / "gym.answer" / "v5.en.md").read_text()
+@pytest.mark.parametrize("template", ["gym.answer/v5", "cycling.answer/v1"])
+def test_an_answer_template_keeps_to_eleven_rules(template: str) -> None:
+    """#707: no prompt rule is added to gym.answer v5; cycling.answer holds no more (#944)."""
+    body = (_PROMPTS_ROOT / f"{template}.en.md").read_text()
     rules_section = body.split("## Rules\n", maxsplit=1)[1].split("{{#if goals}}", maxsplit=1)[0]
     numbers = re.findall(r"^(\d+)\.\s", rules_section, re.MULTILINE)
     assert numbers == [str(number) for number in range(1, 12)]
@@ -171,3 +174,38 @@ def test_gym_answer_v4_with_no_goals_or_limits_renders_no_athlete_heading() -> N
     assert "Goals:" not in instructions
     assert "Limits:" not in instructions
     assert "today is 2026-11-24" in instructions
+
+
+@pytest.mark.parametrize(
+    ("now", "this_week", "last_week"),
+    [
+        # 22:30 UTC on Sunday 20 Dec is 23:30 in Warsaw, still Sunday.
+        (datetime(2026, 12, 20, 22, 30, tzinfo=UTC), date(2026, 12, 14), date(2026, 12, 7)),
+        # 23:00 UTC is Monday's midnight there, so the week has turned.
+        (datetime(2026, 12, 20, 23, 0, tzinfo=UTC), date(2026, 12, 21), date(2026, 12, 14)),
+        (datetime(2026, 12, 21, 12, 0, tzinfo=UTC), date(2026, 12, 21), date(2026, 12, 14)),
+        # The clocks go back on Sunday 25 Oct: midnight is 23:00 UTC, not 22:00.
+        (datetime(2026, 10, 25, 22, 30, tzinfo=UTC), date(2026, 10, 19), date(2026, 10, 12)),
+    ],
+    ids=["sunday", "monday-midnight", "monday", "dst-sunday"],
+)
+def test_answer_deps_give_the_monday_of_this_and_last_week(
+    now: datetime, this_week: date, last_week: date
+) -> None:
+    """#944: "last week" is worked out in code, Monday to Sunday, on the athlete's local day."""
+    deps = build_answer_deps(
+        message="How far did I ride last week?",
+        history=[],
+        now=now,
+        timezone="Europe/Warsaw",
+        history_turns=10,
+        sport_id="cycling",
+    )
+
+    assert (deps.this_week_start, deps.last_week_start) == (this_week, last_week)
+    assert (deps.this_week_start - deps.last_week_end).days == 1
+    instructions = build_prompt_registry(
+        _PROMPTS_ROOT, default_sport_registry()
+    ).render_instructions("cycling.answer", 1, deps)
+    assert f"Last week: {last_week} to {deps.last_week_end}" in instructions
+    assert f"This week: from {this_week}" in instructions

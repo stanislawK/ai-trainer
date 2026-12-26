@@ -260,8 +260,8 @@ def test_not_yet_is_read_from_its_file_with_no_model_call() -> None:
 
     reply = _conversation(gateway).not_yet()
 
-    assert reply.template == TemplateRef(id=NOT_YET_REPLY_ID, version=2)
-    assert reply.text == (_PROMPTS_ROOT / "not_yet" / "v2.en.md").read_text().strip()
+    assert reply.template == TemplateRef(id=NOT_YET_REPLY_ID, version=3)
+    assert reply.text == (_PROMPTS_ROOT / "not_yet" / "v3.en.md").read_text().strip()
     assert reply.text
     assert (gateway.runs, gateway.streams) == ([], [])
 
@@ -274,9 +274,15 @@ def test_not_yet_no_longer_says_logging_is_on_its_way() -> None:
     assert "gym" in reply
 
 
-def test_a_saved_not_yet_reply_keeps_its_earlier_version_on_disk() -> None:
-    """A row names the file its text came from, so v1 stays (ADR-0008 invariant 2)."""
-    assert (_PROMPTS_ROOT / "not_yet" / "v1.en.md").is_file()
+def test_not_yet_v3_names_gym_and_cycling_and_keeps_v1_and_v2() -> None:
+    """A row names the file its text came from, so v1 and v2 stay (ADR-0008 invariant 2)."""
+    reply = _conversation(RecordingGateway()).not_yet().text
+
+    assert "gym" in reply
+    assert "cycling" in reply
+    assert "climbing" not in reply
+    for version in (1, 2):
+        assert (_PROMPTS_ROOT / "not_yet" / f"v{version}.en.md").is_file()
 
 
 async def test_stream_answer_reads_the_sports_template_with_its_settings_and_tools() -> None:

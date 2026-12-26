@@ -1,8 +1,8 @@
 """The answer templates' smoke sets (ADR-0034, ticket #421), such as `evals/smoke/gym.answer.yaml`.
-A case gives what the athlete logged, the question and what the reply must and must not say. It
-runs on the real MCP server and identity hook, so the model reads the descriptions the app
-publishes, over an in-memory history built from the case. Graded in code, once, with no judge. No
-`llm_calls` row: no user is acting, and a case holds no real athlete's identity.
+A case gives what the athlete logged (gym exercises or `rides`), the question and what the reply
+must and must not say. It runs on the real MCP server and identity hook, so the model reads the
+descriptions the app publishes, over an in-memory history built from the case. Graded in code, once,
+with no judge. No `llm_calls` row: no user is acting, and a case holds no real athlete's identity.
 
 A case may carry `knowledge` passages, which `search_knowledge` gates through
 `JevPassageRelevance` when `decision_model` is provided, as the app's search does (ADR-0036
@@ -32,6 +32,7 @@ from ai_trainer.llm.evals.answer_fixtures import (
     CaseKnowledge,
     LoggedFixture,
     PassageFixture,
+    RideFixture,
 )
 from ai_trainer.llm.evals.inputs import EvalCaseInputs
 from ai_trainer.llm.evals.runner import await_within_timeout
@@ -63,6 +64,7 @@ class _Expect(BaseModel):
 
 class _Metadata(BaseModel):
     logged: list[LoggedFixture] = []
+    rides: list[RideFixture] = []
     catalogue: list[str] = []
     knowledge: list[PassageFixture] = []
     expect: _Expect
@@ -229,7 +231,9 @@ async def run_answer_smoke(
     )
     results: list[SmokeCaseResult] = []
     for case in _read_cases(smoke_set):
-        fake = CaseHistory(sport_id, case.metadata.logged, case.metadata.catalogue)
+        fake = CaseHistory(
+            sport_id, case.metadata.logged, case.metadata.catalogue, case.metadata.rides
+        )
         knowledge = CaseKnowledge(case.metadata.knowledge)
         server = build_mcp_server(
             TrainingHistory(fake, default_sport_registry(), fake),
