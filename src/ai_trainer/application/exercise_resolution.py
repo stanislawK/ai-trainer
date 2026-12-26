@@ -30,6 +30,7 @@ from ai_trainer.domain.sports.gym.machines import (
 )
 from ai_trainer.domain.sports.gym.names import GYM_SPORT_ID
 from ai_trainer.domain.sports.gym.payload import Exercise, GymPayload
+from ai_trainer.domain.training import SessionDraft
 
 # Their copy is in `components/gym_copy.html`.
 _CANDIDATE_COPY_KEY = "gym_exercise_candidate"
@@ -148,21 +149,23 @@ class ResolveExercises:
         self._machines = machines
 
     async def settle(
-        self, user_id: UUID, payload: Mapping[str, JsonValue], *, pick: bool = True
-    ) -> dict[str, JsonValue]:
-        draft = await self._resolve_machine_phrases(user_id, GymPayload.model_validate(payload))
-        still_open = gym_names.unsettled(draft)
+        self, user_id: UUID, draft: SessionDraft, *, pick: bool = True
+    ) -> SessionDraft:
+        payload = await self._resolve_machine_phrases(
+            user_id, GymPayload.model_validate(draft.payload)
+        )
+        still_open = gym_names.unsettled(payload)
         if not still_open:
-            return draft.model_dump(mode="json")
+            return draft.model_copy(update={"payload": payload.model_dump(mode="json")})
         # Every spelling on the draft, since one name's entries may be typed two ways.
-        spellings = gym_names.spellings_of(draft, still_open)
+        spellings = gym_names.spellings_of(payload, still_open)
         matched = await self._names.match_user_aliases(
             user_id, sport_id=GYM_SPORT_ID, names=spellings, near=self._limits.near_match
         )
-        draft = gym_names.with_exercises(draft, matched)
+        payload = gym_names.with_exercises(payload, matched)
         if pick:
-            draft = await self._with_picks(user_id, draft)
-        return draft.model_dump(mode="json")
+            payload = await self._with_picks(user_id, payload)
+        return draft.model_copy(update={"payload": payload.model_dump(mode="json")})
 
     async def _resolve_machine_phrases(self, user_id: UUID, draft: GymPayload) -> GymPayload:
         """Match typed `machine_phrase` against `athlete_machines.match_text` in code only (never
@@ -328,9 +331,9 @@ class ResolveExercises:
         )
 
     async def next_question(
-        self, user_id: UUID, payload: Mapping[str, JsonValue], *, settled: Collection[str] = ()
+        self, user_id: UUID, draft: SessionDraft, *, settled: Collection[str] = ()
     ) -> Clarification | None:
-        still_open = gym_names.unsettled(GymPayload.model_validate(payload), settled=settled)
+        still_open = gym_names.unsettled(GymPayload.model_validate(draft.payload), settled=settled)
         if not still_open:
             return None
         exercise = still_open[0]
@@ -340,17 +343,15 @@ class ResolveExercises:
             scores=exercise.candidate_scores,
         )
 
-    def answered(
-        self, payload: Mapping[str, JsonValue], subject: str, option_id: str
-    ) -> dict[str, JsonValue]:
-        draft = GymPayload.model_validate(payload)
-        return gym_names.answered(draft, subject, option_id).model_dump(mode="json")
+    def answered(self, draft: SessionDraft, subject: str, option_id: str) -> SessionDraft:
+        payload = GymPayload.model_validate(draft.payload)
+        updated = gym_names.answered(payload, subject, option_id).model_dump(mode="json")
+        return draft.model_copy(update={"payload": updated})
 
-    def typed(
-        self, payload: Mapping[str, JsonValue], subject: str, name: str
-    ) -> dict[str, JsonValue]:
-        draft = GymPayload.model_validate(payload)
-        return gym_names.typed(draft, subject, name).model_dump(mode="json")
+    def typed(self, draft: SessionDraft, subject: str, name: str) -> SessionDraft:
+        payload = GymPayload.model_validate(draft.payload)
+        updated = gym_names.typed(payload, subject, name).model_dump(mode="json")
+        return draft.model_copy(update={"payload": updated})
 
     async def labels(
         self, user_id: UUID, payload: Mapping[str, JsonValue], *, answered: Collection[str] = ()

@@ -7,11 +7,10 @@
        creates a pre-settled copied draft.
 """
 
-from collections.abc import Callable, Collection, Mapping
+from collections.abc import Callable, Collection
 from datetime import UTC, date, datetime, timedelta
 from uuid import UUID, uuid4
 
-from pydantic import JsonValue
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -84,13 +83,13 @@ class _SpySettler(FailingDraftSettler):
         self.next_question_calls = 0
 
     async def settle(
-        self, user_id: UUID, payload: Mapping[str, JsonValue], *, pick: bool = True
-    ) -> dict[str, JsonValue]:
+        self, user_id: UUID, draft: SessionDraft, *, pick: bool = True
+    ) -> SessionDraft:
         self.settle_calls += 1
-        return dict(payload)
+        return draft
 
     async def next_question(
-        self, user_id: UUID, payload: Mapping[str, JsonValue], *, settled: Collection[str] = ()
+        self, user_id: UUID, draft: SessionDraft, *, settled: Collection[str] = ()
     ) -> Clarification | None:
         self.next_question_calls += 1
         return Clarification(

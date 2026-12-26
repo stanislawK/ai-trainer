@@ -26,7 +26,7 @@ from ai_trainer.domain.sports.gym.payload import (
     MachineNew,
 )
 from ai_trainer.domain.sports.registry import default_sport_registry
-from ai_trainer.domain.training import SessionSpan, StoredDraft
+from ai_trainer.domain.training import SessionDraft, SessionSpan, StoredDraft
 from ai_trainer.llm.conversation import build_prompt_registry
 from ai_trainer.llm.extract import build_extract_deps
 from ai_trainer.main import build_draft_settlers
@@ -230,6 +230,15 @@ async def test_unmatched_machine_phrase_leaves_draft_without_machine_and_asks_no
     assert entry.machine_phrase is None
 
 
+def _draft(payload: Mapping[str, JsonValue]) -> SessionDraft:
+    return SessionDraft(
+        occurred_on=FROZEN_NOW.date(),
+        date_source="assumed_today",
+        timezone="Europe/Warsaw",
+        payload=dict(payload),
+    )
+
+
 @pytest.mark.parametrize(
     ("candidates", "exercise_name"),
     [
@@ -279,9 +288,9 @@ async def test_ambiguous_candidates_without_unique_kind_match_leave_machine_unse
         {"name": exercise_name, "sets": 3, "reps": 10, "machine_phrase": "Technogym"}
     ).to_payload()
 
-    settled = await resolver.settle(uuid4(), payload.model_dump(mode="json"))
+    settled = await resolver.settle(uuid4(), _draft(payload.model_dump(mode="json")))
 
-    [entry] = GymPayload.model_validate(settled).activities
+    [entry] = GymPayload.model_validate(settled.payload).activities
     assert entry.machine_id is None
     assert entry.machine_phrase is None
 
@@ -309,9 +318,9 @@ async def test_truncated_shortlist_page_leaves_machine_unset() -> None:
         {"name": "leg press", "sets": 3, "reps": 10, "machine_phrase": "Technogym"}
     ).to_payload()
 
-    settled = await resolver.settle(uuid4(), payload.model_dump(mode="json"))
+    settled = await resolver.settle(uuid4(), _draft(payload.model_dump(mode="json")))
 
-    [entry] = GymPayload.model_validate(settled).activities
+    [entry] = GymPayload.model_validate(settled.payload).activities
     assert entry.machine_id is None
     assert entry.machine_phrase is None
     assert await resolver.next_question(uuid4(), settled) is None
@@ -336,9 +345,9 @@ async def test_multiple_trigram_candidates_links_unique_kind_match() -> None:
         {"name": "squat", "sets": 3, "reps": 8},
     ).to_payload()
 
-    settled = await resolver.settle(uuid4(), payload.model_dump(mode="json"))
+    settled = await resolver.settle(uuid4(), _draft(payload.model_dump(mode="json")))
 
-    first, second, third = GymPayload.model_validate(settled).activities
+    first, second, third = GymPayload.model_validate(settled.payload).activities
     assert first.machine_id == leg_press.id
     assert second.machine_id == chest_press.id
     assert third.machine_id is None
@@ -429,7 +438,7 @@ async def test_no_machine_phrase_skips_machine_lookup() -> None:
     )
 
     plain = _extraction({"name": "leg press", "sets": 3, "reps": 10}).to_payload()
-    await resolver.settle(uuid4(), plain.model_dump(mode="json"))
+    await resolver.settle(uuid4(), _draft(plain.model_dump(mode="json")))
     assert machines.shortlisted == []
 
     already_linked = GymPayload.model_validate(
@@ -456,9 +465,9 @@ async def test_no_machine_phrase_skips_machine_lookup() -> None:
             ]
         }
     )
-    settled_linked = await resolver.settle(uuid4(), already_linked.model_dump(mode="json"))
+    settled_linked = await resolver.settle(uuid4(), _draft(already_linked.model_dump(mode="json")))
     assert machines.shortlisted == []
-    first, second = GymPayload.model_validate(settled_linked).activities
+    first, second = GymPayload.model_validate(settled_linked.payload).activities
     assert first.machine_id == technogym.id
     assert first.machine_phrase is None
     assert second.machine_new is not None
@@ -473,8 +482,10 @@ async def test_no_machine_phrase_skips_machine_lookup() -> None:
     with_phrase = _extraction(
         {"name": "leg press", "sets": 3, "reps": 10, "machine_phrase": "Technogym"}
     ).to_payload()
-    settled_no_port = await no_port_resolver.settle(uuid4(), with_phrase.model_dump(mode="json"))
-    [entry] = GymPayload.model_validate(settled_no_port).activities
+    settled_no_port = await no_port_resolver.settle(
+        uuid4(), _draft(with_phrase.model_dump(mode="json"))
+    )
+    [entry] = GymPayload.model_validate(settled_no_port.payload).activities
     assert entry.machine_id is None
     assert entry.machine_phrase is None
 
@@ -525,8 +536,8 @@ async def test_machine_phrase_resolves_when_already_settled_or_same_session_firs
             }
         ]
     }
-    settled = await resolver.settle(uuid4(), already_settled)
-    [settled_entry] = GymPayload.model_validate(settled).activities
+    settled = await resolver.settle(uuid4(), _draft(already_settled))
+    [settled_entry] = GymPayload.model_validate(settled.payload).activities
     assert settled_entry.machine_id == technogym.id
     assert settled_entry.machine_phrase is None
 

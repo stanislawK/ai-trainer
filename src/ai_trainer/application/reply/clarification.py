@@ -3,11 +3,9 @@
 the pick (ticket #164); and a draft's same-session question, which the tap settles (B16,
 ticket #166)."""
 
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass, replace
 from uuid import UUID
-
-from pydantic import JsonValue
 
 from ai_trainer.application.reply.band_question import BandPlaced, answer_band, skip_band
 from ai_trainer.application.reply.copy_session import answer_copy_session
@@ -46,7 +44,7 @@ from ai_trainer.domain.clarification import (
 )
 from ai_trainer.domain.conversation import LOG_KIND
 from ai_trainer.domain.exercises import MAX_EXERCISE_NAME, ExerciseNameError
-from ai_trainer.domain.training import StoredDraft
+from ai_trainer.domain.training import SessionDraft, StoredDraft
 
 _ANSWERED_PURPOSES = (
     SPORT_PURPOSE,
@@ -242,7 +240,7 @@ async def _next_on_card(
         and question.answer_option_ids == ()
         and question.clarification.subject is not None
     }
-    return await settler.next_question(user_id, draft.draft.payload, settled={*skipped, *answering})
+    return await settler.next_question(user_id, draft.draft, settled={*skipped, *answering})
 
 
 async def _settle_session(
@@ -294,10 +292,10 @@ async def _settle_name(
     if settler is None:
         raise ClarificationNotFoundError(question.id)
 
-    def settle(payload: Mapping[str, JsonValue]) -> dict[str, JsonValue]:
+    def settle(draft: SessionDraft) -> SessionDraft:
         if typed_name is not None:
-            return settler.typed(payload, subject, typed_name)
-        return dict(payload) if picked is None else settler.answered(payload, subject, picked)
+            return settler.typed(draft, subject, typed_name)
+        return draft if picked is None else settler.answered(draft, subject, picked)
 
     answering = (subject,) if typed_name is None else (subject, typed_name)
     draft = await services.drafts.settle_name(

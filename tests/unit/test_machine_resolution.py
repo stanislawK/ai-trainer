@@ -1,7 +1,7 @@
 """Unit tests for machine-first photo resolution (PRD-0014 B48, B49, ADR-0037, ticket #681)."""
 
 from collections.abc import Collection, Mapping, Sequence
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from uuid import UUID, uuid4
 
 import pytest
@@ -46,6 +46,7 @@ from ai_trainer.domain.sports.gym.machines import (
     machine_query,
 )
 from ai_trainer.domain.sports.gym.payload import GymSet, Load
+from ai_trainer.domain.training import SessionDraft
 from tests.chat_support import (
     EXERCISE_QUESTION_TEMPLATE,
     EXERCISE_QUESTION_TEXT,
@@ -582,18 +583,23 @@ async def test_resolve_exercises_narrows_shortlist_by_machine_new_kind() -> None
         ),
         limits=_EXERCISE_LIMITS,
     )
-    payload = GymPayload(
-        activities=[
-            Exercise(
-                name_as_typed="Leg Press",
-                measure="load_reps",
-                sets=[GymSet()],
-                machine_new=MachineNew(label="Leg press", kind="leg press"),
-            )
-        ]
-    ).model_dump(mode="json")
+    draft = SessionDraft(
+        occurred_on=date(2026, 10, 2),
+        date_source="assumed_today",
+        timezone="Europe/Warsaw",
+        payload=GymPayload(
+            activities=[
+                Exercise(
+                    name_as_typed="Leg Press",
+                    measure="load_reps",
+                    sets=[GymSet()],
+                    machine_new=MachineNew(label="Leg press", kind="leg press"),
+                )
+            ]
+        ).model_dump(mode="json"),
+    )
 
-    await exercises.next_question(_USER, payload)
+    await exercises.next_question(_USER, draft)
 
     assert names.shortlisted == [
         ("Leg Press", "load_reps", frozenset({"sled machine", "leverage machine"}))

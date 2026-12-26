@@ -12,15 +12,18 @@ from ai_trainer.application.draft_card_questions import CardQuestions
 from ai_trainer.application.drafts import confirm_draft, edit_draft
 from ai_trainer.application.exercise_resolution import ResolutionLimits, ResolveExercises
 from ai_trainer.application.feedback import FeedbackRecorder
+from ai_trainer.application.ports.draft_settling import DecisionRef
 from ai_trainer.application.reply import (
     ReplyDone,
     SessionSettled,
     abandon_clarification,
     answer_clarification,
     change_draft_sport,
+    keep_typed_name,
     retry_draft,
     start_reply,
 )
+from ai_trainer.application.reply.settle import settle_draft
 from ai_trainer.domain.chat import ChatMessage, ChatRole
 from ai_trainer.domain.clarification import (
     EXERCISE_PURPOSE,
@@ -44,6 +47,7 @@ from ai_trainer.domain.training import (
     DRAFT_FAILED_TEMPLATE_ID,
     DraftAwaitingAnswerError,
     DraftDiscardedError,
+    SessionDraft,
     SessionSpan,
     StoredDraft,
 )
@@ -894,11 +898,20 @@ def _payload(*names: str, scores: Mapping[UUID, float] | None = None) -> dict[st
     }
 
 
+def _draft(*names: str, scores: Mapping[UUID, float] | None = None) -> SessionDraft:
+    return SessionDraft(
+        occurred_on=THREE_6A_TWO_6B.occurred_on,
+        date_source="assumed_today",
+        timezone="Europe/Warsaw",
+        payload=_payload(*names, scores=scores),
+    )
+
+
 async def test_card_lists_candidates_by_jev_score_highest_first() -> None:
     """AC1 and AC2: Jev's likeliest candidate, below the threshold, leads; a tie keeps the
     shortlist's order, and "Keep my name" stays last."""
     resolver = _resolver(ScriptedPicker(scores={"lateral rises": _SCORES}))
-    settled = await resolver.settle(uuid4(), _payload("lateral rises"))
+    settled = await resolver.settle(uuid4(), _draft("lateral rises"))
 
     question = await resolver.next_question(uuid4(), settled)
 
@@ -919,7 +932,7 @@ async def test_card_keeps_shortlist_order_when_the_shortlist_holds_an_unscored_c
     resolver = _resolver(ScriptedPicker())
     partial = {_D.id: 0.6, _B.id: 0.3}
 
-    question = await resolver.next_question(uuid4(), _payload("lateral rises", scores=partial))
+    question = await resolver.next_question(uuid4(), _draft("lateral rises", scores=partial))
 
     assert question is not None
     assert [option.id for option in question.options] == [
@@ -933,9 +946,9 @@ async def test_a_settle_with_no_scores_clears_an_earlier_calls_scores() -> None:
     card keeps the shortlist's order."""
     resolver = _resolver(ScriptedPicker())
 
-    settled = await resolver.settle(uuid4(), _payload("lateral rises", scores=_SCORES))
+    settled = await resolver.settle(uuid4(), _draft("lateral rises", scores=_SCORES))
 
-    [exercise] = GymPayload.model_validate(settled).activities
+    [exercise] = GymPayload.model_validate(settled.payload).activities
     assert exercise.candidate_scores == {}
 
 
@@ -943,10 +956,10 @@ async def test_card_keeps_shortlist_order_without_scores() -> None:
     """AC3: no scores (a timeout, an error) keep the shortlist's order, and the log drafts."""
     resolver = _resolver(ScriptedPicker())
 
-    settled = await resolver.settle(uuid4(), _payload("lateral rises"))
+    settled = await resolver.settle(uuid4(), _draft("lateral rises"))
     question = await resolver.next_question(uuid4(), settled)
 
-    [exercise] = GymPayload.model_validate(settled).activities
+    [exercise] = GymPayload.model_validate(settled.payload).activities
     assert exercise.exercise_id is None
     assert exercise.candidate_scores == {}
     assert question is not None
@@ -977,7 +990,7 @@ async def test_the_card_makes_no_second_jev_call() -> None:
     picker = ScriptedPicker(scores={"lateral rises": _SCORES, "rows": rows})
     resolver = _resolver(picker)
     user_id = uuid4()
-    settled = await resolver.settle(user_id, _payload("lateral rises", "rows", "Lateral  Rises"))
+    settled = await resolver.settle(user_id, _draft("lateral rises", "rows", "Lateral  Rises"))
 
     first = await resolver.next_question(user_id, settled)
     second = await resolver.next_question(user_id, settled, settled=["lateral rises"])
@@ -989,7 +1002,7 @@ async def test_the_card_makes_no_second_jev_call() -> None:
     assert second.subject == "rows"
     # The scores survive a later request: the second card is ordered from the stored ones.
     assert [option.id for option in second.options[:2]] == [str(_A.id), str(_D.id)]
-    entries = GymPayload.model_validate(settled).activities
+    entries = GymPayload.model_validate(settled.payload).activities
     assert entries[0].candidate_scores == _SCORES
     assert entries[2].candidate_scores == _SCORES
 
@@ -997,7 +1010,7 @@ async def test_the_card_makes_no_second_jev_call() -> None:
 async def test_tapped_option_settles_whatever_its_row() -> None:
     """AC5: the option ID, not its row, settles every entry of the name, and the scores go."""
     resolver = _resolver(ScriptedPicker(scores={"lateral rises": _SCORES}))
-    settled = await resolver.settle(uuid4(), _payload("lateral rises", "Lateral Rises"))
+    settled = await resolver.settle(uuid4(), _draft("lateral rises", "Lateral Rises"))
     question = await resolver.next_question(uuid4(), settled)
     assert question is not None
     last = question.options[-2].id
@@ -1005,28 +1018,30 @@ async def test_tapped_option_settles_whatever_its_row() -> None:
 
     answered = resolver.answered(settled, "lateral rises", last)
 
-    for exercise in GymPayload.model_validate(answered).activities:
+    for exercise in GymPayload.model_validate(answered.payload).activities:
         assert exercise.exercise_id == _C.id
         assert exercise.candidate_scores == {}
 
 
 async def test_keep_my_name_and_a_typed_name_clear_the_scores() -> None:
     resolver = _resolver(ScriptedPicker())
-    scored = _payload("lateral rises", "side raises", scores=_SCORES)
+    scored = _draft("lateral rises", "side raises", scores=_SCORES)
 
     kept = resolver.answered(scored, "lateral rises", KEEP_NAME_OPTION)
     typed = resolver.typed(scored, "lateral rises", "side raises")
 
-    assert GymPayload.model_validate(kept).activities[0].candidate_scores == {}
-    assert all(e.candidate_scores == {} for e in GymPayload.model_validate(typed).activities)
+    assert GymPayload.model_validate(kept.payload).activities[0].candidate_scores == {}
+    assert all(
+        e.candidate_scores == {} for e in GymPayload.model_validate(typed.payload).activities
+    )
 
 
 async def test_a_confident_pick_stores_no_scores() -> None:
     resolver = _resolver(ScriptedPicker({"lateral rises": _D}, scores={"lateral rises": _SCORES}))
 
-    settled = await resolver.settle(uuid4(), _payload("lateral rises"))
+    settled = await resolver.settle(uuid4(), _draft("lateral rises"))
 
-    [exercise] = GymPayload.model_validate(settled).activities
+    [exercise] = GymPayload.model_validate(settled.payload).activities
     assert exercise.exercise_id == _D.id
     assert exercise.candidate_scores == {}
 
@@ -1034,9 +1049,9 @@ async def test_a_confident_pick_stores_no_scores() -> None:
 async def test_a_history_match_clears_scores_left_on_an_entry() -> None:
     resolver = _resolver(ScriptedPicker(), _Names({"lateral rises": _D.id}, candidates=_SHORTLIST))
 
-    settled = await resolver.settle(uuid4(), _payload("lateral rises", scores={_A.id: 0.5}))
+    settled = await resolver.settle(uuid4(), _draft("lateral rises", scores={_A.id: 0.5}))
 
-    [exercise] = GymPayload.model_validate(settled).activities
+    [exercise] = GymPayload.model_validate(settled.payload).activities
     assert exercise.exercise_id == _D.id
     assert exercise.candidate_scores == {}
 
@@ -1059,3 +1074,117 @@ def test_a_v4_payload_reads_with_no_scores_and_v5_round_trips() -> None:
     v5 = GymPayload.model_validate(_payload("row", scores={_A.id: 0.25}))
     assert GymPayload.model_validate(v5.model_dump(mode="json")) == v5
     assert v5.activities[0].candidate_scores == {_A.id: 0.25}
+
+
+class _EnvelopeNotesSettler:
+    """A test settler that reads and modifies `SessionDraft.notes` outside `payload` (#969)."""
+
+    async def settle(
+        self, user_id: UUID, draft: SessionDraft, *, pick: bool = True
+    ) -> SessionDraft:
+        return draft.model_copy(update={"notes": "settled-from-envelope"})
+
+    def overridden_picks(
+        self, before: Mapping[str, JsonValue], after: Mapping[str, JsonValue]
+    ) -> Sequence[DecisionRef]:
+        return ()
+
+    async def next_question(
+        self, user_id: UUID, draft: SessionDraft, *, settled: Collection[str] = ()
+    ) -> Clarification | None:
+        if draft.notes != "settled-from-envelope" or "venue" in settled:
+            return None
+        return Clarification(
+            question="Which venue?",
+            options=(
+                ChoiceOption(id="gym-a", copy_key="gym_exercise_candidate"),
+                ChoiceOption(id=KEEP_NAME_OPTION, copy_key="gym_exercise_keep"),
+            ),
+            pending="log_session",
+            subject="venue",
+        )
+
+    def answered(self, draft: SessionDraft, subject: str, option_id: str) -> SessionDraft:
+        return draft.model_copy(update={"notes": f"answered:{subject}:{option_id}"})
+
+    def typed(self, draft: SessionDraft, subject: str, name: str) -> SessionDraft:
+        return draft.model_copy(update={"notes": f"typed:{subject}:{name}"})
+
+    async def labels(
+        self, user_id: UUID, payload: Mapping[str, JsonValue], *, answered: Collection[str] = ()
+    ) -> Mapping[str, ExerciseLabel]:
+        return {}
+
+    def mentions(self, payload: Mapping[str, JsonValue], subject: str) -> bool:
+        return True
+
+    def names(self, payload: Mapping[str, JsonValue]) -> frozenset[str]:
+        return frozenset()
+
+
+async def test_settler_changes_field_outside_payload_on_settle_and_answer() -> None:
+    """AC1 (#969): a settler can read and change a `SessionDraft` field outside `payload`
+    during `settle`, `next_question`, `answered`, and `typed`."""
+    user_id = uuid4()
+    chat = InMemoryChatRepository()
+    drafts = InMemoryDraftRepository()
+    clarifications = InMemoryClarificationRepository()
+    services = reply_services(
+        chat,
+        drafts=drafts,
+        clarifications=clarifications,
+        profile=InMemoryProfile({user_id: ["climbing"]}),
+        conversation=ScriptedConversation(
+            intents=[[Intent(kind="log_session", sport="climbing")]],
+            extractions=[THREE_6A_TWO_6B],
+        ),
+        settlers={"climbing": _EnvelopeNotesSettler()},
+    )
+    conversation_id = await chat.conversation_of(user_id)
+    message = await chat.add(user_id, conversation_id, ChatRole.USER, "3 6A boulders", FROZEN_NOW)
+
+    events = await start_reply(user_id, message.id, timezone="Europe/Warsaw", services=services)
+    *_, done = [event async for event in events]
+    assert isinstance(done, ReplyDone)
+    [draft] = done.drafts
+    assert draft.draft.notes == "settled-from-envelope"
+    [question] = done.clarifications
+    assert question.clarification.subject == "venue"
+
+    answered = await answer_clarification(
+        user_id, question.id, ["gym-a"], timezone="Europe/Warsaw", services=services
+    )
+    assert isinstance(answered, SessionSettled)
+    assert answered.draft.draft.notes == "answered:venue:gym-a"
+
+    # Also prove `typed` updates the envelope field on a fresh draft.
+    conversation_id2 = await chat.start(user_id)
+    message2 = await chat.add(user_id, conversation_id2, ChatRole.USER, "2 6B boulders", FROZEN_NOW)
+    events2 = await start_reply(user_id, message2.id, timezone="Europe/Warsaw", services=services)
+    *_, done2 = [event async for event in events2]
+    assert isinstance(done2, ReplyDone)
+    [question2] = done2.clarifications
+
+    typed = await keep_typed_name(user_id, question2.id, "My Crag", services=services)
+    assert typed.draft.draft.notes == "typed:venue:My Crag"
+
+
+async def test_sport_with_no_settler_drafts_with_no_question() -> None:
+    """AC3 (#969): a sport with no settler still drafts unchanged with no question."""
+    user_id = uuid4()
+    chat = InMemoryChatRepository()
+    services = reply_services(chat, settlers={})
+    draft = SessionDraft(
+        occurred_on=THREE_6A_TWO_6B.occurred_on,
+        date_source="assumed_today",
+        timezone="Europe/Warsaw",
+        notes="original",
+        payload=THREE_6A_TWO_6B.to_payload().model_dump(mode="json"),
+    )
+
+    settled, asks = await settle_draft(
+        user_id, "climbing", draft, kind="new", latest=None, services=services
+    )
+
+    assert settled == draft
+    assert asks is None

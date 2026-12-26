@@ -46,7 +46,7 @@ from ai_trainer.domain.sports.gym.payload import (
     GymSet,
     Load,
 )
-from ai_trainer.domain.training import SessionSpan
+from ai_trainer.domain.training import SessionDraft, SessionSpan
 from tests.chat_support import (
     COPY_SESSION_GYM_ONLY_TEXT,
     COPY_SESSION_NOT_FOUND_TEXT,
@@ -95,13 +95,13 @@ class _SpySettler(FailingDraftSettler):
         self.next_question_calls = 0
 
     async def settle(
-        self, user_id: UUID, payload: Mapping[str, JsonValue], *, pick: bool = True
-    ) -> dict[str, JsonValue]:
+        self, user_id: UUID, draft: SessionDraft, *, pick: bool = True
+    ) -> SessionDraft:
         self.settle_calls += 1
-        return dict(payload)
+        return draft
 
     async def next_question(
-        self, user_id: UUID, payload: Mapping[str, JsonValue], *, settled: Collection[str] = ()
+        self, user_id: UUID, draft: SessionDraft, *, settled: Collection[str] = ()
     ) -> Clarification | None:
         self.next_question_calls += 1
         return Clarification(

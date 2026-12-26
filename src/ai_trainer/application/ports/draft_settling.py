@@ -7,6 +7,7 @@ from pydantic import JsonValue
 
 from ai_trainer.domain.clarification import Clarification
 from ai_trainer.domain.exercises import ExerciseLabel
+from ai_trainer.domain.training import SessionDraft
 
 
 @dataclass(frozen=True, slots=True)
@@ -27,9 +28,9 @@ class DraftSettlerPort(Protocol):
     timeout. Every method is scoped to one `user_id` from the authenticated session."""
 
     async def settle(
-        self, user_id: UUID, payload: Mapping[str, JsonValue], *, pick: bool = True
-    ) -> dict[str, JsonValue]:
-        """The payload with what the athlete's history already knows filled in, then, unless
+        self, user_id: UUID, draft: SessionDraft, *, pick: bool = True
+    ) -> SessionDraft:
+        """The draft with what the athlete's history already knows filled in, then, unless
         `pick` is off, what Jev confidently picks for a name history doesn't know. The athlete
         confirms it all; nothing is stored here."""
         ...
@@ -41,23 +42,19 @@ class DraftSettlerPort(Protocol):
         ...
 
     async def next_question(
-        self, user_id: UUID, payload: Mapping[str, JsonValue], *, settled: Collection[str] = ()
+        self, user_id: UUID, draft: SessionDraft, *, settled: Collection[str] = ()
     ) -> Clarification | None:
-        """The question about the first name still open, leaving out `settled`, those already
-        asked about; `None` when nothing is left to ask."""
+        """The question about the first item still open on `draft`, leaving out `settled`, those
+        already asked about; `None` when nothing is left to ask."""
         ...
 
-    def answered(
-        self, payload: Mapping[str, JsonValue], subject: str, option_id: str
-    ) -> dict[str, JsonValue]:
-        """The payload as the option the athlete tapped on the question about `subject` reads
+    def answered(self, draft: SessionDraft, subject: str, option_id: str) -> SessionDraft:
+        """The draft as the option the athlete tapped on the question about `subject` reads
         it. The caller has checked that the question offered it (ADR-0015 invariant 4)."""
         ...
 
-    def typed(
-        self, payload: Mapping[str, JsonValue], subject: str, name: str
-    ) -> dict[str, JsonValue]:
-        """The payload as the card's name field reads it: `subject` becomes `name`, kept like the
+    def typed(self, draft: SessionDraft, subject: str, name: str) -> SessionDraft:
+        """The draft as the card's name field reads it: `subject` becomes `name`, kept like the
         athlete's own name (ticket #402). The caller has checked that `name` can be stored."""
         ...
 

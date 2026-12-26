@@ -219,8 +219,8 @@ async def test_delete_keeps_alias_and_custom_exercise(
         picker,
         question=_no_question,
         limits=ResolutionLimits(near_match=0.75, candidate_floor=0.25, shortlist_size=4),
-    ).settle(user.id, _gym(_lift("Bench press", 3, 8, "65kg", 65)).payload)
-    [exercise] = GymPayload.model_validate(settled).activities
+    ).settle(user.id, _gym(_lift("Bench press", 3, 8, "65kg", 65)))
+    [exercise] = GymPayload.model_validate(settled.payload).activities
     assert exercise.exercise_id == exercise_id
     assert not exercise.jev_pick
     assert picker.asked == []

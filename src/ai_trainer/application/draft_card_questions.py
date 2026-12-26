@@ -89,7 +89,7 @@ async def drop_stale_question(
         if question.answer_option_ids == () and question.clarification.subject is not None
     }
     following = await settler.next_question(
-        user_id, draft.draft.payload, settled={*typed_now, *passed_over}
+        user_id, draft.draft, settled={*typed_now, *passed_over}
     )
     if following is not None:
         await questions.clarifications.add(

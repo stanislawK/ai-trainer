@@ -4,7 +4,7 @@ and undo. Each function runs one transaction on the `AsyncSession` it is given a
 function locks the draft row first, then the training session, so two of them on one draft or
 one session wait for each other."""
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from datetime import datetime
 from uuid import UUID
 
@@ -265,12 +265,12 @@ async def settle_name(
     clarification_id: UUID,
     *,
     option_id: str | None,
-    settle: Callable[[Mapping[str, JsonValue]], dict[str, JsonValue]],
+    settle: Callable[[SessionDraft], SessionDraft],
     asks: Clarification | None,
     answered_at: datetime,
     typed_name: str | None = None,
 ) -> StoredDraft:
-    """One transaction (ticket #397), locked and closed as `settle_session` is: the payload is
+    """One transaction (ticket #397), locked and closed as `settle_session` is: the draft is
     read under the draft row's lock, so an edit racing the tap isn't lost, and the card's next
     question goes in with it. `typed_name` goes on the closed question for its row (#402)."""
     row = await locked_pending(session, user_id, draft_id)
@@ -286,7 +286,7 @@ async def settle_name(
         question = closed.scalar_one()
         question.clarification = {**question.clarification, "typed_name": typed_name}
     draft = SessionDraft.model_validate(row.draft)
-    row.draft = draft.model_copy(update={"payload": settle(draft.payload)}).model_dump(mode="json")
+    row.draft = settle(draft).model_dump(mode="json")
     ask(session, row, asks, answered_at)
     await session.flush()
     settled = await with_span(session, user_id, row)
