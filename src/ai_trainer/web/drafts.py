@@ -32,6 +32,7 @@ from ai_trainer.domain.sports.registry import SportRegistry, UnknownSportError
 from ai_trainer.domain.training import (
     DRAFT_FAILED_TEMPLATE_ID,
     RIDES_IMPORTED_TEMPLATE_ID,
+    SESSION_COPIED_TEMPLATE_ID,
     StoredDraft,
     joins_day,
 )
@@ -289,7 +290,11 @@ def _is_extraction(part: ChatMessage, sport_id: str, sports: SportRegistry) -> b
     except UnknownSportError:
         logger.warning("reply part %s has an unknown sport %r; no card", part.id, sport_id)
         return False
-    return spec is not None and part.template_id in (spec.template_id, RIDES_IMPORTED_TEMPLATE_ID)
+    return spec is not None and part.template_id in (
+        spec.template_id,
+        RIDES_IMPORTED_TEMPLATE_ID,
+        SESSION_COPIED_TEMPLATE_ID,
+    )
 
 
 def build_failed_draft_sport(

@@ -39,6 +39,7 @@ from ai_trainer.application.ports.llm_gateway import (
     TextChunk,
 )
 from ai_trainer.application.ports.machine_reader import MachineReaderPort
+from ai_trainer.application.ports.past_session_copy import PastSessionCopierPort
 from ai_trainer.application.reply import ReplyServices
 from ai_trainer.domain.athlete_profile import AthleteProfile
 from ai_trainer.domain.chat import ChatMessage, ChatRole, Conversation
@@ -762,6 +763,9 @@ MACHINE_QUESTION_TEXT = "Which machine is this?"
 NOT_A_MACHINE_QUESTION_TEXT = (
     "I didn't spot a gym machine in that photo — how would you like to continue?"
 )
+COPY_SESSION_QUESTION_TEXT = "Which of your sessions from that day should I copy?"
+COPY_SESSION_NOT_FOUND_TEXT = "I couldn't find a saved gym session on that date."
+COPY_SESSION_GYM_ONLY_TEXT = "Copying a past session is only available for gym workouts right now."
 CHITCHAT_TEMPLATE = TemplateRef(id="chitchat", version=1)
 NOT_YET_TEMPLATE = TemplateRef(id="not_yet", version=1)
 DRAFT_READY_TEMPLATE = TemplateRef(id="draft_ready", version=1)
@@ -772,6 +776,9 @@ READING_QUESTION_TEMPLATE = TemplateRef(id="reading_question", version=1)
 EXERCISE_QUESTION_TEMPLATE = TemplateRef(id="exercise_question", version=1)
 MACHINE_QUESTION_TEMPLATE = TemplateRef(id="machine_question", version=1)
 NOT_A_MACHINE_QUESTION_TEMPLATE = TemplateRef(id="not_a_machine_question", version=1)
+COPY_SESSION_QUESTION_TEMPLATE = TemplateRef(id="copy_session_question", version=1)
+COPY_SESSION_NOT_FOUND_TEMPLATE = TemplateRef(id="copy_session_not_found", version=1)
+COPY_SESSION_GYM_ONLY_TEMPLATE = TemplateRef(id="copy_session_gym_only", version=1)
 CLIMBING_EXTRACT_TEMPLATE = TemplateRef(id="climbing.extract", version=1)
 # "I climbed 3 6A and 2 6B boulders", sent at `FROZEN_NOW` with no date (Europe/Warsaw).
 THREE_6A_TWO_6B = ClimbingExtraction(
@@ -942,6 +949,17 @@ class ScriptedConversation:
             text=NOT_A_MACHINE_QUESTION_TEXT, template=NOT_A_MACHINE_QUESTION_TEMPLATE
         )
 
+    def copy_session_question(self) -> FixedReply:
+        return FixedReply(text=COPY_SESSION_QUESTION_TEXT, template=COPY_SESSION_QUESTION_TEMPLATE)
+
+    def copy_session_not_found(self) -> FixedReply:
+        return FixedReply(
+            text=COPY_SESSION_NOT_FOUND_TEXT, template=COPY_SESSION_NOT_FOUND_TEMPLATE
+        )
+
+    def copy_session_gym_only(self) -> FixedReply:
+        return FixedReply(text=COPY_SESSION_GYM_ONLY_TEXT, template=COPY_SESSION_GYM_ONLY_TEMPLATE)
+
 
 @dataclass
 class ScriptedSafetyScreen:
@@ -1020,6 +1038,7 @@ def reply_services(
     feedback: FeedbackRecorder | None = None,
     settlers: Mapping[str, DraftSettlerPort] | None = None,
     band_orders: Mapping[str, BandOrderPort] | None = None,
+    copiers: Mapping[str, PastSessionCopierPort] | None = None,
     pending_photos: PendingPhotoStore | None = None,
     machine_reader: MachineReaderPort | None = None,
     machine_resolver: MachineResolverPort | None = None,
@@ -1050,6 +1069,7 @@ def reply_services(
         feedback=feedback,
         settlers=settlers or {},
         band_orders=band_orders or {},
+        copiers=copiers or {},
         pending_photos=pending_photos or PendingPhotoStore(clock=active_clock),
         machine_reader=machine_reader,
         machine_resolver=machine_resolver,

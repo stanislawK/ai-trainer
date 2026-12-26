@@ -10,6 +10,7 @@ from uuid import UUID
 from pydantic import JsonValue
 
 from ai_trainer.application.reply.band_question import BandPlaced, answer_band, skip_band
+from ai_trainer.application.reply.copy_session import answer_copy_session
 from ai_trainer.application.reply.extract import extract
 from ai_trainer.application.reply.machine_question import (
     answer_photo_choice,
@@ -27,6 +28,7 @@ from ai_trainer.application.reply.shared import (
 from ai_trainer.domain.chat import ChatMessage, ChatRole
 from ai_trainer.domain.clarification import (
     BAND_PURPOSE,
+    COPY_SESSION_PURPOSE,
     EXERCISE_PURPOSE,
     KEEP_NAME_OPTION,
     MACHINE_PURPOSE,
@@ -54,6 +56,7 @@ _ANSWERED_PURPOSES = (
     BAND_PURPOSE,
     MACHINE_PURPOSE,
     NOT_A_MACHINE_PURPOSE,
+    COPY_SESSION_PURPOSE,
 )
 
 
@@ -159,6 +162,12 @@ async def answer_clarification(
             return photo_outcome
         resolved, reply = photo_outcome
         return ClarificationAnswered(clarification=resolved, reply=reply)
+    if question.purpose == COPY_SESSION_PURPOSE:
+        picked = _chosen(question, option_ids)
+        resolved, reply = await answer_copy_session(
+            user_id, question, picked, timezone=timezone, services=services
+        )
+        return ClarificationAnswered(clarification=resolved, reply=reply)
     picked = _chosen(question, option_ids)
     reading = question.purpose == READING_PURPOSE
     sport = question.clarification.sport if reading else picked
@@ -216,7 +225,10 @@ async def _next_on_card(
 ) -> Clarification | None:
     """The card's next question, if its sport has one: a name not yet asked about, or passed over
     with "Let me type instead", which isn't asked again on this draft (ticket #397). `answering`
-    are the names the answer in hand settles."""
+    are the names the answer in hand settles. A draft copied from a past session is pre-settled
+    and never triggers exercise questions (ADR-0031, ticket #953)."""
+    if draft.draft.copied_from is not None:
+        return None
     settler = services.settlers.get(draft.sport_id)
     if settler is None:
         return None

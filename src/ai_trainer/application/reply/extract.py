@@ -7,6 +7,7 @@ the log safely (B17, ticket #164)."""
 from uuid import UUID
 
 from ai_trainer.application.ports.conversation import ReplyContext
+from ai_trainer.application.reply.copy_session import copy_past_session
 from ai_trainer.application.reply.photo_fill import fill_empty_photo_draft
 from ai_trainer.application.reply.save import (
     draft_failed,
@@ -27,6 +28,7 @@ from ai_trainer.domain.sports.base import ExtractionQuestion
 from ai_trainer.domain.training import SessionDraft
 
 __all__ = [
+    "copy_past_session",
     "draft_failed",
     "extract",
     "fill_empty_photo_draft",
