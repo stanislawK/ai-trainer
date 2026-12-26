@@ -1,5 +1,6 @@
 """What an eval command spends (#986, ADR-0034): every model it calls, the judge and Jev
-included, is wrapped in a `MeteredModel` that shares one `SpendMeter`.
+included, is wrapped in a `MeteredModel` that shares one `SpendMeter`. The embedding calls of
+`exercise_shortlist`'s live cases reach it through a `MeteredTransport`.
 
 The meter counts each request, output retries included, and adds the cost the provider
 reported, never a figure priced in code (ADR-0018 invariant 6). A call with no reported cost is
@@ -96,10 +97,14 @@ class SpendMeter:
     def record(self) -> SpendRecord:
         return _record(self.max_usd, self._models, self.stopped)
 
-    def start(self, model: str) -> None:
-        """Counts a request about to be sent, or refuses it once the run has stopped."""
+    def check(self) -> None:
+        """Raises once the run has stopped."""
         if self.stopped is not None:
             raise SpendStoppedError(self.stopped)
+
+    def start(self, model: str) -> None:
+        """Counts a request about to be sent, or refuses it once the run has stopped."""
+        self.check()
         self._models.setdefault(model, ModelSpend()).calls += 1
 
     def finish(self, model: str, cost: Decimal | None) -> None:
@@ -112,10 +117,10 @@ class SpendMeter:
         if self.stopped is None and total is not None and total >= self.max_usd:
             self.stopped = f"reported cost ${total:f} reached --max-usd ${self.max_usd:f}"
 
-    def fail(self, model: str, error: BaseException) -> None:
+    def fail(self, model: str, status: int | None = None) -> None:
         """A failed or cancelled request may still have been billed, so it is unpriced."""
         self._models[model].unpriced += 1
-        if isinstance(error, ModelHTTPError) and error.status_code == _PAYMENT_REQUIRED:
+        if status == _PAYMENT_REQUIRED:
             self.stopped = self.stopped or f"a 402 from {model} (no credits left)"
 
 
@@ -139,7 +144,7 @@ class MeteredModel(WrapperModel):
         try:
             response = await super().request(messages, model_settings, model_request_parameters)
         except BaseException as error:
-            self._meter.fail(name, error)
+            self._meter.fail(name, error.status_code if isinstance(error, ModelHTTPError) else None)
             raise
         finally:
             _raw_costs.reset(token)
@@ -164,14 +169,17 @@ class _RawBody(BaseModel):
     usage: _RawUsage | None = None
 
 
-async def _read_cost(response: httpx2.Response) -> None:
-    await response.aread()
+async def _body_cost(response: httpx2.Response) -> Decimal | None:
     try:
-        body = _RawBody.model_validate_json(response.content)
+        body = _RawBody.model_validate_json(await response.aread())
     except ValidationError:
-        return  # Not a priced body (an error page, say): the call stays unpriced.
-    if body.usage is not None and body.usage.cost is not None:
-        note_cost(body.usage.cost)
+        return None  # Not a priced body (an error page, say): the call stays unpriced.
+    return None if body.usage is None else body.usage.cost
+
+
+async def _read_cost(response: httpx2.Response) -> None:
+    if (cost := await _body_cost(response)) is not None:
+        note_cost(cost)
 
 
 def jev_http_client(*, transport: httpx2.AsyncBaseTransport | None = None) -> httpx2.AsyncClient:
@@ -182,6 +190,38 @@ def jev_http_client(*, transport: httpx2.AsyncBaseTransport | None = None) -> ht
         timeout=httpx2.Timeout(600, connect=5),
         event_hooks={"response": [_read_cost]},
     )
+
+
+class MeteredTransport(httpx2.AsyncBaseTransport):
+    """Puts each request of an HTTP client on the meter, as calls to `model`. It is for a call the
+    app makes through its own adapter, which hides a refusal or a 402 from its caller: check
+    `unpaid` and the meter afterwards."""
+
+    def __init__(
+        self, model: str, meter: SpendMeter, wrapped: httpx2.AsyncBaseTransport | None = None
+    ) -> None:
+        self._model = model
+        self._meter = meter
+        self._wrapped = wrapped or httpx2.AsyncHTTPTransport()
+        self.unpaid = False
+
+    async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
+        self._meter.start(self._model)
+        try:
+            response = await self._wrapped.handle_async_request(request)
+            cost = await _body_cost(response)
+        except BaseException:
+            self._meter.fail(self._model)
+            raise
+        if response.status_code == _PAYMENT_REQUIRED:
+            self.unpaid = True
+            self._meter.fail(self._model, response.status_code)
+        else:
+            self._meter.finish(self._model, cost)
+        return response
+
+    async def aclose(self) -> None:
+        await self._wrapped.aclose()
 
 
 def positive_usd(value: str) -> Decimal:

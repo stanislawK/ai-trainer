@@ -2,9 +2,12 @@
 meter per command. All models here are scripted; no test makes a real call."""
 
 import asyncio
+import contextlib
 import json
+from collections.abc import Callable, Sequence
 from decimal import Decimal
 from pathlib import Path
+from uuid import UUID, uuid4
 
 import httpx2
 import pytest
@@ -17,7 +20,10 @@ from pydantic_ai.models.function import AgentInfo, FunctionModel
 from pydantic_ai.models.typesafe import TypeSafeModel
 from pydantic_ai.providers.typesafe import TypeSafeProvider
 from pydantic_ai.settings import ModelSettings
+from sqlalchemy.ext.asyncio import AsyncSession
 
+from ai_trainer import evals_main
+from ai_trainer.domain.exercises import ExerciseCandidate
 from ai_trainer.llm.decision_gateway import OPENROUTER_SYSTEM_ONE_BASE_URL
 from ai_trainer.llm.decisions.loader import DecisionSetLoader
 from ai_trainer.llm.evals import cli as cli_module
@@ -37,6 +43,8 @@ from ai_trainer.llm.evals.spend import (
     last_recorded,
     note_cost,
 )
+from ai_trainer.llm.exercise_shortlist import EXERCISE_SHORTLIST_ID
+from ai_trainer.llm.prompts.registry import PromptRegistry
 from tests.unit.test_eval_cli import (
     _FAST_HI,
     _FAST_RIDE,
@@ -49,6 +57,9 @@ from tests.unit.test_eval_router_fast import ScriptedJev as FastJev
 from tests.unit.test_eval_router_fast import _write as _write_router_cases
 from tests.unit.test_eval_smoke import _case, _write_set
 from tests.unit.test_eval_smoke import _registry as _smoke_registry
+from tests.unit.test_exercise_shortlist_smoke import ScriptedJev as ShortlistJev
+from tests.unit.test_exercise_shortlist_smoke import _live
+from tests.unit.test_exercise_shortlist_smoke import _set as _live_set
 
 _ROOT = Path(__file__).resolve().parents[2]
 _FIXTURES = Path(__file__).parent.parent / "fixtures"
@@ -258,6 +269,12 @@ def test_run_and_smoke_without_max_usd_exit_non_zero_before_any_call(
 # --- AC 2: reaching the limit ------------------------------------------------------------------
 
 
+def _named(out: str, label: str) -> list[str]:
+    """What the output lists under `label`, in order."""
+    lines = out.splitlines()
+    return [line.removeprefix(f"{label} ") for line in lines if line.startswith(f"{label} ")]
+
+
 async def test_smoke_stops_at_the_limit_and_reports_finished_cases(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -270,14 +287,14 @@ async def test_smoke_stops_at_the_limit_and_reports_finished_cases(
     out = capsys.readouterr().out
     assert exit_code == 1
     assert under_test.calls == 2
-    assert "PASS c1" in out
-    assert "PASS c2" in out
-    assert "NOT RUN c3" in out
+    # Four cases start together, so which two finish first isn't fixed; the fifth is the set bbb.
+    assert (len(_named(out, "PASS")), len(_named(out, "NOT RUN"))) == (2, 5)
     assert "STOPPED: reported cost $0.04 reached --max-usd $0.03" in out
     assert "NOT RUN set bbb" in out
     report = _smoke_report(tmp_path, "aaa")
-    assert _outcomes(report)["c2"] == "pass"
-    assert _outcomes(report)["c6"] == "not_run"
+    finished = [name for name, outcome in _outcomes(report).items() if outcome == "pass"]
+    assert finished == _named(out, "PASS")
+    assert sorted(_outcomes(report).values()) == ["not_run"] * 4 + ["pass"] * 2
     assert _spend(report).stopped
     assert not (tmp_path / "reports" / "smoke" / "bbb.json").exists()
 
@@ -293,12 +310,12 @@ async def test_run_stops_at_the_limit_writes_its_report_and_promotes_nothing(
     captured = capsys.readouterr()
     assert exit_code == 1
     assert under_test.calls == 2
-    assert "FINISHED c1" in captured.out
-    assert "NOT RUN c6" in captured.out
+    finished = _named(captured.out, "FINISHED")
+    assert (len(finished), len(_named(captured.out, "NOT RUN"))) == (2, 4)
     assert "STOPPED:" in captured.out
     assert not (tmp_path / "baselines").exists()
     report = json.loads((tmp_path / "reports" / "sample.json").read_text())
-    assert [case["name"] for case in report["cases"]] == ["c1", "c2"]
+    assert [case["name"] for case in report["cases"]] == finished
     assert SpendRecord.model_validate(report["spend"]).stopped
 
 
@@ -527,7 +544,7 @@ def test_planned_calls_count_repeats_judges_and_jev_checks() -> None:
     live = {"cases": [{"name": "a", "inputs": {"deps": {"live": True}}}, {"name": "b"}]}
     assert planned_calls(live) == PlannedCalls(calls=1, live=1)
     assert planned_calls({"cases": [{}]}, tool_loop=True).line().startswith("at least 1 calls")
-    assert "1 live case(s)" in planned_calls(live).line()
+    assert planned_calls(live).line() == "1 calls (0 judge) and up to 1 embedding call(s)"
 
 
 async def test_the_plan_line_shows_the_last_recorded_cost_or_unknown(
@@ -627,3 +644,122 @@ async def test_a_jev_error_page_is_left_unpriced_not_raised() -> None:
         response = await client.post("https://jev.invalid/v1/systemone")
 
     assert response.status_code == 502
+
+
+# --- the embedding calls of `exercise_shortlist`'s live cases ----------------------------------
+
+
+class _AppNames:
+    """The app's shortlist as the live cases see it: it embeds the name, and falls back to the
+    trigram list when that fails for any reason, so a cut-off case could still look passed."""
+
+    def __init__(self, http: httpx2.AsyncClient) -> None:
+        self._http = http
+
+    async def shortlist(
+        self, user_id: UUID, *, name: str, **_: object
+    ) -> Sequence[ExerciseCandidate]:
+        with contextlib.suppress(Exception):
+            await self._http.post("https://embeddings.invalid/v1", json={"input": [name]})
+        return [ExerciseCandidate(id=uuid4(), name="Dumbbell Lateral Raise")]
+
+
+async def _run_live_cases(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    reply: Callable[[httpx2.Request], httpx2.Response],
+    *,
+    max_usd: str = "1",
+) -> tuple[int, int, SpendRecord, list[str]]:
+    """`smoke exercise_shortlist` on two live cases. Returns the exit code, the embedding
+    requests sent, and the report's spend and outcomes."""
+    sent: list[httpx2.Request] = []
+
+    def upstream(request: httpx2.Request) -> httpx2.Response:
+        sent.append(request)
+        return reply(request)
+
+    async def admin(*_: object) -> UUID:
+        return uuid4()
+
+    monkeypatch.setattr(evals_main, "_acting_admin", admin)
+    monkeypatch.setattr(
+        evals_main, "build_exercise_names", lambda *_, http_client, **__: _AppNames(http_client)
+    )
+    settings = _settings()
+    meter = SpendMeter(Decimal(max_usd))
+    versions = {EXERCISE_SHORTLIST_ID: 1}
+    registry = PromptRegistry(root=_ROOT)
+    runners, _ = cli_module._own_runners(
+        settings,
+        registry,
+        versions,
+        lambda given: evals_main.live_shortlister(
+            settings, given, factory=AsyncSession, transport=httpx2.MockTransport(upstream)
+        ),
+        meter=meter,
+    )
+    _live_set(tmp_path / "smoke", _live("one"), _live("two"))
+    args = _build_parser().parse_args(["smoke", EXERCISE_SHORTLIST_ID, "--max-usd", max_usd])
+    exit_code = await execute_smoke(
+        args,
+        registry=registry,
+        versions=versions,
+        smoke_root=tmp_path / "smoke",
+        model_for=lambda _: (ShortlistJev({}), "typesafe/jev-1.13"),
+        judge=lambda: pytest.fail("no judge"),
+        decision_runners=runners,
+        reports_root=tmp_path / "reports",
+        meter=meter,
+    )
+    report = json.loads((tmp_path / "reports/smoke/exercise_shortlist.json").read_text())
+    outcomes = [case["outcome"] for case in report["cases"]]
+    return exit_code, len(sent), SpendRecord.model_validate(report["spend"]), outcomes
+
+
+async def test_no_embedding_call_starts_after_the_limit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    exit_code, sent, spend, outcomes = await _run_live_cases(
+        tmp_path,
+        monkeypatch,
+        lambda _: httpx2.Response(200, json={"usage": {"cost": 0.02}}),
+        max_usd="0.01",
+    )
+
+    # The call that reached the limit finished, so its case counts.
+    assert (exit_code, sent, outcomes) == (1, 1, ["pass", "not_run"])
+    assert spend.cost == Decimal("0.02")
+
+
+async def test_a_402_on_an_embedding_call_stops_the_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    exit_code, sent, spend, outcomes = await _run_live_cases(
+        tmp_path, monkeypatch, lambda _: httpx2.Response(402)
+    )
+
+    assert (exit_code, sent, outcomes) == (1, 1, ["not_run", "not_run"])
+    assert spend.stopped is not None
+    assert "402" in spend.stopped
+
+
+def _no_answer(request: httpx2.Request) -> httpx2.Response:
+    raise httpx2.ConnectError("down", request=request)
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [lambda _: httpx2.Response(200, json={"usage": {}}), _no_answer],
+    ids=["no-cost", "no-answer"],
+)
+async def test_an_embedding_call_with_no_cost_is_counted_as_unpriced(
+    reply: Callable[[httpx2.Request], httpx2.Response],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    exit_code, sent, spend, outcomes = await _run_live_cases(tmp_path, monkeypatch, reply)
+
+    assert (exit_code, sent, outcomes) == (0, 2, ["pass", "pass"])
+    assert (spend.calls, spend.unpriced, spend.cost) == (2, 2, None)
+    assert list(spend.models) == [_settings().embedding_model]

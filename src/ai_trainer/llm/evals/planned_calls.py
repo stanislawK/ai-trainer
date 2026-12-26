@@ -15,7 +15,8 @@ _JEV_CHECK = "JevCheck"
 class PlannedCalls:
     calls: int
     judge: int = 0
-    # Cases that call no model, only the app's embedding adapter, which isn't metered.
+    # Cases that call no model, only the app's shortlist: one embedding call each at most, none
+    # with `EXERCISE_SEARCH_ENABLED` off.
     live: int = 0
     # A tool loop makes as many requests as the model asks for.
     at_least: bool = False
@@ -23,7 +24,7 @@ class PlannedCalls:
     def line(self) -> str:
         text = f"{'at least ' if self.at_least else ''}{self.calls} calls ({self.judge} judge)"
         if self.live:
-            text += f" and unmetered embedding calls for {self.live} live case(s)"
+            text += f" and up to {self.live} embedding call(s)"
         return text
 
 

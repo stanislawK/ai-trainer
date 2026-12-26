@@ -798,13 +798,13 @@ def _own_runners(
     """The sets with a runner of their own: the decision sets, then the template runners."""
 
     async def exercise_shortlist(smoke_set: SmokeSet, model: Model) -> list[SmokeCaseResult]:
-        if live_shortlister is None or not has_live_cases(smoke_set):
-            # Without the entry point's database wiring a live case fails by name.
+        if live_shortlister is None or meter is None or not has_live_cases(smoke_set):
+            # Without the entry point's database wiring, or a meter, a live case fails by name.
             return await run_exercise_shortlist_smoke(
                 smoke_set, model, threshold=settings.exercise_pick_threshold
             )
         # Live cases read the app's shortlist from the database (ticket #429).
-        async with live_shortlister() as shortlist:
+        async with live_shortlister(meter) as shortlist:
             return await run_exercise_shortlist_smoke(
                 smoke_set, model, threshold=settings.exercise_pick_threshold, shortlist=shortlist
             )

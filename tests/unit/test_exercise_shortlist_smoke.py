@@ -4,6 +4,7 @@ would do with Jev's answer at the `Settings` threshold, a confident pick or the 
 
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from decimal import Decimal
 from pathlib import Path
 from uuid import uuid4
 
@@ -30,6 +31,7 @@ from ai_trainer.llm.evals.exercise_shortlist_smoke import (
     run_exercise_shortlist_smoke,
 )
 from ai_trainer.llm.evals.smoke import SmokeCaseResult, SmokeError, SmokeSet, read_smoke_set
+from ai_trainer.llm.evals.spend import SpendMeter
 from ai_trainer.llm.exercise_shortlist import EXERCISE_SHORTLIST_ID
 from ai_trainer.llm.prompts.registry import PromptRegistry
 from ai_trainer.settings import Settings
@@ -493,14 +495,18 @@ class _Opens:
         self.opened = 0
 
     @asynccontextmanager
-    async def __call__(self) -> AsyncIterator[_Shortlist]:
+    async def __call__(self, meter: SpendMeter) -> AsyncIterator[_Shortlist]:
         self.opened += 1
         yield self.shortlist
 
 
 def _runner(opens: _Opens | None) -> DecisionSmokeRunner:
     decision_runners, _ = cli_module._own_runners(
-        Settings(), PromptRegistry(root=ROOT), {EXERCISE_SHORTLIST_ID: 1}, opens
+        Settings(),
+        PromptRegistry(root=ROOT),
+        {EXERCISE_SHORTLIST_ID: 1},
+        opens,
+        meter=SpendMeter(Decimal(1)),
     )
     return decision_runners[EXERCISE_SHORTLIST_ID]
 
@@ -568,7 +574,7 @@ def test_the_entry_point_builds_the_live_shortlister_from_the_settings(
 
     def run(argv: list[str] | None, *, live_shortlister: LiveShortlister) -> int:
         seen["argv"] = argv
-        seen["live"] = live_shortlister()
+        seen["live"] = live_shortlister(SpendMeter(Decimal(1)))
         return 7
 
     monkeypatch.setattr(evals_main, "run_evals", run)

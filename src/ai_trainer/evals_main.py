@@ -23,6 +23,7 @@ from ai_trainer.domain.sports.registry import default_sport_registry
 from ai_trainer.llm.evals.cli import main as run_evals
 from ai_trainer.llm.evals.exercise_shortlist_smoke import Shortlister
 from ai_trainer.llm.evals.smoke import SmokeError
+from ai_trainer.llm.evals.spend import MeteredTransport, SpendMeter
 from ai_trainer.main import build_exercise_names
 from ai_trainer.settings import Settings
 
@@ -63,16 +64,20 @@ async def _sessions(
 @asynccontextmanager
 async def live_shortlister(
     settings: Settings,
+    meter: SpendMeter,
     *,
     factory: SessionFactory | None = None,
     transport: httpx2.AsyncBaseTransport | None = None,
 ) -> AsyncIterator[Shortlister]:
     """The shortlist the app would build for a typed name, for the acting admin. `factory` and
-    `transport` are for tests; otherwise the embedding calls go to OpenRouter."""
+    `transport` are for tests; otherwise the embedding calls go to OpenRouter. Each is on `meter`
+    (#986). The app hides a refused call behind its trigram shortlist, so a cut-off case raises
+    here instead of passing on that."""
+    metered = MeteredTransport(settings.embedding_model, meter, transport)
     async with (
         _sessions(settings, factory) as sessions,
         httpx2.AsyncClient(
-            timeout=settings.knowledge_query_timeout_seconds, transport=transport
+            timeout=settings.knowledge_query_timeout_seconds, transport=metered
         ) as http,
     ):
         async with sessions() as session:
@@ -88,7 +93,8 @@ async def live_shortlister(
         )
 
         async def shortlist(name: str, measure: str) -> Sequence[ExerciseCandidate]:
-            return await names.shortlist(
+            meter.check()
+            found = await names.shortlist(
                 user_id,
                 sport_id=GYM_SPORT_ID,
                 name=name,
@@ -96,6 +102,9 @@ async def live_shortlister(
                 floor=settings.exercise_candidate_floor,
                 limit=settings.exercise_shortlist_size,
             )
+            if metered.unpaid:
+                meter.check()
+            return found
 
         yield shortlist
 
@@ -103,4 +112,4 @@ async def live_shortlister(
 def main(argv: Sequence[str] | None = None) -> int:
     """`ai-trainer-evals`: the evals CLI with the live shortlist wired in."""
     settings = Settings()
-    return run_evals(argv, live_shortlister=lambda: live_shortlister(settings))
+    return run_evals(argv, live_shortlister=lambda meter: live_shortlister(settings, meter))
