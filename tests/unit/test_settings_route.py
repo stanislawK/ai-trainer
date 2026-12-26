@@ -11,8 +11,10 @@ from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 from fastapi.testclient import TestClient
 
+from ai_trainer.application.venues import MyGyms
 from ai_trainer.domain.sessions import NewSession, Session
 from ai_trainer.domain.users import NewUser, User, UserStatus
+from ai_trainer.domain.venues import Venue, VenueDetails
 from ai_trainer.web.active_user_gate import ActiveUserGateMiddleware
 from ai_trainer.web.auth import SESSION_COOKIE_NAME
 from ai_trainer.web.settings import build_settings_router
@@ -74,6 +76,24 @@ class FakeSports:
         return list(self.sports)
 
 
+class NoGyms:
+    """Implements `VenuesPort` for an athlete with none; only the list is read here."""
+
+    async def list(self, user_id: UUID) -> Sequence[Venue]:
+        return []
+
+    async def add(self, user_id: UUID, details: VenueDetails, *, when: datetime) -> Venue:
+        raise NotImplementedError
+
+    async def edit(
+        self, user_id: UUID, venue_id: UUID, details: VenueDetails, *, when: datetime
+    ) -> Venue:
+        raise NotImplementedError
+
+    async def remove(self, user_id: UUID, venue_id: UUID) -> None:
+        raise NotImplementedError
+
+
 def _user() -> User:
     return User(
         id=uuid4(),
@@ -112,6 +132,7 @@ def _authenticated_client() -> tuple[TestClient, User, FakeUsersRepository]:
             profile=FakeSports(),
             connections=FakeConnections(),
             sync_window_days=14,
+            gyms=MyGyms(NoGyms(), FakeClock()),
         )
     )
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")

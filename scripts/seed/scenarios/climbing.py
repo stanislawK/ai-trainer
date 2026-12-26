@@ -4,6 +4,13 @@ from datetime import datetime, time, timedelta
 
 from ai_trainer.domain.goals import Goal, GoalKind
 from ai_trainer.domain.sport_profile import SportProfile
+from ai_trainer.domain.venues import (
+    ColoursGrading,
+    Discipline,
+    NumbersGrading,
+    StandardGrading,
+    VenueDetails,
+)
 from scripts.seed.builders.chat import ZONE, at, local_day, session
 from scripts.seed.builders.climbing import climb, climbing_session
 from scripts.seed.scenario import Scenario, SeedData
@@ -27,6 +34,21 @@ _VISITS = (
             climb("top_rope", "6b", count=3),
             climb("lead", "6c", style="onsight"),
         ),
+    ),
+)
+
+# How each gym grades its walls, for My gyms in Settings (#967).
+_GYMS = (
+    VenueDetails(
+        name="Murall",
+        disciplines=(Discipline.BOULDER, Discipline.LEAD),
+        boulder_grading=NumbersGrading(min=1, max=9),
+        route_grading=StandardGrading(scale="french"),
+    ),
+    VenueDetails(
+        name="Avatar",
+        disciplines=(Discipline.BOULDER,),
+        boulder_grading=ColoursGrading(colours=("Yellow", "Green", "Blue", "Red", "Black")),
     ),
 )
 
@@ -58,6 +80,7 @@ def _build(anchor: datetime) -> SeedData:
             )
             for days_ago, text, climbs in _VISITS
         ),
+        gyms=_GYMS,
     )
 
 
@@ -65,7 +88,7 @@ SCENARIOS = (
     Scenario(
         "climbing",
         "4 climbing sessions over the last two weeks, Font boulders and French routes, "
-        "a goal and a profile.",
+        "a goal, a profile and two gyms.",
         "training",
         _build,
     ),

@@ -91,3 +91,4 @@ The owner also wants the app to fill in the gym from the phone's location. That 
   - **`uiaa`** joins `GradeScale` for gyms graded in UIAA. Reading UIAA without a gym, and converting it, stay in M5.
   - **The mapping lives in the venue's grading JSON,** so adding it later needs no migration. Its equivalent is derived on read, so changing or clearing a mapping leaves no stale value on a saved climb. This replaces "gets `french` and `ordinal`" in the Decision and in invariant 1.
   - **One venue per session.** Which logs join a session at a gym is ADR-0014's (its 2026-12-26 amendment). Deleting a gym keeps its sessions; their grades then show as typed, with no gym name and no equivalent.
+- Owner-directed 2026-12-26 (#967): Settings shows My gyms to an onboarded athlete who has climbing among their sports, or who already has a gym saved.

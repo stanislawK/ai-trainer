@@ -15,6 +15,7 @@ from ai_trainer.adapters.exercise_repository import SqlAlchemyExerciseRepository
 from ai_trainer.adapters.onboarding_repository import SqlAlchemyOnboardingRepository
 from ai_trainer.adapters.session_draft_repository import SqlAlchemySessionDraftRepository
 from ai_trainer.adapters.users_repository import SqlAlchemyUsersRepository
+from ai_trainer.adapters.venue_repository import SqlAlchemyVenueRepository
 from ai_trainer.application.ports.clock import ClockPort
 from ai_trainer.application.ports.drafts import ReplyLine
 from ai_trainer.domain import clarification
@@ -198,6 +199,9 @@ async def write(
             when=clock.now(),
         )
     await _save_aliases(SqlAlchemyExerciseRepository(factory), user, data.aliases)
+    gyms = SqlAlchemyVenueRepository(factory)
+    for gym in data.gyms:
+        await gyms.add(user.id, gym, when=clock.now())
     sessions = _SessionWriter(factory, clock, retention_days)
     for session in data.sessions:
         await sessions.save(user, session)

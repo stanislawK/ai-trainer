@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ai_trainer import main as app_main
 from ai_trainer.adapters.orm import (
+    AthleteVenueOrm,
     ChatMessageOrm,
     ClarificationOrm,
     ConversationOrm,
@@ -122,6 +123,16 @@ async def test_climbing_saves_font_and_french_grades_and_chat_shows_them(
     assert any("6B" in row for row in rows)
 
 
+async def test_climbing_saves_two_gyms_that_settings_lists(
+    db_session_factory: Factory, tmp_path: Path
+) -> None:
+    _, app = await seeded(db_session_factory, tmp_path, "climbing")
+
+    listed = " ".join(re.sub(r"<[^>]+>", " ", app.page("/settings")).split())
+    assert "Murall Boulder: 1\u20139 · Lead: French" in listed
+    assert "Avatar Boulder: Yellow → " in listed
+
+
 async def test_cycling_saves_distance_elevation_zones_and_chat_shows_them(
     db_session_factory: Factory, tmp_path: Path
 ) -> None:
@@ -179,6 +190,7 @@ async def _snapshot(factory: Factory, user_id: UUID) -> list[list[tuple[object, 
         await of(CyclingRideOrm, "position", "distance_km", "avg_watts", "training_load"),
         await of(GymExerciseEntryOrm, "position", "name_as_typed"),
         await of(ClarificationOrm, "purpose", "status"),
+        await of(AthleteVenueOrm, "name", "disciplines", "boulder_grading", "route_grading"),
     ]
 
 

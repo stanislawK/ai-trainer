@@ -16,6 +16,7 @@ from ai_trainer.domain.goals import Goal
 from ai_trainer.domain.sport_profile import SportProfile
 from ai_trainer.domain.training import SessionDraft
 from ai_trainer.domain.users import UserStatus
+from ai_trainer.domain.venues import VenueDetails
 from scripts.seed import scenarios
 from scripts.seed.guard import SeedError
 
@@ -93,6 +94,7 @@ class SeedData:
     sessions: tuple[SeedSession, ...] = ()
     drafts: tuple[SeedDraft, ...] = ()
     chats: tuple[SeedChat, ...] = ()
+    gyms: tuple[VenueDetails, ...] = ()
     knowledge: bool = False
     catalogue: bool = False
 
@@ -158,6 +160,7 @@ def combine(chosen: Sequence[Scenario], anchor: datetime) -> tuple[Account, Seed
         sessions=tuple(session for part in parts for session in part.sessions),
         drafts=tuple(draft for part in parts for draft in part.drafts),
         chats=tuple(chat for part in parts for chat in part.chats),
+        gyms=tuple(gym for part in parts for gym in part.gyms),
         knowledge=any(part.knowledge for part in parts),
         catalogue=any(part.catalogue for part in parts),
     )
