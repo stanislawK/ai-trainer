@@ -47,5 +47,3 @@ Steps:
 3. **Promote.** `--promote` writes `evals/baselines/<template-id>.json` as a reference point, never as a gate.
 
 The judge model is set explicitly with `set_default_judge_model(OpenRouterModel(settings.eval_judge_model))` and must differ from the model under test.
-
-Until the `smoke` command exists (M1e), a change runs `uv run ai-trainer-evals run <template-id> --max-usd <USD>` on the existing dataset once and shows the result in the draft PR, without a promote.
