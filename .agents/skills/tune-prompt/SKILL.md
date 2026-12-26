@@ -29,15 +29,17 @@ The same loop covers a **Jev decision set** (`src/ai_trainer/llm/decisions/<id>/
 3. **Run.** `uv run ai-trainer-evals smoke <template-id> --max-usd <USD>` runs the app's version once per case, code-graded with no judge.
    - Before each paid run, state its planned calls and its `--max-usd` limit in USD. The command prints the planned calls and the last recorded cost before its first call.
    - Every case passes, or the case is listed under `known_gaps` with a ticket number.
+   - A model swap compares smoke sets: run the set once per case on the current model and on each candidate (`--model <id>`), each with its `--max-usd` limit.
    - When the change touches routing, replies or safety, also run the safety set (`smoke safety --max-usd <USD>`). It runs with its judge and must pass.
 4. **Show.** Paste the run's summary into the draft PR's Acceptance section. The owner's review of the draft PR is the approval (ADR-0035); there is no separate promote gate.
 
-## Full run (on demand only)
+## Full run (only when the owner asks)
 
 Run the full suite only for:
-- a model swap;
 - a release the owner wants checked;
 - when the owner asks.
+
+A model swap is not a reason for one: it compares smoke sets (step 3 above).
 
 Steps:
 1. **Run.** State the planned calls and the limit in USD, then `uv run ai-trainer-evals run <template-id> --max-usd <USD> [--version N]` runs the existing datasets with repeats and `LLMJudge`, and diffs against the committed baseline.

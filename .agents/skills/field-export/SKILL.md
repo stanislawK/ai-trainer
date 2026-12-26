@@ -5,7 +5,7 @@ description: Export the owner's own chats from the app to the git-ignored review
 
 # Field export (ADR-0038, ADR-0034)
 
-Writes the token owner's own chats as Markdown transcripts to the git-ignored `inbox/` folder under `evals/field/`, one file per chat, and a candidate eval case per confirmed draft to `inbox/candidates/<template-id>.yaml`. The repo is public and the export's scrub is best effort, so the owner's reading is the gate.
+Writes the token owner's own chats as Markdown transcripts to the git-ignored `inbox/` folder under `evals/field/`, one file per chat, and a candidate eval case per confirmed draft to `inbox/candidates/<template-id>.yaml`. The repo is public and the export's scrub is best effort, so the owner's approval of the text is the gate.
 
 ## Command
 
@@ -26,7 +26,7 @@ A chat that has grown is rewritten, and an unchanged one is left alone. Every ru
 
 ## Rules
 
-- Never move, copy, rename, stage or commit an inbox file, and never force one past the ignore rule. Only the owner moves a file out of the inbox, after reading it.
-- Candidates are inbox files too: never review, edit or promote one, or copy it into `evals/smoke/`, unless the owner asks for that in this session.
-- Never open or quote an inbox file unless the owner asks for that file in this session. Never put its text in an issue, a pull request, a commit or an eval case before the owner has moved it out.
+- Move a transcript out of the inbox only after the owner has approved its text in this session, following `evals/field/README.md`. Until then never move, copy, rename, stage or commit it. Never force an inbox file past the ignore rule.
+- Candidates are inbox files too: never review, edit or promote one, or copy it into `evals/smoke/`, unless the owner has approved its text in this session.
+- Never open or quote an inbox file unless the owner asks for that file in this session. Never put its text in an issue, a pull request, a commit or an eval case before the owner has approved that text in this session.
 - Never print a token, secret or environment variable, and never write to the Keychain.
