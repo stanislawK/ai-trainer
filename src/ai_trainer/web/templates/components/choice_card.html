@@ -14,6 +14,8 @@
 {% macro option_hint(option) -%}
 {%- if option.copy_key == "gym_machine_candidate" and not option.params.get("last_used") -%}
 {{- "" -}}
+{%- elif option.copy_key == "copy_session_option" and option.params.get("extra") -%}
+{{- "{summary} (+{extra} more)".format(**option.params) -}}
 {%- else -%}
 {%- set copy = sport_copy.get(option.copy_key) or session_copy.get(option.copy_key) or climbing_readings.get(option.copy_key) or gym_readings.get(option.copy_key) or cycling_readings.get(option.copy_key) or {} -%}
 {{- copy.get("hint", "").format(**option.params) -}}

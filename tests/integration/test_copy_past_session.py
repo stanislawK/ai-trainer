@@ -625,6 +625,8 @@ async def test_answering_copy_choice_card_creates_pre_settled_draft(
     assert question.purpose == COPY_SESSION_PURPOSE
     assert [o.id for o in question.clarification.options] == [str(morning_id), str(evening_id)]
     assert all(o.copy_key == COPY_SESSION_OPTION_COPY_KEY for o in question.clarification.options)
+    assert question.clarification.options[0].params == {"time": "08:30", "summary": "Bench"}
+    assert question.clarification.options[1].params == {"time": "18:15", "summary": "Deadlift"}
     # ADR-0015 invariant 5: zero drafts and zero sessions written before the tap.
     assert await _count_rows(db_session_factory, "session_drafts", user_id) == drafts_before
     assert await _count_rows(db_session_factory, "training_sessions", user_id) == sessions_before

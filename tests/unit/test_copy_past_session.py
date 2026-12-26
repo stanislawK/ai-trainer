@@ -709,3 +709,35 @@ async def test_copied_draft_attaches_card_and_disables_sport_switch() -> None:
         )
         == ()
     )
+
+
+def test_copy_session_choice_card_template_renders_time_summary_and_extra() -> None:
+    """AC5 & code review: copy_session_option renders time, summary, and optional extra count
+    in choice_card.html without leaking raw session UUIDs."""
+    from pathlib import Path
+
+    from jinja2 import Environment, FileSystemLoader
+
+    templates_dir = Path(__file__).resolve().parents[2] / "src" / "ai_trainer" / "web" / "templates"
+    env = Environment(loader=FileSystemLoader(str(templates_dir)), autoescape=True)
+    tmpl = env.from_string(
+        '{% from "components/choice_card.html" import option_label, option_hint %}'
+        "{{ option_label(opt) }}|{{ option_hint(opt) }}"
+    )
+    opt_plain = ChoiceOption(
+        id=str(uuid4()),
+        copy_key=COPY_SESSION_OPTION_COPY_KEY,
+        params={"time": "09:00", "summary": "Bench Press, Squat"},
+    )
+    opt_extra = ChoiceOption(
+        id=str(uuid4()),
+        copy_key=COPY_SESSION_OPTION_COPY_KEY,
+        params={"time": "18:30", "summary": "Deadlift, Row, Pull-up", "extra": "2"},
+    )
+
+    rendered_plain = tmpl.render(opt=opt_plain)
+    rendered_extra = tmpl.render(opt=opt_extra)
+    assert rendered_plain == "Session at 09:00|Bench Press, Squat"
+    assert rendered_extra == "Session at 18:30|Deadlift, Row, Pull-up (+2 more)"
+    assert opt_plain.id not in rendered_plain
+    assert opt_extra.id not in rendered_extra
