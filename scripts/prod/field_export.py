@@ -40,6 +40,7 @@ sys.path.insert(0, str(_REPO_ROOT))
 from scripts.prod import api  # noqa: E402 -- needs the repo root on `sys.path` first
 from scripts.prod.field_inbox import (  # noqa: E402 -- needs the repo root on `sys.path` first
     Chat,
+    DecisionIntent,
     Draft,
     Turn,
     utc_time,
@@ -81,6 +82,23 @@ def _parse_draft(raw: Mapping[str, Any]) -> Draft:
     return Draft(confirmed=confirmed, edited=edited, discarded=discarded)
 
 
+def _parse_intents(raw: object) -> tuple[DecisionIntent, ...] | None:
+    if raw is None:
+        return None
+    if not isinstance(raw, list):
+        raise ValueError("bad intents")
+    parsed: list[DecisionIntent] = []
+    for item in raw:
+        if not isinstance(item, Mapping):
+            raise ValueError("bad intent")
+        kind = item.get("kind")
+        sport = item.get("sport")
+        if not isinstance(kind, str) or not isinstance(sport, str | None):
+            raise ValueError("bad intent")
+        parsed.append(DecisionIntent(kind=kind, sport=sport))
+    return tuple(parsed)
+
+
 def _parse_turn(raw: Mapping[str, Any]) -> Turn:
     role, text, sports = raw["role"], raw["text"], raw["sports"]
     if role not in _LABELS or not isinstance(text, str):
@@ -95,6 +113,7 @@ def _parse_turn(raw: Mapping[str, Any]) -> Turn:
         created_at=utc_time(raw["created_at"]),
         # An app released before #806 sends none.
         drafts=tuple(_parse_draft(draft) for draft in raw.get("drafts", ())),
+        intents=_parse_intents(raw.get("intents")),
     )
 
 

@@ -522,3 +522,59 @@ def test_the_script_runs_by_path() -> None:
     )
     assert result.returncode == 0, result.stderr
     assert "--since" in result.stdout
+
+
+@pytest.mark.parametrize(
+    ("raw_intents", "expected"),
+    [
+        (None, None),
+        ([], ()),
+        (
+            [{"kind": "log_session", "sport": "gym"}, {"kind": "ask_question", "sport": None}],
+            (("log_session", "gym"), ("ask_question", None)),
+        ),
+    ],
+    ids=["null", "empty", "valid"],
+)
+def test_parse_turn_reads_routing_decision_intents(
+    raw_intents: list[dict[str, Any]] | None,
+    expected: tuple[tuple[str, str | None], ...] | None,
+) -> None:
+    raw = {**_turn("assistant", "Logged."), "intents": raw_intents}
+    turn = field_export._parse_turn(raw)
+    if expected is None:
+        assert turn.intents is None
+    else:
+        assert turn.intents is not None
+        assert [(i.kind, i.sport) for i in turn.intents] == list(expected)
+
+
+def test_parse_turn_defaults_missing_intents_to_none() -> None:
+    turn = field_export._parse_turn(_turn("assistant", "Logged."))
+    assert turn.intents is None
+
+
+@pytest.mark.parametrize(
+    "bad_intents",
+    [
+        CHAT_TEXT,
+        [CHAT_TEXT],
+        [{"kind": 123, "sport": None}],
+        [{"kind": "log_session", "sport": 123}],
+        [{"sport": "gym"}],
+    ],
+    ids=["not a list", "item not mapping", "bad kind", "bad sport", "missing kind"],
+)
+def test_parse_turn_rejects_malformed_intents_without_quoting(
+    app: _FakeApp,
+    inbox: Path,
+    capsys: pytest.CaptureFixture[str],
+    bad_intents: Any,
+) -> None:
+    app.conversations = [_chat({**_turn("assistant", CHAT_TEXT), "intents": bad_intents})]
+
+    assert _run(inbox) == api.EXIT_FAILED
+
+    captured = capsys.readouterr()
+    assert "field API answered with an unexpected shape" in captured.err
+    assert CHAT_TEXT not in captured.out + captured.err

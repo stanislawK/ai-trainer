@@ -617,3 +617,195 @@ def test_transcripts_are_exported_and_expired_without_the_projects_packages(
     captured = capsys.readouterr()
     assert "expired: 1" in captured.out
     assert "no candidates, and none expired (ModuleNotFoundError); run `uv sync`" in captured.err
+
+
+def _router_file(inbox: Path) -> Path:
+    return inbox / "candidates/router.yaml"
+
+
+def _router_cases(inbox: Path) -> list[dict[str, Any]]:
+    path = _router_file(inbox)
+    if not path.exists():
+        return []
+    cases: list[dict[str, Any]] = yaml.safe_load(path.read_text())["cases"]
+    return cases
+
+
+def _assistant_turn(
+    text: str = "Got it.",
+    *,
+    intents: list[dict[str, Any]] | None = None,
+    at: str = "2026-12-20T23:30:05Z",
+) -> dict[str, Any]:
+    return {**_turn(text, role="assistant", at=at), "intents": intents}
+
+
+# AC: A turn with a decision yields one router candidate; a turn without one yields none.
+def test_router_candidate_written_only_for_turns_with_decisions(app: _FakeApp, inbox: Path) -> None:
+    app.turns = [
+        # Older than cutoff (2026-12-24 - 14d = 2026-12-10T12:00:00Z): skipped.
+        _turn("Old message", at="2026-12-10T11:59:59Z"),
+        _assistant_turn(
+            intents=[{"kind": "log_session", "sport": "gym"}], at="2026-12-10T12:00:01Z"
+        ),
+        # Multi-part reply with decision on both parts -> yields only ONE candidate.
+        _turn("Bench 3x8 at 60 kg", at="2026-12-20T23:10:00Z"),
+        _assistant_turn(
+            "Part 1", intents=[{"kind": "log_session", "sport": "gym"}], at="2026-12-20T23:10:02Z"
+        ),
+        _assistant_turn(
+            "Part 2", intents=[{"kind": "log_session", "sport": "gym"}], at="2026-12-20T23:10:03Z"
+        ),
+        # Turn with no decision (intents: null) -> yields NONE.
+        _turn("No decision here", at="2026-12-20T23:15:00Z"),
+        _assistant_turn("Reply without decision", intents=None, at="2026-12-20T23:15:05Z"),
+        # Turn with empty stored decision (intents: []) -> yields ONE candidate.
+        _turn("Empty decision", at="2026-12-20T23:20:00Z"),
+        _assistant_turn("Okay", intents=[], at="2026-12-20T23:20:05Z"),
+        # Turn with multiple intents and a scrubbed next_message.
+        _turn("Bench and question", at="2026-12-20T23:25:00Z"),
+        _assistant_turn(
+            "Both handled",
+            intents=[
+                {"kind": "log_session", "sport": "gym"},
+                {"kind": "ask_question", "sport": None},
+            ],
+            at="2026-12-20T23:25:05Z",
+        ),
+        # Also has an unconfirmed draft: withdrawal must NOT delete its router candidate.
+        _turn(
+            "Actually 100 100 [phone] next",
+            _draft(None, discarded=True),
+            at="2026-12-20T23:30:00Z",
+        ),
+        _assistant_turn(
+            "Updated",
+            intents=[{"kind": "correction", "sport": None}],
+            at="2026-12-20T23:30:05Z",
+        ),
+        # Final unanswered user turn -> yields NONE.
+        _turn("Unanswered", at="2026-12-20T23:35:00Z"),
+    ]
+
+    assert _run(inbox) == 0
+
+    cases = _router_cases(inbox)
+    assert [c["name"] for c in cases] == [
+        f"{STEM} at 2026-12-20T23:10:00+00:00",
+        f"{STEM} at 2026-12-20T23:20:00+00:00",
+        f"{STEM} at 2026-12-20T23:25:00+00:00",
+        f"{STEM} at 2026-12-20T23:30:00+00:00",
+    ]
+    assert cases[0]["metadata"]["next_message"] == "No decision here"
+    assert "worth_a_look" not in cases[0]["metadata"]
+    assert cases[1]["expected_output"] == {"intents": []}
+    assert cases[2]["metadata"]["next_message"] == "Actually 100 100 [phone] next"
+    assert cases[2]["metadata"]["worth_a_look"] == ["scrubbed"]
+    assert cases[3]["metadata"]["next_message"] == "Unanswered"
+    assert cases[3]["metadata"]["worth_a_look"] == ["scrubbed"]
+
+    # Re-run with the same unconfirmed draft present: router candidate survives withdrawal.
+    assert _run(inbox) == 0
+    assert len(_router_cases(inbox)) == 4
+
+
+# AC: Every candidate carries `label_source: model`.
+def test_router_candidate_carries_pending_and_model_label_source(
+    app: _FakeApp, inbox: Path
+) -> None:
+    app.turns = [
+        _turn("What did I bench?", at="2026-12-20T23:20:00Z"),
+        _assistant_turn("60 kg.", intents=None, at="2026-12-20T23:20:05Z"),
+        _turn("Bench 3x8 at 60 kg", at="2026-12-20T23:30:00Z"),
+        _assistant_turn(
+            "Logged.",
+            intents=[{"kind": "log_session", "sport": "gym"}],
+            at="2026-12-20T23:30:05Z",
+        ),
+    ]
+
+    assert _run(inbox) == 0
+
+    [case] = _router_cases(inbox)
+    assert case["name"] == CASE
+    assert case["inputs"]["prompt"] == "Bench 3x8 at 60 kg"
+    assert case["inputs"]["deps"] == {
+        "message": "Bench 3x8 at 60 kg",
+        "history": [
+            {"role": "user", "text": "What did I bench?"},
+            {"role": "assistant", "text": "60 kg."},
+        ],
+        "athlete_sports": [],
+        "today": "2026-12-21",
+        "now_local": "2026-12-21T00:30:00+01:00",
+        "timezone": "Europe/Warsaw",
+    }
+    assert case["metadata"] == {
+        "field": f"evals/field/gym/{STEM}.md",
+        "review": "pending",
+        "label_source": "model",
+        "sent_at": "2026-12-20T23:30:00+00:00",
+    }
+    assert case["expected_output"] == {"intents": [{"kind": "log_session", "sport": "gym"}]}
+    assert "next_message" not in case["metadata"]
+
+
+# AC: The pending-review guard from #808 covers these files.
+def test_router_candidate_is_caught_by_pending_review_guard(
+    app: _FakeApp, inbox: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from tests.unit.test_eval_smoke import _pending_cases
+
+    app.turns = [
+        _turn("Bench 3x8 at 60 kg", at="2026-12-20T23:30:00Z"),
+        _assistant_turn(
+            "Logged.",
+            intents=[{"kind": "log_session", "sport": "gym"}],
+            at="2026-12-20T23:30:05Z",
+        ),
+    ]
+    assert _run(inbox) == 0
+
+    content = _router_file(inbox).read_text()
+    for folder in ("smoke", "datasets"):
+        target = tmp_path / folder / "router.yaml"
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(content)
+
+    assert _pending_cases(tmp_path) == [
+        f"smoke/router.yaml: {CASE}",
+        f"datasets/router.yaml: {CASE}",
+    ]
+
+    # Expired router candidates are removed by delete_expired.
+    monkeypatch.delenv("FIELD_API_TOKEN")
+    late = datetime(2027, 1, 3, 23, 30, 1, tzinfo=UTC)
+    assert _run(inbox, now=late) == api.EXIT_NO_TOKEN
+    assert not _router_file(inbox).exists()
+
+
+# AC: Re-running the export does not duplicate a candidate.
+def test_rerunning_export_does_not_duplicate_router_candidate(app: _FakeApp, inbox: Path) -> None:
+    app.turns = [
+        _turn("Bench 3x8 at 60 kg", at="2026-12-20T23:30:00Z"),
+        _assistant_turn(
+            "Logged.",
+            intents=[{"kind": "log_session", "sport": "gym"}],
+            at="2026-12-20T23:30:05Z",
+        ),
+    ]
+    assert _run(inbox) == 0
+    assert len(_router_cases(inbox)) == 1
+
+    # Second run does not duplicate.
+    assert _run(inbox) == 0
+    assert len(_router_cases(inbox)) == 1
+
+    # Owner's edit survives a subsequent re-export.
+    body = yaml.safe_load(_router_file(inbox).read_text())
+    body["cases"][0]["expected_output"]["intents"] = [{"kind": "ask_question", "sport": None}]
+    _rewrite(_router_file(inbox), body)
+
+    assert _run(inbox) == 0
+    [case] = _router_cases(inbox)
+    assert case["expected_output"]["intents"] == [{"kind": "ask_question", "sport": None}]

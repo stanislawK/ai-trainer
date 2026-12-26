@@ -25,9 +25,9 @@ from ai_trainer.domain.sports.registry import UnknownSportError, default_sport_r
 from ai_trainer.domain.training import RIDES_IMPORTED_LOG
 from ai_trainer.llm.evals.inputs import EvalCaseInputs
 from ai_trainer.llm.extract import build_extract_deps
-from ai_trainer.llm.router import ChatTurn
+from ai_trainer.llm.router import ROUTER_TEMPLATE_ID, ChatTurn, build_router_deps
 from ai_trainer.settings import Settings
-from scripts.prod.field_inbox import Chat, utc_time, write_whole
+from scripts.prod.field_inbox import Chat, DecisionIntent, utc_time, write_whole
 
 FOLDER = "candidates"
 MARKER = "# field-export candidates"
@@ -208,6 +208,70 @@ def _confirmed(chat: Chat, cutoff: datetime) -> Iterator[tuple[int, int]]:
                 yield turn_index, draft_index
 
 
+def _turn_decision(chat: Chat, user_index: int) -> tuple[DecisionIntent, ...] | None:
+    """First stored routing decision on the assistant reply before the next athlete turn."""
+    for turn in chat.turns[user_index + 1 :]:
+        if turn.role == "user":
+            break
+        if turn.intents is not None:
+            return turn.intents
+    return None
+
+
+def _next_user_message(chat: Chat, user_index: int) -> str | None:
+    for turn in chat.turns[user_index + 1 :]:
+        if turn.role == "user":
+            return turn.text
+    return None
+
+
+def _router_case(chat: Chat, turn_index: int, intents: tuple[DecisionIntent, ...]) -> _Case:
+    turn = chat.turns[turn_index]
+    deps = build_router_deps(
+        message=turn.text,
+        history=[
+            ChatTurn.model_validate({"role": earlier.role, "text": earlier.text})
+            for earlier in chat.turns[:turn_index]
+        ],
+        athlete_sports=[],
+        now=turn.created_at,
+        timezone=TIMEZONE,
+        history_turns=_HISTORY_TURNS,
+    )
+    metadata: dict[str, Any] = {
+        "field": f"evals/field/{chat.folder}/{chat.file_name}",
+        "review": "pending",
+        "label_source": "model",
+        "sent_at": turn.created_at.isoformat(),
+    }
+    next_message = _next_user_message(chat, turn_index)
+    if next_message is not None:
+        metadata["next_message"] = next_message
+    shown = turn.text + (next_message or "")
+    if any(placeholder in shown for placeholder in _PLACEHOLDERS):
+        metadata["worth_a_look"] = ["scrubbed"]
+    return {
+        "name": _name(chat, turn_index, 0),
+        "inputs": EvalCaseInputs(prompt=turn.text, deps=deps.model_dump(mode="json")).model_dump(),
+        "metadata": metadata,
+        "expected_output": {
+            "intents": [{"kind": intent.kind, "sport": intent.sport} for intent in intents]
+        },
+    }
+
+
+def _collect_router_cases(chats: Sequence[Chat], cutoff: datetime) -> list[_Case]:
+    cases: list[_Case] = []
+    for chat in chats:
+        for turn_index, turn in enumerate(chat.turns):
+            if turn.role != "user" or turn.created_at < cutoff:
+                continue
+            intents = _turn_decision(chat, turn_index)
+            if intents is not None:
+                cases.append(_router_case(chat, turn_index, intents))
+    return cases
+
+
 def _delete_withdrawn(chats: Sequence[Chat], inbox: Path) -> None:
     """The cases of drafts the athlete has undone since: nobody stands behind that answer now."""
     unconfirmed = {
@@ -219,6 +283,8 @@ def _delete_withdrawn(chats: Sequence[Chat], inbox: Path) -> None:
     }
     withdrawn = 0
     for path in sorted(inbox.glob(f"{FOLDER}/*.yaml")):
+        if path.name == f"{ROUTER_TEMPLATE_ID}.yaml":
+            continue
         body = _read(path)
         if body is not None:
             kept = [case for case in body["cases"] if case.get("name") not in unconfirmed]
@@ -228,8 +294,8 @@ def _delete_withdrawn(chats: Sequence[Chat], inbox: Path) -> None:
 
 
 def add(chats: Sequence[Chat], inbox: Path, cutoff: datetime) -> None:
-    """A case for every confirmed draft that has none yet. One already in its file is left as it
-    is, so the owner's edits survive, unless its draft has been undone."""
+    """A case for every confirmed draft and stored routing decision that has none yet. One already
+    in its file is left as it is, so the owner's edits survive, unless its draft has been undone."""
     _delete_withdrawn(chats, inbox)
     counts = {"new": 0, "unchanged": 0, "skipped": 0}
     found: dict[str, list[_Case]] = {}
@@ -242,6 +308,9 @@ def add(chats: Sequence[Chat], inbox: Path, cutoff: datetime) -> None:
                 print(f"skipped a candidate of {chat.stem}: {error}")
                 continue
             found.setdefault(template_id, []).append(case)
+    router_cases = _collect_router_cases(chats, cutoff)
+    if router_cases:
+        found.setdefault(ROUTER_TEMPLATE_ID, []).extend(router_cases)
     for template_id, cases in found.items():
         path = inbox / FOLDER / f"{template_id}.yaml"
         body: dict[str, Any] | None = {"name": template_id, "cases": []}
