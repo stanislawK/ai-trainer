@@ -2,7 +2,7 @@
 
 `field_export.py` calls this after the transcripts. Each confirmed draft becomes one case in
 `evals/field/inbox/candidates/<template-id>.yaml`: the athlete's message in, the confirmed draft
-out. A case stays `review: pending` until the owner promotes it by hand. The files hold chat text,
+out. A case stays `review: pending` until the owner approves its text. The files hold chat text,
 so every run first deletes the cases whose message is past the retention. Only a file that carries
 this script's marker line is ever changed. It prints file names and counts, never chat text.
 """
