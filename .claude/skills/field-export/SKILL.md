@@ -26,7 +26,7 @@ A chat that has grown is rewritten, and an unchanged one is left alone. Every ru
 
 ## Rules
 
-- Move a transcript out of the inbox only after the owner has approved its text in this session, following `evals/field/README.md`. Until then never move, copy, rename, stage or commit it. Never force an inbox file past the ignore rule.
+- Never move, copy, rename, stage or commit an inbox file before the owner has approved its text in this session. After that, move the transcript as `evals/field/README.md` says. Never force an inbox file past the ignore rule.
 - Candidates are inbox files too: never review, edit or promote one, or copy it into `evals/smoke/`, unless the owner has approved its text in this session.
 - Never open or quote an inbox file unless the owner asks for that file in this session. Never put its text in an issue, a pull request, a commit or an eval case before the owner has approved that text in this session.
 - Never print a token, secret or environment variable, and never write to the Keychain.

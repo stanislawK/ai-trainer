@@ -582,7 +582,7 @@ _UPPER_BODY_LIST = (
 
 
 def _covered_cases(smoke_id: str) -> list[SmokeCase]:
-    return read_smoke_set(smoke_id, smoke_root=ROOT / "evals" / "smoke").cases
+    return list(read_smoke_set(smoke_id, smoke_root=ROOT / "evals" / "smoke").cases)
 
 
 def _is_real(case: SmokeCase) -> bool:
@@ -593,9 +593,9 @@ def _is_real(case: SmokeCase) -> bool:
 def test_the_december_chats_are_promoted_with_their_transcript() -> None:
     promoted = {
         smoke_id: {
-            case.inputs.prompt: (case.metadata or {})["field"]
+            case.inputs.prompt: str((case.metadata or {})["field"])
             for case in _covered_cases(smoke_id)
-            if _is_real(case) and "/2026-12-" in (case.metadata or {})["field"]
+            if _is_real(case) and "/2026-12-" in str((case.metadata or {})["field"])
         }
         for smoke_id in ("gym.extract", "router")
     }
