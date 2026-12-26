@@ -2,7 +2,8 @@
 # in evals/field/gym/, with the turns before them as the app sends them. 4 come from
 # evals/datasets/router.yaml, named in each case's `metadata.dataset`: two climbing logs and a
 # climbing question until a climbing chat arrives, and pain alone for safety. The last 3 are
-# synthetic, for the bug #619 reports. Graded in code, run once, no judge.
+# synthetic, for the bug #619 reports. The other synthetic cases moved to the dataset (#987). Graded
+# in code, run once, no judge.
 name: router
 cases:
 - name: gym log with a Polish exercise name
