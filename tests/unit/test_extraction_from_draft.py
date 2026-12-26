@@ -37,6 +37,8 @@ def _extraction[T: SessionExtraction](kind: type[T], *activities: dict[str, Any]
             {"kind": "boulder", "count": 3, "grade": "6a+"},
             {"kind": "lead", "count": 1, "grade": "VI.3", "style": "redpoint", "attempts": 4},
             {"kind": "top_rope", "count": 2, "route": {"name": "Kant", "crag": "Birów"}},
+            session_duration={"value": 90, "unit": "min"},
+            rpe=6,
         ),
         _extraction(
             CyclingExtraction,

@@ -1,7 +1,7 @@
 """What `climbing.extract` returns (ADR-0008, ADR-0014): an absolute date, how it was found,
-and each activity with its grade exactly as typed. Code, not the model, decides the scale. A
-log it can't read safely is a question instead: its readings, likeliest first (B17, ticket
-#164)."""
+and each activity with its grade exactly as typed, and the session's length and effort (B41,
+ticket #964). Code, not the model, decides the scale. A log it can't read safely is a question
+instead: its readings, likeliest first (B17, ticket #164)."""
 
 from collections.abc import Mapping, Sequence
 from datetime import date
@@ -24,6 +24,13 @@ from ai_trainer.domain.sports.climbing.payload import (
     ClimbingPayload,
     RouteRef,
 )
+from ai_trainer.domain.sports.session_fields import (
+    MAX_RPE,
+    Effort,
+    ExtractedDuration,
+    duration_of,
+    read_envelope,
+)
 
 
 class ExtractedClimb(BaseModel):
@@ -42,6 +49,13 @@ class ExtractedClimb(BaseModel):
 
 class ClimbingExtraction(SessionExtraction):
     activities: list[ExtractedClimb] = Field(min_length=1)
+    # The whole session's, never one climb's; optional, so v1 to v3 outputs still read.
+    session_duration: ExtractedDuration | None = None
+    effort: Effort | None = None
+    rpe: int | None = Field(default=None, ge=1, le=MAX_RPE)
+
+    def envelope(self) -> SessionEnvelope:
+        return read_envelope(self.session_duration, self.effort, self.rpe)
 
     def answered(self, answer: ChoiceOption) -> Self:
         """The climbs the reading question was about, those at the grade its option shows,
@@ -102,6 +116,8 @@ class ClimbingExtraction(SessionExtraction):
                 )
                 for climb in ClimbingPayload.model_validate(payload).activities
             ],
+            session_duration=duration_of(envelope),
+            rpe=envelope.rpe,
         )
 
 
