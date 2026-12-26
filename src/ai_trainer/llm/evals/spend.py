@@ -292,7 +292,10 @@ def check_stopped[OutputT](
     if meter is None or meter.stopped is None:
         return
     for case in report.cases:
-        cut = any(NOT_RUN_MARKER in f.error_message for f in case.evaluator_failures)
+        # `JevCheck` reports its refusal as a label's reason.
+        said = [f.error_message for f in case.evaluator_failures]
+        said += [label.reason or "" for label in case.labels.values()]
+        cut = any(NOT_RUN_MARKER in message for message in said)
         print(f"{'NOT RUN' if cut else 'FINISHED'} {case.name}")
     for failure in report.failures:
         label = "NOT RUN" if NOT_RUN_MARKER in failure.error_message else "FAILED"

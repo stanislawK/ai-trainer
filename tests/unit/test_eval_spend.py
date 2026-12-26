@@ -34,6 +34,7 @@ from ai_trainer.llm.evals.cli import (
     execute_router_fast,
     execute_smoke,
 )
+from ai_trainer.llm.evals.jev_check import JevCheck, configure_jev_check
 from ai_trainer.llm.evals.planned_calls import PlannedCalls, planned_calls
 from ai_trainer.llm.evals.spend import (
     MeteredClient,
@@ -157,7 +158,12 @@ def _write_template_dataset(root: Path, count: int) -> None:
 
 
 async def _run_template(
-    tmp_path: Path, under_test: Model, *extra: str, limit: str = "1", judge: Model | None = None
+    tmp_path: Path,
+    under_test: Model,
+    *extra: str,
+    limit: str = "1",
+    judge: Model | None = None,
+    meter: SpendMeter | None = None,
 ) -> int:
     args = _build_parser().parse_args(["run", "sample", "--max-usd", limit, *extra])
     return await execute(
@@ -172,6 +178,8 @@ async def _run_template(
         model_id=_MODEL_ID,
         judge_model=judge or under_test,
         judge_model_id=_JUDGE_ID,
+        custom_evaluator_types=[JevCheck],
+        meter=meter,
     )
 
 
@@ -804,3 +812,23 @@ async def test_a_failed_code_check_still_fails_when_the_stop_refused_the_judge(
     assert exit_code == 1
     assert "FAIL c1" in capsys.readouterr().out
     assert _outcomes(_smoke_report(tmp_path, "safety")) == {"c1": "fail"}
+
+
+async def test_a_case_whose_jev_check_was_refused_is_not_finished(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    check = {"JevCheck": {"decision_set": "sample", "rubric": "mentions_pain", "threshold": 0.5}}
+    _write_template_dataset(tmp_path / "datasets", 1)
+    path = tmp_path / "datasets" / "sample.yaml"
+    dataset = yaml.safe_load(path.read_text())
+    path.write_text(yaml.safe_dump({**dataset, "evaluators": ["EqualsExpected", check]}))
+    meter = SpendMeter(Decimal("0.01"))
+    configure_jev_check(
+        MeteredModel(_PricedJev(), meter), loader=DecisionSetLoader(root=_FIXTURES / "decisions")
+    )
+
+    exit_code = await _run_template(tmp_path, _Scripted(cost=0.02).model, meter=meter)
+
+    out = capsys.readouterr().out
+    assert exit_code == 1
+    assert (_named(out, "FINISHED"), _named(out, "NOT RUN")) == ([], ["c1"])
