@@ -28,6 +28,7 @@ from ai_trainer.application.ports.llm_gateway import LlmStreamEvent, StreamEnd, 
 from ai_trainer.application.ports.machine_reader import MachineReaderPort
 from ai_trainer.application.ports.metrics import NO_METRICS, MetricsPort
 from ai_trainer.application.ports.onboarding import OnboardingRepositoryPort
+from ai_trainer.application.ports.past_session_copy import PastSessionCopierPort
 from ai_trainer.application.ports.question_sport import NO_QUESTION_SPORT, QuestionSportPort
 from ai_trainer.application.ports.safety_screen import SafetyScreenPort
 from ai_trainer.application.ports.training import TrainingSessionRepositoryPort
@@ -187,6 +188,8 @@ class ReplyServices:
     question_sport: QuestionSportPort = NO_QUESTION_SPORT
     # A sport's own scale of resistance bands, by sport ID: where a new colour ranks (ticket #431).
     band_orders: Mapping[str, BandOrderPort] = field(default_factory=dict)
+    # Sport-specific past-session copiers, by sport ID (ADR-0006, ticket #953).
+    copiers: Mapping[str, PastSessionCopierPort] = field(default_factory=dict)
     # Machine photo turn services (ADR-0037, ticket #686).
     pending_photos: PendingPhotoStore | None = None
     machine_reader: MachineReaderPort | None = None

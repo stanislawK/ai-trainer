@@ -48,6 +48,12 @@ MACHINE_CANDIDATE_COPY_KEY = "gym_machine_candidate"
 MACHINE_NEW_COPY_KEY = "gym_machine_new"
 TYPE_EXERCISE_COPY_KEY = "gym_photo_type_exercise"
 TRY_ANOTHER_PHOTO_COPY_KEY = "gym_photo_try_another"
+# Which saved session on a past date to copy into a new draft (ADR-0015, ticket #953).
+COPY_SESSION_PURPOSE: Literal["copy_session"] = "copy_session"
+COPY_SESSION_QUESTION_TEMPLATE_ID = "copy_session_question"
+COPY_SESSION_OPTION_COPY_KEY = "copy_session_option"
+COPY_SESSION_NOT_FOUND_TEMPLATE_ID = "copy_session_not_found"
+COPY_SESSION_GYM_ONLY_TEMPLATE_ID = "copy_session_gym_only"
 
 type ClarificationMode = Literal["single", "multi"]
 type ClarificationStatus = Literal["open", "answered", "abandoned"]

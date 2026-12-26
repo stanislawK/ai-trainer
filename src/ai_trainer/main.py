@@ -137,6 +137,7 @@ from ai_trainer.application.exercise_simple_howto import (
 )
 from ai_trainer.application.feedback import FeedbackRecorder
 from ai_trainer.application.field_export import FieldExport
+from ai_trainer.application.gym_copy import GymPastSessionCopier
 from ai_trainer.application.gym_report import GymReportService
 from ai_trainer.application.gym_stats import GymStatsService
 from ai_trainer.application.knowledge_file_staging import FileStaging
@@ -1273,6 +1274,7 @@ def create_app(  # noqa: PLR0915 -- composition root: objects are built only her
         clock=clock,
         budget=budget,
     )
+    gym_sessions = SqlAlchemyGymSessionReader(session_factory)
     replies = ReplyServices(
         chat=chat,
         conversations=SqlAlchemyConversationRepository(
@@ -1313,6 +1315,7 @@ def create_app(  # noqa: PLR0915 -- composition root: objects are built only her
         decisions=routing_decisions,
         settlers={"gym": gym_exercises},
         band_orders={"gym": SqlAlchemyBandOrder(session_factory)},
+        copiers={GYM_SPORT_ID: GymPastSessionCopier(gym_sessions)},
         pending_photos=PendingPhotoStore(clock=clock),
         machine_reader=build_machine_reader(settings, sport_registry, gateway),
         machine_resolver=build_machine_resolver(
@@ -1429,7 +1432,6 @@ def create_app(  # noqa: PLR0915 -- composition root: objects are built only her
             ),
         )
     )
-    gym_sessions = SqlAlchemyGymSessionReader(session_factory)
     ride_sessions = SqlAlchemyRideSessionReader(session_factory)
     session_editor = SqlAlchemySessionEditor(session_factory, stores=activity_stores, clock=clock)
     session_history = GymSessionHistory(gym_sessions)

@@ -17,6 +17,9 @@ from ai_trainer.application.ports.conversation import (
 from ai_trainer.application.ports.llm_gateway import LlmGatewayPort, LlmStreamEvent, ToolLoop
 from ai_trainer.domain.chat import ChatMessage
 from ai_trainer.domain.clarification import (
+    COPY_SESSION_GYM_ONLY_TEMPLATE_ID,
+    COPY_SESSION_NOT_FOUND_TEMPLATE_ID,
+    COPY_SESSION_QUESTION_TEMPLATE_ID,
     MACHINE_QUESTION_TEMPLATE_ID,
     NOT_A_MACHINE_QUESTION_TEMPLATE_ID,
     READING_QUESTION_TEMPLATE_ID,
@@ -66,6 +69,13 @@ _MACHINE_QUESTION_VERSION = 1
 # The question above the choice card when a photo shows no gym machine (B48, ticket #681).
 NOT_A_MACHINE_QUESTION_REPLY_ID = NOT_A_MACHINE_QUESTION_TEMPLATE_ID
 _NOT_A_MACHINE_QUESTION_VERSION = 1
+# Fixed replies for copying a past session by date (ADR-0015, ticket #953).
+COPY_SESSION_QUESTION_REPLY_ID = COPY_SESSION_QUESTION_TEMPLATE_ID
+_COPY_SESSION_QUESTION_VERSION = 1
+COPY_SESSION_NOT_FOUND_REPLY_ID = COPY_SESSION_NOT_FOUND_TEMPLATE_ID
+_COPY_SESSION_NOT_FOUND_VERSION = 1
+COPY_SESSION_GYM_ONLY_REPLY_ID = COPY_SESSION_GYM_ONLY_TEMPLATE_ID
+_COPY_SESSION_GYM_ONLY_VERSION = 1
 
 
 def build_prompt_registry(root: Path, sports: SportRegistry) -> PromptRegistry:
@@ -98,6 +108,13 @@ def _turns(history: Sequence[ChatMessage]) -> list[ChatTurn]:
         ChatTurn.model_validate({"role": message.role.value, "text": message.text})
         for message in history
     ]
+
+
+def _fixed_reply(registry: PromptRegistry, reply_id: str, version: int) -> FixedReply:
+    return FixedReply(
+        text=registry.load_fixed_reply(reply_id, version),
+        template=TemplateRef(id=reply_id, version=version),
+    )
 
 
 class LlmConversation:
@@ -287,69 +304,47 @@ class LlmConversation:
         )
 
     def draft_ready(self) -> FixedReply:
-        return FixedReply(
-            text=self._registry.load_fixed_reply(DRAFT_READY_REPLY_ID, _DRAFT_READY_VERSION),
-            template=TemplateRef(id=DRAFT_READY_REPLY_ID, version=_DRAFT_READY_VERSION),
-        )
+        return _fixed_reply(self._registry, DRAFT_READY_REPLY_ID, _DRAFT_READY_VERSION)
 
     def draft_failed(self) -> FixedReply:
-        return FixedReply(
-            text=self._registry.load_fixed_reply(DRAFT_FAILED_REPLY_ID, _DRAFT_FAILED_VERSION),
-            template=TemplateRef(id=DRAFT_FAILED_REPLY_ID, version=_DRAFT_FAILED_VERSION),
-        )
+        return _fixed_reply(self._registry, DRAFT_FAILED_REPLY_ID, _DRAFT_FAILED_VERSION)
 
     def not_yet(self) -> FixedReply:
-        return FixedReply(
-            text=self._registry.load_fixed_reply(NOT_YET_REPLY_ID, _NOT_YET_VERSION),
-            template=TemplateRef(id=NOT_YET_REPLY_ID, version=_NOT_YET_VERSION),
-        )
+        return _fixed_reply(self._registry, NOT_YET_REPLY_ID, _NOT_YET_VERSION)
 
     def sport_question(self) -> FixedReply:
-        return FixedReply(
-            text=self._registry.load_fixed_reply(SPORT_QUESTION_REPLY_ID, _SPORT_QUESTION_VERSION),
-            template=TemplateRef(id=SPORT_QUESTION_REPLY_ID, version=_SPORT_QUESTION_VERSION),
-        )
+        return _fixed_reply(self._registry, SPORT_QUESTION_REPLY_ID, _SPORT_QUESTION_VERSION)
 
     def reading_question(self) -> FixedReply:
-        return FixedReply(
-            text=self._registry.load_fixed_reply(
-                READING_QUESTION_REPLY_ID, _READING_QUESTION_VERSION
-            ),
-            template=TemplateRef(id=READING_QUESTION_REPLY_ID, version=_READING_QUESTION_VERSION),
-        )
+        return _fixed_reply(self._registry, READING_QUESTION_REPLY_ID, _READING_QUESTION_VERSION)
 
     def same_session_question(self) -> FixedReply:
-        return FixedReply(
-            text=self._registry.load_fixed_reply(
-                SAME_SESSION_QUESTION_REPLY_ID, _SAME_SESSION_QUESTION_VERSION
-            ),
-            template=TemplateRef(
-                id=SAME_SESSION_QUESTION_REPLY_ID, version=_SAME_SESSION_QUESTION_VERSION
-            ),
+        return _fixed_reply(
+            self._registry, SAME_SESSION_QUESTION_REPLY_ID, _SAME_SESSION_QUESTION_VERSION
         )
 
     def exercise_question(self) -> FixedReply:
-        return FixedReply(
-            text=self._registry.load_fixed_reply(
-                EXERCISE_QUESTION_REPLY_ID, _EXERCISE_QUESTION_VERSION
-            ),
-            template=TemplateRef(id=EXERCISE_QUESTION_REPLY_ID, version=_EXERCISE_QUESTION_VERSION),
-        )
+        return _fixed_reply(self._registry, EXERCISE_QUESTION_REPLY_ID, _EXERCISE_QUESTION_VERSION)
 
     def machine_question(self) -> FixedReply:
-        return FixedReply(
-            text=self._registry.load_fixed_reply(
-                MACHINE_QUESTION_REPLY_ID, _MACHINE_QUESTION_VERSION
-            ),
-            template=TemplateRef(id=MACHINE_QUESTION_REPLY_ID, version=_MACHINE_QUESTION_VERSION),
-        )
+        return _fixed_reply(self._registry, MACHINE_QUESTION_REPLY_ID, _MACHINE_QUESTION_VERSION)
 
     def not_a_machine_question(self) -> FixedReply:
-        return FixedReply(
-            text=self._registry.load_fixed_reply(
-                NOT_A_MACHINE_QUESTION_REPLY_ID, _NOT_A_MACHINE_QUESTION_VERSION
-            ),
-            template=TemplateRef(
-                id=NOT_A_MACHINE_QUESTION_REPLY_ID, version=_NOT_A_MACHINE_QUESTION_VERSION
-            ),
+        return _fixed_reply(
+            self._registry, NOT_A_MACHINE_QUESTION_REPLY_ID, _NOT_A_MACHINE_QUESTION_VERSION
+        )
+
+    def copy_session_question(self) -> FixedReply:
+        return _fixed_reply(
+            self._registry, COPY_SESSION_QUESTION_REPLY_ID, _COPY_SESSION_QUESTION_VERSION
+        )
+
+    def copy_session_not_found(self) -> FixedReply:
+        return _fixed_reply(
+            self._registry, COPY_SESSION_NOT_FOUND_REPLY_ID, _COPY_SESSION_NOT_FOUND_VERSION
+        )
+
+    def copy_session_gym_only(self) -> FixedReply:
+        return _fixed_reply(
+            self._registry, COPY_SESSION_GYM_ONLY_REPLY_ID, _COPY_SESSION_GYM_ONLY_VERSION
         )

@@ -40,6 +40,8 @@ class SessionDraft(BaseModel):
     rpe: int | None = Field(default=None, ge=1, le=10)
     feeling: str | None = Field(default=None, max_length=200)
     notes: str | None = Field(default=None, max_length=2000)
+    # The source session's local date when this draft was copied from a past session (#953).
+    copied_from: date | None = None
     payload: dict[str, JsonValue]
 
 

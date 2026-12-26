@@ -151,3 +151,17 @@ class ConversationModelPort(Protocol):
         """The question above the choice card when a photo shows no machine or no likely exercise
         (B48, ADR-0037, ticket #681)."""
         ...
+
+    def copy_session_question(self) -> FixedReply:
+        """The question above the choice card when multiple saved sessions match a past date
+        (#953)."""
+        ...
+
+    def copy_session_not_found(self) -> FixedReply:
+        """The fixed reply when no saved session matches the requested past date (#953)."""
+        ...
+
+    def copy_session_gym_only(self) -> FixedReply:
+        """The fixed reply when copying a past session is requested for a sport without a copier
+        (#953)."""
+        ...
