@@ -1,0 +1,493 @@
+<!doctype html>
+<html lang="en" data-theme="trainer-dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Copy session card · Design options · ai-trainer</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/studio.css">
+  <script src="/mocks/studio-shell.js" defer></script>
+</head>
+<body class="wallpaper min-h-screen py-6 text-base-content antialiased">
+  <header class="mb-10 px-4 sm:px-6">
+    <div class="mat-content rounded-3xl p-6 flex flex-col gap-4 max-w-[1440px] mx-auto">
+      <div class="flex flex-col gap-1">
+        <p class="text-[13px]/[20px] lbl-2">Design options · #952 · PRD 0015 F2, F9, F23 · Liquid Glass v4</p>
+        <h1 class="text-[24px]/[30px] font-semibold tracking-tight lbl-1">Copied-session extensions on the draft card</h1>
+        <p class="text-[15px]/[22px] lbl-2 max-w-[85ch]">
+          Three distinct ways to extend <code class="text-[13px] font-mono">draft_card.html</code> / <code class="text-[13px] font-mono">gym_edit_fields.html</code>
+          for copied gym sessions — adding <strong>“Copied from Mon 21 Dec”</strong>, whole-exercise <strong>exclude / restore</strong>,
+          and <strong>inline adjustment</strong> of sets, reps, load (kg), and band without leaving the chat. Click the controls in any frame to try them.
+        </p>
+      </div>
+      <nav class="flex flex-wrap gap-2" aria-label="Options">
+        <a href="#option-a" class="lg lg-clear">A · Expandable exercise rows</a>
+        <a href="#option-b" class="lg lg-clear">B · Always-visible inline fields</a>
+        <a href="#option-c" class="lg lg-clear">C · Summary + full-card edit swap</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="options" class="flex flex-col gap-20 px-4 sm:px-6 max-w-[1440px] mx-auto pb-20"></main>
+
+  <script>
+    const icon = (name, cls) => `<studio-icon name="${name}" class="${cls}"></studio-icon>`;
+
+    // Realistic European / metric sample session copied from Mon 21 Dec
+    const INITIAL_EXERCISES = [
+      { id: "bench", name: "Bench Press", sets: 3, reps: 8, load: "70", unit: "kg", band: "", kind: "load_reps", note: "you wrote: bench" },
+      { id: "pulldown", name: "Lat Pulldown", sets: 3, reps: 10, load: "55", unit: "kg", band: "", kind: "load_reps", note: "" },
+      { id: "assist-pullup", name: "Assisted Pull-up", sets: 3, reps: 8, load: "", unit: "band", band: "red", kind: "band_reps", note: "" },
+      { id: "db-row", name: "Dumbbell Row", sets: 3, reps: 10, load: "22.5", unit: "kg", impl: 2, band: "", kind: "load_reps", note: "" },
+    ];
+
+    const formatSummary = (ex) => {
+      if (ex.kind === "band_reps") return `${ex.sets} × ${ex.reps} · ${ex.band || "no"} band`;
+      const loadStr = ex.impl && ex.impl > 1 ? `${ex.impl} × ${ex.load} kg` : `${ex.load} kg`;
+      return `${ex.sets} × ${ex.reps} · ${loadStr}`;
+    };
+
+    const copiedLine = () => `
+      <p class="flex items-center gap-1.5 text-[13px] lbl-2" data-copied-from>
+        ${icon("copy", "size-3.5 shrink-0")}
+        <span>Copied from <span class="font-medium lbl-1">Mon 21 Dec</span></span>
+      </p>`;
+
+    const dateChip = () => `
+      <button type="button" class="lg lg-clear lg-chip self-start" data-date-source="assumed_today">
+        <span class="absolute -inset-x-px -inset-y-[6px]" aria-hidden="true"></span>
+        ${icon("calendar", "size-3.5 chip-cal")}
+        <span>Assumed: today, Sat 26 Dec</span>
+        <span class="sr-only">, change date</span>
+        ${icon("pencil", "size-3 chip-edit")}
+      </button>`;
+
+    const headerHtml = () => `
+      <header class="flex flex-col gap-1">
+        <span class="flex items-center gap-2 text-[13px] font-medium lbl-2">
+          ${icon("dumbbell", "size-4")}
+          <span>Gym · draft</span>
+        </span>
+        <span class="flex flex-wrap items-center gap-3 text-[13px] lbl-2 tabular-nums">
+          <span class="flex items-center gap-1">${icon("clock", "size-3.5")}45 min</span>
+          <span class="flex items-center gap-1">${icon("gauge", "size-3.5")}RPE 7</span>
+        </span>
+        ${copiedLine()}
+      </header>`;
+
+    const actionRow = ({ showEdit = true } = {}) => `
+      <div class="flex gap-2">
+        <button type="button" class="lg lg-tinted flex-1">${icon("check", "size-4")}Confirm</button>
+        ${showEdit ? `<button type="button" class="lg lg-clear" data-action="edit">Edit</button>` : ""}
+        <button type="button" class="lg lg-quiet">Discard</button>
+      </div>`;
+
+    // Option A: Expandable exercise rows (in-place accordion)
+    function renderOptionACard(state) {
+      const rows = state.exercises.map((ex) => {
+        const isOpen = state.expandedId === ex.id && !ex.excluded;
+        const fields = ex.kind === "band_reps"
+          ? `
+            <label class="flex flex-col gap-1 min-w-0">
+              <span class="text-[12px] lbl-2">Sets</span>
+              <input type="number" inputmode="numeric" min="1" max="50" value="${ex.sets}" class="lg-field tabular-nums" data-opt-a-input="${ex.id}:sets">
+            </label>
+            <label class="flex flex-col gap-1 min-w-0">
+              <span class="text-[12px] lbl-2">Reps</span>
+              <input type="number" inputmode="numeric" min="1" max="200" value="${ex.reps}" class="lg-field tabular-nums" data-opt-a-input="${ex.id}:reps">
+            </label>
+            <label class="flex flex-col gap-1 col-span-2 min-w-0">
+              <span class="text-[12px] lbl-2">Band</span>
+              <input type="text" value="${ex.band}" class="lg-field" data-opt-a-input="${ex.id}:band">
+            </label>`
+          : `
+            <label class="flex flex-col gap-1 min-w-0">
+              <span class="text-[12px] lbl-2">Sets</span>
+              <input type="number" inputmode="numeric" min="1" max="50" value="${ex.sets}" class="lg-field tabular-nums" data-opt-a-input="${ex.id}:sets">
+            </label>
+            <label class="flex flex-col gap-1 min-w-0">
+              <span class="text-[12px] lbl-2">Reps</span>
+              <input type="number" inputmode="numeric" min="1" max="200" value="${ex.reps}" class="lg-field tabular-nums" data-opt-a-input="${ex.id}:reps">
+            </label>
+            <label class="flex flex-col gap-1 col-span-2 min-w-0">
+              <span class="text-[12px] lbl-2">Load (kg)</span>
+              <input type="number" inputmode="decimal" step="any" min="0" value="${ex.load}" class="lg-field tabular-nums" data-opt-a-input="${ex.id}:load">
+            </label>`;
+
+        return `
+          <div class="pt-3 first:pt-0 flex flex-col gap-2.5" data-exercise-row="${ex.id}">
+            <div class="flex items-start justify-between gap-2">
+              <div class="min-w-0 flex-1 ${ex.excluded ? "opacity-55" : ""}">
+                <p class="text-[16px]/[22px] font-medium lbl-1 truncate ${ex.excluded ? "line-through" : ""}">${ex.name}</p>
+                ${ex.note && !ex.excluded ? `<p class="text-[12px] lbl-3">${ex.note}</p>` : ""}
+                <p class="text-[13px]/[19px] lbl-2 tabular-nums">
+                  ${ex.excluded ? "Excluded from this draft" : formatSummary(ex)}
+                </p>
+              </div>
+              <div class="flex items-center gap-1.5 shrink-0">
+                ${ex.excluded ? `
+                  <button type="button" class="lg lg-clear lg-chip" data-opt-a-toggle-exclude="${ex.id}" aria-label="Restore ${ex.name}">
+                    <span class="absolute -inset-x-px -inset-y-[6px]" aria-hidden="true"></span>
+                    ${icon("undo-2", "size-3.5")}
+                    <span>Restore</span>
+                  </button>
+                ` : `
+                  <button type="button" class="lg lg-ghost lg-icon lg-sm" data-opt-a-expand="${ex.id}" aria-expanded="${isOpen}" aria-label="${isOpen ? "Collapse" : "Adjust"} ${ex.name}">
+                    <span class="absolute -inset-1" aria-hidden="true"></span>
+                    ${icon(isOpen ? "chevron-down" : "pencil", "size-4")}
+                  </button>
+                  <button type="button" class="lg lg-ghost lg-icon lg-sm" data-opt-a-toggle-exclude="${ex.id}" aria-label="Exclude ${ex.name}">
+                    <span class="absolute -inset-1" aria-hidden="true"></span>
+                    ${icon("eye-off", "size-4")}
+                  </button>
+                `}
+              </div>
+            </div>
+            ${isOpen ? `
+              <div class="grid grid-cols-4 gap-2 rounded-2xl bg-base-content/5 p-3">
+                ${fields}
+              </div>` : ""}
+          </div>`;
+      }).join("");
+
+      const kept = state.exercises.filter((e) => !e.excluded).length;
+      return `
+        <article class="mat-content rounded-box p-4 flex flex-col gap-3 w-full" aria-label="Draft session">
+          ${headerHtml()}
+          <div class="flex flex-col gap-3 divide-y divide-base-content/10 border-t border-base-content/10 pt-3">
+            ${rows}
+          </div>
+          <div class="flex items-center justify-between gap-2 flex-wrap pt-1">
+            ${dateChip()}
+            <span class="text-[12px] lbl-3 tabular-nums">${kept} of ${state.exercises.length} exercises</span>
+          </div>
+          ${actionRow({ showEdit: true })}
+        </article>`;
+    }
+
+    // Option B: Always-visible compact inline fields
+    function renderOptionBCard(state) {
+      const blocks = state.exercises.map((ex) => {
+        if (ex.excluded) {
+          return `
+            <div class="flex items-center justify-between gap-2 rounded-2xl border border-dashed border-base-content/20 px-3 py-2" data-exercise-row="${ex.id}">
+              <span class="text-[14px] lbl-2 line-through truncate">${ex.name}</span>
+              <button type="button" class="lg lg-clear lg-chip shrink-0" data-opt-b-toggle-exclude="${ex.id}" aria-label="Restore ${ex.name}">
+                <span class="absolute -inset-x-px -inset-y-[6px]" aria-hidden="true"></span>
+                ${icon("undo-2", "size-3.5")}
+                <span>Restore</span>
+              </button>
+            </div>`;
+        }
+        const valueField = ex.kind === "band_reps"
+          ? `
+            <label class="flex flex-col gap-1 col-span-2 min-w-0">
+              <span class="text-[11px] lbl-2">Band</span>
+              <input type="text" value="${ex.band}" class="lg-field" data-opt-b-input="${ex.id}:band">
+            </label>`
+          : `
+            <label class="flex flex-col gap-1 col-span-2 min-w-0">
+              <span class="text-[11px] lbl-2">kg${ex.impl && ex.impl > 1 ? ` (×${ex.impl})` : ""}</span>
+              <input type="number" inputmode="decimal" step="any" min="0" value="${ex.load}" class="lg-field tabular-nums" data-opt-b-input="${ex.id}:load">
+            </label>`;
+
+        return `
+          <div class="flex flex-col gap-2.5 rounded-2xl bg-base-content/5 p-3" data-exercise-row="${ex.id}">
+            <div class="flex items-center justify-between gap-2">
+              <div class="min-w-0">
+                <p class="text-[15px]/[20px] font-medium lbl-1 truncate">${ex.name}</p>
+                ${ex.note ? `<p class="text-[12px] lbl-3">${ex.note}</p>` : ""}
+              </div>
+              <button type="button" class="lg lg-ghost lg-chip shrink-0" data-opt-b-toggle-exclude="${ex.id}" aria-label="Exclude ${ex.name}">
+                <span class="absolute -inset-x-px -inset-y-[6px]" aria-hidden="true"></span>
+                ${icon("eye-off", "size-3.5")}
+                <span>Exclude</span>
+              </button>
+            </div>
+            <div class="grid grid-cols-4 gap-2">
+              <label class="flex flex-col gap-1 min-w-0">
+                <span class="text-[11px] lbl-2">Sets</span>
+                <input type="number" inputmode="numeric" min="1" max="50" value="${ex.sets}" class="lg-field tabular-nums" data-opt-b-input="${ex.id}:sets">
+              </label>
+              <label class="flex flex-col gap-1 min-w-0">
+                <span class="text-[11px] lbl-2">Reps</span>
+                <input type="number" inputmode="numeric" min="1" max="200" value="${ex.reps}" class="lg-field tabular-nums" data-opt-b-input="${ex.id}:reps">
+              </label>
+              ${valueField}
+            </div>
+          </div>`;
+      }).join("");
+
+      return `
+        <article class="mat-content rounded-box p-4 flex flex-col gap-3 w-full" aria-label="Draft session">
+          ${headerHtml()}
+          <div class="flex flex-col gap-2.5 pt-1">
+            ${blocks}
+          </div>
+          ${dateChip()}
+          ${actionRow({ showEdit: false })}
+        </article>`;
+    }
+
+    // Option C: Clean summary + full-card inline edit swap (closest to draft_edit.html)
+    function renderOptionCCard(state) {
+      if (!state.editing) {
+        const rows = state.exercises.map((ex) => `
+          <div class="pt-3 first:pt-0 flex items-center justify-between gap-2" data-exercise-row="${ex.id}">
+            <div class="min-w-0 flex-1 ${ex.excluded ? "opacity-55" : ""}">
+              <p class="text-[16px]/[22px] font-medium lbl-1 truncate ${ex.excluded ? "line-through" : ""}">${ex.name}</p>
+              ${ex.note && !ex.excluded ? `<p class="text-[12px] lbl-3">${ex.note}</p>` : ""}
+              <p class="text-[13px]/[19px] lbl-2 tabular-nums">${ex.excluded ? "Excluded" : formatSummary(ex)}</p>
+            </div>
+            <button type="button" class="lg ${ex.excluded ? "lg-clear" : "lg-ghost"} lg-chip shrink-0" data-opt-c-toggle-exclude="${ex.id}" aria-label="${ex.excluded ? "Restore" : "Exclude"} ${ex.name}">
+              <span class="absolute -inset-x-px -inset-y-[6px]" aria-hidden="true"></span>
+              ${icon(ex.excluded ? "undo-2" : "eye-off", "size-3.5")}
+              <span>${ex.excluded ? "Restore" : "Exclude"}</span>
+            </button>
+          </div>`).join("");
+
+        return `
+          <article class="mat-content rounded-box p-4 flex flex-col gap-3 w-full" aria-label="Draft session">
+            ${headerHtml()}
+            <div class="flex flex-col gap-3 divide-y divide-base-content/10 border-t border-base-content/10 pt-3">
+              ${rows}
+            </div>
+            ${dateChip()}
+            <div class="flex gap-2">
+              <button type="button" class="lg lg-tinted flex-1">${icon("check", "size-4")}Confirm</button>
+              <button type="button" class="lg lg-clear" data-opt-c-edit="true">Edit</button>
+              <button type="button" class="lg lg-quiet">Discard</button>
+            </div>
+          </article>`;
+      }
+
+      const editRows = state.exercises.map((ex) => `
+        <div class="pt-3 first:pt-0 flex flex-col gap-2.5">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-[15px] font-medium lbl-1 ${ex.excluded ? "line-through opacity-55" : ""}">${ex.name}</span>
+            <button type="button" class="lg ${ex.excluded ? "lg-clear" : "lg-ghost"} lg-chip shrink-0" data-opt-c-toggle-exclude="${ex.id}">
+              <span class="absolute -inset-x-px -inset-y-[6px]" aria-hidden="true"></span>
+              ${icon(ex.excluded ? "undo-2" : "eye-off", "size-3.5")}
+              <span>${ex.excluded ? "Restore" : "Exclude"}</span>
+            </button>
+          </div>
+          ${ex.excluded ? `<p class="text-[13px] lbl-3">Won't be logged when you save.</p>` : `
+            <div class="grid grid-cols-3 gap-2">
+              <label class="flex flex-col gap-1 min-w-0">
+                <span class="text-[12px] lbl-2">Sets</span>
+                <input type="number" inputmode="numeric" min="1" max="50" value="${ex.sets}" class="lg-field tabular-nums">
+              </label>
+              <label class="flex flex-col gap-1 min-w-0">
+                <span class="text-[12px] lbl-2">Reps</span>
+                <input type="number" inputmode="numeric" min="1" max="200" value="${ex.reps}" class="lg-field tabular-nums">
+              </label>
+              ${ex.kind === "band_reps" ? `
+                <label class="flex flex-col gap-1 min-w-0">
+                  <span class="text-[12px] lbl-2">Band</span>
+                  <input type="text" value="${ex.band}" class="lg-field">
+                </label>` : `
+                <label class="flex flex-col gap-1 min-w-0">
+                  <span class="text-[12px] lbl-2">kg</span>
+                  <input type="number" inputmode="decimal" step="any" min="0" value="${ex.load}" class="lg-field tabular-nums">
+                </label>`}
+            </div>`}
+        </div>`).join("");
+
+      return `
+        <article class="mat-content rounded-box p-4 flex flex-col gap-3 w-full" aria-label="Edit draft session">
+          <header class="flex flex-col gap-1">
+            <span class="flex items-center gap-2 text-[13px] font-medium lbl-2">${icon("dumbbell", "size-4")}<span>Gym · edit draft</span></span>
+            ${copiedLine()}
+          </header>
+          <div class="flex flex-col gap-3 divide-y divide-base-content/10 border-t border-base-content/10 pt-3">
+            ${editRows}
+          </div>
+          <div class="flex gap-2 pt-1">
+            <button type="button" class="lg lg-tinted flex-1" data-opt-c-edit="false">${icon("check", "size-4")}Save</button>
+            <button type="button" class="lg lg-clear" data-opt-c-edit="false">Cancel</button>
+          </div>
+        </article>`;
+    }
+
+    const userBubble = () => `
+      <div class="flex justify-end">
+        <div class="mat-bubble rounded-2xl rounded-br-sm px-4 py-2.5 text-[15px]/[21px] max-w-[85%]">
+          Same upper body session as Monday
+        </div>
+      </div>`;
+
+    const assistantIntro = () => `
+      <div class="flex items-start gap-2.5">
+        <span class="lg lg-clear lg-mark shrink-0" style="--m:28px" aria-hidden="true">${icon("dumbbell", "size-4")}</span>
+        <p class="text-[15px]/[22px] lbl-1 pt-0.5">Here's a draft copied from Mon 21 Dec. Adjust anything you changed, or confirm as-is.</p>
+      </div>`;
+
+    const composerShell = () => `
+      <div class="lgs relative rounded-full px-3 py-2 flex items-center gap-2 mt-auto">
+        <span class="flex-1 text-[15px] lbl-3 pl-2 truncate">Message AI Trainer…</span>
+        <span class="inline-flex items-center justify-center size-10 rounded-full bg-base-content/10 lbl-2" aria-hidden="true">
+          ${icon("arrow-up", "size-4")}
+        </span>
+      </div>`;
+
+    const desktopSidebar = () => `
+      <aside class="mat-content rounded-3xl w-[240px] shrink-0 p-4 flex flex-col gap-4 self-stretch">
+        <div class="flex items-center gap-2.5 px-2">
+          <span class="lg lg-clear lg-mark shrink-0" style="--m:32px" aria-hidden="true">${icon("trending-up", "size-4 text-primary")}</span>
+          <span class="text-[15px] font-semibold lbl-1">AI Trainer</span>
+        </div>
+        <nav class="flex flex-col gap-1" aria-label="Primary">
+          <span class="lg lg-tinted lg-nav pointer-events-none">${icon("message-circle", "size-4")}Chat</span>
+          <span class="lg lg-ghost lg-nav pointer-events-none">${icon("history", "size-4")}History</span>
+          <span class="lg lg-ghost lg-nav pointer-events-none">${icon("chart-no-axes-column", "size-4")}Stats</span>
+          <span class="lg lg-ghost lg-nav pointer-events-none">${icon("settings", "size-4")}Settings</span>
+        </nav>
+      </aside>`;
+
+    const optionDefs = [
+      {
+        id: "a",
+        title: "Option A · Expandable exercise rows",
+        idea: "Extends draft_card.html with a compact Adjust (pencil) and Exclude (eye-off) icon on each exercise row. Tapping Adjust opens sets / reps / load / band inline for just that exercise.",
+        trade: "Stays calm and scannable on a phone even with 6–8 exercises. One extra tap to edit a single number, while Confirm stays one tap away.",
+        initState: () => ({
+          expandedId: "bench",
+          exercises: INITIAL_EXERCISES.map((e) => ({ ...e, excluded: e.id === "pulldown" })),
+        }),
+        renderCard: renderOptionACard,
+      },
+      {
+        id: "b",
+        title: "Option B · Always-visible inline fields",
+        idea: "Renders every included exercise as a soft well with compact sets, reps, and load / band inputs visible right on the draft card. Excluded rows collapse to a dashed bar with Restore.",
+        trade: "Zero extra taps to tweak numbers at the gym. Tallest card on mobile — four exercises exceed one 844 px screen and need scrolling to reach Confirm.",
+        initState: () => ({
+          exercises: INITIAL_EXERCISES.map((e) => ({ ...e, excluded: e.id === "pulldown" })),
+        }),
+        renderCard: renderOptionBCard,
+      },
+      {
+        id: "c",
+        title: "Option C · Summary + full-card edit swap",
+        idea: "Pending draft card keeps today's exact summary layout, adding only 'Copied from Mon 21 Dec' and per-exercise Exclude/Restore chips. Edit swaps the whole card in place to gym_edit_fields.html.",
+        trade: "Smallest change from today's templates. Cleanest pending view, though adjusting even one load opens the whole session form.",
+        initState: () => ({
+          editing: false,
+          exercises: INITIAL_EXERCISES.map((e) => ({ ...e, excluded: e.id === "pulldown" })),
+        }),
+        renderCard: renderOptionCCard,
+      },
+    ];
+
+    const stateByOpt = {};
+    optionDefs.forEach((def) => { stateByOpt[def.id] = def.initState(); });
+
+    function buildSection(def) {
+      const cardHtml = def.renderCard(stateByOpt[def.id]);
+      return `
+        <section id="option-${def.id}" class="flex flex-col gap-6 scroll-mt-6" data-option="${def.id}">
+          <div class="mat-content rounded-3xl p-5 flex flex-col gap-2">
+            <h2 class="text-[20px]/[26px] font-semibold lbl-1">${def.title}</h2>
+            <p class="text-[14px]/[20px] lbl-2 max-w-[85ch]"><strong>Idea:</strong> ${def.idea}</p>
+            <p class="text-[14px]/[20px] lbl-2 max-w-[85ch]"><strong>Trade-off:</strong> ${def.trade}</p>
+          </div>
+          <div class="flex flex-wrap items-start gap-8">
+            <!-- Mobile 390×844 -->
+            <div class="flex flex-col gap-2">
+              <span class="text-[12px] font-medium lbl-2">${def.title} · Phone 390×844</span>
+              <div data-screen-label="Option ${def.id.toUpperCase()} — Mobile" class="wallpaper relative w-[390px] min-h-[844px] rounded-[32px] p-4 flex flex-col gap-4 overflow-hidden ring-1 ring-base-content/10">
+                <div class="flex items-center justify-between pt-1">
+                  <span class="lg lg-clear lg-icon pointer-events-none" aria-hidden="true">${icon("menu", "size-5")}</span>
+                  <span class="text-[16px] font-semibold lbl-1">Chat</span>
+                  <span class="lg lg-clear lg-icon pointer-events-none" aria-hidden="true">${icon("square-plus", "size-5")}</span>
+                </div>
+                <div class="flex flex-col gap-3 flex-1">
+                  ${userBubble()}
+                  ${assistantIntro()}
+                  ${cardHtml}
+                </div>
+                ${composerShell()}
+              </div>
+            </div>
+            <!-- Desktop 1440×900 -->
+            <div class="flex flex-col gap-2 max-w-full overflow-x-auto">
+              <span class="text-[12px] font-medium lbl-2">${def.title} · Desktop 1440×900</span>
+              <div data-screen-label="Option ${def.id.toUpperCase()} — Desktop" class="wallpaper relative w-[1440px] min-h-[900px] rounded-[32px] p-5 flex gap-5 overflow-hidden ring-1 ring-base-content/10">
+                ${desktopSidebar()}
+                <div class="flex-1 flex flex-col items-center">
+                  <div class="w-full max-w-[720px] flex-1 flex flex-col gap-4 py-2">
+                    <h3 class="text-[22px] font-semibold lbl-1">Chat</h3>
+                    ${userBubble()}
+                    ${assistantIntro()}
+                    ${cardHtml}
+                    ${composerShell()}
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>`;
+    }
+
+    function renderAll() {
+      const container = document.getElementById("options");
+      container.innerHTML = optionDefs.map(buildSection).join("");
+    }
+
+    document.addEventListener("click", (e) => {
+      const aExp = e.target.closest("[data-opt-a-expand]");
+      if (aExp) {
+        const id = aExp.dataset.optAExpand;
+        stateByOpt.a.expandedId = stateByOpt.a.expandedId === id ? null : id;
+        renderAll();
+        return;
+      }
+      const aEx = e.target.closest("[data-opt-a-toggle-exclude]");
+      if (aEx) {
+        const ex = stateByOpt.a.exercises.find((x) => x.id === aEx.dataset.optAToggleExclude);
+        if (ex) {
+          ex.excluded = !ex.excluded;
+          if (ex.excluded && stateByOpt.a.expandedId === ex.id) stateByOpt.a.expandedId = null;
+          renderAll();
+        }
+        return;
+      }
+      const bEx = e.target.closest("[data-opt-b-toggle-exclude]");
+      if (bEx) {
+        const ex = stateByOpt.b.exercises.find((x) => x.id === bEx.dataset.optBToggleExclude);
+        if (ex) { ex.excluded = !ex.excluded; renderAll(); }
+        return;
+      }
+      const cEx = e.target.closest("[data-opt-c-toggle-exclude]");
+      if (cEx) {
+        const ex = stateByOpt.c.exercises.find((x) => x.id === cEx.dataset.optCToggleExclude);
+        if (ex) { ex.excluded = !ex.excluded; renderAll(); }
+        return;
+      }
+      const cEdit = e.target.closest("[data-opt-c-edit]");
+      if (cEdit) {
+        stateByOpt.c.editing = cEdit.dataset.optCEdit === "true";
+        renderAll();
+        return;
+      }
+    });
+
+    document.addEventListener("input", (e) => {
+      const aIn = e.target.dataset.optAInput;
+      if (aIn) {
+        const [id, key] = aIn.split(":");
+        const ex = stateByOpt.a.exercises.find((x) => x.id === id);
+        if (ex) ex[key] = e.target.value;
+      }
+      const bIn = e.target.dataset.optBInput;
+      if (bIn) {
+        const [id, key] = bIn.split(":");
+        const ex = stateByOpt.b.exercises.find((x) => x.id === id);
+        if (ex) ex[key] = e.target.value;
+      }
+    });
+
+    renderAll();
+  </script>
+</body>
+</html>

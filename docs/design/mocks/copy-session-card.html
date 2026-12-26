@@ -1,0 +1,422 @@
+<!doctype html>
+<html lang="en" data-theme="trainer-dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Copy session card · Final mock (Option B) · ai-trainer</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/studio.css">
+  <script src="/mocks/studio-shell.js" defer></script>
+</head>
+<body class="wallpaper min-h-screen py-6 text-base-content antialiased">
+  <header class="mb-10 px-4 sm:px-6">
+    <div class="mat-content rounded-3xl p-6 flex flex-col gap-4 max-w-[1440px] mx-auto">
+      <div class="flex flex-col gap-1">
+        <p class="text-[13px]/[20px] lbl-2">Final mock · Option B (Always-visible inline fields) · #952 · PRD 0015 F2, F9, F23 · Liquid Glass v4</p>
+        <h1 class="text-[24px]/[30px] font-semibold tracking-tight lbl-1">Copied-session extensions on the draft card</h1>
+        <p class="text-[15px]/[22px] lbl-2 max-w-[85ch]">
+          Extends <code class="text-[13px] font-mono">draft_card.html</code> and <code class="text-[13px] font-mono">gym_edit_fields.html</code>
+          with a <strong>“Copied from Mon 21 Dec”</strong> metadata line, whole-exercise <strong>Exclude / Restore</strong> controls,
+          and always-visible inline <code class="text-[13px] font-mono">lg-field</code> inputs for sets, reps, load (kg), and band.
+          Every state below is shown at <strong>390×844</strong> (phone) and <strong>1440×900</strong> (desktop) in both themes via the floating toggle.
+        </p>
+      </div>
+      <nav class="flex flex-wrap gap-2" aria-label="States">
+        <a href="#state-default" class="lg lg-clear">Default copied draft</a>
+        <a href="#state-excluded" class="lg lg-clear">Excluded exercise</a>
+        <a href="#state-inline-edit" class="lg lg-clear">Inline edit</a>
+        <a href="#state-error" class="lg lg-clear">Validation error</a>
+        <a href="#state-no-match" class="lg lg-clear">No match</a>
+        <a href="#state-loading" class="lg lg-clear">Loading</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="states" class="flex flex-col gap-20 px-4 sm:px-6 max-w-[1440px] mx-auto pb-24"></main>
+
+  <script>
+    const icon = (name, cls) => `<studio-icon name="${name}" class="${cls}"></studio-icon>`;
+
+    const BASE_EXERCISES = [
+      { id: "bench", name: "Bench Press", sets: 3, reps: 8, load: "70", kind: "load_reps", note: "you wrote: bench" },
+      { id: "pulldown", name: "Lat Pulldown", sets: 3, reps: 10, load: "55", kind: "load_reps", note: "" },
+      { id: "assist-pullup", name: "Assisted Pull-up", sets: 3, reps: 8, load: "", band: "red", kind: "band_reps", note: "" },
+      { id: "db-row", name: "Dumbbell Row", sets: 3, reps: 10, load: "22.5", impl: 2, kind: "load_reps", note: "" },
+    ];
+
+    const cloneExercises = (overrides = {}) =>
+      BASE_EXERCISES.map((ex) => ({ ...ex, excluded: false, ...(overrides[ex.id] || {}) }));
+
+    const stateData = {
+      default: cloneExercises(),
+      excluded: cloneExercises({ pulldown: { excluded: true } }),
+      "inline-edit": cloneExercises({
+        bench: { load: "72.5", changed: "was 70 kg" },
+        "assist-pullup": { band: "green", changed: "was red band" },
+      }),
+      error: cloneExercises({
+        bench: { load: "0", errorField: "load", errorMsg: "Enter a load in kg above 0." },
+        "assist-pullup": { reps: 0, errorField: "reps", errorMsg: "Enter reps, 1 or more." },
+      }),
+    };
+
+    const headerHtml = (sourceLabel = "Mon 21 Dec") => `
+      <header class="flex flex-col gap-1">
+        <span class="flex items-center gap-2 text-[13px] font-medium lbl-2">
+          ${icon("dumbbell", "size-4")}
+          <span>Gym · draft</span>
+        </span>
+        <span class="flex flex-wrap items-center gap-3 text-[13px] lbl-2 tabular-nums">
+          <span class="flex items-center gap-1">${icon("clock", "size-3.5")}45 min</span>
+          <span class="flex items-center gap-1">${icon("gauge", "size-3.5")}RPE 7</span>
+        </span>
+        <p class="flex items-center gap-1.5 text-[13px] lbl-2" data-copied-from>
+          ${icon("copy", "size-3.5 shrink-0")}
+          <span>Copied from <span class="font-medium lbl-1">${sourceLabel}</span></span>
+        </p>
+      </header>`;
+
+    const dateChip = (kept, total) => `
+      <div class="flex items-center justify-between gap-2 flex-wrap pt-0.5">
+        <button type="button" class="lg lg-clear lg-chip" data-date-source="assumed_today">
+          <span class="absolute -inset-x-px -inset-y-[6px]" aria-hidden="true"></span>
+          ${icon("calendar", "size-3.5 chip-cal")}
+          <span>Assumed: today, Sat 26 Dec</span>
+          <span class="sr-only">, change date</span>
+          ${icon("pencil", "size-3 chip-edit")}
+        </button>
+        <span class="text-[12px] lbl-3 tabular-nums">${kept} of ${total} exercises</span>
+      </div>`;
+
+    const actionRow = (hasError = false) => `
+      <div class="flex gap-2">
+        <button type="button" class="lg lg-tinted flex-1"${hasError ? ' aria-disabled="true"' : ""}>
+          ${icon("check", "size-4")}Confirm
+        </button>
+        <button type="button" class="lg lg-quiet">Discard</button>
+      </div>`;
+
+    function renderExerciseWell(stateKey, ex) {
+      if (ex.excluded) {
+        return `
+          <div class="flex items-center justify-between gap-2 rounded-2xl border border-dashed border-base-content/20 px-3 py-2" data-exercise-row="${ex.id}" data-excluded="true">
+            <div class="min-w-0 flex flex-col">
+              <span class="text-[14px]/[20px] lbl-2 line-through truncate">${ex.name}</span>
+              <span class="text-[12px] lbl-3">Excluded from this draft</span>
+            </div>
+            <button type="button" class="lg lg-clear lg-chip shrink-0" data-toggle-exclude="${stateKey}:${ex.id}" aria-label="Restore ${ex.name}">
+              <span class="absolute -inset-x-px -inset-y-[6px]" aria-hidden="true"></span>
+              ${icon("undo-2", "size-3.5")}
+              <span>Restore</span>
+            </button>
+          </div>`;
+      }
+
+      const loadErrId = `${stateKey}-${ex.id}-load-error`;
+      const repsErrId = `${stateKey}-${ex.id}-reps-error`;
+      const hasLoadError = ex.errorField === "load";
+      const hasRepsError = ex.errorField === "reps";
+
+      const valueField = ex.kind === "band_reps"
+        ? `
+          <label class="flex flex-col gap-1 col-span-2 min-w-0">
+            <span class="text-[11px] lbl-2">Band</span>
+            <input type="text" value="${ex.band}" class="lg-field" data-inline-input="${stateKey}:${ex.id}:band" aria-label="${ex.name} band">
+          </label>`
+        : `
+          <label class="flex flex-col gap-1 col-span-2 min-w-0">
+            <span class="text-[11px] lbl-2">kg${ex.impl && ex.impl > 1 ? ` (×${ex.impl})` : ""}</span>
+            <input type="number" inputmode="decimal" step="any" min="0" value="${ex.load}" class="lg-field tabular-nums" data-inline-input="${stateKey}:${ex.id}:load" aria-label="${ex.name} load in kg"${hasLoadError ? ` aria-invalid="true" aria-describedby="${loadErrId}"` : ""}>
+          </label>`;
+
+      return `
+        <div class="flex flex-col gap-2.5 rounded-2xl bg-base-content/5 p-3" data-exercise-row="${ex.id}">
+          <div class="flex items-start justify-between gap-2">
+            <div class="min-w-0">
+              <p class="text-[15px]/[20px] font-medium lbl-1 truncate">${ex.name}</p>
+              ${ex.note ? `<p class="text-[12px] lbl-3">${ex.note}</p>` : ""}
+              ${ex.changed ? `<p class="text-[12px] text-primary tabular-nums">${ex.changed}</p>` : ""}
+            </div>
+            <button type="button" class="lg lg-ghost lg-chip shrink-0" data-toggle-exclude="${stateKey}:${ex.id}" aria-label="Exclude ${ex.name}">
+              <span class="absolute -inset-x-px -inset-y-[6px]" aria-hidden="true"></span>
+              ${icon("eye-off", "size-3.5")}
+              <span>Exclude</span>
+            </button>
+          </div>
+          <div class="grid grid-cols-4 gap-2">
+            <label class="flex flex-col gap-1 min-w-0">
+              <span class="text-[11px] lbl-2">Sets</span>
+              <input type="number" inputmode="numeric" min="1" max="50" value="${ex.sets}" class="lg-field tabular-nums" data-inline-input="${stateKey}:${ex.id}:sets" aria-label="${ex.name} sets">
+            </label>
+            <label class="flex flex-col gap-1 min-w-0">
+              <span class="text-[11px] lbl-2">Reps</span>
+              <input type="number" inputmode="numeric" min="1" max="200" value="${ex.reps}" class="lg-field tabular-nums" data-inline-input="${stateKey}:${ex.id}:reps" aria-label="${ex.name} reps"${hasRepsError ? ` aria-invalid="true" aria-describedby="${repsErrId}"` : ""}>
+            </label>
+            ${valueField}
+          </div>
+          ${hasLoadError ? `<p class="text-[12px] text-error" id="${loadErrId}">${ex.errorMsg}</p>` : ""}
+          ${hasRepsError ? `<p class="text-[12px] text-error" id="${repsErrId}">${ex.errorMsg}</p>` : ""}
+        </div>`;
+    }
+
+    function renderDraftCard(stateKey) {
+      const exercises = stateData[stateKey];
+      const kept = exercises.filter((e) => !e.excluded).length;
+      const hasError = stateKey === "error";
+      return `
+        <article class="mat-content rounded-box p-4 flex flex-col gap-3 w-full" aria-label="Draft session">
+          ${headerHtml("Mon 21 Dec")}
+          ${hasError ? `
+            <p class="flex items-center gap-2 rounded-2xl bg-error/10 px-3 py-2 text-[13px] text-error" role="alert">
+              ${icon("circle-alert", "size-4 shrink-0")}
+              <span>Fix the highlighted fields before confirming.</span>
+            </p>` : ""}
+          <div class="flex flex-col gap-2.5 pt-0.5">
+            ${exercises.map((ex) => renderExerciseWell(stateKey, ex)).join("")}
+          </div>
+          ${dateChip(kept, exercises.length)}
+          ${actionRow(hasError)}
+        </article>`;
+    }
+
+    function renderNoMatchCard() {
+      return `
+        <article class="mat-content rounded-box p-4 flex flex-col gap-3 w-full" aria-label="No matching session">
+          <header class="flex items-center gap-2 text-[13px] font-medium lbl-2">
+            ${icon("info", "size-4 shrink-0")}
+            <span>No matching session</span>
+          </header>
+          <p class="text-[15px]/[22px] lbl-1">
+            I couldn't find a previous <strong>legs</strong> session to copy. Pick a recent gym session below, or type today's workout.
+          </p>
+          <div class="flex flex-col gap-2">
+            <button type="button" class="lg lg-clear lg-row justify-between">
+              <span class="flex items-center gap-3 min-w-0">
+                ${icon("dumbbell", "size-4 shrink-0")}
+                <span class="flex flex-col min-w-0">
+                  <span class="text-[15px]/[20px] font-medium lbl-1 truncate">Mon 21 Dec · Upper body</span>
+                  <span class="text-[13px] lbl-2 truncate">4 exercises · 45 min</span>
+                </span>
+              </span>
+              ${icon("chevron-right", "size-4 shrink-0 lbl-3")}
+            </button>
+            <button type="button" class="lg lg-clear lg-row justify-between">
+              <span class="flex items-center gap-3 min-w-0">
+                ${icon("dumbbell", "size-4 shrink-0")}
+                <span class="flex flex-col min-w-0">
+                  <span class="text-[15px]/[20px] font-medium lbl-1 truncate">Thu 17 Dec · Full body</span>
+                  <span class="text-[13px] lbl-2 truncate">5 exercises · 55 min</span>
+                </span>
+              </span>
+              ${icon("chevron-right", "size-4 shrink-0 lbl-3")}
+            </button>
+          </div>
+          <button type="button" class="lg lg-ghost self-start">Let me type instead</button>
+        </article>`;
+    }
+
+    function renderLoadingCard() {
+      const wellSkeleton = `
+        <div class="flex flex-col gap-2.5 rounded-2xl bg-base-content/5 p-3" aria-hidden="true">
+          <div class="flex items-center justify-between gap-2">
+            <div class="skeleton h-5 w-36 rounded-lg"></div>
+            <div class="skeleton h-8 w-20 rounded-full"></div>
+          </div>
+          <div class="grid grid-cols-4 gap-2">
+            <div class="flex flex-col gap-1">
+              <div class="skeleton h-3 w-8 rounded"></div>
+              <div class="skeleton h-11 w-full rounded-xl"></div>
+            </div>
+            <div class="flex flex-col gap-1">
+              <div class="skeleton h-3 w-9 rounded"></div>
+              <div class="skeleton h-11 w-full rounded-xl"></div>
+            </div>
+            <div class="flex flex-col gap-1 col-span-2">
+              <div class="skeleton h-3 w-12 rounded"></div>
+              <div class="skeleton h-11 w-full rounded-xl"></div>
+            </div>
+          </div>
+        </div>`;
+      return `
+        <article class="mat-content rounded-box p-4 flex flex-col gap-3 w-full" aria-label="Loading draft session" aria-busy="true">
+          <span class="sr-only" role="status">Loading copied session…</span>
+          <header class="flex flex-col gap-1.5" aria-hidden="true">
+            <div class="skeleton h-4 w-28 rounded"></div>
+            <div class="skeleton h-4 w-36 rounded"></div>
+            <div class="skeleton h-4 w-44 rounded"></div>
+          </header>
+          <div class="flex flex-col gap-2.5 pt-0.5">
+            ${wellSkeleton}
+            ${wellSkeleton}
+            ${wellSkeleton}
+          </div>
+          <div class="flex items-center justify-between gap-2 pt-0.5" aria-hidden="true">
+            <div class="skeleton h-8 w-44 rounded-full"></div>
+            <div class="skeleton h-3 w-24 rounded"></div>
+          </div>
+          <div class="flex gap-2" aria-hidden="true">
+            <div class="skeleton h-11 flex-1 rounded-full"></div>
+            <div class="skeleton h-11 w-24 rounded-full"></div>
+          </div>
+        </article>`;
+    }
+
+    const userBubble = (text) => `
+      <div class="flex justify-end">
+        <div class="mat-bubble rounded-2xl rounded-br-sm px-4 py-2.5 text-[15px]/[21px] max-w-[85%]">
+          ${text}
+        </div>
+      </div>`;
+
+    const assistantIntro = (text) => `
+      <div class="flex items-start gap-2.5">
+        <span class="lg lg-clear lg-mark shrink-0" style="--m:28px" aria-hidden="true">${icon("dumbbell", "size-4")}</span>
+        <p class="text-[15px]/[22px] lbl-1 pt-0.5">${text}</p>
+      </div>`;
+
+    const composerShell = () => `
+      <div class="lgs relative rounded-full px-3 py-2 flex items-center gap-2 mt-auto">
+        <span class="flex-1 text-[15px] lbl-3 pl-2 truncate">Message AI Trainer…</span>
+        <span class="inline-flex items-center justify-center size-10 rounded-full bg-base-content/10 lbl-2" aria-hidden="true">
+          ${icon("arrow-up", "size-4")}
+        </span>
+      </div>`;
+
+    const desktopSidebar = () => `
+      <aside class="mat-content rounded-3xl w-[240px] shrink-0 p-4 flex flex-col gap-4 self-stretch">
+        <div class="flex items-center gap-2.5 px-2">
+          <span class="lg lg-clear lg-mark shrink-0" style="--m:32px" aria-hidden="true">${icon("trending-up", "size-4 text-primary")}</span>
+          <span class="text-[15px] font-semibold lbl-1">AI Trainer</span>
+        </div>
+        <nav class="flex flex-col gap-1" aria-label="Primary">
+          <span class="lg lg-tinted lg-nav pointer-events-none">${icon("message-circle", "size-4")}Chat</span>
+          <span class="lg lg-ghost lg-nav pointer-events-none">${icon("history", "size-4")}History</span>
+          <span class="lg lg-ghost lg-nav pointer-events-none">${icon("chart-no-axes-column", "size-4")}Stats</span>
+          <span class="lg lg-ghost lg-nav pointer-events-none">${icon("settings", "size-4")}Settings</span>
+        </nav>
+      </aside>`;
+
+    const SECTIONS = [
+      {
+        id: "default",
+        label: "Default",
+        title: "1 · Default copied draft",
+        desc: "All four exercises included, ready to adjust inline or confirm in one click. Shows 'Copied from Mon 21 Dec', canonical names, 'you wrote: …' note (F23), and Assumed date chip.",
+        prompt: "Same upper body session as Monday",
+        intro: "Here's a draft copied from Mon 21 Dec. Adjust anything you changed, or confirm as-is.",
+        card: () => renderDraftCard("default"),
+      },
+      {
+        id: "excluded",
+        label: "Excluded",
+        title: "2 · Excluded exercise",
+        desc: "Lat Pulldown is excluded and collapses to a dashed row with a Restore chip. The remaining count updates ('3 of 4 exercises').",
+        prompt: "Same upper body session as Monday, skip lat pulldown",
+        intro: "Copied from Mon 21 Dec with Lat Pulldown excluded. Tap Restore to bring it back.",
+        card: () => renderDraftCard("excluded"),
+      },
+      {
+        id: "inline-edit",
+        label: "Inline edit",
+        title: "3 · Inline adjustment",
+        desc: "Bench Press load adjusted to 72.5 kg and Assisted Pull-up changed to green band directly inside the card, with subtle 'was …' notes showing what changed from Monday.",
+        prompt: "Same as Monday but bench 72.5 kg and green band on pull-ups",
+        intro: "Updated Bench Press and Assisted Pull-up inline. Check the rest and confirm when ready.",
+        card: () => renderDraftCard("inline-edit"),
+      },
+      {
+        id: "error",
+        label: "Validation error",
+        title: "4 · Validation error",
+        desc: "Rejected fields show the lg-field aria-invalid error ring with inline text-error messages linked via aria-describedby, plus an alert banner above the list.",
+        prompt: "Same upper body session as Monday",
+        intro: "Couldn't save those numbers yet — fix the highlighted fields below.",
+        card: () => renderDraftCard("error"),
+      },
+      {
+        id: "no-match",
+        label: "No match",
+        title: "5 · No matching session",
+        desc: "When no past session matches the request, the card shows recent gym sessions as concrete choice rows (F9) plus 'Let me type instead'.",
+        prompt: "Copy my Friday legs session",
+        intro: "I checked your recent gym logs but didn't find a legs session.",
+        card: () => renderNoMatchCard(),
+      },
+      {
+        id: "loading",
+        label: "Loading",
+        title: "6 · Loading skeleton",
+        desc: "Skeleton matching the Option B copied-session draft card layout while the previous session is fetched and hydrated.",
+        prompt: "Same upper body session as Monday",
+        intro: "Looking up your Monday gym session…",
+        card: () => renderLoadingCard(),
+      },
+    ];
+
+    function renderAll() {
+      const container = document.getElementById("states");
+      container.innerHTML = SECTIONS.map((s) => `
+        <section id="state-${s.id}" class="flex flex-col gap-6 scroll-mt-6" data-state="${s.id}">
+          <div class="mat-content rounded-3xl p-5 flex flex-col gap-1.5">
+            <h2 class="text-[20px]/[26px] font-semibold lbl-1">${s.title}</h2>
+            <p class="text-[14px]/[20px] lbl-2 max-w-[85ch]">${s.desc}</p>
+          </div>
+          <div class="flex flex-wrap items-start gap-8">
+            <div class="flex flex-col gap-2">
+              <span class="text-[12px] font-medium lbl-2">${s.title} · Phone 390×844</span>
+              <div data-screen-label="Copy Session — ${s.label} (Mobile)" class="wallpaper relative w-[390px] min-h-[844px] rounded-[32px] p-4 flex flex-col gap-4 overflow-hidden ring-1 ring-base-content/10">
+                <div class="flex items-center justify-between pt-1">
+                  <span class="lg lg-clear lg-icon pointer-events-none" aria-hidden="true">${icon("menu", "size-5")}</span>
+                  <span class="text-[16px] font-semibold lbl-1">Chat</span>
+                  <span class="lg lg-clear lg-icon pointer-events-none" aria-hidden="true">${icon("square-plus", "size-5")}</span>
+                </div>
+                <div class="flex flex-col gap-3 flex-1">
+                  ${userBubble(s.prompt)}
+                  ${assistantIntro(s.intro)}
+                  ${s.card()}
+                </div>
+                ${composerShell()}
+              </div>
+            </div>
+            <div class="flex flex-col gap-2 max-w-full overflow-x-auto">
+              <span class="text-[12px] font-medium lbl-2">${s.title} · Desktop 1440×900</span>
+              <div data-screen-label="Copy Session — ${s.label} (Desktop)" class="wallpaper relative w-[1440px] min-h-[900px] rounded-[32px] p-5 flex gap-5 overflow-hidden ring-1 ring-base-content/10">
+                ${desktopSidebar()}
+                <div class="flex-1 flex flex-col items-center">
+                  <div class="w-full max-w-[720px] flex-1 flex flex-col gap-4 py-2">
+                    <h3 class="text-[22px] font-semibold lbl-1">Chat</h3>
+                    ${userBubble(s.prompt)}
+                    ${assistantIntro(s.intro)}
+                    ${s.card()}
+                    ${composerShell()}
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>`).join("");
+    }
+
+    document.addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-toggle-exclude]");
+      if (!btn) return;
+      const [stateKey, exId] = btn.dataset.toggleExclude.split(":");
+      const ex = stateData[stateKey]?.find((x) => x.id === exId);
+      if (ex) {
+        ex.excluded = !ex.excluded;
+        renderAll();
+      }
+    });
+
+    document.addEventListener("input", (e) => {
+      const spec = e.target.dataset.inlineInput;
+      if (!spec) return;
+      const [stateKey, exId, field] = spec.split(":");
+      const ex = stateData[stateKey]?.find((x) => x.id === exId);
+      if (ex) ex[field] = e.target.value;
+    });
+
+    renderAll();
+  </script>
+</body>
+</html>
