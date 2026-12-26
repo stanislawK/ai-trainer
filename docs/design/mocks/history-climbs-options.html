@@ -1,0 +1,416 @@
+<!doctype html>
+<html lang="en" data-theme="trainer-dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Climbing in History, options · ai-trainer</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/studio.css">
+  <script src="/mocks/studio-shell.js" defer></script>
+</head>
+<body class="wallpaper min-h-screen py-6 text-base-content antialiased">
+  <header class="mb-12 px-6">
+    <div class="mat-content rounded-3xl p-6 flex flex-col gap-4 max-w-[1392px]">
+      <div class="flex flex-col gap-1">
+        <p class="text-[13px]/[20px] lbl-2">Design options · #971 · PRD 0015 B4, B28, B55, B56, F3</p>
+        <h1 class="text-[24px]/[30px] font-semibold tracking-tight">Climbing in History &amp; Draft Card</h1>
+        <p class="text-[15px]/[22px] lbl-2 max-w-[92ch]">Each option shows the same week: a climbing session at a gym with a mapped grade (Murall), a climbing session without a gym, a session mixing a board climb (MoonBoard · 40°) and a partial drill (Hangboard), a gym session, and a ride. Missing measures are left out with no invented values. All names, dates and numbers are sample data.</p>
+      </div>
+      <nav class="flex flex-wrap gap-2" aria-label="Options">
+        <a href="#option-a" class="lg lg-clear">A · Same card, compact text rows</a>
+        <a href="#option-b" class="lg lg-clear">B · Grade tiles &amp; drill blocks</a>
+        <a href="#option-c" class="lg lg-clear">C · Split discipline sections</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="options" class="flex flex-col gap-20"></main>
+
+  <script>
+    // Vendored Lucide icons only via <studio-icon>. Class names stay whole strings for Tailwind.
+    const icon = (name, cls) => `<studio-icon name="${name}" class="${cls}"></studio-icon>`;
+    const SPORT_ICON = { gym: "dumbbell", ride: "bike", climb: "mountain" };
+    const SPORT_WORD = { gym: "Gym", ride: "Ride", climb: "Climbing" };
+    const sportIcon = (sport, cls) => `<studio-icon data-sport-icon name="${SPORT_ICON[sport]}" class="${cls}"></studio-icon>`;
+
+    // Same week across all options. Only stated measures are stored.
+    const WEEK = [
+      {
+        dow: "Fri", n: 25, time: "18:10", sport: "climb", kind: "gym-mapped",
+        gym: "Murall", duration: 95, rpe: 7,
+        climbs: [
+          { count: 2, grade: "6", gym: "Murall", eq: "6B", kind: "Boulder", style: "Flash" },
+          { count: 1, grade: "7", gym: "Murall", eq: "6C+", kind: "Boulder", style: "Redpoint", attempts: 3 },
+          { count: 1, grade: "5", gym: "Murall", kind: "Boulder" },
+        ],
+        drills: [],
+      },
+      {
+        dow: "Thu", n: 24, time: "10:12", sport: "ride",
+        rides: [{ distance: "48.3 km", moving: "1 h 45 min" }],
+      },
+      {
+        dow: "Wed", n: 23, time: "19:00", sport: "climb", kind: "board-drill",
+        gym: "Murall", duration: 75, rpe: 8,
+        climbs: [
+          { count: 3, grade: "6", board: "MoonBoard", angle: 40, kind: "Boulder", style: "Attempt" },
+          { count: 1, grade: "6B", kind: "Boulder", style: "Flash" },
+        ],
+        drills: [
+          { name: "Hangboard", sets: "5", work: "10 s", rest: "3 min", edge: "20 mm" },
+        ],
+      },
+      {
+        dow: "Tue", n: 22, time: "18:40", sport: "gym",
+        ex: [["Bench Press", "3 × 8 · 60 kg"], ["Pull-up", "3 × 6"], ["Plank", "3 × 45 s"]],
+      },
+      {
+        dow: "Sun", n: 20, time: "11:20", sport: "climb", kind: "no-gym",
+        duration: 140,
+        climbs: [
+          { count: 1, grade: "7a", kind: "Lead", style: "Redpoint", attempts: 2, route: "Hades" },
+          { count: 2, grade: "6b+", kind: "Lead", style: "Onsight" },
+        ],
+        drills: [],
+      },
+    ];
+
+    const OPEN = WEEK[2]; // Board climb + partial drill + regular climb at Murall
+    const MAPPED = WEEK[0]; // Mapped gym grades
+
+    const fmtGradeFull = (c) => {
+      if (c.board) return `${c.grade}`;
+      if (c.gym && c.eq) return `${c.grade} (${c.gym}) ≈ ${c.eq}`;
+      if (c.gym) return `${c.grade} (${c.gym})`;
+      return c.grade;
+    };
+
+    const fmtGradeShort = (c) => (c.eq ? `${c.grade} ≈ ${c.eq}` : c.grade);
+
+    const climbMeta = (c) => [
+      c.board ? `${c.board}${c.angle !== undefined ? ` · ${c.angle}°` : ""}` : null,
+      c.kind,
+      c.style,
+      c.attempts ? `${c.attempts} ${c.attempts === 1 ? "try" : "tries"}` : null,
+      c.route,
+    ].filter(Boolean).join(" · ");
+
+    const drillPairs = (d) => [
+      d.sets ? ["Sets", d.sets] : null,
+      d.reps ? ["Reps", d.reps] : null,
+      d.work ? ["Work", d.work] : null,
+      d.rest ? ["Rest", d.rest] : null,
+      d.edge ? ["Edge", d.edge] : null,
+      d.load ? ["Added load", d.load] : null,
+    ].filter(Boolean);
+
+    const drillInline = (d) => drillPairs(d).map(([k, v]) => {
+      if (k === "Sets") return `${v} sets`;
+      if (k === "Reps") return `${v} reps`;
+      if (k === "Work") return `${v} on`;
+      if (k === "Rest") return `${v} rest`;
+      if (k === "Edge") return `${v} edge`;
+      return `+${v}`;
+    }).join(" · ");
+
+    const gymLine = (s) => (s.sport === "gym" ? ` · ${s.ex.length} exercises` : s.gym ? ` · ${s.gym}` : "");
+    const metaLine = (s) =>
+      `<span class="flex items-center gap-1 text-[12px] lbl-2 tabular-nums">${s.time} · ${sportIcon(s.sport, "size-3.5")}<span>${SPORT_WORD[s.sport]}${gymLine(s)}</span></span>`;
+
+    const gymExLines = (s) => s.ex.map(([name, line]) =>
+      `<span class="text-[13px] leading-[18px]"><span class="font-medium">${name}</span><span class="lbl-2"> · </span><span class="lbl-2 tabular-nums">${line}</span></span>`).join("");
+
+    const rideLines = (s) => s.rides.map((r) =>
+      `<span class="text-[13px] leading-[18px] tabular-nums"><span class="font-medium">${r.distance}</span><span class="lbl-2"> · ${r.moving}</span></span>`).join("");
+
+    const OPTIONS = [
+      {
+        id: "a",
+        title: "A · Same card, compact text rows",
+        idea: "Direct extension of History v4 and Rides Option A: gym name sits beside the sport word, each climb or drill is one plain line on the card, and open rows separate climbs and drills with subtle borders.",
+        trade: "Calmest list and smallest change from Rides. Dense sessions stay short, though scanning mapped grades and drill numbers takes slightly more reading than tiles.",
+        cardClimb: (s) => [
+          ...s.climbs.map((c) => {
+            const extra = [c.board ? `${c.board}${c.angle !== undefined ? ` ${c.angle}°` : ""}` : null, c.route || c.kind].filter(Boolean).join(" · ");
+            return `<span class="text-[13px] leading-[18px] tabular-nums"><span class="font-medium">${c.count} × ${fmtGradeShort(c)}</span><span class="lbl-2"> · ${extra}</span></span>`;
+          }),
+          ...s.drills.map((d) =>
+            `<span class="text-[13px] leading-[18px] tabular-nums"><span class="font-medium">${d.name}</span><span class="lbl-2"> · ${drillInline(d)}</span></span>`),
+        ].join(""),
+        openClimb: (s) => `
+          <ul class="flex flex-col border-t border-base-content/10" aria-label="Climbs">
+            ${s.climbs.map((c) => `
+              <li class="flex items-baseline justify-between gap-3 py-2.5 border-b border-base-content/10">
+                <span class="text-[15px] font-medium tabular-nums">${c.count} × ${fmtGradeFull(c)}</span>
+                <span class="text-[12px] lbl-2 text-right">${climbMeta(c)}</span>
+              </li>`).join("")}
+          </ul>
+          ${s.drills.length ? `
+            <div class="flex flex-col gap-1.5">
+              <h3 class="text-[13px] font-medium lbl-2">Drills</h3>
+              <ul class="flex flex-col" aria-label="Drills">
+                ${s.drills.map((d) => `
+                  <li class="flex flex-col gap-0.5 py-2 border-t border-base-content/10">
+                    <span class="text-[15px] font-medium">${d.name}</span>
+                    <span class="text-[13px] lbl-2 tabular-nums">${drillInline(d)}</span>
+                  </li>`).join("")}
+              </ul>
+            </div>` : ""}`,
+        draftBody: (s) => `
+          <ul class="flex flex-col gap-2" aria-label="Activities">
+            ${s.climbs.map((c) => `
+              <li class="flex items-baseline justify-between gap-3">
+                <span class="text-[15px] font-medium tabular-nums">${c.count} × ${fmtGradeFull(c)}</span>
+                <span class="text-[12px] lbl-2 text-right">${climbMeta(c)}</span>
+              </li>`).join("")}
+            ${s.drills.map((d) => `
+              <li class="flex items-baseline justify-between gap-3 pt-2 border-t border-base-content/10">
+                <span class="text-[15px] font-medium">${d.name}</span>
+                <span class="text-[12px] lbl-2 text-right tabular-nums">${drillInline(d)}</span>
+              </li>`).join("")}
+          </ul>`,
+      },
+      {
+        id: "b",
+        title: "B · Grade tiles & drill blocks",
+        idea: "Each climb shows its grade in a compact rounded tile (with the mapped equivalent directly underneath or beside it), and each drill is a shaded tile block showing only its stated measures as label/value pairs.",
+        trade: "Fastest to scan grades, board angles, and drill specs; mirrors Rides' measure tiles nicely. Cards become slightly taller when a session has many distinct grades.",
+        cardClimb: (s) => `
+          <div class="flex flex-wrap gap-1.5 pt-0.5">
+            ${s.climbs.map((c) => `
+              <span class="inline-flex items-baseline gap-1 rounded-xl bg-base-content/5 px-2 py-1 text-[12px] tabular-nums">
+                <span class="font-medium">${c.count}× ${c.grade}</span>${c.eq ? `<span class="lbl-2">≈ ${c.eq}</span>` : ""}${c.board ? `<span class="lbl-2">· ${c.board}${c.angle !== undefined ? ` ${c.angle}°` : ""}</span>` : ""}
+              </span>`).join("")}
+            ${s.drills.map((d) => `
+              <span class="inline-flex items-baseline gap-1 rounded-xl bg-base-content/5 px-2 py-1 text-[12px] tabular-nums">
+                <span class="font-medium">${d.name}</span><span class="lbl-2">· ${d.sets ? `${d.sets} sets` : ""}${d.edge ? ` · ${d.edge}` : ""}</span>
+              </span>`).join("")}
+          </div>`,
+        openClimb: (s) => `
+          <ul class="flex flex-col gap-2" aria-label="Climbs">
+            ${s.climbs.map((c) => `
+              <li class="flex items-center gap-3 rounded-2xl bg-base-content/5 px-3 py-2.5">
+                <div class="flex flex-col min-w-[72px] shrink-0">
+                  <span class="text-[16px] font-semibold tabular-nums">${c.grade}</span>
+                  ${c.eq ? `<span class="text-[11px] lbl-2 tabular-nums">≈ ${c.eq}</span>` : c.gym ? `<span class="text-[11px] lbl-2">${c.gym}</span>` : c.board ? `<span class="text-[11px] lbl-2">unscaled</span>` : ""}
+                </div>
+                <div class="flex flex-col min-w-0 flex-1">
+                  <span class="text-[14px] font-medium tabular-nums">${c.count} ${c.count === 1 ? "climb" : "climbs"}${c.route ? ` · ${c.route}` : ""}</span>
+                  <span class="text-[12px] lbl-2">${climbMeta(c)}</span>
+                </div>
+              </li>`).join("")}
+          </ul>
+          ${s.drills.length ? s.drills.map((d) => `
+            <div class="flex flex-col gap-2 rounded-2xl bg-base-content/5 p-3">
+              <h3 class="text-[14px] font-semibold">${d.name}</h3>
+              <div class="flex flex-wrap gap-2">
+                ${drillPairs(d).map(([k, v]) => `
+                  <div class="flex flex-col grow basis-[22%] min-w-[68px]">
+                    <span class="text-[15px] font-medium tabular-nums">${v}</span>
+                    <span class="text-[11px] lbl-2">${k}</span>
+                  </div>`).join("")}
+              </div>
+            </div>`).join("") : ""}`,
+        draftBody: (s) => `
+          <div class="flex flex-col gap-2">
+            ${s.climbs.map((c) => `
+              <div class="flex items-center gap-3 rounded-2xl bg-base-content/5 px-3 py-2">
+                <span class="text-[15px] font-semibold tabular-nums min-w-[54px]">${c.grade}${c.eq ? `<span class="block text-[11px] font-normal lbl-2">≈ ${c.eq}</span>` : ""}</span>
+                <span class="text-[12px] lbl-2">${c.count} × ${climbMeta(c)}</span>
+              </div>`).join("")}
+            ${s.drills.map((d) => `
+              <div class="flex flex-col gap-1.5 rounded-2xl bg-base-content/5 px-3 py-2">
+                <span class="text-[13px] font-semibold">${d.name}</span>
+                <div class="flex flex-wrap gap-x-4 gap-y-1 text-[12px] tabular-nums">
+                  ${drillPairs(d).map(([k, v]) => `<span><span class="lbl-2">${k} </span><span class="font-medium">${v}</span></span>`).join("")}
+                </div>
+              </div>`).join("")}
+          </div>`,
+      },
+      {
+        id: "c",
+        title: "C · Split discipline sections",
+        idea: "Groups climbing by discipline (Boulders, Board, Drills, Routes). List cards summarize each discipline on one line; open view and draft card render titled sections with aligned label/value drill rows.",
+        trade: "Clearest hierarchy for mixed sessions combining boulders, MoonBoard, and hangboard drills. Adds section headers even when a session has only one or two climbs.",
+        cardClimb: (s) => {
+          const boulders = s.climbs.filter((c) => !c.board && c.kind === "Boulder");
+          const boards = s.climbs.filter((c) => c.board);
+          const routes = s.climbs.filter((c) => c.kind !== "Boulder");
+          const sum = (arr) => arr.reduce((acc, c) => acc + c.count, 0);
+          return [
+            boulders.length ? `<span class="text-[13px] leading-[18px] tabular-nums"><span class="font-medium">Boulders</span><span class="lbl-2"> · ${sum(boulders)} climbs · ${boulders.map((c) => fmtGradeShort(c)).join(", ")}</span></span>` : "",
+            routes.length ? `<span class="text-[13px] leading-[18px] tabular-nums"><span class="font-medium">Routes</span><span class="lbl-2"> · ${sum(routes)} climbs · ${routes.map((c) => c.grade).join(", ")}</span></span>` : "",
+            boards.length ? `<span class="text-[13px] leading-[18px] tabular-nums"><span class="font-medium">${boards[0].board}${boards[0].angle !== undefined ? ` ${boards[0].angle}°` : ""}</span><span class="lbl-2"> · ${sum(boards)} climbs · ${boards.map((c) => c.grade).join(", ")}</span></span>` : "",
+            ...s.drills.map((d) => `<span class="text-[13px] leading-[18px] tabular-nums"><span class="font-medium">Drill</span><span class="lbl-2"> · ${d.name}${d.sets ? ` · ${d.sets} sets` : ""}</span></span>`),
+          ].join("");
+        },
+        openClimb: (s) => {
+          const groups = [
+            ["Boulders", s.climbs.filter((c) => !c.board && c.kind === "Boulder")],
+            ["Routes", s.climbs.filter((c) => c.kind !== "Boulder")],
+            ["Board", s.climbs.filter((c) => c.board)],
+          ].filter(([, arr]) => arr.length);
+          return groups.map(([title, arr]) => `
+            <section class="flex flex-col gap-2 border-t border-base-content/10 pt-3">
+              <h3 class="text-[13px] font-semibold uppercase tracking-wide lbl-2">${title}</h3>
+              <ul class="flex flex-col gap-1.5">
+                ${arr.map((c) => `
+                  <li class="flex items-baseline justify-between gap-3">
+                    <span class="text-[15px] font-medium tabular-nums">${c.count} × ${fmtGradeFull(c)}</span>
+                    <span class="text-[12px] lbl-2 text-right">${climbMeta(c)}</span>
+                  </li>`).join("")}
+              </ul>
+            </section>`).join("") +
+            (s.drills.length ? `
+              <section class="flex flex-col gap-2 border-t border-base-content/10 pt-3">
+                <h3 class="text-[13px] font-semibold uppercase tracking-wide lbl-2">Drills</h3>
+                ${s.drills.map((d) => `
+                  <div class="flex flex-col gap-1">
+                    <span class="text-[15px] font-medium">${d.name}</span>
+                    <dl class="grid grid-cols-2 gap-x-4 gap-y-1 text-[13px]">
+                      ${drillPairs(d).map(([k, v]) => `<div class="flex justify-between gap-2"><dt class="lbl-2">${k}</dt><dd class="font-medium tabular-nums">${v}</dd></div>`).join("")}
+                    </dl>
+                  </div>`).join("")}
+              </section>` : "");
+        },
+        draftBody: (s) => `
+          <div class="flex flex-col gap-3">
+            ${s.climbs.filter((c) => c.board).map((c) => `
+              <div class="flex flex-col gap-0.5">
+                <span class="text-[12px] font-semibold uppercase tracking-wide lbl-2">Board</span>
+                <div class="flex items-baseline justify-between gap-3"><span class="text-[15px] font-medium tabular-nums">${c.count} × ${c.grade}</span><span class="text-[12px] lbl-2">${c.board}${c.angle !== undefined ? ` · ${c.angle}°` : ""} · ${c.style}</span></div>
+              </div>`).join("")}
+            ${s.drills.map((d) => `
+              <div class="flex flex-col gap-1 border-t border-base-content/10 pt-2">
+                <span class="text-[12px] font-semibold uppercase tracking-wide lbl-2">Drill</span>
+                <span class="text-[15px] font-medium">${d.name}</span>
+                <dl class="grid grid-cols-2 gap-x-4 gap-y-1 text-[12px]">
+                  ${drillPairs(d).map(([k, v]) => `<div class="flex justify-between gap-2"><dt class="lbl-2">${k}</dt><dd class="font-medium tabular-nums">${v}</dd></div>`).join("")}
+                </dl>
+              </div>`).join("")}
+          </div>`,
+      },
+    ];
+
+    const card = (o, s, view, open) => {
+      const selected = open && s === OPEN;
+      return `
+      <a href="#${o.id}-${s === OPEN ? "open" : "list"}-${view}" data-card="${s.sport}" aria-current="${selected}"
+        class="mat-content rounded-box p-3 flex gap-3 min-h-11 self-start w-full ${selected ? "ring-2 ring-primary/60" : ""}">
+        <span class="flex flex-col items-center w-11 shrink-0"><span class="text-[11px] font-semibold uppercase lbl-2">${s.dow}</span><span class="text-[24px]/[28px] font-semibold tabular-nums">${s.n}</span><span class="text-[11px] lbl-2">Dec</span></span>
+        <span class="flex flex-col flex-1 min-w-0 gap-1 border-l border-base-content/10 pl-3">
+          ${metaLine(s)}
+          ${s.sport === "gym" ? gymExLines(s) : s.sport === "ride" ? rideLines(s) : o.cardClimb(s)}
+        </span>
+      </a>`;
+    };
+
+    const session = (o, s, view) => `
+      <section data-session aria-label="Saved session" class="${view === "phone"
+        ? "mat-content absolute inset-x-0 bottom-0 z-40 rounded-t-[32px] px-4 pt-2 pb-8 flex flex-col gap-3"
+        : "mat-content mt-[60px] w-[460px] shrink-0 rounded-box p-5 flex flex-col gap-3"}">
+        ${view === "phone" ? `<span class="self-center w-9 h-1.5 rounded-full bg-base-content/25" aria-hidden="true"></span>` : ""}
+        <div class="flex items-start justify-between gap-3">
+          <div class="flex flex-col min-w-0">
+            <h2 class="text-[24px]/[30px] font-semibold tracking-tight">${s.dow} ${s.n} Dec</h2>
+            <span class="flex items-center gap-1 text-[14px] lbl-2 tabular-nums">${s.time} · ${sportIcon("climb", "size-4")}<span>Climbing${s.gym ? ` · ${s.gym}` : ""}</span></span>
+            <span class="flex gap-3 text-[14px] tabular-nums">
+              ${s.duration ? `<span class="flex items-center gap-1">${icon("clock", "size-3.5")}${s.duration} min</span>` : ""}
+              ${s.rpe ? `<span class="flex items-center gap-1">${icon("gauge", "size-3.5")}RPE ${s.rpe}</span>` : ""}
+            </span>
+          </div>
+          <a href="#${o.id}-list-${view}" class="lg lg-ghost lg-icon shrink-0" aria-label="Close">${icon("x", "size-5")}</a>
+        </div>
+        <div class="flex gap-2">
+          <button type="button" class="lg lg-clear flex-1">${icon("pencil", "size-4")}Edit</button>
+          <button type="button" class="lg lg-quiet flex-1">${icon("trash-2", "size-4")}Delete</button>
+        </div>
+        ${o.openClimb(s)}
+      </section>`;
+
+    const draftCard = (o) => `
+      <div class="mat-content rounded-3xl p-4 flex flex-col gap-3">
+        <div class="flex items-center justify-between gap-2">
+          <span class="flex items-center gap-1.5 text-[14px] font-medium">${sportIcon("climb", "size-4")}<span>Climbing · Murall</span></span>
+          <span class="relative lg lg-clear lg-chip"><span class="absolute -inset-y-1.5 inset-x-0" aria-hidden="true"></span>Wed 23 Dec</span>
+        </div>
+        ${o.draftBody(OPEN)}
+        <div class="flex items-center gap-2 pt-1">
+          <button type="button" class="lg lg-tinted flex-1">Confirm</button>
+          <button type="button" class="lg lg-clear">Edit</button>
+          <button type="button" class="lg lg-quiet">Discard</button>
+        </div>
+      </div>`;
+
+    const NAV = [["message-circle", "Chat"], ["history", "History"], ["chart-no-axes-column", "Stats"], ["settings", "Settings"]];
+    const navLinks = (id, on, off) => NAV.map(([name, label]) =>
+      `<a href="#${id}" class="${label === "History" ? on : off}" ${label === "History" ? `aria-current="page"` : ""}>${icon(name, "size-5")}<span>${label}</span></a>`).join("");
+
+    const sidebar = (id) => `
+      <aside class="mat-content absolute inset-y-4 left-4 w-72 rounded-[28px] p-3 flex flex-col" aria-label="Primary">
+        <div class="flex items-center gap-3 px-2 h-14 shrink-0">
+          <span class="size-9 rounded-[22%] grid place-items-center bg-[radial-gradient(120%_120%_at_22%_0%,color-mix(in_oklch,var(--color-primary)_38%,var(--color-base-100)),var(--color-base-300))]" aria-hidden="true">${icon("trending-up", "size-5")}</span>
+          <span class="text-[17px] font-semibold tracking-tight lbl-1">ai-trainer</span>
+        </div>
+        <div class="flex flex-col gap-1 mt-2">${navLinks(id, "lg lg-tinted lg-nav", "lg lg-ghost lg-nav")}</div>
+        <div class="mt-auto flex items-center gap-3 px-2 pt-3 border-t border-base-content/10">
+          <span class="size-9 shrink-0 rounded-full bg-base-content/10 grid place-items-center text-[13px] font-semibold" aria-hidden="true">MN</span>
+          <div class="flex flex-col min-w-0 flex-1"><span class="text-[14px] font-medium lbl-1">Marta Nowak</span><span class="text-[12px] lbl-2">marta@example.com</span></div>
+          <button type="button" class="lg lg-clear size-11 p-0" aria-label="Sign out">${icon("log-out", "size-4")}</button>
+        </div>
+      </aside>`;
+    const dock = (id) => `
+      <nav data-dock class="lgs absolute bottom-5 inset-x-3 h-16 rounded-full px-1.5 flex items-center z-20" aria-label="Sections">${navLinks(id, "lg lg-tinted lg-tab", "lg-dock-item")}</nav>`;
+
+    const frame = (o, state, view) => {
+      const phone = view === "phone", open = state === "open", draft = state === "draft", id = `${o.id}-${state}-${view}`;
+      if (draft) {
+        return `
+        <div class="flex flex-col gap-2">
+          <p class="${phone ? "text-[13px]/[20px] lbl-2" : "text-[13px]/[20px] lbl-2 px-6"}">Draft card · ${phone ? "390 × 844" : "1440 × 900"}</p>
+          <div id="${id}" data-screen-label="Option ${o.id.toUpperCase()} · Draft card · ${phone ? "Phone" : "Desktop"}"
+            class="${phone ? "wallpaper relative w-[390px] h-[844px] shrink-0 overflow-hidden" : "wallpaper relative w-[1440px] h-[900px] shrink-0 overflow-hidden"}">
+            ${phone ? "" : sidebar(id)}
+            <div class="${phone ? "px-4 pt-14 flex flex-col gap-4" : "ml-80 px-4 pt-8 flex flex-col gap-4 max-w-[720px] mx-auto"}">
+              <p class="text-[13px] lbl-2">Chat · pending draft preview</p>
+              <div class="mat-bubble self-end rounded-2xl px-4 py-2.5 text-[15px] max-w-[85%]">MoonBoard 40° 3×6 attempts, then 5×10s hangboard on 20 mm with 3 min rest at Murall</div>
+              ${draftCard(o)}
+            </div>
+          </div>
+        </div>`;
+      }
+      const list = `
+        <div class="flex flex-col gap-4 flex-1 min-w-0">
+          <div class="flex items-center min-h-11"><h3 class="${phone ? "text-[34px]/[40px] font-semibold tracking-tight" : "text-[28px]/[34px] font-semibold tracking-tight"}">History</h3></div>
+          <div class="${phone || open ? "flex flex-col gap-2" : "grid grid-cols-2 items-start gap-2"}">${WEEK.map((s) => card(o, s, view, open)).join("")}</div>
+        </div>`;
+      return `
+      <div class="flex flex-col gap-2">
+        <p class="${phone ? "text-[13px]/[20px] lbl-2" : "text-[13px]/[20px] lbl-2 px-6"}">${open ? "Board & drill open" : "Mixed week"} · ${phone ? "390 × 844" : "1440 × 900"}</p>
+        <div id="${id}" data-screen-label="Option ${o.id.toUpperCase()} · ${open ? "Board & drill open" : "List"} · ${phone ? "Phone" : "Desktop"}"
+          class="${phone ? "wallpaper relative w-[390px] h-[844px] shrink-0 overflow-hidden" : "wallpaper relative w-[1440px] h-[900px] shrink-0 overflow-hidden"}">
+          ${phone ? "" : sidebar(id)}
+          <div class="${phone ? "px-4 pt-14" : "ml-80 px-4 pt-8"}">
+            <div class="${phone ? "flex" : "flex gap-6 items-start w-full max-w-[1100px] mx-auto"}">${list}${open && !phone ? session(o, OPEN, view) : ""}</div>
+          </div>
+          ${phone ? dock(id) : ""}
+          ${phone && open ? `<a href="#${o.id}-list-phone" class="absolute inset-0 z-30 bg-base-300/60" aria-label="Close session" tabindex="-1"></a>${session(o, OPEN, view)}` : ""}
+        </div>
+      </div>`;
+    };
+
+    document.getElementById("options").innerHTML = OPTIONS.map((o) => `
+      <section id="option-${o.id}" class="flex flex-col gap-6 scroll-mt-6" aria-labelledby="option-${o.id}-title">
+        <div class="flex flex-col gap-1 px-6">
+          <h2 id="option-${o.id}-title" class="text-[22px]/[28px] font-semibold tracking-tight">${o.title}</h2>
+          <p class="text-[15px]/[22px] max-w-[92ch]">${o.idea}</p>
+          <p class="text-[15px]/[22px] lbl-2 max-w-[92ch]"><span class="font-medium">Trade-off:</span> ${o.trade}</p>
+        </div>
+        <div class="flex flex-wrap gap-8 px-6">${frame(o, "list", "phone")}${frame(o, "open", "phone")}${frame(o, "draft", "phone")}</div>
+        ${frame(o, "list", "desktop")}
+        ${frame(o, "open", "desktop")}
+        ${frame(o, "draft", "desktop")}
+      </section>`).join("");
+  </script>
+</body>
+</html>
