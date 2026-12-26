@@ -171,14 +171,18 @@ def gyms_section(venues: Sequence[Venue], *, gone: bool = False) -> GymsSection:
 def _refused(
     venues: Sequence[Venue], venue_id: UUID | None, form: GymForm, problems: Mapping[str, str]
 ) -> GymsSection:
-    """The section with the refused form as typed; `gone` when its gym isn't in the list."""
-    same = (venue.name for venue in venues if venue.name.lower() == _clean(form.name).lower())
-    taken = next(same, _clean(form.name))
+    """The section with the refused form as typed; `gone` when its gym isn't in the list. A name
+    another gym has is marked next to any other problem, which stops the save before storage."""
+    typed = _clean(form.name)
+    others = (venue.name for venue in venues if venue.id != venue_id)
+    taken = next((name for name in others if name.lower() == typed.lower()), "")
+    if taken:
+        problems = {**problems, "name": "taken"}
     if venue_id is None:
         section = gyms_section(venues)
-        return GymsSection(section.cards, new=GymCard(form, None, problems, taken))
+        return GymsSection(section.cards, new=GymCard(form, None, problems, taken or typed))
     cards = [
-        GymCard(form, venue, problems, taken)
+        GymCard(form, venue, problems, taken or typed)
         if venue.id == venue_id
         else GymCard(GymForm.of(venue), venue)
         for venue in venues

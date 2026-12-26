@@ -195,6 +195,12 @@ INVALID = [
         id="reversed-range",
     ),
     pytest.param(
+        {"name": "avatar", "boulder_min": "9", "boulder_max": "1"},
+        {"name", "boulder_min", "boulder_max"},
+        "named “Avatar”",
+        id="duplicate-and-reversed-range",
+    ),
+    pytest.param(
         {"boulder_min": "", "boulder_max": "nine"},
         {"boulder_min", "boulder_max"},
         "whole numbers from 0 to 100",
