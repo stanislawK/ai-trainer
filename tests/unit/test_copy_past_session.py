@@ -652,3 +652,60 @@ def test_llm_conversation_loads_copy_session_fixed_replies() -> None:
     assert nf.text.strip()
     assert go.template.id == COPY_SESSION_GYM_ONLY_TEMPLATE_ID
     assert go.text.strip()
+
+
+async def test_copied_draft_attaches_card_and_disables_sport_switch() -> None:
+    """AC4 & code review: copied drafts use SESSION_COPIED_TEMPLATE_ID so draft_cards()
+    renders the card with Confirm/Edit/Discard and disables sport switching."""
+    from ai_trainer.application.reply.change_sport import sports_to_switch_to
+    from ai_trainer.domain.training import SESSION_COPIED_TEMPLATE_ID
+    from ai_trainer.web.drafts import draft_cards
+
+    user_id = uuid4()
+    now = datetime(2027, 1, 15, 10, 0, tzinfo=UTC)
+    source = _stored_session(
+        occurred_on=date(2026, 11, 6),
+        logged_at=datetime(2026, 11, 6, 8, 0, tzinfo=UTC),
+        exercises=(Exercise(name_as_typed="Squat", measure="reps", sets=[GymSet(reps=5)]),),
+    )
+    chat = InMemoryChatRepository()
+    conv_id = await chat.start(user_id)
+    reader = _InMemoryGymReader([(user_id, source)])
+    services = reply_services(
+        chat,
+        copiers={GYM_SPORT_ID: GymPastSessionCopier(reader)},
+    )
+    msg = await chat.add(user_id, conv_id, ChatRole.USER, "copy 6.11", now)
+    answer = await copy_past_session(
+        _reply_context(user_id, conv_id, now),
+        sport_id=GYM_SPORT_ID,
+        source_date=date(2026, 11, 6),
+        services=services,
+    )
+    assert answer.template.id == SESSION_COPIED_TEMPLATE_ID
+    done = await save(user_id, msg, [answer], services)
+    [assistant_msg] = done.messages
+    [stored_draft] = done.drafts
+    assert assistant_msg.template_id == SESSION_COPIED_TEMPLATE_ID
+    assert stored_draft.template_id == SESSION_COPIED_TEMPLATE_ID
+
+    cards = draft_cards(
+        [msg, assistant_msg],
+        [stored_draft],
+        sports=services.sports,
+        today=date(2027, 1, 15),
+        athlete_sports=(GYM_SPORT_ID, "climbing"),
+    )
+    assert assistant_msg.id in cards
+    assert len(cards[assistant_msg.id]) == 1
+    assert cards[assistant_msg.id][0].draft.id == stored_draft.id
+    assert cards[assistant_msg.id][0].switch_to == ()
+    assert (
+        sports_to_switch_to(
+            (GYM_SPORT_ID, "climbing"),
+            GYM_SPORT_ID,
+            services.sports,
+            template_id=SESSION_COPIED_TEMPLATE_ID,
+        )
+        == ()
+    )

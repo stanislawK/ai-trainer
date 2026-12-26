@@ -23,6 +23,7 @@ from ai_trainer.domain.clarification import READING_PURPOSE, StoredClarification
 from ai_trainer.domain.sports.registry import SportRegistry
 from ai_trainer.domain.training import (
     RIDES_IMPORTED_TEMPLATE_ID,
+    SESSION_COPIED_TEMPLATE_ID,
     DraftSportNotOfferedError,
     StoredDraft,
 )
@@ -41,7 +42,7 @@ def sports_to_switch_to(
     reading question is still open on the same log (`asking`), which a switch would answer
     with a guess (ticket #164). None when the draft's `template_id` is the import's: a
     switch reads the log again, and an import has none (ADR-0040 amendment)."""
-    if template_id == RIDES_IMPORTED_TEMPLATE_ID:
+    if template_id in (RIDES_IMPORTED_TEMPLATE_ID, SESSION_COPIED_TEMPLATE_ID):
         return ()
     loggable = extractable(sports)
     return tuple(

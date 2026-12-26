@@ -7,7 +7,7 @@ from datetime import date
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
-from ai_trainer.application.ports.conversation import ReplyContext
+from ai_trainer.application.ports.conversation import ReplyContext, TemplateRef
 from ai_trainer.application.ports.past_session_copy import CopyableSession
 from ai_trainer.application.reply.shared import Answer, ReplyDone, ReplyServices, find_message
 from ai_trainer.domain.clarification import (
@@ -21,6 +21,7 @@ from ai_trainer.domain.clarification import (
 )
 from ai_trainer.domain.conversation import LOG_KIND
 from ai_trainer.domain.sports.base import DateSource
+from ai_trainer.domain.training import SESSION_COPIED_TEMPLATE_ID
 
 _DATE_SOURCES: Mapping[str, DateSource] = {
     "stated": "stated",
@@ -81,7 +82,7 @@ async def copy_past_session(
         intro = services.conversation.draft_ready()
         return Answer(
             intro.text,
-            intro.template,
+            TemplateRef(id=SESSION_COPIED_TEMPLATE_ID, version=intro.template.version),
             (sport_id,),
             draft=(sport_id, copied_draft, payload_version),
             pre_settled=True,
@@ -164,7 +165,7 @@ async def answer_copy_session(
         intro = services.conversation.draft_ready()
         answer = Answer(
             intro.text,
-            intro.template,
+            TemplateRef(id=SESSION_COPIED_TEMPLATE_ID, version=intro.template.version),
             (sport_id,),
             draft=(sport_id, copied_draft, payload_version),
             pre_settled=True,
