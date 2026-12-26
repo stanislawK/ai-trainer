@@ -119,7 +119,7 @@ class _SessionWriter:
     def _same_session_question(
         self, session_id: UUID, first_logged_at: datetime, timezone: str
     ) -> Clarification:
-        """The question `application/reply/save.py` asks, in the app's own words."""
+        """The question `application/reply/settle.py` asks, in the app's own words."""
         text = llm_conversation.build_prompt_registry(_PROMPTS, self._sports).load_fixed_reply(
             llm_conversation.SAME_SESSION_QUESTION_REPLY_ID, 1
         )

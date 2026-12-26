@@ -16,7 +16,9 @@ pending draft whose card asks whether it is that session, and the tap settles it
 tap resumes that extraction with the pick, which can then only draft (B17, ticket #164).
 
 One module per use case (ticket #332): `turn` (the reply turn), `route`, `extract` (extract
-and save), `clarification`, `change_sport` and `retry`, over what they share in `shared`."""
+and save), `save` (a reply's parts), `settle` (what a draft is to the latest session),
+`store_draft` (one draft on its own), `clarification`, `change_sport` and `retry`, over what
+they share in `shared`."""
 
 from ai_trainer.application.reply.band_question import BandPlaced
 from ai_trainer.application.reply.change_sport import (
