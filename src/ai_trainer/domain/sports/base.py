@@ -91,6 +91,23 @@ type RecentContext = Callable[[Sequence[Mapping[str, JsonValue]]], tuple[str, ..
 type PayloadEdit = Callable[[Mapping[str, JsonValue], Mapping[str, JsonValue]], BaseModel]
 
 
+class CopiedDraftEditError(Exception):
+    """Inline edits on a copied session draft failed validation or excluded every exercise
+    (ticket #955). Nothing is written to the database."""
+
+    def __init__(self, errors: dict[str, str], *, all_excluded: bool = False) -> None:
+        super().__init__(f"invalid copied draft edit: {sorted(errors)}")
+        self.errors = errors
+        self.all_excluded = all_excluded
+
+
+# Inline edits and exclusions on a copied session draft (ticket #955): stored payload, raw
+# `copied.<i>.<field>` strings, and excluded exercise indices in; updated payload out.
+type CopiedPayloadEdit = Callable[
+    [Mapping[str, JsonValue], Mapping[str, str], frozenset[int]], BaseModel
+]
+
+
 class ExtractionSpec(BaseModel):
     """The extraction template a plugin names (ADR-0006): its ID and version under
     `llm/prompts/`, the model its output is validated against, the payload version that
@@ -107,6 +124,7 @@ class ExtractionSpec(BaseModel):
     payload_type: type[BaseModel]
     payload_version: int
     apply_edit: PayloadEdit
+    apply_copied_edit: CopiedPayloadEdit | None = None
     question: QuestionSpec | None = None
     recent: RecentContext | None = None
 
