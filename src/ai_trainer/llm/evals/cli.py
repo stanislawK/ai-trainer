@@ -445,10 +445,11 @@ async def execute_smoke(
                 meter,
                 _smoke_report_path(reports_root, smoke_set.id),
             )
-        failures = 0
+        failures = sets_run = cases_not_run = 0
         for smoke_set, model, model_id in planned:
             if meter.stopped is not None:
                 print(f"NOT RUN set {smoke_set.id}")
+                cases_not_run += len(smoke_set.cases)
                 continue
             runner = runners.get(smoke_set.template_id)
             before = meter.record()
@@ -465,7 +466,9 @@ async def execute_smoke(
                     else None
                 ),
             )
+            sets_run += 1
             failures += sum(result.counts_as_failure for result in results)
+            cases_not_run += sum(result.not_run for result in results)
             if (path := _smoke_report_path(reports_root, smoke_set.id)) is not None:
                 write_smoke_report(
                     path,
@@ -480,7 +483,13 @@ async def execute_smoke(
         return 1
     finally:
         _print_spent(meter)
-    print(f"{len(sets)} smoke set(s), {failures} failing case(s)")
+    if meter.stopped is None:
+        print(f"{len(sets)} smoke set(s), {failures} failing case(s)")
+    else:
+        print(
+            f"{sets_run} of {len(sets)} smoke set(s), {failures} failing case(s), "
+            f"{cases_not_run} case(s) not run"
+        )
     return 1 if failures or meter.stopped is not None else 0
 
 

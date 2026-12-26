@@ -840,3 +840,15 @@ async def test_the_case_that_met_the_402_is_not_run_rather_than_failed(tmp_path:
     await _smoke(tmp_path, ["sample"], _Scripted(error=_payment_required()).model)
 
     assert set(_outcomes(_smoke_report(tmp_path, "sample")).values()) == {"not_run"}
+
+
+async def test_the_last_line_of_a_stopped_smoke_run_counts_what_was_not_run(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _write_set(tmp_path / "smoke", "aaa", _cases(6))
+    _write_set(tmp_path / "smoke", "bbb", _cases(2))
+
+    await _smoke(tmp_path, ["--all"], _Scripted(cost=0.02).model, limit="0.03")
+
+    last = capsys.readouterr().out.splitlines()[-1]
+    assert last == "1 of 2 smoke set(s), 0 failing case(s), 6 case(s) not run"
