@@ -59,6 +59,16 @@ def build_copied_gym_draft(
     )
 
 
+def _all_exercise_names(session: StoredGymSession) -> tuple[str, ...]:
+    names: list[str] = []
+    for exercise in session.exercises:
+        names.append(exercise.name_as_typed)
+        label = session.labels.get(exercise.name_as_typed)
+        if label is not None and label.name != exercise.name_as_typed:
+            names.append(label.name)
+    return tuple(names)
+
+
 def _to_copyable(session: StoredGymSession) -> CopyableSession:
     summary, extra_count = _session_summary(session)
     payload = GymPayload(activities=list(session.exercises)).model_dump(mode="json")
@@ -72,6 +82,7 @@ def _to_copyable(session: StoredGymSession) -> CopyableSession:
         payload_version=GYM_PAYLOAD_VERSION,
         duration_min=session.duration_min,
         rpe=session.rpe,
+        exercise_names=_all_exercise_names(session),
     )
 
 

@@ -48,16 +48,26 @@ def _option_for(candidate: CopyableSession, timezone: str) -> ChoiceOption:
     )
 
 
+_PL_ASCII = str.maketrans("ąćęłńóśźż", "acelnoszz")
+
+
+def _fold(text: str) -> str:
+    return text.casefold().translate(_PL_ASCII)
+
+
 def _narrow_candidates(
     candidates: Sequence[CopyableSession], filter_hint: str | None
 ) -> Sequence[CopyableSession]:
     if not filter_hint or len(candidates) <= 1:
         return candidates
-    tokens = [token for token in filter_hint.casefold().split() if token]
+    tokens = [token for token in _fold(filter_hint).split() if token]
     matched = [
         candidate
         for candidate in candidates
-        if all(token in candidate.summary.casefold() for token in tokens)
+        if all(
+            token in _fold(" ".join(candidate.exercise_names) or candidate.summary)
+            for token in tokens
+        )
     ]
     return matched if matched else candidates
 

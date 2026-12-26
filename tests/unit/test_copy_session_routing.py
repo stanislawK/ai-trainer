@@ -393,6 +393,57 @@ async def test_copy_past_session_filter_hint_keeps_all_candidates_when_none_matc
     assert answer.question.context["filter_hint"] == "upper body"
 
 
+async def test_copy_past_session_narrows_by_fourth_exercise_and_polish_diacritics() -> None:
+    """Narrowing searches all exercise names (beyond the 3-item summary) and folds Polish
+    diacritics."""
+    user_id = uuid4()
+    chat = InMemoryChatRepository()
+    conv_id = await chat.start(user_id)
+    four_exercises = _stored_session(
+        occurred_on=_NOV_6,
+        logged_at=datetime(2026, 11, 6, 17, 0, tzinfo=UTC),
+        exercises=(
+            Exercise(name_as_typed="Bench press", measure="reps", sets=[GymSet(reps=6)]),
+            Exercise(name_as_typed="Pull-ups", measure="reps", sets=[GymSet(reps=8)]),
+            Exercise(name_as_typed="Rows", measure="reps", sets=[GymSet(reps=10)]),
+            Exercise(name_as_typed="Góra facepull", measure="reps", sets=[GymSet(reps=12)]),
+        ),
+    )
+    legs = _legs_session()
+    services = reply_services(
+        chat,
+        copiers={
+            GYM_SPORT_ID: GymPastSessionCopier(
+                _InMemoryGymReader([(user_id, legs), (user_id, four_exercises)])
+            )
+        },
+    )
+    ctx = ReplyContext(
+        user_id=user_id,
+        conversation_id=conv_id,
+        message="Nie te - gora facepull z 6 listopada",
+        history=(),
+        athlete_sports=(GYM_SPORT_ID,),
+        goals=(),
+        now=_NOW,
+        timezone="Europe/Warsaw",
+    )
+
+    answer = await copy_past_session(
+        ctx,
+        sport_id=GYM_SPORT_ID,
+        source_date=_NOV_6,
+        target_date=_YESTERDAY,
+        date_source="relative",
+        filter_hint="gora facepull",
+        services=services,
+    )
+
+    assert answer.draft is not None
+    assert answer.question is None
+    assert answer.draft[1].copied_from == _NOV_6
+
+
 async def test_reply_context_sets_has_open_clarification_only_when_open_exists() -> None:
     user_id = uuid4()
     chat = InMemoryChatRepository()

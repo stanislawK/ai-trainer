@@ -28,6 +28,7 @@ class CopyableSession:
     extra_count: int = 0
     duration_min: int | None = None
     rpe: int | None = None
+    exercise_names: tuple[str, ...] = ()
 
 
 class PastSessionCopierPort(Protocol):

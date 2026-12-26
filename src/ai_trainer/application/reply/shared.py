@@ -40,10 +40,10 @@ from ai_trainer.domain.clarification import (
     Clarification,
     StoredClarification,
 )
-from ai_trainer.domain.sports.base import DateSource
 from ai_trainer.domain.conversation import LOG_KIND, Intent, IntentKind
 from ai_trainer.domain.knowledge_search import CitedSource
 from ai_trainer.domain.llm_calls import LlmCallOutcome
+from ai_trainer.domain.sports.base import DateSource
 from ai_trainer.domain.sports.registry import SportRegistry
 from ai_trainer.domain.training import SessionDraft, StoredDraft
 
