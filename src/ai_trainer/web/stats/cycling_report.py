@@ -109,7 +109,7 @@ def _build_delta_view(delta: CyclingWeekDelta) -> CyclingReportDeltaView:
         distance_display=(
             format_signed_number(delta.distance_km) if delta.distance_km is not None else None
         ),
-        distance_up=delta.distance_km is not None and delta.distance_km > 0,
+        distance_up=delta.distance_km is not None and round(delta.distance_km, 1) > 0,
         elevation_display=(
             format_signed_int(delta.elevation_m) if delta.elevation_m is not None else None
         ),

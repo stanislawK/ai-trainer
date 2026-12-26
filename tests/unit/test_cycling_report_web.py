@@ -305,6 +305,23 @@ def test_measures_missing_in_either_week_show_no_delta() -> None:
     assert "Longest ride 1h 15m 15 Dec" in timed
 
 
+def test_distance_change_that_rounds_to_zero_is_not_shown_as_a_gain() -> None:
+    def html(km: float) -> str:
+        client = _client(
+            _session(date(2026, 12, 9), _ride(50, 100)),
+            _session(date(2026, 12, 15), _ride(km, 100)),
+        )
+        page: str = client.get(_CYCLING, headers=_HTMX).text
+        return page.split("Change from last week", 1)[1].split("Climbing", 1)[0]
+
+    gain, unchanged = html(51), html(50.04)
+
+    assert "+1 km" in gain
+    assert "text-primary" in gain
+    assert "0 km" in unchanged
+    assert "text-primary" not in unchanged
+
+
 def test_gym_report_keeps_its_urls_and_cards() -> None:
     client = _client(
         _session(date(2026, 12, 15), _ride(50, 100)),
