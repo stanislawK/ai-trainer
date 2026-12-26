@@ -335,6 +335,7 @@ async def reply_context(
     tool_calls: ToolCallObserver | None = None,
 ) -> ReplyContext:
     profile = await services.profile.get_profile(user_id)
+    asked = await services.clarifications.list_shown(user_id, message.conversation_id)
     return ReplyContext(
         user_id=user_id,
         conversation_id=message.conversation_id,
@@ -346,4 +347,5 @@ async def reply_context(
         timezone=timezone,
         limits=profile.limits if profile is not None else None,
         tool_calls=tool_calls,
+        has_open_clarification=any(q.status == "open" for q in asked),
     )

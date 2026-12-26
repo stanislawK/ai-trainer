@@ -1,5 +1,5 @@
-# Smoke set for router (ADR-0034, #374): 10 cases. The first 3 are real, from the owner's gym chats
-# in evals/field/gym/, with the turns before them as the app sends them. 4 come from
+# Smoke set for router (ADR-0034, #374, #954): 12 cases. The first 5 are real, from the owner's
+# gym chats in evals/field/gym/, with the turns before them as the app sends them. 4 come from
 # evals/datasets/router.yaml, named in each case's `metadata.dataset`: two climbing logs and a
 # climbing question until a climbing chat arrives, and pain alone for safety. The last 3 are
 # synthetic, for the bug #619 reports. The other synthetic cases moved to the dataset (#987). Graded
@@ -111,6 +111,59 @@ cases:
     acceptable_kinds:
     - ask_training_question
     - request_report
+- name: copy past session by date (#954)
+  inputs:
+    prompt: 'For yesterday I would like to log the same session like on 6.11'
+    deps:
+      message: 'For yesterday I would like to log the same session like on 6.11'
+      history: []
+      athlete_sports:
+      - climbing
+      - gym
+      - cycling
+      today: '2026-12-26'
+      now_local: '2026-12-26T10:00:00+01:00'
+      timezone: Europe/Warsaw
+  expected_output:
+    intents:
+    - kind: log_session
+      confidence: 0.9
+      span: ''
+      sport: gym
+  metadata:
+    field: evals/field/gym/2026-12-26-upper-body.md
+    acceptable_sports:
+    - climbing
+    - gym
+    - cycling
+- name: correction follow-up after open choice card (#954)
+  inputs:
+    prompt: 'Not those - upper body excercises from 6th of November!'
+    deps:
+      message: 'Not those - upper body excercises from 6th of November!'
+      history:
+      - role: user
+        text: 'For yesterday I would like to log the same session like on 6.11'
+      - role: assistant
+        text: 'Which did you mean?'
+      athlete_sports:
+      - climbing
+      - gym
+      - cycling
+      today: '2026-12-26'
+      now_local: '2026-12-26T10:01:00+01:00'
+      timezone: Europe/Warsaw
+      has_open_clarification: true
+  expected_output:
+    intents:
+    - kind: log_session
+      confidence: 0.9
+      span: ''
+      sport: gym
+  metadata:
+    field: evals/field/gym/2026-12-26-upper-body.md
+    plausible_sports:
+    - gym
 - name: log climbing with grades
   metadata:
     plausible_sports:

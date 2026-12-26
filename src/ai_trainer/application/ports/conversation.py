@@ -31,6 +31,7 @@ class ReplyContext:
     timezone: str
     limits: str | None = None
     tool_calls: ToolCallObserver | None = None
+    has_open_clarification: bool = False
 
 
 @dataclass(frozen=True, slots=True)

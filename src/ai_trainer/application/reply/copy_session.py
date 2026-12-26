@@ -2,10 +2,12 @@
 ticket #953). Core code never branches on a sport name: it looks up
 `services.copiers.get(sport_id)`."""
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from datetime import date
 from uuid import UUID
 from zoneinfo import ZoneInfo
+
+from pydantic import JsonValue
 
 from ai_trainer.application.ports.conversation import ReplyContext, TemplateRef
 from ai_trainer.application.ports.past_session_copy import CopyableSession
@@ -46,6 +48,20 @@ def _option_for(candidate: CopyableSession, timezone: str) -> ChoiceOption:
     )
 
 
+def _narrow_candidates(
+    candidates: Sequence[CopyableSession], filter_hint: str | None
+) -> Sequence[CopyableSession]:
+    if not filter_hint or len(candidates) <= 1:
+        return candidates
+    tokens = [token for token in filter_hint.casefold().split() if token]
+    matched = [
+        candidate
+        for candidate in candidates
+        if all(token in candidate.summary.casefold() for token in tokens)
+    ]
+    return matched if matched else candidates
+
+
 async def copy_past_session(
     context: ReplyContext,
     *,
@@ -53,6 +69,7 @@ async def copy_past_session(
     source_date: date | str,
     target_date: date | None = None,
     date_source: DateSource = "assumed_today",
+    filter_hint: str | None = None,
     services: ReplyServices,
 ) -> Answer:
     """Drafts a copy of a saved session from `source_date` (an already-resolved `date` or a
@@ -74,7 +91,10 @@ async def copy_past_session(
         fixed = services.conversation.copy_session_not_found()
         return Answer(fixed.text, fixed.template, (sport_id,))
 
-    candidates = await copier.list_on_date(context.user_id, source_date=resolved_source)
+    candidates = _narrow_candidates(
+        await copier.list_on_date(context.user_id, source_date=resolved_source),
+        filter_hint,
+    )
     if not candidates:
         fixed = services.conversation.copy_session_not_found()
         return Answer(fixed.text, fixed.template, (sport_id,))
@@ -101,6 +121,13 @@ async def copy_past_session(
         _option_for(candidate, context.timezone)
         for candidate in candidates[: services.max_clarification_options]
     )
+    card_context: dict[str, JsonValue] = {
+        "source_date": resolved_source.isoformat(),
+        "target_date": resolved_target.isoformat(),
+        "date_source": date_source,
+    }
+    if filter_hint:
+        card_context["filter_hint"] = filter_hint
     return Answer(
         fixed.text,
         fixed.template,
@@ -111,11 +138,7 @@ async def copy_past_session(
             allow_free_text=True,
             pending=LOG_KIND,
             sport=sport_id,
-            context={
-                "source_date": resolved_source.isoformat(),
-                "target_date": resolved_target.isoformat(),
-                "date_source": date_source,
-            },
+            context=card_context,
         ),
         question_purpose=COPY_SESSION_PURPOSE,
     )

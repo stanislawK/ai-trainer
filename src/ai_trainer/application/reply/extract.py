@@ -5,6 +5,7 @@ later that day (ticket #166), or the question of its readings when the extractio
 the log safely (B17, ticket #164)."""
 
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 from ai_trainer.application.ports.conversation import ReplyContext
 from ai_trainer.application.reply.copy_session import copy_past_session
@@ -21,8 +22,10 @@ from ai_trainer.application.reply.shared import (
     ReplyServices,
 )
 from ai_trainer.application.reply.store_draft import store_draft
+from ai_trainer.domain.chat import ChatRole
 from ai_trainer.domain.clarification import ChoiceOption, Clarification
 from ai_trainer.domain.conversation import LOG_KIND
+from ai_trainer.domain.copy_request import parse_copy_session_request
 from ai_trainer.domain.sports.base import ExtractionQuestion
 from ai_trainer.domain.training import SessionDraft
 
@@ -63,6 +66,26 @@ async def extract(
     a fixed intro line, or as the question it asks instead, unless it `may_ask` not or carries
     the option the athlete picked on it (`answer`, ticket #164). A failed call ends the reply;
     nothing of it is kept."""
+    if answer is None:
+        local_today = context.now.astimezone(ZoneInfo(context.timezone)).date()
+        copy_req = parse_copy_session_request(
+            context.message,
+            today=local_today,
+            has_open_clarification=context.has_open_clarification,
+            history_user_messages=tuple(
+                msg.text for msg in context.history if msg.role is ChatRole.USER
+            ),
+        )
+        if copy_req is not None:
+            return await copy_past_session(
+                context,
+                sport_id=sport_id,
+                source_date=copy_req.source_date,
+                target_date=copy_req.target_date,
+                date_source=copy_req.date_source,
+                filter_hint=copy_req.filter_hint,
+                services=services,
+            )
     answers = () if answer is None else (answer.id,)
     extraction = await services.conversation.extract(
         context,
