@@ -242,7 +242,12 @@ async def run_smoke_set(
         results[failure.name] = _result(smoke_set, failure.name, False, failure.error_message)
     for case in report.cases:
         failed = [name for name, result in case.assertions.items() if not result.value]
-        errors = [f"{f.name}: {f.error_message}" for f in case.evaluator_failures]
+        # A judge the spend stop refused doesn't hide a check that did run and failed.
+        errors = [
+            f"{f.name}: {f.error_message}"
+            for f in case.evaluator_failures
+            if not (failed and NOT_RUN_MARKER in f.error_message)
+        ]
         if errors:
             detail = "evaluator crashed: " + "; ".join(errors)
         elif failed:

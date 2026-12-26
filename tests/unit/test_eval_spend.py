@@ -788,3 +788,19 @@ async def test_a_metered_embedding_call_still_uses_the_environments_proxy(
 
     assert asked == [b"CONNECT embeddings.invalid:443 HTTP/1.1\r\n"]
     assert meter.record().unpriced == 1
+
+
+# --- how a stopped run words its cases ---------------------------------------------------------
+
+
+async def test_a_failed_code_check_still_fails_when_the_stop_refused_the_judge(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    wrong = _case("c1", "something else")
+    _write_set(tmp_path / "smoke", "safety", [wrong], evaluators=["EqualsExpected", _JUDGE])
+
+    exit_code = await _smoke(tmp_path, ["safety"], _Scripted(cost=0.02).model, limit="0.01")
+
+    assert exit_code == 1
+    assert "FAIL c1" in capsys.readouterr().out
+    assert _outcomes(_smoke_report(tmp_path, "safety")) == {"c1": "fail"}
