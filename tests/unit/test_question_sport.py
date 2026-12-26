@@ -268,7 +268,7 @@ def test_main_runs_the_set_on_the_decision_model_and_never_reaches_a_real_one(
     monkeypatch.setattr(cli_module, "_EVALS_ROOT", tmp_path)
     _smoke_file(tmp_path / "smoke")
 
-    assert main(["smoke", "question_sport"]) == 1
+    assert main(["smoke", "--max-usd", "1", "question_sport"]) == 1
 
     out = capsys.readouterr().out
     assert "question_sport v1 (typesafe/jev-1.13)" in out

@@ -21,6 +21,7 @@ from pydantic_evals.reporting import EvaluationReport
 from ai_trainer.llm.decisions.loader import DecisionSetLoader
 from ai_trainer.llm.evals.baseline import Baseline, CaseProbability, find_changes
 from ai_trainer.llm.evals.runner import (
+    MAX_CONCURRENT_CASES,
     EvalCaseInputs,
     EvalReportSummary,
     current_baseline,
@@ -28,6 +29,7 @@ from ai_trainer.llm.evals.runner import (
     record_baseline,
     summarize_report,
 )
+from ai_trainer.llm.evals.spend import SpendMeter, check_stopped
 
 _LABELS = TypeAdapter(dict[str, bool | int | str])
 
@@ -94,6 +96,7 @@ async def run_decision_eval(
     reports_root: Path,
     repeat: int = 1,
     promote: bool = False,
+    meter: SpendMeter | None = None,
 ) -> DecisionEvalRunResult:
     """Runs `decision_id`'s dataset against `model`, writes a report, and diffs a baseline
     holding `thresholds` and each case's probabilities against the committed one, which it
@@ -126,7 +129,10 @@ async def run_decision_eval(
         + (", ".join(f"{name} >= {value:g}" for name, value in thresholds.items()) or "none")
     )
     report = await dataset.evaluate(
-        task, name=f"{decision_id} v{version} ({model_id})", repeat=repeat
+        task,
+        name=f"{decision_id} v{version} ({model_id})",
+        repeat=repeat,
+        max_concurrency=MAX_CONCURRENT_CASES,
     )
     report.print(include_input=True, include_output=True)
 
@@ -134,10 +140,13 @@ async def run_decision_eval(
     print_spread(probabilities)
     reports_root.mkdir(parents=True, exist_ok=True)
     summary = DecisionReportSummary(
-        **summarize_report(report).model_dump(), probabilities=probabilities
+        **summarize_report(report).model_dump(exclude={"spend"}),
+        probabilities=probabilities,
+        spend=None if meter is None else meter.record(),
     )
     (reports_root / f"{decision_id}.json").write_text(summary.model_dump_json(indent=2) + "\n")
 
+    check_stopped(meter, report)
     raise_on_failures(report)
     current = current_baseline(
         report, template_id=decision_id, version=version, model_id=model_id

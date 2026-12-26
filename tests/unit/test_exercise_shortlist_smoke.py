@@ -242,7 +242,7 @@ async def test_the_cli_runs_a_decision_set_on_the_decision_model_at_the_settings
         return await run_exercise_shortlist_smoke(smoke_set, model=model, threshold=_THRESHOLD)
 
     exit_code = await execute_smoke(
-        _build_parser().parse_args(["smoke", "exercise_shortlist"]),
+        _build_parser().parse_args(["smoke", "--max-usd", "1", "exercise_shortlist"]),
         smoke_root=root,
         registry=PromptRegistry(root=ROOT),
         versions={EXERCISE_SHORTLIST_ID: 1},
@@ -286,7 +286,7 @@ def test_main_with_a_blank_key_runs_no_decision_set(
     monkeypatch.setattr(cli_module, "_EVALS_ROOT", tmp_path)
     _set(tmp_path / "smoke", _case("pull ups", "Pull-up", "Pull-up", "Chin-up"))
 
-    assert main(["smoke", "exercise_shortlist"]) == 1
+    assert main(["smoke", "--max-usd", "1", "exercise_shortlist"]) == 1
 
     err = capsys.readouterr().err
     assert "OPENROUTER_API_KEY is blank" in err
@@ -303,7 +303,9 @@ def test_main_builds_the_real_decision_model_and_never_reaches_a_real_one(
     monkeypatch.setattr(cli_module, "_EVALS_ROOT", tmp_path)
     _set(tmp_path / "smoke", _case("pull ups", "Pull-up", "Pull-up", "Chin-up"))
 
-    assert main(["smoke", "exercise_shortlist", "--model", "typesafe/jev-1.13"]) == 1
+    assert (
+        main(["smoke", "--max-usd", "1", "exercise_shortlist", "--model", "typesafe/jev-1.13"]) == 1
+    )
 
     out = capsys.readouterr().out
     assert "exercise_shortlist v1 (typesafe/jev-1.13)" in out
@@ -552,7 +554,7 @@ def test_main_hands_the_live_shortlister_to_the_smoke_run(
     monkeypatch.setattr(cli_module, "_main_smoke", smoke)
     opens = _Opens(_Shortlist({}))
 
-    assert main(["smoke", "exercise_shortlist"], live_shortlister=opens) == 0
+    assert main(["smoke", "--max-usd", "1", "exercise_shortlist"], live_shortlister=opens) == 0
 
     assert handed == [opens]
 
@@ -571,6 +573,6 @@ def test_the_entry_point_builds_the_live_shortlister_from_the_settings(
 
     monkeypatch.setattr(evals_main, "run_evals", run)
 
-    assert evals_main.main(["smoke", "exercise_shortlist"]) == 7
-    assert seen["argv"] == ["smoke", "exercise_shortlist"]
+    assert evals_main.main(["smoke", "--max-usd", "1", "exercise_shortlist"]) == 7
+    assert seen["argv"] == ["smoke", "--max-usd", "1", "exercise_shortlist"]
     assert seen["live"] is not None  # an unopened context manager: no database was touched

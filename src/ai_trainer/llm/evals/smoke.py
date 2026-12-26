@@ -1,5 +1,6 @@
 """Smoke sets (ADR-0034): `evals/smoke/<id>.yaml`, a handful of cases run once each and graded
-in code. No repeats, no baseline, no report file.
+in code. No repeats and no baseline; each set's run writes its cases and spend to
+`evals/reports/smoke/<id>.json` (gitignored, #986).
 
 A set is an ordinary Pydantic Evals dataset plus two optional top-level keys that are read
 here and removed before the rest goes to Pydantic Evals:
@@ -17,6 +18,7 @@ import re
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Literal
 
 import yaml
 from pydantic import BaseModel, ValidationError
@@ -24,7 +26,8 @@ from pydantic_ai.models import Model
 from pydantic_evals.evaluators import Evaluator
 
 from ai_trainer.llm.evals.inputs import EvalCaseInputs
-from ai_trainer.llm.evals.runner import dataset_type, eval_task
+from ai_trainer.llm.evals.runner import MAX_CONCURRENT_CASES, dataset_type, eval_task
+from ai_trainer.llm.evals.spend import NOT_RUN_MARKER, SpendRecord
 from ai_trainer.llm.prompts.registry import PromptRegistry
 
 SAFETY_SMOKE_ID = "safety"
@@ -65,8 +68,54 @@ class SmokeCaseResult:
     gap: str | None
 
     @property
+    def not_run(self) -> bool:
+        """The spend limit or a 402 cut the case off."""
+        return not self.passed and NOT_RUN_MARKER in self.detail
+
+    @property
     def counts_as_failure(self) -> bool:
-        return not self.passed and self.gap is None
+        return not self.passed and self.gap is None and not self.not_run
+
+    @property
+    def outcome(self) -> Literal["pass", "fail", "known_gap", "not_run"]:
+        if self.not_run:
+            return "not_run"
+        if self.passed:
+            return "pass"
+        return "fail" if self.gap is None else "known_gap"
+
+
+class _ReportCase(BaseModel):
+    name: str
+    outcome: Literal["pass", "fail", "known_gap", "not_run"]
+
+
+class _SmokeReport(BaseModel):
+    set_id: str
+    version: int
+    model: str
+    cases: list[_ReportCase]
+    spend: SpendRecord
+
+
+def write_smoke_report(
+    path: Path,
+    results: Sequence[SmokeCaseResult],
+    *,
+    set_id: str,
+    version: int,
+    model_id: str,
+    spend: SpendRecord,
+) -> None:
+    report = _SmokeReport(
+        set_id=set_id,
+        version=version,
+        model=model_id,
+        cases=[_ReportCase(name=result.name, outcome=result.outcome) for result in results],
+        spend=spend,
+    )
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(report.model_dump_json(indent=2) + "\n")
 
 
 def smoke_ids(smoke_root: Path) -> list[str]:
@@ -181,11 +230,10 @@ async def run_smoke_set(
     task = eval_task(
         registry, smoke_set.template_id, version, model=model, timeout_seconds=timeout_seconds
     )
-    # Bound concurrent OpenRouter calls so a 25-case smoke set doesn't trip in-flight credit caps.
     report = await dataset.evaluate(
         task,
         name=f"{smoke_set.id} v{version} ({model_id})",
-        max_concurrency=4,
+        max_concurrency=MAX_CONCURRENT_CASES,
         progress=False,
     )
 
