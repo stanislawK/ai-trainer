@@ -1,6 +1,6 @@
 """What an eval command spends (#986, ADR-0034): every model it calls, the judge and Jev
 included, is wrapped in a `MeteredModel` that shares one `SpendMeter`. The embedding calls of
-`exercise_shortlist`'s live cases reach it through a `MeteredTransport`.
+`exercise_shortlist`'s live cases reach it through a `MeteredClient`.
 
 The meter counts each request, output retries included, and adds the cost the provider
 reported, never a figure priced in code (ADR-0018 invariant 6). A call with no reported cost is
@@ -15,6 +15,9 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 import httpx2
+from httpx2 import USE_CLIENT_DEFAULT
+from httpx2._client import UseClientDefault
+from httpx2._types import AuthTypes
 from pydantic import BaseModel, ValidationError
 from pydantic_ai.exceptions import ModelHTTPError
 from pydantic_ai.messages import ModelMessage, ModelResponse
@@ -192,23 +195,38 @@ def jev_http_client(*, transport: httpx2.AsyncBaseTransport | None = None) -> ht
     )
 
 
-class MeteredTransport(httpx2.AsyncBaseTransport):
-    """Puts each request of an HTTP client on the meter, as calls to `model`. It is for a call the
-    app makes through its own adapter, which hides a refusal or a 402 from its caller: check
-    `unpaid` and the meter afterwards."""
+class MeteredClient(httpx2.AsyncClient):
+    """An HTTP client whose every request is on the meter, as a call to `model`. It is for a call
+    the app makes through its own adapter, which hides a refusal or a 402 from its caller: check
+    `unpaid` and the meter afterwards. Metering here, not in a transport, keeps the proxies the
+    environment sets."""
 
     def __init__(
-        self, model: str, meter: SpendMeter, wrapped: httpx2.AsyncBaseTransport | None = None
+        self,
+        model: str,
+        meter: SpendMeter,
+        *,
+        timeout: float,
+        transport: httpx2.AsyncBaseTransport | None = None,
     ) -> None:
+        super().__init__(timeout=timeout, transport=transport)
         self._model = model
         self._meter = meter
-        self._wrapped = wrapped or httpx2.AsyncHTTPTransport()
         self.unpaid = False
 
-    async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
+    async def send(
+        self,
+        request: httpx2.Request,
+        *,
+        stream: bool = False,
+        auth: AuthTypes | UseClientDefault | None = USE_CLIENT_DEFAULT,
+        follow_redirects: bool | UseClientDefault = USE_CLIENT_DEFAULT,
+    ) -> httpx2.Response:
         self._meter.start(self._model)
         try:
-            response = await self._wrapped.handle_async_request(request)
+            response = await super().send(
+                request, stream=stream, auth=auth, follow_redirects=follow_redirects
+            )
             cost = await _body_cost(response)
         except BaseException:
             self._meter.fail(self._model)
@@ -219,9 +237,6 @@ class MeteredTransport(httpx2.AsyncBaseTransport):
         else:
             self._meter.finish(self._model, cost)
         return response
-
-    async def aclose(self) -> None:
-        await self._wrapped.aclose()
 
 
 def positive_usd(value: str) -> Decimal:

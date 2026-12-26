@@ -23,7 +23,7 @@ from ai_trainer.domain.sports.registry import default_sport_registry
 from ai_trainer.llm.evals.cli import main as run_evals
 from ai_trainer.llm.evals.exercise_shortlist_smoke import Shortlister
 from ai_trainer.llm.evals.smoke import SmokeError
-from ai_trainer.llm.evals.spend import MeteredTransport, SpendMeter
+from ai_trainer.llm.evals.spend import MeteredClient, SpendMeter
 from ai_trainer.main import build_exercise_names
 from ai_trainer.settings import Settings
 
@@ -73,11 +73,13 @@ async def live_shortlister(
     `transport` are for tests; otherwise the embedding calls go to OpenRouter. Each is on `meter`
     (#986). The app hides a refused call behind its trigram shortlist, so a cut-off case raises
     here instead of passing on that."""
-    metered = MeteredTransport(settings.embedding_model, meter, transport)
     async with (
         _sessions(settings, factory) as sessions,
-        httpx2.AsyncClient(
-            timeout=settings.knowledge_query_timeout_seconds, transport=metered
+        MeteredClient(
+            settings.embedding_model,
+            meter,
+            timeout=settings.knowledge_query_timeout_seconds,
+            transport=transport,
         ) as http,
     ):
         async with sessions() as session:
@@ -102,7 +104,7 @@ async def live_shortlister(
                 floor=settings.exercise_candidate_floor,
                 limit=settings.exercise_shortlist_size,
             )
-            if metered.unpaid:
+            if http.unpaid:
                 meter.check()
             return found
 

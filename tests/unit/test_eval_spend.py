@@ -36,6 +36,7 @@ from ai_trainer.llm.evals.cli import (
 )
 from ai_trainer.llm.evals.planned_calls import PlannedCalls, planned_calls
 from ai_trainer.llm.evals.spend import (
+    MeteredClient,
     MeteredModel,
     SpendMeter,
     SpendRecord,
@@ -763,3 +764,27 @@ async def test_an_embedding_call_with_no_cost_is_counted_as_unpriced(
     assert (exit_code, sent, outcomes) == (0, 2, ["pass", "pass"])
     assert (spend.calls, spend.unpriced, spend.cost) == (2, 2, None)
     assert list(spend.models) == [_settings().embedding_model]
+
+
+async def test_a_metered_embedding_call_still_uses_the_environments_proxy(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    asked: list[bytes] = []
+
+    async def proxy(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        asked.append(await reader.readline())
+        writer.close()
+
+    async with await asyncio.start_server(proxy, "127.0.0.1", 0) as server:
+        address = f"http://127.0.0.1:{server.sockets[0].getsockname()[1]}"
+        for name in ("HTTPS_PROXY", "https_proxy"):
+            monkeypatch.setenv(name, address)
+        for name in ("NO_PROXY", "no_proxy", "ALL_PROXY", "all_proxy"):
+            monkeypatch.delenv(name, raising=False)
+        meter = SpendMeter(Decimal(1))
+        async with MeteredClient("embed/model", meter, timeout=5) as client:
+            with pytest.raises(httpx2.HTTPError):
+                await client.post("https://embeddings.invalid/v1")
+
+    assert asked == [b"CONNECT embeddings.invalid:443 HTTP/1.1\r\n"]
+    assert meter.record().unpriced == 1
