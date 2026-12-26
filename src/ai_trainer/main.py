@@ -60,7 +60,10 @@ from ai_trainer.adapters.field_chat_repository import SqlAlchemyFieldChatReposit
 from ai_trainer.adapters.google_oauth import AuthlibGoogleOAuthClient
 from ai_trainer.adapters.gym_activity_store import GymActivityStore
 from ai_trainer.adapters.gym_band_order import SqlAlchemyBandOrder
-from ai_trainer.adapters.gym_report_reader import SqlAlchemyGymReportReader
+from ai_trainer.adapters.gym_report_reader import (
+    SqlAlchemyCyclingReportReader,
+    SqlAlchemyGymReportReader,
+)
 from ai_trainer.adapters.gym_session_reader import SqlAlchemyGymSessionReader
 from ai_trainer.adapters.health import PsycopgDatabaseHealth
 from ai_trainer.adapters.ingest_spans import OtelIngestSpans
@@ -111,6 +114,7 @@ from ai_trainer.application.budgeted_gateways import (
     BudgetedQueryEmbeddings,
 )
 from ai_trainer.application.catalogue_ingestion import CatalogueIngestion
+from ai_trainer.application.cycling_report import CyclingReportService
 from ai_trainer.application.cycling_stats import CyclingStatsService
 from ai_trainer.application.cycling_sync import SyncCyclingRides
 from ai_trainer.application.exercise_candidates import (
@@ -1468,6 +1472,9 @@ def create_app(  # noqa: PLR0915 -- composition root: objects are built only her
             cycling_stats=CyclingStatsService(ride_sessions, clock),
             report=GymReportService(
                 gym_sessions, SqlAlchemyGymReportReader(session_factory), clock
+            ),
+            cycling_report=CyclingReportService(
+                ride_sessions, SqlAlchemyCyclingReportReader(session_factory), clock
             ),
             clock=clock,
         )

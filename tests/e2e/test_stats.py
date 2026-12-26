@@ -5,6 +5,7 @@ sees the empty states on both tabs without console or page errors.
 """
 
 import json
+import re
 
 from playwright.sync_api import Page, expect
 
@@ -146,6 +147,47 @@ def test_stats_switches_between_gym_and_cycling_and_switches_metric_chart(
     page.get_by_role("group", name="Sport").get_by_role("link", name="Gym").click()
     expect(page).to_have_url(f"{BASE_URL}/stats?range=7d")
     expect(content).to_contain_text("2 400 kg")
+
+    assert console_errors == [], f"Unexpected console errors: {console_errors}"
+    assert page_errors == [], f"Unexpected page errors: {page_errors}"
+
+
+def test_cycling_weekly_report_keeps_sport_across_weeks(stats_cycling_page: Page) -> None:
+    """AC 1 and 5 (#945): the Report tab opens on the chosen sport, stepping weeks keeps it and
+    switching sport keeps the week. Asserts on last week, which holds seeded rides whatever
+    weekday the test runs on."""
+    page = stats_cycling_page
+    console_errors: list[str] = []
+    page_errors: list[str] = []
+    page.on(
+        "console",
+        lambda msg: console_errors.append(msg.text) if msg.type == "error" else None,
+    )
+    page.on("pageerror", lambda err: page_errors.append(str(err)))
+
+    page.set_viewport_size({"width": 390, "height": 844})
+    page.goto(f"{BASE_URL}/stats?sport=cycling")
+    page.get_by_role("tab", name="Report").click()
+    expect(page).to_have_url(f"{BASE_URL}/stats?tab=report&sport=cycling")
+    expect(page.get_by_role("heading", level=1, name="Weekly Report")).to_be_visible()
+    expect(page.get_by_role("heading", level=2, name="Cycling goals")).to_be_visible()
+
+    page.get_by_role("link", name="Previous week").click()
+    cycling_week = re.compile(r"/stats\?tab=report&sport=cycling&week=(\d{4}-\d{2}-\d{2})$")
+    expect(page).to_have_url(cycling_week)
+    content = page.locator("#stats-content")
+    for heading in ("Rides vs schedule", "Change from last week", "Longest ride", "Cycling goals"):
+        expect(content.get_by_role("heading", level=2, name=heading)).to_be_visible()
+    expect(content).to_contain_text("/ 3 planned")
+    expect(content).to_contain_text("Ride 150 km in one day")
+    expect(content).not_to_contain_text(GOAL_TEXT)
+    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+
+    shown = cycling_week.search(page.url)
+    assert shown is not None
+    page.get_by_role("group", name="Sport").get_by_role("link", name="Gym").click()
+    expect(page).to_have_url(f"{BASE_URL}/stats?tab=report&week={shown[1]}")
+    expect(content).to_contain_text(GOAL_TEXT)
 
     assert console_errors == [], f"Unexpected console errors: {console_errors}"
     assert page_errors == [], f"Unexpected page errors: {page_errors}"

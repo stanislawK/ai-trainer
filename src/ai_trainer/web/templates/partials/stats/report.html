@@ -1,101 +1,19 @@
 {#- Weekly gym report tab (PRD-0014 B6, F5, #745, mock `docs/design/mocks/stats.html`):
-    week stepper with disabled future stepping (`422` + `HX-Push-Url: false` on invalid/future),
+    Gym/Cycling switch and week stepper (`422` + `HX-Push-Url: false` on invalid/future),
     availability comparison, volume + prior-week deltas, top exercise highlights, active goals
     with `badge-soft` kind badges, and empty states with no invented numbers. Swapped in place
     via htmx 4 (`hx-target="#stats-content"`). -#}
 {% from "components/icon.html" import icon %}
 {% from "components/stats_header.html" import stats_header %}
-{% set kind_labels = {
-  "strength": "Strength",
-  "muscle": "Muscle",
-  "endurance": "Endurance",
-  "weight_loss": "Weight loss",
-  "mobility": "Mobility",
-  "general_fitness": "General fitness",
-} %}
+{% from "components/stats_report.html" import goal_rows, report_controls, week_error %}
 <div id="stats-content" class="flex flex-col gap-5 px-4 pt-14 lg:pt-8 w-full lg:max-w-[1100px] lg:mx-auto">
   {% set week_range = vm.start_label ~ " – " ~ vm.end_label %}
   {{ stats_header("report", week_range, week_range) }}
 
-  <div class="flex flex-wrap items-center justify-between gap-3">
-    <div class="flex flex-wrap items-center gap-2.5 min-w-0">
-      <span class="lg lg-tinted lg-chip relative pointer-events-none">
-        {{ icon("dumbbell", "size-3.5") }}
-        <span>Gym</span>
-      </span>
-      <span class="lbl-2 text-sm font-medium tabular-nums">{{ week_range }}</span>
-      {% if vm.query.is_current_week and not vm.query.error %}
-      <span class="badge badge-soft badge-sm">This week</span>
-      {% endif %}
-    </div>
-
-    <nav class="flex items-center gap-2" aria-label="Report week">
-      <a
-        href="/stats?tab=report&amp;week={{ vm.query.prev_week }}"
-        hx-get="/stats?tab=report&amp;week={{ vm.query.prev_week }}"
-        hx-target="#stats-content"
-        hx-swap="outerHTML"
-        hx-push-url="true"
-        class="lg lg-clear lg-icon lg-sm relative"
-        aria-label="Previous week"
-        title="Previous week"
-      >
-        {{ icon("chevron-left", "size-4") }}
-        <span aria-hidden="true" class="absolute -inset-1"></span>
-      </a>
-      {% if vm.query.next_week %}
-      <a
-        href="/stats?tab=report&amp;week={{ vm.query.next_week }}"
-        hx-get="/stats?tab=report&amp;week={{ vm.query.next_week }}"
-        hx-target="#stats-content"
-        hx-swap="outerHTML"
-        hx-push-url="true"
-        class="lg lg-clear lg-icon lg-sm relative"
-        aria-label="Next week"
-        title="Next week"
-      >
-        {{ icon("chevron-right", "size-4") }}
-        <span aria-hidden="true" class="absolute -inset-1"></span>
-      </a>
-      {% else %}
-      <button
-        type="button"
-        disabled
-        aria-disabled="true"
-        class="lg lg-clear lg-icon lg-sm relative"
-        aria-label="Next week"
-        title="Next week"
-      >
-        {{ icon("chevron-right", "size-4") }}
-      </button>
-      {% endif %}
-    </nav>
-  </div>
+  {{ report_controls(vm.nav, vm.query, week_range, "gym") }}
 
   {% if vm.query.error %}
-  <div class="mat-content rounded-3xl p-5" role="alert">
-    <div class="flex items-start gap-3">
-      {{ icon("circle-alert", "mt-0.5 size-5 shrink-0 text-error") }}
-      <div class="min-w-0 flex-1">
-        <h2 class="lbl-1 text-sm font-semibold">Couldn't load that week</h2>
-        <p class="lbl-2 mt-1 text-xs">
-          {%- if vm.query.error == "future" -%}Future weeks aren't available yet. Pick the current week or an earlier one.
-          {%- else -%}Enter a valid week date (YYYY-MM-DD).{%- endif -%}
-        </p>
-        <a
-          href="/stats?tab=report"
-          hx-get="/stats?tab=report"
-          hx-target="#stats-content"
-          hx-swap="outerHTML"
-          hx-push-url="true"
-          class="lg lg-clear lg-sm mt-3 relative"
-        >
-          <span>Current week</span>
-          <span aria-hidden="true" class="absolute inset-0 -inset-y-1"></span>
-        </a>
-      </div>
-    </div>
-  </div>
+  {{ week_error(vm.query.error, vm.nav.current_week_url) }}
   {% else %}
   <div class="grid grid-cols-1 gap-5 lg:grid-cols-2">
     <div class="mat-content rounded-3xl p-5">
@@ -281,27 +199,7 @@
     <div class="mat-content rounded-3xl p-5">
       <h2 class="lbl-1 text-sm lg:text-base font-semibold">Goal progress</h2>
       <div class="mt-3 space-y-3">
-        {% for goal in vm.goals %}
-        <div class="rounded-2xl bg-base-content/5 p-3.5">
-          <div class="flex items-start justify-between gap-2">
-            <span class="lbl-1 min-w-0 break-words text-sm font-medium">{{ goal.text }}</span>
-            {% if goal.kind is not none %}
-            <span class="badge badge-soft{% if goal.kind_tone == 'primary' %} badge-primary{% elif goal.kind_tone == 'info' %} badge-info{% endif %} badge-xs shrink-0">
-              {{ kind_labels[goal.kind.value] }}
-            </span>
-            {% endif %}
-          </div>
-          <p class="lbl-3 mt-1.5 text-xs">
-            {{ "Gym" if goal.sport_id == "gym" else "General" }}
-            {%- if goal.target_date_label is not none %} · Target {{ goal.target_date_label }}{% endif %}
-            {%- if goal.days_remaining is not none -%}
-              {%- if goal.days_remaining > 0 %} · {{ goal.days_remaining }} {{ "day" if goal.days_remaining == 1 else "days" }} left
-              {%- elif goal.days_remaining == 0 %} · Due today
-              {%- else %} · {{ goal.days_remaining_abs }} {{ "day" if goal.days_remaining_abs == 1 else "days" }} overdue{% endif -%}
-            {%- endif -%}
-          </p>
-        </div>
-        {% endfor %}
+        {{ goal_rows(vm.goals) }}
       </div>
     </div>
     {% else %}

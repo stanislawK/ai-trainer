@@ -6,6 +6,7 @@ from uuid import UUID, uuid4
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from ai_trainer.application.cycling_report import CyclingReportService
 from ai_trainer.application.cycling_stats import CyclingStatsService
 from ai_trainer.application.gym_report import GymReportService
 from ai_trainer.application.gym_stats import GymStatsService
@@ -670,6 +671,11 @@ def _stats_client(rides: tuple[StoredRideSession, ...] = ()) -> TestClient:
             cycling_stats=CyclingStatsService(_StubRideReader(rides), clock),
             report=GymReportService(
                 _StubGymReader(),
+                _StubReportReader(),  # type: ignore[arg-type]
+                clock,
+            ),
+            cycling_report=CyclingReportService(
+                _StubRideReader(rides),
                 _StubReportReader(),  # type: ignore[arg-type]
                 clock,
             ),

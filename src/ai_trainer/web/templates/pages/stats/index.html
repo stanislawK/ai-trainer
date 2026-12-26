@@ -3,7 +3,9 @@
 {% block title %}{{ "Weekly Report · " if active_tab == "report" else "" }}Statistics · AI Trainer{% endblock %}
 
 {% block app_content %}
-  {% if active_tab == "report" %}
+  {% if active_tab == "report" and active_sport == "cycling" %}
+    {% include "partials/stats/cycling_report.html" %}
+  {% elif active_tab == "report" %}
     {% include "partials/stats/report.html" %}
   {% elif active_sport == "cycling" %}
     {% include "partials/stats/cycling_dashboard.html" %}

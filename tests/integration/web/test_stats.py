@@ -15,7 +15,10 @@ from fastapi.testclient import TestClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ai_trainer.adapters.cycling_session_reader import SqlAlchemyRideSessionReader
-from ai_trainer.adapters.gym_report_reader import SqlAlchemyGymReportReader
+from ai_trainer.adapters.gym_report_reader import (
+    SqlAlchemyCyclingReportReader,
+    SqlAlchemyGymReportReader,
+)
 from ai_trainer.adapters.gym_session_reader import SqlAlchemyGymSessionReader
 from ai_trainer.adapters.onboarding_repository import SqlAlchemyOnboardingRepository
 from ai_trainer.adapters.orm import (
@@ -28,6 +31,7 @@ from ai_trainer.adapters.orm import (
 )
 from ai_trainer.adapters.sessions_repository import SqlAlchemySessionsRepository
 from ai_trainer.adapters.users_repository import SqlAlchemyUsersRepository
+from ai_trainer.application.cycling_report import CyclingReportService
 from ai_trainer.application.cycling_stats import CyclingStatsService
 from ai_trainer.application.gym_report import GymReportService
 from ai_trainer.application.gym_stats import GymStatsService
@@ -171,6 +175,11 @@ async def _client_for(
             report=GymReportService(
                 SqlAlchemyGymSessionReader(factory),
                 SqlAlchemyGymReportReader(factory),
+                clock,
+            ),
+            cycling_report=CyclingReportService(
+                SqlAlchemyRideSessionReader(factory),
+                SqlAlchemyCyclingReportReader(factory),
                 clock,
             ),
             clock=clock,
@@ -527,6 +536,11 @@ async def test_stats_unknown_timezone_falls_back_to_utc(
             report=GymReportService(
                 SqlAlchemyGymSessionReader(db_session_factory),
                 SqlAlchemyGymReportReader(db_session_factory),
+                clock,
+            ),
+            cycling_report=CyclingReportService(
+                SqlAlchemyRideSessionReader(db_session_factory),
+                SqlAlchemyCyclingReportReader(db_session_factory),
                 clock,
             ),
             clock=clock,
