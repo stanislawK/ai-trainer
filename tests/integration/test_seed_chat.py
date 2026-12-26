@@ -23,7 +23,7 @@ from ai_trainer.adapters.orm import (
     TrainingSessionOrm,
 )
 from ai_trainer.adapters.training_session_repository import SqlAlchemyTrainingSessionRepository
-from ai_trainer.application.reply.save import same_session_question
+from ai_trainer.application.reply.settle import same_session_question
 from ai_trainer.domain.sports.registry import default_sport_registry
 from ai_trainer.domain.training import SessionDraft, continuity
 from ai_trainer.llm.conversation import LlmConversation, build_prompt_registry

@@ -320,8 +320,8 @@ If either hook is untrusted, has the wrong source or revision, fails to dispatch
 ```bash
 uv run playwright install chromium           # one-time browser download for e2e
 uv run pytest tests/e2e -n 0                 # e2e specs, serial (needs `docker compose up`; excluded from `uv run pytest`)
-uv run ai-trainer-evals run <template-id> [--version N] [--promote]   # full eval run; only --promote writes baseline (costs money)
-uv run ai-trainer-evals smoke <set-id>|--all # per-change smoke sets in evals/smoke/ (real models, costs cents)
+uv run ai-trainer-evals run <template-id> --max-usd <USD> [--version N] [--promote]   # full eval run; only --promote writes baseline (costs money)
+uv run ai-trainer-evals smoke <set-id>|--all --max-usd <USD> # per-change smoke sets in evals/smoke/ (real models, costs cents)
 make latency-scenario [sport=gym]            # replay latency scenario on `make start`, p50/p95 per log turn (ADR-0026; costs money)
 ```
 

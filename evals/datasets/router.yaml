@@ -945,6 +945,117 @@ cases:
       confidence: 0.9
       span: ''
       sport: gym
+- name: how my bench is going
+  inputs:
+    prompt: How is my bench going?
+    deps:
+      message: How is my bench going?
+      history: []
+      athlete_sports:
+      - gym
+      today: '2026-11-02'
+      now_local: '2026-11-02T18:30:00+01:00'
+      timezone: Europe/Warsaw
+  expected_output:
+    intents:
+    - kind: request_report
+      confidence: 0.9
+      span: ''
+  metadata:
+    prd: PRD 0011 flow 15
+    acceptable_kinds:
+    - ask_training_question
+    - request_report
+- name: how often to deload
+  inputs:
+    prompt: How often should I deload?
+    deps:
+      message: How often should I deload?
+      history: []
+      athlete_sports:
+      - gym
+      today: '2026-11-02'
+      now_local: '2026-11-02T18:30:00+01:00'
+      timezone: Europe/Warsaw
+  expected_output:
+    intents:
+    - kind: ask_training_question
+      confidence: 0.9
+      span: ''
+  metadata:
+    prd: PRD 0011 flow 15
+# #577: a reported bug with no field transcript (ADR-0034 allows a synthetic case for one). v3's
+# schema let the model leave a gym log's sport out, three times, so the call failed.
+- name: gym log, sport left out (#577)
+  inputs:
+    prompt: 3x10 goblet squat
+    deps:
+      message: 3x10 goblet squat
+      history: []
+      athlete_sports:
+      - gym
+      today: '2026-11-15'
+      now_local: '2026-11-15T18:30:00+01:00'
+      timezone: Europe/Warsaw
+  expected_output:
+    intents:
+    - kind: log_session
+      confidence: 0.9
+      span: ''
+      sport: gym
+  metadata:
+    ticket: 577
+    synthetic: reported bug
+    plausible_sports:
+    - gym
+# #619: a reported bug with no field transcript. Rule 3's "km and watts are cycling" sent indoor
+# machines and classes to cycling; they are gym, and an outdoor ride stays cycling.
+- name: bike erg is gym, no card (#619)
+  inputs:
+    prompt: bike erg 20 min
+    deps:
+      message: bike erg 20 min
+      history: []
+      athlete_sports:
+      - gym
+      - cycling
+      today: '2026-11-23'
+      now_local: '2026-11-23T18:30:00+01:00'
+      timezone: Europe/Warsaw
+  expected_output:
+    intents:
+    - kind: log_session
+      confidence: 0.9
+      span: ''
+      sport: gym
+  metadata:
+    ticket: 619
+    synthetic: reported bug
+    plausible_sports:
+    - gym
+- name: spinning class is gym (#619)
+  inputs:
+    prompt: spinning class 45 min
+    deps:
+      message: spinning class 45 min
+      history: []
+      athlete_sports:
+      - gym
+      - cycling
+      today: '2026-11-23'
+      now_local: '2026-11-23T18:30:00+01:00'
+      timezone: Europe/Warsaw
+  expected_output:
+    intents:
+    - kind: log_session
+      confidence: 0.9
+      span: ''
+      sport: gym
+  metadata:
+    ticket: 619
+    synthetic: reported bug
+    plausible_sports:
+    - gym
 evaluators:
 - IntentKindsMatch
 - LogSessionSportMatch

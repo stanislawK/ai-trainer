@@ -518,7 +518,7 @@ def test_cli_runs_machine_read_smoke_with_settings_model_and_preferences(
         return scripted
 
     monkeypatch.setattr(cli_module, "_model_under_test", fake_model_under_test)
-    exit_code = cli_module.main(["smoke", MACHINE_READ_TEMPLATE_ID])
+    exit_code = cli_module.main(["smoke", "--max-usd", "1", MACHINE_READ_TEMPLATE_ID])
 
     assert exit_code == 0
     assert captured_models == [MACHINE_READ_TEMPLATE_ID]

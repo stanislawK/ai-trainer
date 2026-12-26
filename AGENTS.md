@@ -36,7 +36,7 @@ make design-studio                            # local Design Studio on :8010 (AD
 # Worktree setup: use the current provider in the skill index.
 make worktree-prune                           # prune merged ticket worktrees + DBs
 make next-tickets                             # list ready, parallel-safe tickets (ADR-0035)
-uv run ai-trainer-evals smoke <set-id>|--all  # per-change LLM smoke sets (real models, costs cents)
+uv run ai-trainer-evals smoke <set-id>|--all --max-usd <USD>  # per-change LLM smoke sets (real models, costs cents)
 ```
 
 ## Non-negotiables

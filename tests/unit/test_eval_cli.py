@@ -28,6 +28,7 @@ from ai_trainer.llm.evals.cli import (
 )
 from ai_trainer.llm.evals.jev_check import JevCheck
 from ai_trainer.llm.evals.runner import EvalCaseInputs, EvalReportSummary
+from ai_trainer.llm.evals.spend import MeteredModel
 from ai_trainer.llm.onboarding import AboutYouMatch, GoalsMatch, LevelMatch, ScheduleMatch
 from ai_trainer.llm.prompts.registry import PromptRegistry
 from ai_trainer.llm.prompts.template import PromptTemplate
@@ -120,13 +121,15 @@ def _reply_response(messages: list[ModelMessage], info: AgentInfo) -> ModelRespo
 def test_parser_parses_the_required_template_id_and_optional_overrides() -> None:
     parser = _build_parser()
 
-    args = parser.parse_args(["run", "sample"])
+    args = parser.parse_args(["run", "--max-usd", "1", "sample"])
     assert args.template_id == "sample"
     assert args.version is None
     assert args.model is None
     assert args.promote is False
 
-    args = parser.parse_args(["run", "sample", "--version", "2", "--model", "openai/gpt-5"])
+    args = parser.parse_args(
+        ["run", "--max-usd", "1", "sample", "--version", "2", "--model", "openai/gpt-5"]
+    )
     assert args.version == 2
     assert args.model == "openai/gpt-5"
 
@@ -134,7 +137,7 @@ def test_parser_parses_the_required_template_id_and_optional_overrides() -> None
 async def test_execute_returns_zero_on_a_clean_run(tmp_path: Path) -> None:
     _write_sample_dataset(tmp_path / "datasets" / "sample.yaml")
     parser = _build_parser()
-    args = parser.parse_args(["run", "sample"])
+    args = parser.parse_args(["run", "--max-usd", "1", "sample"])
 
     exit_code = await execute(
         args,
@@ -164,7 +167,7 @@ async def test_execute_returns_one_and_writes_no_baseline_when_cases_fail(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     _write_sample_dataset(tmp_path / "datasets" / "sample.yaml")
-    args = _build_parser().parse_args(["run", "sample"])
+    args = _build_parser().parse_args(["run", "--max-usd", "1", "sample"])
 
     exit_code = await execute(
         args,
@@ -208,7 +211,7 @@ async def test_execute_returns_one_when_an_evaluator_crashes(
     Dataset[EvalCaseInputs, _Output, object](
         name="sample", cases=[case], evaluators=[_CrashingEvaluator()]
     ).to_file(path)
-    args = _build_parser().parse_args(["run", "sample"])
+    args = _build_parser().parse_args(["run", "--max-usd", "1", "sample"])
 
     exit_code = await execute(
         args,
@@ -234,7 +237,7 @@ async def test_execute_returns_one_when_the_judge_model_matches_the_model_under_
 ) -> None:
     _write_sample_dataset(tmp_path / "datasets" / "sample.yaml")
     parser = _build_parser()
-    args = parser.parse_args(["run", "sample"])
+    args = parser.parse_args(["run", "--max-usd", "1", "sample"])
 
     exit_code = await execute(
         args,
@@ -274,7 +277,7 @@ async def test_execute_returns_one_on_a_regression(
 
     _write_sample_dataset(tmp_path / "datasets" / "sample.yaml")
     parser = _build_parser()
-    args = parser.parse_args(["run", "sample"])
+    args = parser.parse_args(["run", "--max-usd", "1", "sample"])
 
     exit_code = await execute(
         args,
@@ -317,12 +320,15 @@ def test_main_wires_real_settings_and_openrouter_before_reaching_the_dataset(
     monkeypatch.setattr(cli_module, "_default_registry", _registry)
 
     with pytest.raises(FileNotFoundError):
-        cli_module.main(["run", "sample", "--version", "1", "--model", "under-test/model"])
+        cli_module.main(
+            ["run", "--max-usd", "1", "sample", "--version", "1", "--model", "under-test/model"]
+        )
 
     # The template run also configures Jev for any `JevCheck`, built but never called.
     configured = jev_check._configured
     assert configured is not None
-    assert isinstance(configured.model, TypeSafeModel)
+    assert isinstance(configured.model, MeteredModel)
+    assert isinstance(configured.model.wrapped, TypeSafeModel)
     assert configured.model.model_name == "typesafe/jev-1.13"
 
 
@@ -337,7 +343,9 @@ def test_main_returns_one_with_a_clear_message_when_the_api_key_is_blank(
     monkeypatch.setenv("EVAL_JUDGE_MODEL", "judge/model")
     monkeypatch.setattr(cli_module, "_default_registry", _registry)
 
-    exit_code = cli_module.main(["run", "sample", "--version", "1", "--model", "under-test/model"])
+    exit_code = cli_module.main(
+        ["run", "--max-usd", "1", "sample", "--version", "1", "--model", "under-test/model"]
+    )
 
     assert exit_code == 1
     stderr = capsys.readouterr().err
@@ -457,19 +465,19 @@ def test_default_registry_registers_climbing_extract_on_the_extract_model() -> N
 def test_parser_takes_a_repeat_count_defaulting_to_one() -> None:
     parser = _build_parser()
 
-    assert parser.parse_args(["run", "sample"]).repeat == 1
-    assert parser.parse_args(["run", "sample", "--repeat", "3"]).repeat == 3
+    assert parser.parse_args(["run", "--max-usd", "1", "sample"]).repeat == 1
+    assert parser.parse_args(["run", "--max-usd", "1", "sample", "--repeat", "3"]).repeat == 3
 
 
 @pytest.mark.parametrize("value", ["0", "-1", "x"])
 def test_parser_rejects_a_repeat_below_one(value: str) -> None:
     with pytest.raises(SystemExit):
-        _build_parser().parse_args(["run", "sample", "--repeat", value])
+        _build_parser().parse_args(["run", "--max-usd", "1", "sample", "--repeat", value])
 
 
 async def test_execute_runs_every_case_repeat_times(tmp_path: Path) -> None:
     _write_sample_dataset(tmp_path / "datasets" / "sample.yaml")
-    args = _build_parser().parse_args(["run", "sample", "--repeat", "3"])
+    args = _build_parser().parse_args(["run", "--max-usd", "1", "sample", "--repeat", "3"])
 
     exit_code = await execute(
         args,
@@ -514,7 +522,7 @@ async def test_execute_decision_returns_zero_and_writes_the_baseline_with_thresh
 ) -> None:
     monkeypatch.setattr(models, "ALLOW_MODEL_REQUESTS", True)
     _write_decision_dataset(tmp_path / "datasets")
-    args = _build_parser().parse_args(["run", "sample", "--promote"])
+    args = _build_parser().parse_args(["run", "--max-usd", "1", "sample", "--promote"])
 
     exit_code = await execute_decision(
         args,
@@ -549,7 +557,7 @@ async def test_execute_decision_prints_changes_and_fails_on_a_regression(
             decision_thresholds={"mentions_pain": 0.5},
         ),
     )
-    args = _build_parser().parse_args(["run", "sample"])
+    args = _build_parser().parse_args(["run", "--max-usd", "1", "sample"])
 
     exit_code = await execute_decision(
         args,
@@ -574,7 +582,7 @@ async def test_execute_decision_returns_one_when_a_call_fails(
 ) -> None:
     monkeypatch.setattr(models, "ALLOW_MODEL_REQUESTS", True)
     _write_decision_dataset(tmp_path / "datasets")
-    args = _build_parser().parse_args(["run", "sample"])
+    args = _build_parser().parse_args(["run", "--max-usd", "1", "sample"])
 
     exit_code = await execute_decision(
         args,
@@ -608,7 +616,7 @@ def test_main_sends_a_decision_id_to_the_decision_runner(
     _decision_env(monkeypatch, tmp_path)
 
     with pytest.raises(FileNotFoundError, match=r"sample\.yaml"):
-        cli_module.main(["run", "sample", "--version", "1"])
+        cli_module.main(["run", "--max-usd", "1", "sample", "--version", "1"])
 
 
 def test_main_rejects_an_id_that_names_both_a_template_and_a_decision_set(
@@ -617,7 +625,7 @@ def test_main_rejects_an_id_that_names_both_a_template_and_a_decision_set(
     _decision_env(monkeypatch, tmp_path)
     monkeypatch.setattr(cli_module, "_default_registry", _registry)
 
-    assert cli_module.main(["run", "sample"]) == 1
+    assert cli_module.main(["run", "--max-usd", "1", "sample"]) == 1
     assert "both a prompt template and a decision set" in capsys.readouterr().err
 
 
@@ -626,7 +634,7 @@ def test_main_stops_on_a_blank_key_for_a_decision_set_too(
 ) -> None:
     _decision_env(monkeypatch, tmp_path, key=" ")
 
-    assert cli_module.main(["run", "sample", "--version", "1"]) == 1
+    assert cli_module.main(["run", "--max-usd", "1", "sample", "--version", "1"]) == 1
     assert "OPENROUTER_API_KEY is blank" in capsys.readouterr().err
 
 
@@ -701,7 +709,12 @@ def test_main_builds_a_reasoning_judge_without_a_temperature(
     monkeypatch.setattr(cli_module, "_default_registry", _registry)
     monkeypatch.setattr(cli_module, "execute", fake_execute)
 
-    assert cli_module.main(["run", "sample", "--version", "1", "--model", "under-test/model"]) == 0
+    assert (
+        cli_module.main(
+            ["run", "--max-usd", "1", "sample", "--version", "1", "--model", "under-test/model"]
+        )
+        == 0
+    )
     assert "temperature" not in (captured["judge"].settings or {})
 
 
@@ -715,7 +728,7 @@ async def test_execute_router_fast_returns_zero_and_writes_the_baseline(
     _write_router_cases(tmp_path, [_FAST_HI, _FAST_RIDE])
 
     exit_code = await execute_router_fast(
-        _build_parser().parse_args(["run", "router_fast", "--promote"]),
+        _build_parser().parse_args(["run", "--max-usd", "1", "router_fast", "--promote"]),
         version=1,
         loader=DecisionSetLoader(),
         model=FastJev(_FAST_ANSWERS),
@@ -742,7 +755,7 @@ async def test_execute_router_fast_returns_one_when_less_accurate_than_the_route
     }
 
     exit_code = await execute_router_fast(
-        _build_parser().parse_args(["run", "router_fast"]),
+        _build_parser().parse_args(["run", "--max-usd", "1", "router_fast"]),
         version=1,
         loader=DecisionSetLoader(),
         model=FastJev(wrong),
@@ -779,7 +792,7 @@ async def test_execute_router_fast_fails_on_a_regression_and_prints_changes(
     }
 
     exit_code = await execute_router_fast(
-        _build_parser().parse_args(["run", "router_fast"]),
+        _build_parser().parse_args(["run", "--max-usd", "1", "router_fast"]),
         version=1,
         loader=DecisionSetLoader(),
         model=FastJev(declines_the_ride),
@@ -811,7 +824,7 @@ def test_main_sends_router_fast_to_its_own_runner_with_settings_thresholds(
     )
 
     with pytest.raises(FileNotFoundError, match=r"router\.yaml"):
-        cli_module.main(["run", "router_fast"])
+        cli_module.main(["run", "--max-usd", "1", "router_fast"])
 
 
 def test_router_fast_thresholds_come_from_settings() -> None:
@@ -861,7 +874,7 @@ def test_a_run_without_version_runs_an_extraction_at_its_plugins_version(
     climbing = default_sport_registry().get("climbing").extraction
     assert climbing is not None
 
-    assert cli_module.main(["run", "climbing.extract"]) == 0
+    assert cli_module.main(["run", "--max-usd", "1", "climbing.extract"]) == 0
     assert versions == [climbing.version] == [4]
 
 
@@ -879,7 +892,7 @@ def test_a_run_without_version_runs_the_version_the_app_loads(
 ) -> None:
     versions = _template_env(monkeypatch, tmp_path)
 
-    assert cli_module.main(["run", item_id]) == 0
+    assert cli_module.main(["run", "--max-usd", "1", item_id]) == 0
     assert versions == [active]
 
 
@@ -888,7 +901,7 @@ def test_an_explicit_version_still_runs_that_version(
 ) -> None:
     versions = _template_env(monkeypatch, tmp_path)
 
-    assert cli_module.main(["run", "climbing.extract", "--version", "2"]) == 0
+    assert cli_module.main(["run", "--max-usd", "1", "climbing.extract", "--version", "2"]) == 0
     assert versions == [2]
 
 
@@ -938,12 +951,15 @@ def test_the_default_follows_a_plugins_active_version() -> None:
     ("argv", "line"),
     [
         (
-            ["run", "climbing.extract", "--version", "9"],
+            ["run", "--max-usd", "1", "climbing.extract", "--version", "9"],
             "No version 9: climbing.extract has versions 1, 2, 3, 4",
         ),
-        (["run", "safety_screen", "--version", "9"], "No version 9: safety_screen has versions 1"),
         (
-            ["run", "no_such_template"],
+            ["run", "--max-usd", "1", "safety_screen", "--version", "9"],
+            "No version 9: safety_screen has versions 1",
+        ),
+        (
+            ["run", "--max-usd", "1", "no_such_template"],
             "No prompt template or decision set named 'no_such_template'",
         ),
     ],
@@ -977,7 +993,7 @@ def test_an_id_with_no_version_the_app_runs_asks_for_one(
     versions = _template_env(monkeypatch, tmp_path)
     monkeypatch.setattr(cli_module, "_default_registry", _registry)
 
-    assert cli_module.main(["run", "sample"]) == 1
+    assert cli_module.main(["run", "--max-usd", "1", "sample"]) == 1
     assert capsys.readouterr().err == "The app runs no version of sample; pass --version 1\n"
     assert versions == []
 
@@ -993,7 +1009,7 @@ async def test_execute_prints_the_id_version_and_model_before_the_run(
         return _reply_response(messages, info)
 
     await execute(
-        _build_parser().parse_args(["run", "sample"]),
+        _build_parser().parse_args(["run", "--max-usd", "1", "sample"]),
         version=1,
         settings=_settings(),
         registry=_registry(),
@@ -1007,7 +1023,11 @@ async def test_execute_prints_the_id_version_and_model_before_the_run(
         custom_evaluator_types=[_MentionsNameScore],
     )
 
-    assert printed_first == ["sample v1 (under-test/model)\n"]
+    # The header, then the plan line, both before the first call (#986).
+    assert printed_first == [
+        "sample v1 (under-test/model)\n"
+        "sample: planned: 1 calls (0 judge), limit $1, last recorded cost: unknown\n"
+    ]
 
 
 async def test_execute_decision_and_router_fast_print_their_header_first(
@@ -1018,7 +1038,7 @@ async def test_execute_decision_and_router_fast_print_their_header_first(
     _write_router_cases(tmp_path, [_FAST_HI])
 
     await execute_decision(
-        _build_parser().parse_args(["run", "sample"]),
+        _build_parser().parse_args(["run", "--max-usd", "1", "sample"]),
         version=1,
         loader=DecisionSetLoader(root=_DECISION_FIXTURES),
         model=ScriptedJev(iter([0.82])),
@@ -1031,7 +1051,7 @@ async def test_execute_decision_and_router_fast_print_their_header_first(
     assert capsys.readouterr().out.startswith("sample v1 (typesafe/jev-1.13)\n")
 
     await execute_router_fast(
-        _build_parser().parse_args(["run", "router_fast"]),
+        _build_parser().parse_args(["run", "--max-usd", "1", "router_fast"]),
         version=1,
         loader=DecisionSetLoader(),
         model=FastJev(_FAST_ANSWERS),
@@ -1089,7 +1109,7 @@ async def test_a_regressing_run_without_promote_leaves_the_baseline_byte_identic
     path = _committed_sample_baseline(tmp_path)
     before = path.read_bytes()
 
-    assert await _execute_regressing(tmp_path, ["run", "sample"]) == 1
+    assert await _execute_regressing(tmp_path, ["run", "--max-usd", "1", "sample"]) == 1
 
     assert path.read_bytes() == before
     captured = capsys.readouterr()
@@ -1102,7 +1122,9 @@ async def test_a_promoted_regression_writes_the_baseline_and_prints_the_drop(
 ) -> None:
     path = _committed_sample_baseline(tmp_path)
 
-    assert await _execute_regressing(tmp_path, ["run", "sample", "--promote"]) == 1
+    assert (
+        await _execute_regressing(tmp_path, ["run", "--max-usd", "1", "sample", "--promote"]) == 1
+    )
 
     saved = Baseline.model_validate_json(path.read_text())
     assert (saved.assertions, saved.scores) == (0.0, {"_MentionsNameScore": 0.0})
@@ -1118,7 +1140,7 @@ async def test_a_decision_run_without_promote_writes_no_baseline(
     _write_decision_dataset(tmp_path / "datasets")
 
     exit_code = await execute_decision(
-        _build_parser().parse_args(["run", "sample"]),
+        _build_parser().parse_args(["run", "--max-usd", "1", "sample"]),
         version=1,
         loader=DecisionSetLoader(root=_DECISION_FIXTURES),
         model=ScriptedJev(iter([0.82])),
@@ -1143,8 +1165,8 @@ async def test_gym_extract_v2_grades_question_cases_as_failed_question_matches(
     tmp_path: Path,
 ) -> None:
     """v2 can only draft, so each `reading:` case, which expects a question, fails
-    `QuestionMatch`, while every draft case is graded by all three evaluators as before. The
-    model returns one draft case's own expected draft, which passes that case outright."""
+    `QuestionMatch`, while every draft case is graded by all three evaluators, and its own if
+    any. The model returns one draft case's own expected draft, which passes that case outright."""
     from ai_trainer.domain.sports.gym.extraction import GymExtraction, GymQuestion
 
     datasets_root = cli_module._EVALS_ROOT / "datasets"
@@ -1162,7 +1184,7 @@ async def test_gym_extract_v2_grades_question_cases_as_failed_question_matches(
         return ModelResponse(parts=[ToolCallPart(info.output_tools[0].name, draft)])
 
     exit_code = await execute(
-        _build_parser().parse_args(["run", "gym.extract", "--version", "2"]),
+        _build_parser().parse_args(["run", "--max-usd", "1", "gym.extract", "--version", "2"]),
         version=2,
         settings=_settings(),
         registry=cli_module._default_registry(),
@@ -1187,11 +1209,22 @@ async def test_gym_extract_v2_grades_question_cases_as_failed_question_matches(
         str(case.name) for case in dataset.cases if isinstance(case.expected_output, GymQuestion)
     }
     assert len(asks) == 6
+    # The cases moved from the smoke set also grade the session (#987).
+    own_evaluators = {
+        str(case.name): [type(evaluator).__name__ for evaluator in case.evaluators]
+        for case in dataset.cases
+    }
+    assert sum(own == ["SessionMatch"] for own in own_evaluators.values()) == 18
     for case in report.cases:
         if case.name in asks:
             assert case.assertions == {"QuestionMatch": False}, case.name
         else:
-            assert set(case.assertions) == {"DateMatch", "ActivitiesMatch", "QuestionMatch"}
+            assert set(case.assertions) == {
+                "DateMatch",
+                "ActivitiesMatch",
+                "QuestionMatch",
+                *own_evaluators[str(case.name)],
+            }
             assert case.assertions["QuestionMatch"] is True, case.name
     [graded] = [case for case in report.cases if case.name == _GYM_REFERENCE_CASE]
     assert all(graded.assertions.values())

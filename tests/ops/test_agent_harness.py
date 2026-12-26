@@ -462,7 +462,7 @@ def test_prod_status_skill_agents_copy_omits_claude_only_names() -> None:
 
 
 @pytest.mark.parametrize("skills", [CLAUDE_SKILLS, AGENTS_SKILLS], ids=["claude", "agents"])
-def test_field_export_skill_leaves_inbox_files_to_the_owner(skills: Path) -> None:
+def test_field_export_skill_moves_inbox_files_only_after_the_owner_approves(skills: Path) -> None:
     path = skills / "field-export/SKILL.md"
     assert path.exists(), path
     assert "(field-export/SKILL.md)" in (skills / "README.md").read_text()
@@ -471,9 +471,14 @@ def test_field_export_skill_leaves_inbox_files_to_the_owner(skills: Path) -> Non
     commands = [line for block in blocks for line in block.splitlines() if line.strip()]
     assert commands == ["uv run python scripts/prod/field_export.py --since 7d"]
     text = " ".join(body.split())
-    assert "Never move, copy, rename, stage or commit an inbox file" in text
-    assert "Only the owner moves a file out of the inbox, after reading it" in text
+    # ADR-0038's #987 amendment: an agent may move and promote, but only approved text.
+    approved = "the owner has approved its text in this session"
+    assert f"Never move, copy, rename, stage or commit an inbox file before {approved}" in text
+    assert "Never force an inbox file past the ignore rule" in text
+    assert "never review, edit or promote one" in text
+    assert f"unless {approved}" in text
     assert "Never open or quote an inbox file unless the owner asks" in text
+    assert "before the owner has approved that text in this session" in text
     assert "do not retry" in text.lower()
 
 
@@ -1860,6 +1865,7 @@ COST_FIELDS = (
     "code <n> new lines;",
     "tests <n> new lines;",
     "live runs <n>, <length each>;",
+    "paid runs <n> calls, $<max USD>;",
     "owner pauses <n>;",
     "agent <n> min`",
     "the size is the issue's `size:` label",

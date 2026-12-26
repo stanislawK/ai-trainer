@@ -1,8 +1,12 @@
 """`ai-trainer-evals` — runs a prompt template's or a decision set's eval dataset against a
 model (ADR-0009, ADR-0020).
 
-    uv run ai-trainer-evals run <template-or-decision-id> [--version N] [--model ID] [--repeat N]
-        [--promote]
+    uv run ai-trainer-evals run <template-or-decision-id> --max-usd USD [--version N]
+        [--model ID] [--repeat N] [--promote]
+    uv run ai-trainer-evals smoke <set-id>|--all --max-usd USD [--model ID]
+
+Every model the command calls is metered (`llm/evals/spend.py`, #986): it stops at `--max-usd`
+or on a 402, and prints and records calls and cost per model.
 
 Without `--version`, the run is of the version the app runs. A run writes its report and diffs
 against the committed baseline; only `--promote` writes the baseline (#208).
@@ -22,6 +26,7 @@ import sys
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from pathlib import Path
 
+import yaml
 from pydantic import BaseModel
 from pydantic_ai import ModelSettings
 from pydantic_ai.models import Model
@@ -51,6 +56,7 @@ from ai_trainer.llm.evals.machine_pick_smoke import run_machine_pick_smoke
 from ai_trainer.llm.evals.machine_read_smoke import run_machine_read_smoke
 from ai_trainer.llm.evals.passage_relevance_smoke import run_passage_relevance_smoke
 from ai_trainer.llm.evals.picture_brief_check_smoke import run_picture_brief_check_smoke
+from ai_trainer.llm.evals.planned_calls import PlannedCalls, planned_calls
 from ai_trainer.llm.evals.question_sport_smoke import run_question_sport_smoke
 from ai_trainer.llm.evals.router_fast import FastPathAccuracyError, run_router_fast_eval
 from ai_trainer.llm.evals.router_fast_smoke import run_router_fast_smoke
@@ -69,6 +75,16 @@ from ai_trainer.llm.evals.smoke import (
     read_smoke_set,
     run_smoke_set,
     smoke_ids,
+    write_smoke_report,
+)
+from ai_trainer.llm.evals.spend import (
+    MeteredModel,
+    SpendMeter,
+    SpendStoppedError,
+    jev_http_client,
+    last_recorded,
+    positive_usd,
+    print_spend,
 )
 from ai_trainer.llm.exercise_shortlist import EXERCISE_SHORTLIST_ID, EXERCISE_SHORTLIST_VERSION
 from ai_trainer.llm.extract import ActivitiesMatch, DateMatch, QuestionMatch, SessionMatch
@@ -322,6 +338,14 @@ def _build_parser() -> argparse.ArgumentParser:
     smoke_parser.add_argument("--all", action="store_true", help="Run every smoke set")
     smoke_parser.add_argument("--model", default=None, help="Overrides the model under test")
 
+    for subparser in (run_parser, smoke_parser):
+        subparser.add_argument(
+            "--max-usd",
+            type=positive_usd,
+            required=True,
+            help="No new call starts once the reported cost reaches it",
+        )
+
     return parser
 
 
@@ -340,18 +364,21 @@ async def execute(
     judge_model_id: str,
     custom_evaluator_types: Sequence[type[Evaluator[EvalCaseInputs, BaseModel, object]]] = (),
     expected_output_types: tuple[type[BaseModel], ...] | None = None,
+    meter: SpendMeter | None = None,
 ) -> int:
     """The testable core: `model`/`judge_model` are already-resolved `Model` instances, so a
     test injects a scripted `FunctionModel` here instead of a real `OpenRouterModel`."""
+    meter = meter or SpendMeter(args.max_usd)
     _print_header(args.template_id, version, model_id)
+    _print_run_plan(args, meter, datasets_root / f"{args.template_id}.yaml", reports_root)
     try:
         result = await run_eval(
             registry=registry,
             template_id=args.template_id,
             version=version,
-            model=model,
+            model=MeteredModel(model, meter),
             model_id=model_id,
-            judge_model=judge_model,
+            judge_model=MeteredModel(judge_model, meter),
             judge_model_id=judge_model_id,
             datasets_root=datasets_root,
             baselines_root=baselines_root,
@@ -361,10 +388,15 @@ async def execute(
             promote=args.promote,
             expected_output_types=expected_output_types,
             timeout_seconds=call_timeout_seconds(registry.get(args.template_id, version), settings),
+            meter=meter,
         )
     except (JudgeModelMatchesModelUnderTestError, CaseFailedError, EvaluatorFailedError) as exc:
         print(str(exc), file=sys.stderr)
         return 1
+    except SpendStoppedError:
+        return 1
+    finally:
+        _print_spent(meter)
 
     return _report_outcome(
         args, baselines_root=baselines_root, changes=[], regressions=result.regressions
@@ -381,11 +413,15 @@ async def execute_smoke(
     judge: Callable[[], tuple[Model, str]],
     decision_runners: Mapping[str, DecisionSmokeRunner] | None = None,
     timeout_for: Callable[[str], float] | None = None,
+    reports_root: Path | None = None,
+    meter: SpendMeter | None = None,
 ) -> int:
     """Runs one smoke set, or all of them, once per case (ADR-0034). Every set is read and
     checked first; `model_for` and `judge` are called only after that, so a typo or a bad set
     makes no model call. A test injects scripted models through them. A set named in
-    `decision_runners` is a decision set: its runner grades it on Jev, with no prompt template."""
+    `decision_runners` is a decision set: its runner grades it on Jev, with no prompt template.
+    With `reports_root`, each set run writes `<reports_root>/smoke/<id>.json`."""
+    meter = meter or SpendMeter(args.max_usd)
     runners = decision_runners or {}
     ids = smoke_ids(smoke_root) if args.all else [args.smoke_id]
     if not ids:
@@ -401,15 +437,27 @@ async def execute_smoke(
             judge_model, judge_model_id = judge()
             if judge_model_id in judged:
                 raise SmokeError(str(JudgeModelMatchesModelUnderTestError(judge_model_id)))
-            set_default_judge_model(judge_model)
-        failures = 0
+            set_default_judge_model(MeteredModel(judge_model, meter))
+        for smoke_set in sets:
+            _print_plan(
+                smoke_set.id,
+                planned_calls(smoke_set.dataset, tool_loop=_is_answer_set(smoke_set)),
+                meter,
+                _smoke_report_path(reports_root, smoke_set.id),
+            )
+        failures = sets_run = cases_not_run = 0
         for smoke_set, model, model_id in planned:
+            if meter.stopped is not None:
+                print(f"NOT RUN set {smoke_set.id}")
+                cases_not_run += len(smoke_set.cases)
+                continue
             runner = runners.get(smoke_set.template_id)
-            failures += await _run_one_smoke_set(
+            before = meter.record()
+            results = await _run_one_smoke_set(
                 smoke_set,
                 registry=registry,
                 version=versions[smoke_set.template_id],
-                model=model,
+                model=MeteredModel(model, meter),
                 model_id=model_id,
                 decision_runner=runner,
                 timeout_seconds=(
@@ -418,11 +466,31 @@ async def execute_smoke(
                     else None
                 ),
             )
+            sets_run += 1
+            failures += sum(result.counts_as_failure for result in results)
+            cases_not_run += sum(result.not_run for result in results)
+            if (path := _smoke_report_path(reports_root, smoke_set.id)) is not None:
+                write_smoke_report(
+                    path,
+                    results,
+                    set_id=smoke_set.id,
+                    version=versions[smoke_set.template_id],
+                    model_id=model_id,
+                    spend=meter.record().since(before),
+                )
     except SmokeError as exc:
         print(str(exc), file=sys.stderr)
         return 1
-    print(f"{len(sets)} smoke set(s), {failures} failing case(s)")
-    return 1 if failures else 0
+    finally:
+        _print_spent(meter)
+    if meter.stopped is None:
+        print(f"{len(sets)} smoke set(s), {failures} failing case(s)")
+    else:
+        print(
+            f"{sets_run} of {len(sets)} smoke set(s), {failures} failing case(s), "
+            f"{cases_not_run} case(s) not run"
+        )
+    return 1 if failures or meter.stopped is not None else 0
 
 
 async def _run_one_smoke_set(
@@ -434,8 +502,8 @@ async def _run_one_smoke_set(
     model_id: str,
     decision_runner: DecisionSmokeRunner | None = None,
     timeout_seconds: float | None = None,
-) -> int:
-    """Prints a set's cases and returns how many failed outside `known_gaps`."""
+) -> list[SmokeCaseResult]:
+    """Runs a set and prints its cases."""
     _print_header(smoke_set.id, version, model_id)
     if decision_runner is not None:
         results = await decision_runner(smoke_set, model)
@@ -452,10 +520,53 @@ async def _run_one_smoke_set(
         )
     for result in results:
         print(_smoke_line(result), flush=True)
-    return sum(result.counts_as_failure for result in results)
+    return results
+
+
+def _smoke_report_path(reports_root: Path | None, smoke_id: str) -> Path | None:
+    return None if reports_root is None else reports_root / "smoke" / f"{smoke_id}.json"
+
+
+def _is_answer_set(smoke_set: SmokeSet) -> bool:
+    return any(
+        plugin.answers is not None and plugin.answers.template_id == smoke_set.template_id
+        for plugin in default_sport_registry().all()
+    )
+
+
+def _print_plan(
+    item_id: str, planned: PlannedCalls, meter: SpendMeter, report: Path | None
+) -> None:
+    """What the run plans to spend, before its first call (#986)."""
+    last = "unknown" if report is None else last_recorded(report)
+    print(
+        f"{item_id}: planned: {planned.line()}, limit ${meter.max_usd:f}, "
+        f"last recorded cost: {last}",
+        flush=True,
+    )
+
+
+def _print_run_plan(
+    args: argparse.Namespace,
+    meter: SpendMeter,
+    dataset: Path,
+    reports_root: Path,
+    *,
+    graded: bool = True,
+) -> None:
+    planned = planned_calls(yaml.safe_load(dataset.read_text()), repeat=args.repeat, graded=graded)
+    _print_plan(args.template_id, planned, meter, reports_root / f"{args.template_id}.json")
+
+
+def _print_spent(meter: SpendMeter) -> None:
+    record = meter.record()
+    if record.calls or record.stopped is not None:
+        print_spend(record)
 
 
 def _smoke_line(result: SmokeCaseResult) -> str:
+    if result.not_run:
+        return f"NOT RUN {result.name}"
     if result.gap is not None:
         label = "FIXED?" if result.passed else "KNOWN GAP"
         return f"{label} {result.gap} {result.name}"
@@ -500,15 +611,18 @@ async def execute_decision(
     datasets_root: Path,
     baselines_root: Path,
     reports_root: Path,
+    meter: SpendMeter | None = None,
 ) -> int:
     """The decision-set counterpart of `execute`; a test injects a fake `DecisionModel`."""
+    meter = meter or SpendMeter(args.max_usd)
     _print_header(args.template_id, version, model_id)
+    _print_run_plan(args, meter, datasets_root / f"{args.template_id}.yaml", reports_root)
     try:
         result = await run_decision_eval(
             loader=loader,
             decision_id=args.template_id,
             version=version,
-            model=model,
+            model=MeteredModel(model, meter),
             model_id=model_id,
             thresholds=thresholds,
             datasets_root=datasets_root,
@@ -516,10 +630,15 @@ async def execute_decision(
             reports_root=reports_root,
             repeat=args.repeat,
             promote=args.promote,
+            meter=meter,
         )
     except (CaseFailedError, EvaluatorFailedError) as exc:
         print(str(exc), file=sys.stderr)
         return 1
+    except SpendStoppedError:
+        return 1
+    finally:
+        _print_spent(meter)
 
     return _report_outcome(
         args,
@@ -540,14 +659,20 @@ async def execute_router_fast(
     datasets_root: Path,
     baselines_root: Path,
     reports_root: Path,
+    meter: SpendMeter | None = None,
 ) -> int:
     """`router_fast`'s counterpart of `execute_decision`; a test injects a fake `DecisionModel`."""
+    meter = meter or SpendMeter(args.max_usd)
     _print_header(args.template_id, version, model_id)
+    # It runs on the router's cases, without the router's evaluators.
+    _print_run_plan(
+        args, meter, datasets_root / f"{ROUTER_TEMPLATE_ID}.yaml", reports_root, graded=False
+    )
     try:
         result = await run_router_fast_eval(
             loader=loader,
             version=version,
-            model=model,
+            model=MeteredModel(model, meter),
             model_id=model_id,
             thresholds=thresholds,
             datasets_root=datasets_root,
@@ -555,10 +680,15 @@ async def execute_router_fast(
             reports_root=reports_root,
             repeat=args.repeat,
             promote=args.promote,
+            meter=meter,
         )
     except (CaseFailedError, EvaluatorFailedError, FastPathAccuracyError) as exc:
         print(str(exc), file=sys.stderr)
         return 1
+    except SpendStoppedError:
+        return 1
+    finally:
+        _print_spent(meter)
 
     return _report_outcome(
         args,
@@ -569,8 +699,11 @@ async def execute_router_fast(
 
 
 def _decision_model(settings: Settings, *, model_override: str | None, api_key: str) -> Model:
-    """Jev through OpenRouter's TypeSafe-compatible endpoint, as the app calls it (ADR-0020)."""
-    provider = TypeSafeProvider(base_url=OPENROUTER_SYSTEM_ONE_BASE_URL, api_key=api_key)
+    """Jev through OpenRouter's TypeSafe-compatible endpoint, as the app calls it (ADR-0020),
+    with its cost read from the raw response."""
+    provider = TypeSafeProvider(
+        base_url=OPENROUTER_SYSTEM_ONE_BASE_URL, api_key=api_key, http_client=jev_http_client()
+    )
     return TypeSafeModel(model_override or settings.decision_model, provider=provider)
 
 
@@ -622,21 +755,22 @@ def _template_runners(
     settings: Settings,
     registry: PromptRegistry,
     versions: Mapping[str, int],
+    meter: SpendMeter | None,
 ) -> dict[str, DecisionSmokeRunner]:
     """Prompt templates with custom smoke runners (answers and machine_read)."""
 
     async def answer(smoke_set: SmokeSet, model: Model) -> list[SmokeCaseResult]:
         version = versions[smoke_set.template_id]
         template = registry.get(smoke_set.template_id, version)
+        # The passage gate's Jev, inside the tool loop, spends too.
+        jev = _decision_model(settings, model_override=None, api_key=_require_api_key(settings))
         return await run_answer_smoke(
             smoke_set,
             model,
             registry=registry,
             version=version,
             max_requests=settings.answer_max_requests,
-            decision_model=_decision_model(
-                settings, model_override=None, api_key=_require_api_key(settings)
-            ),
+            decision_model=jev if meter is None else MeteredModel(jev, meter),
             relevance_threshold=settings.passage_relevance_threshold,
             timeout_seconds=call_timeout_seconds(template, settings),
         )
@@ -667,17 +801,19 @@ def _own_runners(
     registry: PromptRegistry,
     versions: Mapping[str, int],
     live_shortlister: LiveShortlister | None = None,
+    *,
+    meter: SpendMeter | None = None,
 ) -> tuple[dict[str, DecisionSmokeRunner], dict[str, DecisionSmokeRunner]]:
     """The sets with a runner of their own: the decision sets, then the template runners."""
 
     async def exercise_shortlist(smoke_set: SmokeSet, model: Model) -> list[SmokeCaseResult]:
-        if live_shortlister is None or not has_live_cases(smoke_set):
-            # Without the entry point's database wiring a live case fails by name.
+        if live_shortlister is None or meter is None or not has_live_cases(smoke_set):
+            # Without the entry point's database wiring, or a meter, a live case fails by name.
             return await run_exercise_shortlist_smoke(
                 smoke_set, model, threshold=settings.exercise_pick_threshold
             )
         # Live cases read the app's shortlist from the database (ticket #429).
-        async with live_shortlister() as shortlist:
+        async with live_shortlister(meter) as shortlist:
             return await run_exercise_shortlist_smoke(
                 smoke_set, model, threshold=settings.exercise_pick_threshold, shortlist=shortlist
             )
@@ -735,7 +871,7 @@ def _own_runners(
         MACHINE_PICK_ID: machine_pick,
         PASSAGE_RELEVANCE_ID: passage_relevance,
     }
-    return decision_runners, _template_runners(settings, registry, versions)
+    return decision_runners, _template_runners(settings, registry, versions, meter)
 
 
 def _main_smoke(
@@ -751,7 +887,10 @@ def _main_smoke(
         return provider
 
     versions = _active_versions(default_sport_registry())
-    decision_runners, answer_runners = _own_runners(settings, registry, versions, live_shortlister)
+    meter = SpendMeter(args.max_usd)
+    decision_runners, answer_runners = _own_runners(
+        settings, registry, versions, live_shortlister, meter=meter
+    )
 
     def model_for(template_id: str) -> tuple[Model, str]:
         if template_id in decision_runners:
@@ -782,6 +921,8 @@ def _main_smoke(
             judge=judge,
             decision_runners={**decision_runners, **answer_runners},
             timeout_for=timeout_for,
+            reports_root=_EVALS_ROOT / "reports",
+            meter=meter,
         )
     )
 
@@ -827,7 +968,9 @@ def main(
     if api_key is None:
         return 1
     # Built, never called, unless the dataset holds a `JevCheck` (ADR-0009 amendment).
-    configure_jev_check(_decision_model(settings, model_override=None, api_key=api_key))
+    meter = SpendMeter(args.max_usd)
+    jev = _decision_model(settings, model_override=None, api_key=api_key)
+    configure_jev_check(MeteredModel(jev, meter))
     provider = OpenRouterProvider(api_key=api_key)
     model = _model_under_test(template, settings, model_override=args.model, provider=provider)
     model_id = model.model_name
@@ -848,6 +991,7 @@ def main(
             judge_model_id=judge_model_id,
             custom_evaluator_types=_evaluators_for(args.template_id),
             expected_output_types=_expected_output_types(args.template_id),
+            meter=meter,
         )
     )
 

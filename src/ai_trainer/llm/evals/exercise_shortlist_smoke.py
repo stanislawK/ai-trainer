@@ -20,6 +20,7 @@ from ai_trainer.domain.exercises import ExerciseCandidate, ExerciseMeasure
 from ai_trainer.llm.decisions.loader import DecisionSetLoader
 from ai_trainer.llm.evals.inputs import EvalCaseInputs
 from ai_trainer.llm.evals.smoke import SmokeCaseResult, SmokeError, SmokeSet
+from ai_trainer.llm.evals.spend import SpendMeter
 from ai_trainer.llm.exercise_shortlist import NONE_OF_THESE, confident_pick, exercise_shortlist_set
 
 
@@ -55,7 +56,8 @@ class _Case(BaseModel):
 # The app's shortlist for a typed name, on the imported catalogue, and the entry point's way of
 # opening it (the database is wired in the composition root, not here).
 type Shortlister = Callable[[str, str], Awaitable[Sequence[ExerciseCandidate]]]
-type LiveShortlister = Callable[[], AbstractAsyncContextManager[Shortlister]]
+# Opened with the command's meter, which its embedding calls are counted on (#986).
+type LiveShortlister = Callable[[SpendMeter], AbstractAsyncContextManager[Shortlister]]
 
 
 def _check_live(smoke_set: SmokeSet, case: _Case, deps: _Deps) -> None:

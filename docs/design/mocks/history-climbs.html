@@ -1,0 +1,480 @@
+<!doctype html>
+<html lang="en" data-theme="trainer-dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Climbing in History · ai-trainer</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/studio.css">
+  <script src="/mocks/studio-shell.js" defer></script>
+</head>
+<body class="wallpaper min-h-screen py-6 text-base-content antialiased">
+  <header class="mb-12 px-6">
+    <div class="mat-content rounded-3xl p-6 flex flex-col gap-4 max-w-[1392px]">
+      <div class="flex flex-col gap-1">
+        <p class="text-[13px]/[20px] lbl-2">Final mock · #971 · PRD 0015 B4, B28, B55, B56, F3 · Option A, owner-chosen 2026-12-26</p>
+        <h1 class="text-[24px]/[30px] font-semibold tracking-tight">Climbing in History &amp; Draft Card</h1>
+        <p class="text-[15px]/[22px] lbl-2 max-w-[92ch]">Extends History v4 and Rides Option A: gym name beside the sport line, compact text rows on cards, border-separated rows when open. Missing board, angle and drill measures are left out with no invented values. Bare numbers on a board keep no scale. Gym grade equivalents derive on read and follow any mapping change. All names, dates and numbers are sample data.</p>
+      </div>
+      <nav id="state-links" class="flex flex-wrap gap-2" aria-label="States"></nav>
+    </div>
+  </header>
+
+  <main id="states" class="flex flex-col gap-20"></main>
+
+  <script>
+    // Vendored Lucide icons only via <studio-icon>. Class names stay whole strings for Tailwind.
+    const icon = (name, cls) => `<studio-icon name="${name}" class="${cls}"></studio-icon>`;
+    const SPORT_ICON = { gym: "dumbbell", ride: "bike", climb: "mountain" };
+    const SPORT_WORD = { gym: "Gym", ride: "Ride", climb: "Climbing" };
+    const sportIcon = (sport, cls) => `<studio-icon data-sport-icon name="${SPORT_ICON[sport]}" class="${cls}"></studio-icon>`;
+
+    // Newest first. Only stated measures are present.
+    const WEEK = [
+      {
+        dow: "Fri", n: 25, time: "18:10", sport: "climb", kind: "gym-mapped",
+        gym: "Murall", duration: 95, rpe: 7,
+        climbs: [
+          { count: 2, grade: "6", gym: "Murall", eq: "6B", kind: "Boulder", style: "Flash" },
+          { count: 1, grade: "7", gym: "Murall", eq: "6C+", kind: "Boulder", style: "Redpoint", attempts: 3 },
+          { count: 1, grade: "5", gym: "Murall", kind: "Boulder" },
+        ],
+        drills: [],
+      },
+      {
+        dow: "Thu", n: 24, time: "10:12", sport: "ride",
+        rides: [{ distance: "48.3 km", moving: "1 h 45 min" }],
+      },
+      {
+        dow: "Wed", n: 23, time: "19:00", sport: "climb", kind: "board-drill",
+        gym: "Murall", duration: 75, rpe: 8,
+        climbs: [
+          { count: 3, grade: "6", board: "MoonBoard", angle: 40, kind: "Boulder", style: "Attempt" },
+          { count: 1, grade: "6B", kind: "Boulder", style: "Flash" },
+        ],
+        drills: [
+          { name: "Hangboard", sets: "5", work: "10 s", rest: "3 min", edge: "20 mm" },
+        ],
+      },
+      {
+        dow: "Tue", n: 22, time: "18:40", sport: "gym",
+        ex: [["Bench Press", "3 × 8 · 60 kg"], ["Pull-up", "3 × 6"], ["Plank", "3 × 45 s"]],
+      },
+      {
+        dow: "Sun", n: 20, time: "11:20", sport: "climb", kind: "no-gym",
+        duration: 140,
+        climbs: [
+          { count: 1, grade: "7a", kind: "Lead", style: "Redpoint", attempts: 2, route: "Hades" },
+          { count: 2, grade: "6b+", kind: "Lead", style: "Onsight" },
+        ],
+        drills: [],
+      },
+    ];
+
+    const [MAPPED, , BOARD_DRILL, , NO_GYM] = WEEK;
+    const UNREADABLE = {
+      dow: "Sat", n: 19, time: "15:20", sport: "climb", kind: "unreadable",
+      gym: "Murall", unreadable: true, climbs: [], drills: [],
+    };
+    const WEEK_UNREADABLE = [UNREADABLE, ...WEEK.slice(0, 4)];
+
+    const STATES = [
+      { id: "list", title: "List with climbing, gym and ride days", week: WEEK,
+        note: "Each card names its sport by icon and word. Climbing sessions add the gym name when known. Mapped grades read compactly on the card." },
+      { id: "gym-mapped", title: "Gym session with mapped grade", week: WEEK, open: MAPPED,
+        note: "B28: a mapped gym grade shows the athlete's equivalent beside the typed grade (\"6 (Murall) ≈ 6B\"). An unmapped grade shows as typed with the gym name only." },
+      { id: "no-gym", title: "Climbing session without a gym", week: WEEK, open: NO_GYM,
+        note: "No gym name is shown when none was logged. Standard grades (French/Font), style, attempts and route name appear only when stated." },
+      { id: "board-drill", title: "Board climb and partial drill", week: WEEK, open: BOARD_DRILL,
+        note: "B55 & B56: a bare grade on MoonBoard gets no scale. The Hangboard drill lists only stated measures (sets, work, rest, edge size) with no invented reps or load." },
+      { id: "draft-card", title: "Chat draft card (board & drill)", mode: "draft",
+        note: "Pending climbing draft card in chat extends draft_climbing.html with board, angle and partial drill rows." },
+      { id: "draft-edit", title: "Chat draft edit form (board & drill)", mode: "draft-edit",
+        note: "Inline edit fields for climbs (count, grade, style, board, angle) and drills (only stated values filled; optional blank fields stay blank)." },
+      { id: "edit", title: "History edit form, invalid field", week: WEEK, open: BOARD_DRILL, edit: true,
+        note: "Same mat-content sheet/panel as edit.html. Board angle is rejected inline with aria-invalid=\"true\" and an error hint; blank drill reps and load remain blank." },
+      { id: "conflict", title: "History edit form, session changed meanwhile (409)", week: WEEK, open: BOARD_DRILL, edit: true, conflict: true,
+        note: "Shown when the hidden version mismatches updated_at (e.g. edited in another tab). Typed values stay in the form with a role=\"alert\" banner and Reload session." },
+      { id: "unreadable", title: "Edge: unreadable session", week: WEEK_UNREADABLE, open: UNREADABLE,
+        note: "When the climbing payload cannot be read, Edit is hidden and Delete stays available so the athlete can clean up the row." },
+      { id: "delete", title: "Delete confirm", week: WEEK, open: MAPPED, remove: true,
+        note: "Unchanged from History v4 and Rides." },
+      { id: "empty", title: "Empty History", mode: "empty",
+        note: "Unchanged from History v4: no invented numbers, with a link back to the chat." },
+      { id: "loading", title: "Loading skeleton", mode: "loading",
+        note: "Shown while a session or list fragment swaps in via htmx; matches card and row dimensions." },
+    ];
+
+    const dayName = (s) => `${s.dow} ${s.n} Dec`;
+
+    const fmtGradeFull = (c) => {
+      if (c.board) return `${c.grade}`;
+      if (c.gym && c.eq) return `${c.grade} (${c.gym}) ≈ ${c.eq}`;
+      if (c.gym) return `${c.grade} (${c.gym})`;
+      return c.grade;
+    };
+
+    const fmtGradeShort = (c) => (c.eq ? `${c.grade} ≈ ${c.eq}` : c.grade);
+
+    const climbMeta = (c) => [
+      c.board ? `${c.board}${c.angle !== undefined ? ` · ${c.angle}°` : ""}` : null,
+      c.kind,
+      c.style,
+      c.attempts ? `${c.attempts} ${c.attempts === 1 ? "try" : "tries"}` : null,
+      c.route,
+    ].filter(Boolean).join(" · ");
+
+    const drillInline = (d) => [
+      d.sets ? `${d.sets} sets` : null,
+      d.reps ? `${d.reps} reps` : null,
+      d.work ? `${d.work} on` : null,
+      d.rest ? `${d.rest} rest` : null,
+      d.edge ? `${d.edge} edge` : null,
+      d.load ? `+${d.load}` : null,
+    ].filter(Boolean).join(" · ");
+
+    const gymLine = (s) => (s.sport === "gym" ? ` · ${s.ex.length} exercises` : s.gym ? ` · ${s.gym}` : "");
+    const metaLine = (s) =>
+      `<span class="flex items-center gap-1 text-[12px] lbl-2 tabular-nums">${s.time} · ${sportIcon(s.sport, "size-3.5")}<span>${SPORT_WORD[s.sport]}${gymLine(s)}</span></span>`;
+
+    const gymExLines = (s) => s.ex.map(([name, line]) =>
+      `<span class="text-[13px] leading-[18px]"><span class="font-medium">${name}</span><span class="lbl-2"> · </span><span class="lbl-2 tabular-nums">${line}</span></span>`).join("");
+
+    const rideLines = (s) => s.rides.map((r) =>
+      `<span class="text-[13px] leading-[18px] tabular-nums"><span class="font-medium">${r.distance}</span><span class="lbl-2"> · ${r.moving}</span></span>`).join("");
+
+    const climbCardLines = (s) => {
+      if (s.unreadable) {
+        return `<span class="text-[13px] leading-[18px] lbl-2">Details can't be read</span>`;
+      }
+      return [
+        ...s.climbs.map((c) => {
+          const extra = [c.board ? `${c.board}${c.angle !== undefined ? ` ${c.angle}°` : ""}` : null, c.route || c.kind].filter(Boolean).join(" · ");
+          return `<span class="text-[13px] leading-[18px] tabular-nums"><span class="font-medium">${c.count} × ${fmtGradeShort(c)}</span><span class="lbl-2"> · ${extra}</span></span>`;
+        }),
+        ...s.drills.map((d) =>
+          `<span class="text-[13px] leading-[18px] tabular-nums"><span class="font-medium">${d.name}</span><span class="lbl-2"> · ${drillInline(d)}</span></span>`),
+      ].join("");
+    };
+
+    const card = (s, state, view) => {
+      const selected = s === state.open;
+      const target = s.kind || state.id;
+      return `
+      <a href="#${target}-${view}" data-card="${s.sport}" ${s.kind ? `data-climb="${s.kind}"` : ""} aria-current="${selected}"
+        class="mat-content rounded-box p-3 flex gap-3 min-h-11 self-start w-full ${selected ? "ring-2 ring-primary/60" : ""}">
+        <span class="flex flex-col items-center w-11 shrink-0"><span class="text-[11px] font-semibold uppercase lbl-2">${s.dow}</span><span class="text-[24px]/[28px] font-semibold tabular-nums">${s.n}</span><span class="text-[11px] lbl-2">Dec</span></span>
+        <span class="flex flex-col flex-1 min-w-0 gap-1 border-l border-base-content/10 pl-3">
+          ${metaLine(s)}
+          ${s.sport === "gym" ? gymExLines(s) : s.sport === "ride" ? rideLines(s) : climbCardLines(s)}
+        </span>
+      </a>`;
+    };
+
+    const handle = (view) => (view === "phone" ? `<span class="self-center w-9 h-1.5 shrink-0 rounded-full bg-base-content/25" aria-hidden="true"></span>` : "");
+    const listOf = (state) => (state.open === UNREADABLE ? "unreadable" : "list");
+
+    const sessionBody = (s) => {
+      if (s.unreadable) {
+        return `
+        <div role="status" class="flex items-start gap-3 rounded-2xl bg-base-content/5 p-3.5 border border-base-content/10">
+          ${icon("file-warning", "size-5 shrink-0 lbl-2 mt-0.5")}
+          <div class="flex flex-col gap-0.5 min-w-0">
+            <span class="text-[15px] font-medium">This session can't be read.</span>
+            <span class="text-[13px] lbl-2">You can still delete it from History.</span>
+          </div>
+        </div>`;
+      }
+      return `
+      <ul class="flex flex-col border-t border-base-content/10" aria-label="Climbs">
+        ${s.climbs.map((c) => `
+          <li class="flex items-baseline justify-between gap-3 py-2.5 border-b border-base-content/10">
+            <span class="text-[15px] font-medium tabular-nums">${c.count} × ${fmtGradeFull(c)}</span>
+            <span class="text-[12px] lbl-2 text-right">${climbMeta(c)}</span>
+          </li>`).join("")}
+      </ul>
+      ${s.drills.length ? `
+        <div class="flex flex-col gap-1.5">
+          <h3 class="text-[13px] font-medium lbl-2">Drills</h3>
+          <ul class="flex flex-col" aria-label="Drills">
+            ${s.drills.map((d) => `
+              <li class="flex flex-col gap-0.5 py-2 border-t border-base-content/10">
+                <span class="text-[15px] font-medium">${d.name}</span>
+                <span class="text-[13px] lbl-2 tabular-nums">${drillInline(d)}</span>
+              </li>`).join("")}
+          </ul>
+        </div>` : ""}`;
+    };
+
+    const session = (state, view) => {
+      const s = state.open;
+      return `
+      <section data-session aria-label="Saved session" class="${view === "phone"
+        ? "mat-content absolute inset-x-0 bottom-0 z-40 rounded-t-[32px] px-4 pt-2 pb-8 flex flex-col gap-3"
+        : "mat-content mt-[60px] w-[460px] shrink-0 rounded-box p-5 flex flex-col gap-3"}">
+        ${handle(view)}
+        <div class="flex items-start justify-between gap-3">
+          <div class="flex flex-col min-w-0">
+            <h2 class="text-[24px]/[30px] font-semibold tracking-tight">${dayName(s)}</h2>
+            <span class="flex items-center gap-1 text-[14px] lbl-2 tabular-nums">${s.time} · ${sportIcon("climb", "size-4")}<span>Climbing${s.gym ? ` · ${s.gym}` : ""}</span></span>
+            ${(s.duration || s.rpe) ? `
+              <span class="flex gap-3 text-[14px] tabular-nums">
+                ${s.duration ? `<span class="flex items-center gap-1">${icon("clock", "size-3.5")}${s.duration} min</span>` : ""}
+                ${s.rpe ? `<span class="flex items-center gap-1">${icon("gauge", "size-3.5")}RPE ${s.rpe}</span>` : ""}
+              </span>` : ""}
+          </div>
+          <a href="#${listOf(state)}-${view}" class="lg lg-ghost lg-icon shrink-0" aria-label="Close">${icon("x", "size-5")}</a>
+        </div>
+        <div class="flex gap-2">
+          ${s.unreadable ? "" : `<a href="#edit-${view}" class="lg lg-clear flex-1">${icon("pencil", "size-4")}Edit</a>`}
+          <a href="#delete-${view}" class="lg lg-quiet flex-1">${icon("trash-2", "size-4")}Delete</a>
+        </div>
+        ${sessionBody(s)}
+      </section>`;
+    };
+
+    const climbingEditFields = (idPrefix, { invalidAngle = false } = {}) => {
+      const angleErrId = `${idPrefix}-angle-err`;
+      return `
+      <fieldset class="flex flex-col gap-3">
+        <legend class="sr-only">Climbs</legend>
+        <div class="flex flex-col gap-2" role="group" aria-label="Boulder 1">
+          <span class="text-[12px] font-medium lbl-2">Boulder · Board</span>
+          <div class="grid grid-cols-[4rem_1fr_1fr] gap-2">
+            <label class="flex flex-col gap-1"><span class="text-[11px] lbl-2">Count</span><input type="number" inputmode="numeric" class="lg-field min-h-11 tabular-nums" value="3"></label>
+            <label class="flex flex-col gap-1"><span class="text-[11px] lbl-2">Grade</span><input type="text" class="lg-field min-h-11 tabular-nums" value="6"></label>
+            <label class="flex flex-col gap-1"><span class="text-[11px] lbl-2">Style</span><select class="lg-field lg-select min-h-11"><option>Attempt</option><option>Flash</option><option>Redpoint</option><option>Onsight</option></select></label>
+          </div>
+          <div class="grid grid-cols-[1fr_5.5rem] gap-2">
+            <label class="flex flex-col gap-1"><span class="text-[11px] lbl-2">Board</span><input type="text" class="lg-field min-h-11" value="MoonBoard"></label>
+            <label class="flex flex-col gap-1"><span class="text-[11px] lbl-2">Angle (°)</span><input type="number" inputmode="numeric" class="lg-field min-h-11 tabular-nums" value="${invalidAngle ? "110" : "40"}" ${invalidAngle ? `aria-invalid="true" aria-describedby="${angleErrId}"` : ""}></label>
+          </div>
+          ${invalidAngle ? `<span id="${angleErrId}" class="text-[12px] text-error">Enter an angle between 0 and 90°.</span>` : ""}
+        </div>
+      </fieldset>
+      <fieldset class="flex flex-col gap-2 border-t border-base-content/10 pt-3">
+        <legend class="text-[12px] font-medium lbl-2 mb-1">Drill</legend>
+        <label class="flex flex-col gap-1"><span class="text-[11px] lbl-2">Drill</span><input type="text" class="lg-field min-h-11" value="Hangboard"></label>
+        <div class="grid grid-cols-3 gap-2">
+          <label class="flex flex-col gap-1"><span class="text-[11px] lbl-2">Sets</span><input type="number" inputmode="numeric" class="lg-field min-h-11 tabular-nums" value="5"></label>
+          <label class="flex flex-col gap-1"><span class="text-[11px] lbl-2">Reps</span><input type="number" inputmode="numeric" class="lg-field min-h-11 tabular-nums" value="" placeholder="—"></label>
+          <label class="flex flex-col gap-1"><span class="text-[11px] lbl-2">Edge (mm)</span><input type="number" inputmode="numeric" class="lg-field min-h-11 tabular-nums" value="20"></label>
+        </div>
+        <div class="grid grid-cols-3 gap-2">
+          <label class="flex flex-col gap-1"><span class="text-[11px] lbl-2">Work (s)</span><input type="number" inputmode="numeric" class="lg-field min-h-11 tabular-nums" value="10"></label>
+          <label class="flex flex-col gap-1"><span class="text-[11px] lbl-2">Rest (s)</span><input type="number" inputmode="numeric" class="lg-field min-h-11 tabular-nums" value="180"></label>
+          <label class="flex flex-col gap-1"><span class="text-[11px] lbl-2">Load (kg)</span><input type="number" inputmode="decimal" class="lg-field min-h-11 tabular-nums" value="" placeholder="—"></label>
+        </div>
+      </fieldset>`;
+    };
+
+    const editForm = (state, view) => `
+      <form data-session aria-label="Edit session" novalidate class="${view === "phone"
+        ? "mat-content absolute inset-x-0 bottom-0 max-h-[calc(100%-48px)] z-40 rounded-t-[32px] px-4 pt-2 pb-8 flex flex-col gap-3"
+        : "mat-content mt-[60px] w-[460px] max-h-[776px] shrink-0 rounded-box p-5 flex flex-col gap-3"}">
+        ${handle(view)}
+        <div class="flex items-center justify-between gap-3 shrink-0">
+          <div class="flex flex-col min-w-0">
+            <h2 class="text-[20px]/[26px] font-semibold tracking-tight">Edit ${dayName(state.open)}</h2>
+            <span class="flex items-center gap-1.5 text-[13px] lbl-2">${sportIcon("climb", "size-4")}Climbing · Murall</span>
+          </div>
+          <a href="#board-drill-${view}" class="lg lg-ghost lg-icon shrink-0" aria-label="Close">${icon("x", "size-5")}</a>
+        </div>
+        ${state.conflict ? `
+          <div role="alert" class="flex flex-col gap-2 rounded-2xl bg-error/10 p-3 text-[13px] shrink-0">
+            <div class="flex items-start gap-2">
+              ${icon("triangle-alert", "size-4 shrink-0 text-error mt-0.5")}
+              <span class="min-w-0 break-words">This session was changed somewhere else. Reload it before saving so you don't overwrite those changes.</span>
+            </div>
+            <div>
+              <a href="#board-drill-${view}" class="relative lg lg-clear lg-sm"><span class="absolute -inset-y-1.5 inset-x-0" aria-hidden="true"></span>${icon("refresh-cw", "size-3.5")}Reload session</a>
+            </div>
+          </div>` : ""}
+        <div class="min-h-0 overflow-y-auto flex flex-col gap-3 border-t border-base-content/10 pt-3">
+          ${climbingEditFields(`${state.id}-${view}`, { invalidAngle: !state.conflict })}
+        </div>
+        <div class="flex gap-2 shrink-0 border-t border-base-content/10 pt-3">
+          <button type="button" class="lg lg-tinted flex-1">Save</button>
+          <a href="#board-drill-${view}" class="lg lg-ghost">Cancel</a>
+        </div>
+      </form>`;
+
+    const deleteDialog = (view) => `
+      <div class="absolute inset-0 z-50 grid place-items-center bg-base-300/60">
+        <div role="alertdialog" aria-modal="true" aria-labelledby="delete-${view}-title" class="lgs lgs-thick relative rounded-[28px] p-5 w-full max-w-[340px] flex flex-col gap-4">
+          <div class="flex flex-col gap-1.5">
+            <h2 id="delete-${view}-title" class="text-[17px] font-semibold">Delete this session?</h2>
+            <p class="text-[15px] leading-[22px] lbl-2">This can't be undone.</p>
+          </div>
+          <div class="grid grid-cols-2 gap-2">
+            <a href="#gym-mapped-${view}" class="lg lg-ghost">Cancel</a>
+            <a href="#list-${view}" class="lg lg-danger">Delete session</a>
+          </div>
+        </div>
+      </div>`;
+
+    const draftCard = (state, view) => {
+      if (state.mode === "draft-edit") {
+        return `
+        <form aria-label="Edit draft" novalidate class="mat-content rounded-3xl p-4 flex flex-col gap-3">
+          <div class="flex items-center justify-between gap-2">
+            <span class="flex items-center gap-1.5 text-[14px] font-medium">${sportIcon("climb", "size-4")}<span>Edit Climbing · Murall</span></span>
+            <span class="relative lg lg-clear lg-chip"><span class="absolute -inset-y-1.5 inset-x-0" aria-hidden="true"></span>Wed 23 Dec</span>
+          </div>
+          <div class="flex flex-col gap-3 border-t border-base-content/10 pt-3">
+            ${climbingEditFields(`draft-edit-${view}`, { invalidAngle: false })}
+          </div>
+          <div class="flex items-center gap-2 pt-2 border-t border-base-content/10">
+            <button type="button" class="lg lg-tinted flex-1">Save</button>
+            <a href="#draft-card-${view}" class="lg lg-ghost">Cancel</a>
+          </div>
+        </form>`;
+      }
+      return `
+      <div class="mat-content rounded-3xl p-4 flex flex-col gap-3">
+        <div class="flex items-center justify-between gap-2">
+          <span class="flex items-center gap-1.5 text-[14px] font-medium">${sportIcon("climb", "size-4")}<span>Climbing · Murall</span></span>
+          <span class="relative lg lg-clear lg-chip"><span class="absolute -inset-y-1.5 inset-x-0" aria-hidden="true"></span>Wed 23 Dec</span>
+        </div>
+        <ul class="flex flex-col gap-2" aria-label="Activities">
+          ${BOARD_DRILL.climbs.map((c) => `
+            <li class="flex items-baseline justify-between gap-3">
+              <span class="text-[15px] font-medium tabular-nums">${c.count} × ${fmtGradeFull(c)}</span>
+              <span class="text-[12px] lbl-2 text-right">${climbMeta(c)}</span>
+            </li>`).join("")}
+          ${BOARD_DRILL.drills.map((d) => `
+            <li class="flex items-baseline justify-between gap-3 pt-2 border-t border-base-content/10">
+              <span class="text-[15px] font-medium">${d.name}</span>
+              <span class="text-[12px] lbl-2 text-right tabular-nums">${drillInline(d)}</span>
+            </li>`).join("")}
+        </ul>
+        <div class="flex items-center gap-2 pt-1">
+          <button type="button" class="lg lg-tinted flex-1">Confirm</button>
+          <a href="#draft-edit-${view}" class="lg lg-clear">Edit</a>
+          <button type="button" class="lg lg-quiet">Discard</button>
+        </div>
+      </div>`;
+    };
+
+    const NAV = [["message-circle", "Chat"], ["history", "History"], ["chart-no-axes-column", "Stats"], ["settings", "Settings"]];
+    const navLinks = (id, on, off, active = "History") => NAV.map(([name, label]) =>
+      `<a href="#${id}" class="${label === active ? on : off}" ${label === active ? `aria-current="page"` : ""}>${icon(name, "size-5")}<span>${label}</span></a>`).join("");
+
+    const sidebar = (id, active = "History") => `
+      <aside class="mat-content absolute inset-y-4 left-4 w-72 rounded-[28px] p-3 flex flex-col" aria-label="Primary">
+        <div class="flex items-center gap-3 px-2 h-14 shrink-0">
+          <span class="size-9 rounded-[22%] grid place-items-center bg-[radial-gradient(120%_120%_at_22%_0%,color-mix(in_oklch,var(--color-primary)_38%,var(--color-base-100)),var(--color-base-300))]" aria-hidden="true">${icon("trending-up", "size-5")}</span>
+          <span class="text-[17px] font-semibold tracking-tight lbl-1">ai-trainer</span>
+        </div>
+        <div class="flex flex-col gap-1 mt-2">${navLinks(id, "lg lg-tinted lg-nav", "lg lg-ghost lg-nav", active)}</div>
+        <div class="mt-auto flex items-center gap-3 px-2 pt-3 border-t border-base-content/10">
+          <span class="size-9 shrink-0 rounded-full bg-base-content/10 grid place-items-center text-[13px] font-semibold" aria-hidden="true">MN</span>
+          <div class="flex flex-col min-w-0 flex-1"><span class="text-[14px] font-medium lbl-1">Marta Nowak</span><span class="text-[12px] lbl-2">marta@example.com</span></div>
+          <button type="button" class="lg lg-clear size-11 p-0" aria-label="Sign out">${icon("log-out", "size-4")}</button>
+        </div>
+      </aside>`;
+    const dock = (id) => `
+      <nav data-dock class="lgs absolute bottom-5 inset-x-3 h-16 rounded-full px-1.5 flex items-center z-20" aria-label="Sections">${navLinks(id, "lg lg-tinted lg-tab", "lg-dock-item")}</nav>`;
+
+    const frame = (state, view) => {
+      const phone = view === "phone", id = `${state.id}-${view}`;
+      if (state.mode === "draft" || state.mode === "draft-edit") {
+        return `
+        <div class="flex flex-col gap-2">
+          <p class="${phone ? "text-[13px]/[20px] lbl-2" : "text-[13px]/[20px] lbl-2 px-6"}">${phone ? "390 × 844" : "1440 × 900"}</p>
+          <div id="${id}" data-screen-label="${state.title} · ${phone ? "Phone" : "Desktop"}"
+            class="${phone ? "wallpaper relative w-[390px] h-[844px] shrink-0 overflow-hidden" : "wallpaper relative w-[1440px] h-[900px] shrink-0 overflow-hidden"}">
+            ${phone ? "" : sidebar(id, "Chat")}
+            <div class="${phone ? "px-4 pt-12 flex flex-col gap-3" : "ml-80 px-4 pt-8 flex flex-col gap-4 max-w-[720px] mx-auto"}">
+              <p class="text-[13px] lbl-2">Chat · ${state.mode === "draft-edit" ? "editing draft" : "pending draft"}</p>
+              ${state.mode === "draft" ? `<div class="mat-bubble self-end rounded-2xl px-4 py-2.5 text-[15px] max-w-[85%]">MoonBoard 40° 3×6 attempts, then 5×10s hangboard on 20 mm with 3 min rest at Murall</div>` : ""}
+              ${draftCard(state, view)}
+            </div>
+          </div>
+        </div>`;
+      }
+      if (state.mode === "empty") {
+        return `
+        <div class="flex flex-col gap-2">
+          <p class="${phone ? "text-[13px]/[20px] lbl-2" : "text-[13px]/[20px] lbl-2 px-6"}">${phone ? "390 × 844" : "1440 × 900"}</p>
+          <div id="${id}" data-screen-label="${state.title} · ${phone ? "Phone" : "Desktop"}"
+            class="${phone ? "wallpaper relative w-[390px] h-[844px] shrink-0 overflow-hidden" : "wallpaper relative w-[1440px] h-[900px] shrink-0 overflow-hidden"}">
+            ${phone ? "" : sidebar(id)}
+            <div class="${phone ? "px-4 pt-14" : "ml-80 px-4 pt-8"}">
+              <div class="${phone ? "flex flex-col gap-4" : "flex flex-col gap-4 w-full max-w-[1100px] mx-auto"}">
+                <div class="flex items-center min-h-11"><h3 class="${phone ? "text-[34px]/[40px] font-semibold tracking-tight" : "text-[28px]/[34px] font-semibold tracking-tight"}">History</h3></div>
+                <div class="mat-content rounded-box p-6 flex flex-col items-start gap-3 max-w-[460px]">
+                  <p class="text-[17px] font-semibold">No sessions yet</p>
+                  <p class="text-[15px] leading-[22px] lbl-2">Log a climb, gym session, or ride in chat and it will show up here.</p>
+                  <a href="#draft-card-${view}" class="lg lg-clear">Go to Chat</a>
+                </div>
+              </div>
+            </div>
+            ${phone ? dock(id) : ""}
+          </div>
+        </div>`;
+      }
+      if (state.mode === "loading") {
+        const skCard = `
+          <div class="mat-content rounded-box p-3 flex gap-3 w-full" aria-hidden="true">
+            <div class="flex flex-col items-center gap-1.5 w-11 shrink-0"><div class="skeleton h-3 w-7 rounded"></div><div class="skeleton h-6 w-7 rounded"></div><div class="skeleton h-3 w-7 rounded"></div></div>
+            <div class="flex flex-col flex-1 min-w-0 gap-2 border-l border-base-content/10 pl-3 justify-center">
+              <div class="skeleton h-3.5 w-32 rounded"></div>
+              <div class="skeleton h-4 w-48 rounded"></div>
+              <div class="skeleton h-4 w-40 rounded"></div>
+            </div>
+          </div>`;
+        return `
+        <div class="flex flex-col gap-2">
+          <p class="${phone ? "text-[13px]/[20px] lbl-2" : "text-[13px]/[20px] lbl-2 px-6"}">${phone ? "390 × 844" : "1440 × 900"}</p>
+          <div id="${id}" data-screen-label="${state.title} · ${phone ? "Phone" : "Desktop"}"
+            class="${phone ? "wallpaper relative w-[390px] h-[844px] shrink-0 overflow-hidden" : "wallpaper relative w-[1440px] h-[900px] shrink-0 overflow-hidden"}">
+            ${phone ? "" : sidebar(id)}
+            <div class="${phone ? "px-4 pt-14" : "ml-80 px-4 pt-8"}">
+              <div class="${phone ? "flex flex-col gap-4" : "flex flex-col gap-4 w-full max-w-[1100px] mx-auto"}" role="status" aria-label="Loading sessions">
+                <div class="flex items-center min-h-11"><h3 class="${phone ? "text-[34px]/[40px] font-semibold tracking-tight" : "text-[28px]/[34px] font-semibold tracking-tight"}">History</h3></div>
+                <div class="${phone ? "flex flex-col gap-2" : "grid grid-cols-2 items-start gap-2"}">${skCard}${skCard}${skCard}</div>
+              </div>
+            </div>
+            ${phone ? dock(id) : ""}
+          </div>
+        </div>`;
+      }
+      const opened = !state.open ? "" : state.edit ? editForm(state, view) : session(state, view);
+      const back = state.edit ? "board-drill" : listOf(state);
+      return `
+      <div class="flex flex-col gap-2">
+        <p class="${phone ? "text-[13px]/[20px] lbl-2" : "text-[13px]/[20px] lbl-2 px-6"}">${phone ? "390 × 844" : "1440 × 900"}</p>
+        <div id="${id}" data-screen-label="${state.title} · ${phone ? "Phone" : "Desktop"}"
+          class="${phone ? "wallpaper relative w-[390px] h-[844px] shrink-0 overflow-hidden" : "wallpaper relative w-[1440px] h-[900px] shrink-0 overflow-hidden"}">
+          ${phone ? "" : sidebar(id)}
+          <div class="${phone ? "px-4 pt-14" : "ml-80 px-4 pt-8"}">
+            <div class="${phone ? "flex" : "flex gap-6 items-start w-full max-w-[1100px] mx-auto"}">
+              <div class="flex flex-col gap-4 flex-1 min-w-0">
+                <div class="flex items-center min-h-11"><h3 class="${phone ? "text-[34px]/[40px] font-semibold tracking-tight" : "text-[28px]/[34px] font-semibold tracking-tight"}">History</h3></div>
+                <div class="${phone || state.open ? "flex flex-col gap-2" : "grid grid-cols-2 items-start gap-2"}">${state.week.map((s) => card(s, state, view)).join("")}</div>
+              </div>
+              ${phone ? "" : opened}
+            </div>
+          </div>
+          ${phone ? dock(id) : ""}
+          ${phone && opened ? `<a href="#${back}-phone" class="absolute inset-0 z-30 bg-base-300/60" aria-label="${state.edit ? "Cancel edit" : "Close session"}" tabindex="-1"></a>${opened}` : ""}
+          ${state.remove ? deleteDialog(view) : ""}
+        </div>
+      </div>`;
+    };
+
+    document.getElementById("state-links").innerHTML = STATES.map((state) =>
+      `<a href="#state-${state.id}" class="lg lg-clear">${state.title}</a>`).join("");
+    document.getElementById("states").innerHTML = STATES.map((state) => `
+      <section id="state-${state.id}" class="flex flex-col gap-6 scroll-mt-6" aria-labelledby="state-${state.id}-title">
+        <div class="flex flex-col gap-1 px-6">
+          <h2 id="state-${state.id}-title" class="text-[22px]/[28px] font-semibold tracking-tight">${state.title}</h2>
+          <p class="text-[15px]/[22px] lbl-2 max-w-[92ch]">${state.note}</p>
+        </div>
+        <div class="px-6">${frame(state, "phone")}</div>
+        ${frame(state, "desktop")}
+      </section>`).join("");
+  </script>
+</body>
+</html>

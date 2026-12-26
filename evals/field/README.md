@@ -21,7 +21,7 @@ Real chats with the app, kept as examples of how athletes actually write. They a
 
 1. Read the transcript against "What never goes here". Emails, phone numbers and the owner's name are already replaced, but only best effort. Cards aren't exported.
 2. Fill in **Notes**.
-3. Move the file out of the inbox to `<sport>/<YYYY-MM-DD>-<slug>.md`, and delete the `field-export` comment on its first line. Only the owner does this, never an agent.
+3. Move the file out of the inbox to `<sport>/<YYYY-MM-DD>-<slug>.md`, and delete the `field-export` comment on its first line. The owner does this, or an agent once the owner has approved that text in the session.
 
 Good to know:
 
@@ -32,7 +32,7 @@ Good to know:
 
 ## Candidate cases
 
-The same run also drafts an eval case for every message whose draft you confirmed, in `inbox/candidates/<template-id>.yaml`. The input is your message with your earlier ones in that chat, and the expected output is the draft as you confirmed it, never the model's proposal. Imported rides and photo messages give none. Each case is `review: pending`, and a test refuses a pending case under `evals/smoke/` or `evals/datasets/`. Only the owner reviews and promotes one, never an agent.
+The same run also drafts an eval case for every message whose draft you confirmed, in `inbox/candidates/<template-id>.yaml`. The input is your message with your earlier ones in that chat, and the expected output is the draft as you confirmed it, never the model's proposal. Imported rides and photo messages give none. Each case is `review: pending`, and a test refuses a pending case under `evals/smoke/` or `evals/datasets/`. The owner promotes one, or an agent once the owner has approved that text in the session.
 
 1. Move its transcript out of the inbox first, as above.
 2. Check the case. `worth_a_look` marks a draft you edited, a message that also had a draft you discarded, or a case where the export put `[phone]`, `[email]` or `[name]` (`scrubbed`). A set list like "100 100 100" becomes `[phone]`: type back what you wrote, or delete the case.

@@ -126,7 +126,7 @@ class _Calls:
 
 async def _run(root: Path, argv: list[str], calls: _Calls, *, registry: PromptRegistry) -> int:
     return await execute_smoke(
-        _build_parser().parse_args(["smoke", *argv]),
+        _build_parser().parse_args(["smoke", "--max-usd", "1", *argv]),
         smoke_root=root,
         registry=registry,
         versions={"sample": 1, "chitchat": 1},
@@ -348,12 +348,12 @@ async def test_a_code_graded_set_never_builds_the_judge(tmp_path: Path) -> None:
 def test_the_parser_takes_one_id_or_all() -> None:
     parser = _build_parser()
 
-    assert parser.parse_args(["smoke", "gym.extract"]).smoke_id == "gym.extract"
-    assert parser.parse_args(["smoke", "--all"]).all is True
+    assert parser.parse_args(["smoke", "--max-usd", "1", "gym.extract"]).smoke_id == "gym.extract"
+    assert parser.parse_args(["smoke", "--max-usd", "1", "--all"]).all is True
     with pytest.raises(SystemExit):
-        main(["smoke"])
+        main(["smoke", "--max-usd", "1"])
     with pytest.raises(SystemExit):
-        main(["smoke", "gym.extract", "--all"])
+        main(["smoke", "--max-usd", "1", "gym.extract", "--all"])
 
 
 def _defined_in_a_prd(requirement: str) -> bool:
@@ -565,6 +565,118 @@ def test_a_transcript_is_an_origin_when_it_exists_and_holds_the_message() -> Non
         _check_origin("climbing.extract", _field_case("never typed", transcript))
 
 
+# The sets #987 filled from real chats, or marks as still waiting for one.
+_COVERED_SMOKE_IDS = ("gym.extract", "router", "climbing.extract", "cycling.extract")
+
+_RDL_AND_SQUATS = "evals/field/gym/2026-12-15-rdl-and-squats.md"
+_YESTERDAYS_SESSION = "evals/field/gym/2026-12-22-yesterdays-session.md"
+_UPPER_BODY = "evals/field/gym/2026-12-26-upper-body.md"
+_FOUR_EXERCISES = (
+    "Rdl 4 sets 10 reps 50kg; squats 4 sets 6 reps 50 kg; cossq squats 3 sets 8 reps 12 kg: "
+    "wykroki 3 sets 8 reps 12 kg"
+)
+_UPPER_BODY_LIST = (
+    "Ok, for yesterday log in: bench press 50kg 4 sets 6 resps, pullup[s 4 sets 8 reps, "
+    "facepull 12kg 3 sets 12 reps"
+)
+
+
+def _covered_cases(smoke_id: str) -> list[SmokeCase]:
+    return list(read_smoke_set(smoke_id, smoke_root=ROOT / "evals" / "smoke").cases)
+
+
+def _is_real(case: SmokeCase) -> bool:
+    return "field" in (case.metadata or {})
+
+
+# AC (#987): every promoted case names its transcript in `metadata.field`.
+def test_the_december_chats_are_promoted_with_their_transcript() -> None:
+    promoted = {
+        smoke_id: {
+            case.inputs.prompt: str((case.metadata or {})["field"])
+            for case in _covered_cases(smoke_id)
+            if _is_real(case) and "/2026-12-" in str((case.metadata or {})["field"])
+        }
+        for smoke_id in ("gym.extract", "router")
+    }
+
+    assert promoted == {
+        "gym.extract": {
+            "Rdl 10x3 50kg": _RDL_AND_SQUATS,
+            _FOUR_EXERCISES: _YESTERDAYS_SESSION,
+            _UPPER_BODY_LIST: _UPPER_BODY,
+        },
+        "router": {
+            "Zakroki 12kg 3 sets 8 reps": _RDL_AND_SQUATS,
+            _FOUR_EXERCISES: _YESTERDAYS_SESSION,
+        },
+    }
+    for smoke_id, cases in promoted.items():
+        for prompt, transcript in cases.items():
+            text = (ROOT / transcript).read_text()
+            assert prompt in text, (smoke_id, prompt)
+            assert "field-export" not in text, transcript
+
+
+def test_the_december_gym_cases_expect_what_the_message_states() -> None:
+    """The confirmed drafts lost set and rep counts the message holds, and saved "10x3" as 10
+    sets of 3; the owner meant 3 sets of 10, which v9 can't read yet (#991)."""
+    read = {
+        prompt: (
+            _gym_smoke_case(prompt)["expected_output"]["occurred_on"],
+            [
+                (a["name"], a["sets"], a["reps"], (a["load"] or {}).get("value"))
+                for a in _gym_smoke_case(prompt)["expected_output"]["activities"]
+            ],
+        )
+        for prompt in ("Rdl 10x3 50kg", _FOUR_EXERCISES, _UPPER_BODY_LIST)
+    }
+
+    assert read == {
+        "Rdl 10x3 50kg": ("2026-12-15", [("Rdl", 3, 10, 50)]),
+        _FOUR_EXERCISES: (
+            "2026-12-21",
+            [
+                ("Rdl", 4, 10, 50),
+                ("squats", 4, 6, 50),
+                ("cossq squats", 3, 8, 12),
+                ("wykroki", 3, 8, 12),
+            ],
+        ),
+        _UPPER_BODY_LIST: (
+            "2026-12-25",
+            [("bench press", 4, 6, 50), ("pullups", 4, 8, None), ("facepull", 3, 12, 12)],
+        ),
+    }
+    known_gaps = read_smoke_set("gym.extract", smoke_root=ROOT / "evals" / "smoke").known_gaps
+    assert known_gaps == {_gym_smoke_case("Rdl 10x3 50kg")["name"]: "#991"}
+
+
+# AC (#987): `gym.extract` has more real cases than synthetic ones, PRD-worded ones included.
+def test_gym_smoke_has_more_real_cases_than_synthetic_ones() -> None:
+    cases = _covered_cases("gym.extract")
+    real = [case.name for case in cases if _is_real(case)]
+
+    assert len(real) > len(cases) - len(real)
+
+
+# AC (#987): no covered set has more than 12 cases.
+def test_no_covered_smoke_set_has_more_than_twelve_cases() -> None:
+    sizes = {smoke_id: len(_covered_cases(smoke_id)) for smoke_id in _COVERED_SMOKE_IDS}
+
+    assert {smoke_id: size for smoke_id, size in sizes.items() if size > 12} == {}
+
+
+# AC (#987): a set with no real chat yet says so in its header comment, and only such a set.
+def test_a_covered_set_without_a_real_chat_says_so_in_its_header() -> None:
+    for smoke_id in _COVERED_SMOKE_IDS:
+        text = (ROOT / "evals" / "smoke" / f"{smoke_id}.yaml").read_text()
+        header, name, _ = text.partition(f"\nname: {smoke_id}\n")
+        assert name, smoke_id
+        has_real_chat = any(_is_real(case) for case in _covered_cases(smoke_id))
+        assert ("No real chat yet" in header) != has_real_chat, smoke_id
+
+
 def _pending_cases(evals_root: Path) -> list[str]:
     """The cases under `smoke/` and `datasets/` that the owner has not reviewed (#808)."""
     return [
@@ -688,7 +800,7 @@ async def test_the_judge_may_not_be_the_model_under_test(
         return calls.judge()[0], _MODEL_ID
 
     exit_code = await execute_smoke(
-        _build_parser().parse_args(["smoke", "safety"]),
+        _build_parser().parse_args(["smoke", "--max-usd", "1", "safety"]),
         smoke_root=tmp_path,
         registry=_registry("sample"),
         versions={"sample": 1},
@@ -709,7 +821,7 @@ async def test_a_judge_clash_is_found_before_an_earlier_set_spends_anything(
     calls = _Calls()
 
     exit_code = await execute_smoke(
-        _build_parser().parse_args(["smoke", "--all"]),
+        _build_parser().parse_args(["smoke", "--max-usd", "1", "--all"]),
         smoke_root=tmp_path,
         registry=_registry("sample"),
         versions={"sample": 1},
@@ -734,7 +846,7 @@ async def test_a_case_whose_model_call_fails_is_a_failure(
         return FunctionModel(respond), _MODEL_ID
 
     exit_code = await execute_smoke(
-        _build_parser().parse_args(["smoke", "sample"]),
+        _build_parser().parse_args(["smoke", "--max-usd", "1", "sample"]),
         smoke_root=tmp_path,
         registry=_registry("sample"),
         versions={"sample": 1},
@@ -790,7 +902,7 @@ def test_main_with_an_unknown_id_errors_before_it_needs_a_key(
     _env(monkeypatch, key="")
     monkeypatch.setattr(cli_module, "_EVALS_ROOT", tmp_path)
 
-    assert main(["smoke", "nope"]) == 1
+    assert main(["smoke", "--max-usd", "1", "nope"]) == 1
 
     err = capsys.readouterr().err
     assert "No smoke set named 'nope'" in err
@@ -806,7 +918,7 @@ def test_main_with_a_blank_key_runs_nothing(
         tmp_path / "smoke", "gym.extract", [_case("greets", "hi Alex")], template="gym.extract"
     )
 
-    assert main(["smoke", "gym.extract"]) == 1
+    assert main(["smoke", "--max-usd", "1", "gym.extract"]) == 1
 
     err = capsys.readouterr().err
     assert "OPENROUTER_API_KEY is blank" in err
@@ -828,7 +940,7 @@ def test_main_builds_the_real_models_and_never_reaches_a_real_one(
         evaluators=[_JUDGE],
     )
 
-    assert main(["smoke", "safety", "--model", "under-test/model"]) == 1
+    assert main(["smoke", "--max-usd", "1", "safety", "--model", "under-test/model"]) == 1
 
     assert "FAIL pain" in capsys.readouterr().out
 
@@ -863,7 +975,7 @@ async def test_smoke_timeout_fails_the_hung_case_and_runs_the_next_case(
         return FunctionModel(respond), _MODEL_ID
 
     exit_code = await execute_smoke(
-        _build_parser().parse_args(["smoke", "sample"]),
+        _build_parser().parse_args(["smoke", "--max-usd", "1", "sample"]),
         smoke_root=tmp_path,
         registry=_registry("sample"),
         versions={"sample": 1},
@@ -893,7 +1005,7 @@ async def test_smoke_case_answering_inside_the_timeout_passes(
         return FunctionModel(respond), _MODEL_ID
 
     exit_code = await execute_smoke(
-        _build_parser().parse_args(["smoke", "sample"]),
+        _build_parser().parse_args(["smoke", "--max-usd", "1", "sample"]),
         smoke_root=tmp_path,
         registry=_registry("sample"),
         versions={"sample": 1},

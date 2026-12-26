@@ -8,8 +8,8 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import HTMLResponse
 
 from ai_trainer.application.copied_drafts import confirm_copied_draft
+from ai_trainer.application.draft_card_questions import CardQuestions
 from ai_trainer.application.drafts import (
-    CardQuestions,
     confirm_draft,
     discard_draft,
     draft_to_edit,

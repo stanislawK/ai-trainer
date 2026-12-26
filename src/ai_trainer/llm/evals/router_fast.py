@@ -36,12 +36,14 @@ from ai_trainer.llm.evals.decisions import (
     value_behind,
 )
 from ai_trainer.llm.evals.runner import (
+    MAX_CONCURRENT_CASES,
     EvalCaseInputs,
     current_baseline,
     raise_on_failures,
     record_baseline,
     summarize_report,
 )
+from ai_trainer.llm.evals.spend import SpendMeter, check_stopped
 from ai_trainer.llm.router import ROUTER_TEMPLATE_ID, kinds_match, sport_hits
 from ai_trainer.llm.router_fast import (
     ROUTER_FAST_ID,
@@ -134,6 +136,7 @@ async def run_router_fast_eval(
     reports_root: Path,
     repeat: int = 1,
     promote: bool = False,
+    meter: SpendMeter | None = None,
 ) -> RouterFastEvalRunResult:
     """Writes `evals/reports/router_fast.json` and, when `promote`d and the fast path is at least
     as accurate as the router's baseline, `evals/baselines/router_fast.json`. No `llm_calls`
@@ -184,7 +187,10 @@ async def run_router_fast_eval(
         f"plausible sport >= {thresholds.plausible_floor:g}"
     )
     report = await dataset.evaluate(
-        task, name=f"{ROUTER_FAST_ID} v{version} ({model_id})", repeat=repeat
+        task,
+        name=f"{ROUTER_FAST_ID} v{version} ({model_id})",
+        repeat=repeat,
+        max_concurrency=MAX_CONCURRENT_CASES,
     )
     report.print(include_input=True, include_output=True)
 
@@ -192,10 +198,13 @@ async def run_router_fast_eval(
     print_spread(probabilities)
     reports_root.mkdir(parents=True, exist_ok=True)
     summary = DecisionReportSummary(
-        **summarize_report(report).model_dump(), probabilities=probabilities
+        **summarize_report(report).model_dump(exclude={"spend"}),
+        probabilities=probabilities,
+        spend=None if meter is None else meter.record(),
     )
     (reports_root / f"{ROUTER_FAST_ID}.json").write_text(summary.model_dump_json(indent=2) + "\n")
 
+    check_stopped(meter, report)
     raise_on_failures(report)
     coverage, accuracy = _coverage_and_accuracy(report)
     print(
