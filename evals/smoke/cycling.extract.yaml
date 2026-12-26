@@ -1,6 +1,6 @@
-# Smoke set for cycling.extract (ADR-0034, #374): 5 cases taken from
+# Smoke set for cycling.extract (ADR-0034, #374): 7 cases. No real chat yet: 5 come from
 # evals/datasets/cycling.extract.yaml, named in each case's `metadata.dataset`, until real chats
-# arrive in evals/field/, plus #619's two below (7 cases). Graded in code, run once, no judge.
+# arrive in evals/field/. The other 2 are #619's. Graded in code, run once, no judge.
 name: cycling.extract
 cases:
 - name: 'relative: 62 km with 800 m this morning (AC)'

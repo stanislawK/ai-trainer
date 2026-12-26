@@ -1165,8 +1165,8 @@ async def test_gym_extract_v2_grades_question_cases_as_failed_question_matches(
     tmp_path: Path,
 ) -> None:
     """v2 can only draft, so each `reading:` case, which expects a question, fails
-    `QuestionMatch`, while every draft case is graded by all three evaluators as before. The
-    model returns one draft case's own expected draft, which passes that case outright."""
+    `QuestionMatch`, while every draft case is graded by all three evaluators, and its own if
+    any. The model returns one draft case's own expected draft, which passes that case outright."""
     from ai_trainer.domain.sports.gym.extraction import GymExtraction, GymQuestion
 
     datasets_root = cli_module._EVALS_ROOT / "datasets"
@@ -1209,11 +1209,22 @@ async def test_gym_extract_v2_grades_question_cases_as_failed_question_matches(
         str(case.name) for case in dataset.cases if isinstance(case.expected_output, GymQuestion)
     }
     assert len(asks) == 6
+    # The cases moved from the smoke set also grade the session (#987).
+    own_evaluators = {
+        str(case.name): [type(evaluator).__name__ for evaluator in case.evaluators]
+        for case in dataset.cases
+    }
+    assert sum(own == ["SessionMatch"] for own in own_evaluators.values()) == 18
     for case in report.cases:
         if case.name in asks:
             assert case.assertions == {"QuestionMatch": False}, case.name
         else:
-            assert set(case.assertions) == {"DateMatch", "ActivitiesMatch", "QuestionMatch"}
+            assert set(case.assertions) == {
+                "DateMatch",
+                "ActivitiesMatch",
+                "QuestionMatch",
+                *own_evaluators[str(case.name)],
+            }
             assert case.assertions["QuestionMatch"] is True, case.name
     [graded] = [case for case in report.cases if case.name == _GYM_REFERENCE_CASE]
     assert all(graded.assertions.values())

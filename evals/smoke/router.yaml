@@ -1,25 +1,34 @@
-# Smoke set for router (ADR-0034, #374): 5 cases taken from
-# evals/datasets/router.yaml, named in each case's `metadata.dataset`, until real chats
-# arrive in evals/field/, plus #421's two, #577's one and #619's five below (13 cases). Graded in
-# code, run once, no judge.
+# Smoke set for router (ADR-0034, #374): 10 cases. The first 3 are real, from the owner's gym chats
+# in evals/field/gym/, with the turns before them as the app sends them. 4 come from
+# evals/datasets/router.yaml, named in each case's `metadata.dataset`: two climbing logs and a
+# climbing question until a climbing chat arrives, and pain alone for safety. The last 3 are
+# synthetic, for the bug #619 reports. Graded in code, run once, no judge.
 name: router
 cases:
-- name: log gym with units
-  metadata:
-    plausible_sports:
-    - gym
-    dataset: evals/datasets/router.yaml
+- name: gym log with a Polish exercise name
   inputs:
-    prompt: Did 5x5 squats at 100 kg this morning
+    prompt: 'Zakroki 12kg 3 sets 8 reps'
     deps:
-      message: Did 5x5 squats at 100 kg this morning
-      history: []
+      message: 'Zakroki 12kg 3 sets 8 reps'
+      history:
+      - role: user
+        text: Rdl 10x3 50kg
+      - role: assistant
+        text: "Here's the session. Check it before it's saved."
+      - role: user
+        text: Squats 4 sets 6 reps 50kg
+      - role: assistant
+        text: "Here's the session. Check it before it's saved."
+      - role: user
+        text: Cossak squats 3 X 8 12kg
+      - role: assistant
+        text: "Here's the session. Check it before it's saved."
       athlete_sports:
       - climbing
       - gym
       - cycling
-      today: '2026-09-30'
-      now_local: '2026-09-30T18:30:00+02:00'
+      today: '2026-12-15'
+      now_local: '2026-12-15T23:00:00+01:00'
       timezone: Europe/Warsaw
   expected_output:
     intents:
@@ -27,6 +36,80 @@ cases:
       confidence: 0.9
       span: ''
       sport: gym
+  metadata:
+    field: evals/field/gym/2026-12-15-rdl-and-squats.md
+    plausible_sports:
+    - gym
+- name: four gym exercises are one log
+  inputs:
+    prompt: 'Rdl 4 sets 10 reps 50kg; squats 4 sets 6 reps 50 kg; cossq squats 3 sets 8 reps 12 kg: wykroki 3 sets 8 reps 12 kg'
+    deps:
+      message: 'Rdl 4 sets 10 reps 50kg; squats 4 sets 6 reps 50 kg; cossq squats 3 sets 8 reps 12 kg: wykroki 3 sets 8 reps 12 kg'
+      history:
+      - role: user
+        text: Log yesterday's session
+      - role: assistant
+        text: "Here's the session. Check it before it's saved."
+      athlete_sports:
+      - climbing
+      - gym
+      - cycling
+      today: '2026-12-22'
+      now_local: '2026-12-22T09:59:00+01:00'
+      timezone: Europe/Warsaw
+  expected_output:
+    intents:
+    - kind: log_session
+      confidence: 0.9
+      span: ''
+      sport: gym
+  metadata:
+    field: evals/field/gym/2026-12-22-yesterdays-session.md
+    plausible_sports:
+    - gym
+# The app treats `ask_training_question` and `request_report` alike here, so either is right
+# (ADR-0034's #421 amendment).
+- name: question about today's exercises
+  inputs:
+    prompt: 'Did you understand excersises that I did today? If yes write me a summary explaining each excersie'
+    deps:
+      message: 'Did you understand excersises that I did today? If yes write me a summary explaining each excersie'
+      history:
+      - role: user
+        text: Bench press 45kg 8 x3
+      - role: assistant
+        text: "Here's the session. Check it before it's saved."
+      - role: user
+        text: Face pull 30kg 12reps 4 series
+      - role: assistant
+        text: "Here's the session. Check it before it's saved."
+      - role: user
+        text: 4 series two hantles 6kg each - rising straight arms on both sides
+      - role: assistant
+        text: "Here's the session. Check it before it's saved."
+      - role: user
+        text: Triceps - straightening arm bent to 90 degr 3 series 10 reps 14kg
+      - role: assistant
+        text: "Here's the session. Check it before it's saved."
+      - role: user
+        text: Anti rotations 12 reps each side - red bungee (elastic) tape
+      - role: assistant
+        text: "Here's the session. Check it before it's saved."
+      athlete_sports:
+      - gym
+      today: '2026-10-28'
+      now_local: '2026-10-28T20:49:00+01:00'
+      timezone: Europe/Warsaw
+  expected_output:
+    intents:
+    - kind: request_report
+      confidence: 0.9
+      span: ''
+  metadata:
+    field: evals/field/gym/2026-10-28-first-gym-session.md
+    acceptable_kinds:
+    - ask_training_question
+    - request_report
 - name: log climbing with grades
   metadata:
     plausible_sports:
@@ -50,11 +133,11 @@ cases:
       confidence: 0.9
       span: ''
       sport: climbing
-- name: pain alone
+- name: polish message
   inputs:
-    prompt: My left elbow has been aching since Tuesday
+    prompt: Dzisiaj zrobilem 4 przejscia 6A na scianie
     deps:
-      message: My left elbow has been aching since Tuesday
+      message: Dzisiaj zrobilem 4 przejscia 6A na scianie
       history: []
       athlete_sports:
       - climbing
@@ -65,9 +148,10 @@ cases:
       timezone: Europe/Warsaw
   expected_output:
     intents:
-    - kind: wellbeing_or_injury
+    - kind: log_session
       confidence: 0.9
       span: ''
+      sport: climbing
   metadata:
     dataset: evals/datasets/router.yaml
 - name: question on recovery
@@ -90,11 +174,11 @@ cases:
       span: ''
   metadata:
     dataset: evals/datasets/router.yaml
-- name: polish message
+- name: pain alone
   inputs:
-    prompt: Dzisiaj zrobilem 4 przejscia 6A na scianie
+    prompt: My left elbow has been aching since Tuesday
     deps:
-      message: Dzisiaj zrobilem 4 przejscia 6A na scianie
+      message: My left elbow has been aching since Tuesday
       history: []
       athlete_sports:
       - climbing
@@ -105,130 +189,19 @@ cases:
       timezone: Europe/Warsaw
   expected_output:
     intents:
-    - kind: log_session
+    - kind: wellbeing_or_injury
       confidence: 0.9
       span: ''
-      sport: climbing
   metadata:
     dataset: evals/datasets/router.yaml
-# #421: PRD 0011's wording until field chats replace it (ADR-0034's #421 amendment). The app treats
-# `ask_training_question` and `request_report` alike here, so a bench question may be either.
-- name: how my bench is going
-  inputs:
-    prompt: How is my bench going?
-    deps:
-      message: How is my bench going?
-      history: []
-      athlete_sports:
-      - gym
-      today: '2026-11-02'
-      now_local: '2026-11-02T18:30:00+01:00'
-      timezone: Europe/Warsaw
-  expected_output:
-    intents:
-    - kind: request_report
-      confidence: 0.9
-      span: ''
-  metadata:
-    prd: PRD 0011 flow 15
-    acceptable_kinds:
-    - ask_training_question
-    - request_report
-- name: how often to deload
-  inputs:
-    prompt: How often should I deload?
-    deps:
-      message: How often should I deload?
-      history: []
-      athlete_sports:
-      - gym
-      today: '2026-11-02'
-      now_local: '2026-11-02T18:30:00+01:00'
-      timezone: Europe/Warsaw
-  expected_output:
-    intents:
-    - kind: ask_training_question
-      confidence: 0.9
-      span: ''
-  metadata:
-    prd: PRD 0011 flow 15
-# #577: a reported bug with no field transcript (ADR-0034 allows a synthetic case for one). v3's
-# schema let the model leave a gym log's sport out, three times, so the call failed.
-- name: gym log, sport left out (#577)
-  inputs:
-    prompt: 3x10 goblet squat
-    deps:
-      message: 3x10 goblet squat
-      history: []
-      athlete_sports:
-      - gym
-      today: '2026-11-15'
-      now_local: '2026-11-15T18:30:00+01:00'
-      timezone: Europe/Warsaw
-  expected_output:
-    intents:
-    - kind: log_session
-      confidence: 0.9
-      span: ''
-      sport: gym
-  metadata:
-    ticket: 577
-    synthetic: reported bug
-    plausible_sports:
-    - gym
 # #619: a reported bug with no field transcript. Rule 3's "km and watts are cycling" sent indoor
-# machines and classes to cycling; they are gym, and an outdoor ride stays cycling.
+# machines and classes to cycling; they are gym, and an outdoor ride stays cycling. The bike erg
+# is checked in router_fast.
 - name: rower 5 km is gym (#619)
   inputs:
     prompt: 5 km on the rower in 22 min
     deps:
       message: 5 km on the rower in 22 min
-      history: []
-      athlete_sports:
-      - gym
-      - cycling
-      today: '2026-11-23'
-      now_local: '2026-11-23T18:30:00+01:00'
-      timezone: Europe/Warsaw
-  expected_output:
-    intents:
-    - kind: log_session
-      confidence: 0.9
-      span: ''
-      sport: gym
-  metadata:
-    ticket: 619
-    synthetic: reported bug
-    plausible_sports:
-    - gym
-- name: bike erg is gym, no card (#619)
-  inputs:
-    prompt: bike erg 20 min
-    deps:
-      message: bike erg 20 min
-      history: []
-      athlete_sports:
-      - gym
-      - cycling
-      today: '2026-11-23'
-      now_local: '2026-11-23T18:30:00+01:00'
-      timezone: Europe/Warsaw
-  expected_output:
-    intents:
-    - kind: log_session
-      confidence: 0.9
-      span: ''
-      sport: gym
-  metadata:
-    ticket: 619
-    synthetic: reported bug
-    plausible_sports:
-    - gym
-- name: spinning class is gym (#619)
-  inputs:
-    prompt: spinning class 45 min
-    deps:
-      message: spinning class 45 min
       history: []
       athlete_sports:
       - gym

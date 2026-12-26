@@ -1,5 +1,5 @@
 """The committed `gym.extract` eval dataset covers the ticket's cases (ADR-0009, tickets #159 and
-#206)."""
+#206), and the synthetic ones moved from the smoke set (#987)."""
 
 from datetime import date
 from pathlib import Path
@@ -25,7 +25,9 @@ _BASELINE = _ROOT / "baselines" / "gym.extract.json"
 
 def _dataset() -> Dataset[EvalCaseInputs, GymExtraction | GymQuestion, Any]:
     return Dataset[EvalCaseInputs, GymExtraction | GymQuestion, Any].from_file(
-        _DATASET, custom_evaluator_types=(DateMatch, ActivitiesMatch, QuestionMatch)
+        _DATASET,
+        # `SessionMatch` is on the cases moved from the smoke set (#987), not the whole set.
+        custom_evaluator_types=(DateMatch, ActivitiesMatch, SessionMatch, QuestionMatch),
     )
 
 
@@ -148,24 +150,38 @@ def test_a_deadlift_in_lb_is_stored_in_kg_with_its_original() -> None:
     )
 
 
-_SMOKE_SET = _ROOT / "smoke" / "gym.extract.yaml"
-
-
-def test_the_smoke_set_holds_the_622_cases_and_grades_the_session() -> None:
-    """Stretching, a stretch per side, a class, a treadmill and a log with no effort word
-    (#622, PRD 0013 B41), each worded as the ticket's AC, graded on the session's fields too."""
-    smoke = Dataset[EvalCaseInputs, GymExtraction | GymQuestion, Any].from_file(
-        _SMOKE_SET,
-        custom_evaluator_types=(DateMatch, ActivitiesMatch, SessionMatch, QuestionMatch),
-    )
-    cases = {str(case.name): case for case in smoke.cases}
+def _moved(reported: str) -> dict[str, Any]:
+    """The cases of one ticket, moved from the smoke set (#987). Each still grades the session,
+    as the smoke set does on every case."""
     ours = {
         name: case
-        for name, case in cases.items()
-        if (case.metadata or {}).get("reported") == "#622"
+        for name, case in _cases().items()
+        if (case.metadata or {}).get("reported") == reported
     }
+    for name, case in ours.items():
+        assert SessionMatch in {type(evaluator) for evaluator in case.evaluators}, name
+    return ours
 
-    assert SessionMatch in {type(evaluator) for evaluator in smoke.evaluators}
+
+def test_the_dataset_holds_the_395_time_and_band_cases_moved_from_the_smoke_set() -> None:
+    """The two apart; the smoke set keeps the message that holds both (#987)."""
+    ours = _moved("#395")
+
+    assert {case.inputs.prompt for case in ours.values()} == {
+        "plank 3x45s",
+        "red band rows 3x10",
+    }
+    (plank,) = _expected_in(ours, "plank 3x45s").to_payload().activities
+    assert [gym_set.duration_s for gym_set in plank.sets] == [45, 45, 45]
+    (rows,) = _expected_in(ours, "red band rows 3x10").activities
+    assert (rows.name, rows.sets, rows.reps, rows.band) == ("rows", 3, 10, "red")
+
+
+def test_the_dataset_holds_the_622_cases_and_grades_the_session() -> None:
+    """Stretching, a stretch per side, a class, a treadmill and a log with no effort word
+    (#622, PRD 0013 B41), each worded as the ticket's AC, graded on the session's fields too."""
+    ours = _moved("#622")
+
     assert {case.inputs.prompt for case in ours.values()} == {
         "20 min stretching",
         "hip flexor stretch 30 s each side",
@@ -190,18 +206,10 @@ def test_the_smoke_set_holds_the_622_cases_and_grades_the_session() -> None:
     assert (stretch.per_side, [gym_set.duration_s for gym_set in stretch.sets]) == (True, [30])
 
 
-def test_the_smoke_set_holds_the_631_machine_setting_cases() -> None:
+def test_the_dataset_holds_the_631_machine_setting_cases() -> None:
     """A treadmill's incline with its speed left out, a bike erg's watts, a cross-trainer's level
     and a treadmill with no setting (#631, PRD 0013 B44), each worded as the ticket's AC."""
-    smoke = Dataset[EvalCaseInputs, GymExtraction | GymQuestion, Any].from_file(
-        _SMOKE_SET,
-        custom_evaluator_types=(DateMatch, ActivitiesMatch, SessionMatch, QuestionMatch),
-    )
-    ours = {
-        str(case.name): case
-        for case in smoke.cases
-        if (case.metadata or {}).get("reported") == "#631"
-    }
+    ours = _moved("#631")
     settings: dict[str, list[tuple[float | None, int | None, int | None, int | None]]] = {}
     for name, case in ours.items():
         assert (case.metadata or {}).get("prd") == "B44", name
@@ -219,19 +227,11 @@ def test_the_smoke_set_holds_the_631_machine_setting_cases() -> None:
     }
 
 
-def test_the_smoke_set_holds_the_633_circuit_cases() -> None:
+def test_the_dataset_holds_the_633_circuit_cases() -> None:
     """Three rounds of two exercises, an EMOM, a circuit with a hold and a per side, and plain
     sets that are no circuit (#633, PRD 0013 B43), each worded as the ticket's AC; every
     expected output validates as the v8 output type and becomes a payload."""
-    smoke = Dataset[EvalCaseInputs, GymExtraction | GymQuestion, Any].from_file(
-        _SMOKE_SET,
-        custom_evaluator_types=(DateMatch, ActivitiesMatch, SessionMatch, QuestionMatch),
-    )
-    ours = {
-        str(case.name): case
-        for case in smoke.cases
-        if (case.metadata or {}).get("reported") == "#633"
-    }
+    ours = _moved("#633")
     circuits: dict[str, list[tuple[str, int | None, int | None, int]]] = {}
     for name, case in ours.items():
         assert (case.metadata or {}).get("prd") == "B43", name
@@ -249,18 +249,10 @@ def test_the_smoke_set_holds_the_633_circuit_cases() -> None:
     }
 
 
-def test_the_smoke_set_holds_the_684_machine_phrase_cases() -> None:
+def test_the_dataset_holds_the_684_machine_phrase_cases() -> None:
     """English and Polish typed machine-phrase cases plus a plain log (#684, PRD 0014 B49)
     validate as the v9 output type and preserve `machine_phrase` onto the payload."""
-    smoke = Dataset[EvalCaseInputs, GymExtraction | GymQuestion, Any].from_file(
-        _SMOKE_SET,
-        custom_evaluator_types=(DateMatch, ActivitiesMatch, SessionMatch, QuestionMatch),
-    )
-    ours = {
-        str(case.name): case
-        for case in smoke.cases
-        if (case.metadata or {}).get("reported") == "#684"
-    }
+    ours = _moved("#684")
     phrases: dict[str, list[tuple[str, str | None]]] = {}
     for name, case in ours.items():
         assert (case.metadata or {}).get("prd") == "B49", name
