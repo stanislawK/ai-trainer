@@ -18,11 +18,15 @@ from __future__ import annotations
 import argparse
 import base64
 import ctypes
+import fcntl
 import json
+import os
 import re
 import sys
+import tempfile
 import time
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass
 from http.client import HTTPException
 from pathlib import Path
@@ -359,6 +363,21 @@ def _current_platform() -> str:
     return sys.platform
 
 
+@contextmanager
+def _keychain_lock() -> Iterator[None]:
+    """Serialize macOS Keychain lookups so authorization prompts never stack."""
+    lock_path = Path(tempfile.gettempdir()) / f"ai-trainer-keychain-{os.getuid()}.lock"
+    fd = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(fd, fcntl.LOCK_UN)
+    finally:
+        os.close(fd)
+
+
 def read_keychain_token(
     service: str = KEYCHAIN_SERVICE,
     account: str = KEYCHAIN_ACCOUNT,
@@ -380,16 +399,17 @@ def read_keychain_token(
     pw_len = ctypes.c_uint32(0)
     pw_data = ctypes.c_void_p(None)
 
-    status = find_fn(
-        None,
-        ctypes.c_uint32(len(service_bytes)),
-        service_bytes,
-        ctypes.c_uint32(len(account_bytes)),
-        account_bytes,
-        ctypes.byref(pw_len),
-        ctypes.byref(pw_data),
-        None,
-    )
+    with _keychain_lock():
+        status = find_fn(
+            None,
+            ctypes.c_uint32(len(service_bytes)),
+            service_bytes,
+            ctypes.c_uint32(len(account_bytes)),
+            account_bytes,
+            ctypes.byref(pw_len),
+            ctypes.byref(pw_data),
+            None,
+        )
     if status != 0:
         raise MissingTokenError(
             f"Missing Keychain token for service {service!r}; see {RUNBOOK_SECTION}."
@@ -404,11 +424,16 @@ def read_keychain_token(
         if pw_data.value:
             free_fn(None, pw_data)
     try:
-        return raw.decode("utf-8")
+        token = raw.decode("utf-8").strip()
     except UnicodeDecodeError as error:
         raise MissingTokenError(
             f"Keychain token is not valid UTF-8 ({type(error).__name__}); see {RUNBOOK_SECTION}."
         ) from None
+    if not token:
+        raise MissingTokenError(
+            f"Empty Keychain token for service {service!r}; see {RUNBOOK_SECTION}."
+        )
+    return token
 
 
 def _auth_header(base_url: str, user: str, token: str, user_env_name: str) -> str | None:

@@ -242,7 +242,7 @@ def _export(base_url: str, since: date, *, inbox: Path, cutoff: datetime) -> boo
     token = _read_token(base_url)
     request = Request(
         f"{base_url.rstrip('/')}{CHATS_PATH}?{urlencode({'since': since.isoformat()})}",
-        headers={"Authorization": f"Bearer {token}"},
+        headers={"Authorization": f"Bearer {token}", "User-Agent": api.USER_AGENT},
     )
     payload = api.fetch_ops_json(
         request, token=token, scope=FIELD_READ_SCOPE, api_name=API_NAME, timeout=TIMEOUT_SECONDS

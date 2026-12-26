@@ -16,13 +16,17 @@ from __future__ import annotations
 
 import argparse
 import ctypes
+import fcntl
 import json
 import os
 import re
 import sys
-from collections.abc import Sequence
+import tempfile
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from http.client import HTTPException
+from pathlib import Path
 from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode, urlsplit
@@ -33,6 +37,7 @@ KEYCHAIN_ACCOUNT = "ops"
 OPS_API_PREFIX = "/api/admin/ops"
 TOKENS_PAGE = "/admin/tokens"
 OPS_READ_SCOPE = "ops:read"
+USER_AGENT = "ai-trainer-cli/1.0"
 TIMEOUT_SECONDS = 10
 EXIT_FAILED = 1
 EXIT_NO_TOKEN = 3
@@ -105,6 +110,21 @@ def _configure_security_lib(lib: Any) -> tuple[Any, Any]:  # noqa: ANN401 -- cty
     return find_fn, free_fn
 
 
+@contextmanager
+def _keychain_lock() -> Iterator[None]:
+    """Serialize macOS Keychain lookups so authorization prompts never stack."""
+    lock_path = Path(tempfile.gettempdir()) / f"ai-trainer-keychain-{os.getuid()}.lock"
+    fd = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(fd, fcntl.LOCK_UN)
+    finally:
+        os.close(fd)
+
+
 def read_keychain_token(
     service: str = KEYCHAIN_SERVICE,
     account: str = KEYCHAIN_ACCOUNT,
@@ -132,16 +152,17 @@ def read_keychain_token(
     pw_len = ctypes.c_uint32(0)
     pw_data = ctypes.c_void_p(None)
 
-    status = find_fn(
-        None,
-        ctypes.c_uint32(len(service_bytes)),
-        service_bytes,
-        ctypes.c_uint32(len(account_bytes)),
-        account_bytes,
-        ctypes.byref(pw_len),
-        ctypes.byref(pw_data),
-        None,
-    )
+    with _keychain_lock():
+        status = find_fn(
+            None,
+            ctypes.c_uint32(len(service_bytes)),
+            service_bytes,
+            ctypes.c_uint32(len(account_bytes)),
+            account_bytes,
+            ctypes.byref(pw_len),
+            ctypes.byref(pw_data),
+            None,
+        )
     if status != 0:
         raise MissingTokenError(
             f"Missing Keychain token for service {service!r} / account {account!r}; "
@@ -158,12 +179,18 @@ def read_keychain_token(
         if pw_data.value:
             free_fn(None, pw_data)
     try:
-        return raw.decode("utf-8")
+        token = raw.decode("utf-8").strip()
     except UnicodeDecodeError as error:
         raise MissingTokenError(
             f"Keychain token is not valid UTF-8 ({type(error).__name__}); "
             f"create an {scope!r} token at {TOKENS_PAGE}."
         ) from None
+    if not token:
+        raise MissingTokenError(
+            f"Empty Keychain token for service {service!r} / account {account!r}; "
+            f"create an {scope!r} token at {TOKENS_PAGE}."
+        )
+    return token
 
 
 def check_base_url(base_url: str) -> None:
@@ -208,7 +235,10 @@ def _build_request(
         params["until"] = _parse_window_value(until, flag="until", allow_duration=False)
     query = f"?{urlencode(params)}" if params else ""
     url = f"{base_url.rstrip('/')}{OPS_API_PREFIX}{path}{query}"
-    return Request(url, headers={"Authorization": f"Bearer {token}"})
+    return Request(
+        url,
+        headers={"Authorization": f"Bearer {token}", "User-Agent": USER_AGENT},
+    )
 
 
 def fetch_ops_json(

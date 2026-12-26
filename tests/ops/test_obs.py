@@ -840,12 +840,24 @@ def test_keychain_reader_uses_security_framework_in_process(
     )
     assert freed[-1] == last_addr[-1]
 
-    # 2. Empty password still frees buffer before raising MissingTokenError
+    # 2. Empty or whitespace-only password still frees buffer before raising MissingTokenError
     freed.clear()
     monkeypatch.setattr(ctypes, "CDLL", lambda path: _FakeSecurityLib(0, b""))
     with pytest.raises(obs.MissingTokenError, match=_RUNBOOK_MARKER):
         obs.read_keychain_token()
     assert freed == [last_addr[-1]]
+
+    freed.clear()
+    monkeypatch.setattr(ctypes, "CDLL", lambda path: _FakeSecurityLib(0, b" \n\t "))
+    with pytest.raises(obs.MissingTokenError, match=_RUNBOOK_MARKER):
+        obs.read_keychain_token()
+    assert freed == [last_addr[-1]]
+
+    # 2b. Surrounding whitespace is stripped from Keychain tokens
+    monkeypatch.setattr(
+        ctypes, "CDLL", lambda path: _FakeSecurityLib(0, f"  {_FAKE_TOKEN}\n".encode())
+    )
+    assert obs.read_keychain_token() == _FAKE_TOKEN
 
     # 3. Non-UTF-8 secret raises MissingTokenError naming runbook
     monkeypatch.setattr(ctypes, "CDLL", lambda path: _FakeSecurityLib(0, b"\xff\xfe"))

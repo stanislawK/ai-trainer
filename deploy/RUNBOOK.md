@@ -602,11 +602,15 @@ Source: ADR-0030 *Dashboards and alerts are code*; PRD 0008 G12, G13, G14. Ticke
    - **Name:** `ai-trainer-read`.
    - **Realm:** this stack only.
    - **Scopes:** `logs:read`, `metrics:read`, and `traces:read` only. Do **not** grant any write scope and do **not** grant `alerts:read` or `alert-state-history:read` (ADR-0038 invariant 8). The `alerts` subcommand evaluates the committed expressions from `deploy/grafana/alerts.json` against Mimir (`GET <prefix>/api/v1/query`) and Loki (`GET /loki/api/v1/query_range`) directly.
-2. **Store the token in macOS Keychain** (never in `.env`, `alloy.env`, the repo, or CI):
+2. **Store the token in macOS Keychain** (never in `.env`, `alloy.env`, the repo, or CI). Do **not** use bare `-w` interactively: macOS's prompt truncates Grafana Cloud `glc_...` tokens at 128 bytes. Read it silently into a shell variable instead:
 
    ```sh
-   security add-generic-password -s ai-trainer-grafana-read -a obs -w
+   printf 'Paste token: '; IFS= read -rs GRAFANA_TOK; echo
+   security add-generic-password -U -s ai-trainer-grafana-read -a obs -w "$GRAFANA_TOK"
+   unset GRAFANA_TOK
    ```
+
+   On the first run of `obs.py`, macOS asks (using your Mac login password) whether Python may read this Keychain item: choose **Always Allow**, or every subsequent run blocks waiting for an answer. Run one Keychain-backed script at a time until authorized.
 
 3. **Create `.env.obs`** (git-ignored by `.env.*`) with the stack's query URLs and numeric tenant users:
 

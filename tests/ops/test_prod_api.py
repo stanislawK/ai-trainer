@@ -431,6 +431,15 @@ def test_keychain_load_failure_and_invalid_utf8(
         api.read_keychain_token()
     assert lib.freed
 
+    lib = _install_fake_keychain(monkeypatch, secret=b"  tok-123 \n")
+    assert api.read_keychain_token() == "tok-123"
+    assert lib.freed
+
+    lib = _install_fake_keychain(monkeypatch, secret=b"   \n\t ")
+    with pytest.raises(api.MissingTokenError, match="/admin/tokens"):
+        api.read_keychain_token()
+    assert lib.freed
+
 
 def test_url_and_window_validation(
     monkeypatch: pytest.MonkeyPatch,
