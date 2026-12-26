@@ -146,8 +146,13 @@ class MeteredModel(WrapperModel):
         token = _raw_costs.set(raw)
         try:
             response = await super().request(messages, model_settings, model_request_parameters)
-        except BaseException as error:
-            self._meter.fail(name, error.status_code if isinstance(error, ModelHTTPError) else None)
+        except ModelHTTPError as error:
+            self._meter.fail(name, error.status_code)
+            if error.status_code == _PAYMENT_REQUIRED:
+                self._meter.check()  # raises, so the case reads as not run, not as failed
+            raise
+        except BaseException:
+            self._meter.fail(name)
             raise
         finally:
             _raw_costs.reset(token)

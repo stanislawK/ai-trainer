@@ -832,3 +832,11 @@ async def test_a_case_whose_jev_check_was_refused_is_not_finished(
     out = capsys.readouterr().out
     assert exit_code == 1
     assert (_named(out, "FINISHED"), _named(out, "NOT RUN")) == ([], ["c1"])
+
+
+async def test_the_case_that_met_the_402_is_not_run_rather_than_failed(tmp_path: Path) -> None:
+    _write_set(tmp_path / "smoke", "sample", _cases(6))
+
+    await _smoke(tmp_path, ["sample"], _Scripted(error=_payment_required()).model)
+
+    assert set(_outcomes(_smoke_report(tmp_path, "sample")).values()) == {"not_run"}
