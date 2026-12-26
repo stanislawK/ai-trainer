@@ -87,32 +87,17 @@
         </li>
       </ul>`;
 
-    const venueBar = ({ label, hint, expanded = false, toggleId = "", locked = false }) => {
-      if (locked) {
-        return `
-          <div class="w-full min-h-11 rounded-2xl bg-base-content/5 px-3 py-2 flex items-center justify-between gap-2">
-            <span class="flex flex-col min-w-0">
-              <span class="text-[14px]/[20px] font-medium lbl-1 truncate">${label}</span>
-              ${hint ? `<span class="text-[12px] lbl-2 truncate">${hint}</span>` : ""}
-            </span>
-            <span class="flex items-center gap-1 text-[12px] lbl-3 shrink-0">
-              ${icon("layers", "size-3.5")}
-              <span>From session</span>
-            </span>
-          </div>`;
-      }
-      return `
-        <button type="button" class="w-full min-h-11 rounded-2xl bg-base-content/5 hover:bg-base-content/10 px-3 py-2 flex items-center justify-between gap-2 text-left transition-colors" aria-expanded="${expanded}"${toggleId ? ` data-toggle="${toggleId}"` : ""}>
-          <span class="flex flex-col min-w-0">
-            <span class="text-[14px]/[20px] font-medium lbl-1 truncate">${label}</span>
-            ${hint ? `<span class="text-[12px] lbl-2 truncate">${hint}</span>` : ""}
-          </span>
-          <span class="flex items-center gap-1 text-[12px] lbl-2 shrink-0">
-            <span>${expanded ? "Hide" : "Change"}</span>
-            ${icon("chevron-down", `size-4 ${expanded ? "rotate-180" : ""}`)}
-          </span>
-        </button>`;
-    };
+    const venueBar = ({ label, hint, expanded = false }) => `
+      <button type="button" class="w-full min-h-11 rounded-2xl bg-base-content/5 hover:bg-base-content/10 px-3 py-2 flex items-center justify-between gap-2 text-left transition-colors" aria-expanded="${expanded}">
+        <span class="flex flex-col min-w-0">
+          <span class="text-[14px]/[20px] font-medium lbl-1 truncate">${label}</span>
+          ${hint ? `<span class="text-[12px] lbl-2 truncate">${hint}</span>` : ""}
+        </span>
+        <span class="flex items-center gap-1 text-[12px] lbl-2 shrink-0">
+          <span>${expanded ? "Hide" : "Change"}</span>
+          ${icon("chevron-down", `size-4 ${expanded ? "rotate-180" : ""}`)}
+        </span>
+      </button>`;
 
     const pickerRows = ({ selected = "Murall", includeSaved = true, showNewField = false, invalid = false, viewport = "mobile", stateId = "picker" }) => {
       const errId = `${stateId}-${viewport}-gym-error`;
@@ -272,11 +257,11 @@
       {
         id: "state-add-to-session",
         title: "Addition to a session at a gym (B16)",
-        summary: "When a log joins an existing session within the merge window, it inherits that session's gym (“From session”) and shows the B16 note above the actions.",
+        summary: "When a log joins an existing session within the merge window, it inherits that session's gym and shows the B16 note above the actions. The venue bar stays changeable (B29, ADR-0014): picking a different gym or Outdoors starts a new session.",
         render: () => draftCard({
           label: "Addition to session at Murall",
           body: `
-            ${venueBar({ label: "Murall", hint: "Boulder · numbers 1–8", locked: true })}
+            ${venueBar({ label: "Murall", hint: "From session at 18:10 · Boulder · numbers 1–8" })}
             ${gymActivities}
             ${dateChip}
             <p class="flex items-center gap-1.5 text-[13px] lbl-2" data-adds-to-session>
