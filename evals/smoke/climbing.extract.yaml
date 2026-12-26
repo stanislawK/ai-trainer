@@ -240,6 +240,29 @@ cases:
       value: 1.5
       unit: h
     effort: easy
+- name: "session: another sport's length and effort stay out"
+  inputs:
+    prompt: 'Rode 40 km in 2 h, felt hard, then climbed 3 lead routes 6a+'
+    deps:
+      message: 'Rode 40 km in 2 h, felt hard, then climbed 3 lead routes 6a+'
+      history: []
+      today: '2026-12-26'
+      weekday: Saturday
+      now_local: '2026-12-26T20:00:00+01:00'
+      timezone: Europe/Warsaw
+  metadata:
+    synthetic: reported bug
+    ticket: 964
+  expected_output:
+    occurred_on: '2026-12-26'
+    date_source: assumed_today
+    activities:
+    - kind: lead
+      count: 3
+      grade: 6a+
+      style: null
+      attempts: null
+      route: null
 evaluators:
 - DateMatch
 - ActivitiesMatch
