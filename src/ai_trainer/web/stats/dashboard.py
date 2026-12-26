@@ -1,7 +1,9 @@
 """Gym statistics range parsing, Chart.js specs, and dashboard view models (F12, #744)."""
 
+from collections.abc import Sequence
 from datetime import date, timedelta
 from typing import Literal
+from urllib.parse import urlencode
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
@@ -19,6 +21,7 @@ RangePreset = Literal["7d", "30d", "90d"]
 RangeKey = Literal["7d", "30d", "90d", "custom"]
 RangeErrorCode = Literal["inverted", "malformed", "incomplete", "unknown_range"]
 BucketGranularity = Literal["daily", "weekly"]
+SportKey = Literal["gym", "cycling"]
 
 _PRESET_MAP: dict[str, RangePreset] = {"7d": "7d", "30d": "30d", "90d": "90d"}
 _PRESET_DAYS: dict[RangePreset, int] = {"7d": 7, "30d": 30, "90d": 90}
@@ -74,13 +77,25 @@ class ChartDatasetSpec(BaseModel):
     style: Literal["primary", "muted"] = "primary"
 
 
+class StatsNavUrls(BaseModel):
+    """Sport- and range-preserving links for the Statistics filter bars."""
+
+    model_config = ConfigDict(frozen=True)
+    gym_url: str
+    cycling_url: str
+    range_7d_url: str
+    range_30d_url: str
+    range_90d_url: str
+    range_custom_url: str
+
+
 class ChartSpec(BaseModel):
     model_config = ConfigDict(frozen=True)
     type: Literal["bar", "line"]
     labels: list[str]
     unit: str
     order: list[str] = Field(default_factory=list)
-    values: list[int | float] | None = None
+    values: Sequence[int | float | None] | None = None
     datasets: list[ChartDatasetSpec] | None = None
     begin_at_zero: bool = True
     integer_ticks: bool = False
@@ -99,6 +114,7 @@ class StatsCharts(BaseModel):
 class StatsViewModel(BaseModel):
     model_config = ConfigDict(frozen=True)
     query: ParsedRangeQuery
+    nav: StatsNavUrls
     range_days: int
     start_label: str
     end_label: str
@@ -121,6 +137,48 @@ class StatsViewModel(BaseModel):
     volume_chart_json: dict[str, object] | None = None
     sessions_sets_chart_json: dict[str, object] | None = None
     cardio_chart_json: dict[str, object] | None = None
+
+
+def parse_sport_query(sport_raw: str | None) -> SportKey:
+    """Resolves `sport` query param (`cycling` or fallback to `gym`)."""
+    return "cycling" if sport_raw == "cycling" else "gym"
+
+
+def stats_url(
+    *,
+    sport: SportKey,
+    range_key: RangeKey,
+    from_value: str | None = None,
+    to_value: str | None = None,
+) -> str:
+    """Builds a `/stats` URL preserving `sport=cycling` and custom `from`/`to` dates."""
+    params: list[tuple[str, str]] = []
+    if sport == "cycling":
+        params.append(("sport", "cycling"))
+    params.append(("range", range_key))
+    if range_key == "custom" and from_value and to_value:
+        params.append(("from", from_value))
+        params.append(("to", to_value))
+    return f"/stats?{urlencode(params)}"
+
+
+def build_stats_nav_urls(sport: SportKey, parsed: ParsedRangeQuery) -> StatsNavUrls:
+    """Builds sport-switching and range-switching URLs for the current Statistics view."""
+    keep_custom = parsed.active_range == "custom" and parsed.error is None
+    from_val = parsed.from_value if keep_custom else None
+    to_val = parsed.to_value if keep_custom else None
+    return StatsNavUrls(
+        gym_url=stats_url(
+            sport="gym", range_key=parsed.active_range, from_value=from_val, to_value=to_val
+        ),
+        cycling_url=stats_url(
+            sport="cycling", range_key=parsed.active_range, from_value=from_val, to_value=to_val
+        ),
+        range_7d_url=stats_url(sport=sport, range_key="7d"),
+        range_30d_url=stats_url(sport=sport, range_key="30d"),
+        range_90d_url=stats_url(sport=sport, range_key="90d"),
+        range_custom_url=stats_url(sport=sport, range_key="custom"),
+    )
 
 
 def _range_result(
@@ -272,10 +330,12 @@ def build_stats_view(parsed: ParsedRangeQuery, stats: GymStats | None) -> StatsV
     spans_years = parsed.start_date.year != parsed.end_date.year
     start_label = format_date_label(parsed.start_date, spans_years=spans_years)
     end_label = format_date_label(parsed.end_date, spans_years=spans_years)
+    nav = build_stats_nav_urls("gym", parsed)
     if stats is None:
         granularity: BucketGranularity = "daily" if range_days <= _DAILY_CUTOFF_DAYS else "weekly"
         return StatsViewModel(
             query=parsed,
+            nav=nav,
             range_days=range_days,
             start_label=start_label,
             end_label=end_label,
@@ -292,6 +352,7 @@ def build_stats_view(parsed: ParsedRangeQuery, stats: GymStats | None) -> StatsV
     c_h, c_m, c_s = format_cardio_duration_parts(totals.cardio_duration_s)
     return StatsViewModel(
         query=parsed,
+        nav=nav,
         range_days=range_days,
         start_label=start_label,
         end_label=end_label,

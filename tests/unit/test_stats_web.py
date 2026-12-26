@@ -1,9 +1,16 @@
 """Unit tests for gym statistics range parsing and Chart.js spec building (F12, #744)."""
 
-from datetime import date
-from uuid import uuid4
+from datetime import UTC, date, datetime
+from uuid import UUID, uuid4
 
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from ai_trainer.application.cycling_stats import CyclingStatsService
+from ai_trainer.application.gym_report import GymReportService
+from ai_trainer.application.gym_stats import GymStatsService
 from ai_trainer.domain.goals import GoalKind
+from ai_trainer.domain.history import StoredGymSession, StoredRideSession
 from ai_trainer.domain.report import (
     AvailabilityComparison,
     ExerciseHighlight,
@@ -11,14 +18,30 @@ from ai_trainer.domain.report import (
     ReportGoal,
     WeeklyGymReport,
 )
-from ai_trainer.domain.stats import GymStats, GymStatsBucket, GymVolumeTotals
+from ai_trainer.domain.sports.cycling.normalize import normalize_distance, normalize_elevation
+from ai_trainer.domain.sports.cycling.payload import Ride
+from ai_trainer.domain.stats import (
+    CyclingStats,
+    CyclingStatsBucket,
+    CyclingTotals,
+    GymStats,
+    GymStatsBucket,
+    GymVolumeTotals,
+)
+from ai_trainer.domain.training import SessionSpan
+from ai_trainer.domain.users import User, UserStatus
 from ai_trainer.web.stats import (
     build_chart_specs,
+    build_cycling_stats_view,
     build_report_view,
+    build_stats_router,
     build_stats_view,
     parse_range_query,
+    parse_sport_query,
     parse_week_query,
 )
+from ai_trainer.web.templating import build_templates
+from tests.chat_support import sign_in_as
 
 _TODAY = date(2026, 12, 17)
 
@@ -606,3 +629,284 @@ def test_build_report_view_formats_met_target_and_delta_variants() -> None:
     assert vm_neg.prior_week_delta.cardio_duration_display == "-45 s"
     assert vm_neg.prior_week_delta.cardio_distance_display == "-1.5"
     assert vm_neg.prior_week_delta.cardio_distance_unit == "km"
+
+
+class _StubClock:
+    def now(self) -> datetime:
+        return datetime(2026, 12, 17, 12, 0, tzinfo=UTC)
+
+
+class _StubGymReader:
+    async def list_sessions_in_range(
+        self, user_id: UUID, *, start_date: date, end_date: date
+    ) -> tuple[StoredGymSession, ...]:
+        return ()
+
+
+class _StubReportReader:
+    async def get_weekly_report_context(
+        self, user_id: UUID, *, week_start: date, week_end: date
+    ) -> None:
+        return None
+
+
+class _StubRideReader:
+    def __init__(self, sessions: tuple[StoredRideSession, ...] = ()) -> None:
+        self._sessions = sessions
+
+    async def list_sessions_in_range(
+        self, user_id: UUID, *, start_date: date, end_date: date
+    ) -> tuple[StoredRideSession, ...]:
+        return tuple(s for s in self._sessions if start_date <= s.span.occurred_on <= end_date)
+
+
+def _stats_client(rides: tuple[StoredRideSession, ...] = ()) -> TestClient:
+    app = FastAPI()
+    clock = _StubClock()
+    app.include_router(
+        build_stats_router(
+            build_templates(),
+            stats=GymStatsService(_StubGymReader(), clock),
+            cycling_stats=CyclingStatsService(_StubRideReader(rides), clock),
+            report=GymReportService(
+                _StubGymReader(),
+                _StubReportReader(),  # type: ignore[arg-type]
+                clock,
+            ),
+            clock=clock,
+        )
+    )
+    user = User(
+        id=uuid4(),
+        sub="cyclist-sub",
+        email="cyclist@example.com",
+        name="Cyclist",
+        status=UserStatus.ACTIVE,
+        locale="en",
+        timezone="Europe/Warsaw",
+        created_at=datetime(2026, 1, 1, tzinfo=UTC),
+    )
+    sign_in_as(app, user)
+    return TestClient(app)
+
+
+def test_switching_sport_keeps_range_and_changing_range_keeps_sport() -> None:
+    """AC 1: Switching to Cycling keeps the range, and changing the range keeps the sport."""
+    client = _stats_client()
+
+    # Gym 7d -> Cycling chip preserves 7d
+    gym_7d = client.get("/stats?range=7d", headers={"HX-Request": "true"})
+    assert gym_7d.status_code == 200
+    assert 'href="/stats?sport=cycling&amp;range=7d"' in gym_7d.text
+
+    # Gym 90d -> Cycling chip preserves 90d
+    gym_90d = client.get("/stats?range=90d", headers={"HX-Request": "true"})
+    assert gym_90d.status_code == 200
+    assert 'href="/stats?sport=cycling&amp;range=90d"' in gym_90d.text
+
+    # Gym custom -> Cycling chip preserves custom from/to
+    gym_custom = client.get(
+        "/stats?range=custom&from=2026-11-01&to=2026-11-10",
+        headers={"HX-Request": "true"},
+    )
+    assert gym_custom.status_code == 200
+    assert (
+        'href="/stats?sport=cycling&amp;range=custom&amp;from=2026-11-01&amp;to=2026-11-10"'
+        in gym_custom.text
+    )
+
+    # Cycling 7d -> range chips keep sport=cycling and Gym chip keeps range=7d
+    cyc_7d = client.get("/stats?sport=cycling&range=7d", headers={"HX-Request": "true"})
+    assert cyc_7d.status_code == 200
+    assert 'href="/stats?range=7d"' in cyc_7d.text
+    assert 'href="/stats?sport=cycling&amp;range=30d"' in cyc_7d.text
+    assert 'href="/stats?sport=cycling&amp;range=90d"' in cyc_7d.text
+    assert 'href="/stats?sport=cycling&amp;range=custom"' in cyc_7d.text
+
+    # Cycling custom -> Gym chip preserves custom from/to and form has hidden sport=cycling
+    cyc_custom = client.get(
+        "/stats?sport=cycling&range=custom&from=2026-11-01&to=2026-11-10",
+        headers={"HX-Request": "true"},
+    )
+    assert cyc_custom.status_code == 200
+    assert 'href="/stats?range=custom&amp;from=2026-11-01&amp;to=2026-11-10"' in cyc_custom.text
+    assert '<input type="hidden" name="sport" value="cycling">' in cyc_custom.text
+
+
+def test_cycling_empty_range_shows_empty_state_with_no_invented_zeros() -> None:
+    """AC 4: A range with no rides shows the empty state with no invented zeros."""
+    client = _stats_client()
+
+    response = client.get("/stats?sport=cycling&range=7d")
+    assert response.status_code == 200
+    html = response.text
+    assert "No rides in this range" in html
+    assert "Log a ride in Chat" in html
+    assert "Total distance" not in html
+    assert "stats-cycling-chart" not in html
+    assert "/static/js/stats_cycling.js" in html
+
+
+def test_unknown_sport_falls_back_to_gym() -> None:
+    """AC 4: An unknown sport query param falls back to gym."""
+    assert parse_sport_query(None) == "gym"
+    assert parse_sport_query("gym") == "gym"
+    assert parse_sport_query("cycling") == "cycling"
+    assert parse_sport_query("climbing") == "gym"
+    assert parse_sport_query("unknown") == "gym"
+
+    client = _stats_client()
+    response = client.get("/stats?sport=swimming&range=7d", headers={"HX-Request": "true"})
+    assert response.status_code == 200
+    assert "No sessions in this range" in response.text
+    assert "No rides in this range" not in response.text
+
+
+def test_cycling_populated_and_partial_measures_render_without_invented_zeros() -> None:
+    """Populated cycling stats show hero, chart JSON, optional measures, and '—' when unlogged."""
+    rides = (
+        StoredRideSession(
+            span=SessionSpan(
+                id=uuid4(),
+                occurred_on=date(2026, 12, 15),
+                first_logged_at=datetime(2026, 12, 15, 18, 0, tzinfo=UTC),
+                last_logged_at=datetime(2026, 12, 15, 18, 0, tzinfo=UTC),
+            ),
+            updated_at=datetime(2026, 12, 15, 18, 0, tzinfo=UTC),
+            rides=(
+                Ride(
+                    distance=normalize_distance("62 km", 62.0, "km"),
+                    moving_time_min=140,
+                    elevation=normalize_elevation("540 m", 540.0, "m"),
+                ),
+            ),
+        ),
+        StoredRideSession(
+            span=SessionSpan(
+                id=uuid4(),
+                occurred_on=date(2026, 12, 10),
+                first_logged_at=datetime(2026, 12, 10, 18, 0, tzinfo=UTC),
+                last_logged_at=datetime(2026, 12, 10, 18, 0, tzinfo=UTC),
+            ),
+            updated_at=datetime(2026, 12, 10, 18, 0, tzinfo=UTC),
+            rides=(
+                Ride(
+                    distance=normalize_distance("48.3 km", 48.3, "km"),
+                    moving_time_min=105,
+                    avg_watts=196,
+                    avg_hr=148,
+                    training_load=84.5,
+                ),
+            ),
+        ),
+    )
+    client = _stats_client(rides)
+
+    # 30d includes both rides (1 with power/HR/load, 1 without)
+    resp_30d = client.get("/stats?sport=cycling&range=30d", headers={"HX-Request": "true"})
+    assert resp_30d.status_code == 200
+    html_30d = resp_30d.text
+    assert "110.3 km" in html_30d
+    assert "2 rides" in html_30d
+    assert "4h 5m" in html_30d
+    assert "540 m" in html_30d
+    assert "196 W" in html_30d
+    assert "148 bpm" in html_30d
+    assert "84.5" in html_30d
+    assert "1/2 rides" in html_30d
+    assert 'id="stats-cycling-chart"' in html_30d
+
+    # 7d includes only the Dec 15 ride (no power, HR, or load -> "—" / "Not logged")
+    resp_7d = client.get("/stats?sport=cycling&range=7d", headers={"HX-Request": "true"})
+    assert resp_7d.status_code == 200
+    html_7d = resp_7d.text
+    assert "62 km" in html_7d
+    assert "1 ride" in html_7d
+    assert "Not logged" in html_7d
+    assert "196 W" not in html_7d
+
+    # Custom range validation 422 preserves sport=cycling
+    bad_custom = client.get(
+        "/stats?sport=cycling&range=custom&from=2026-12-20&to=2026-12-01",
+        headers={"HX-Request": "true"},
+    )
+    assert bad_custom.status_code == 422
+    assert bad_custom.headers.get("hx-push-url") == "false"
+    assert 'id="custom-range-error"' in bad_custom.text
+    assert '<input type="hidden" name="sport" value="cycling">' in bad_custom.text
+
+
+def test_build_cycling_stats_view_omits_unlogged_metrics_and_skips_bucket_gaps() -> None:
+    parsed = parse_range_query(range_raw="7d", today=_TODAY)
+    stats = CyclingStats(
+        start_date=date(2026, 12, 11),
+        end_date=date(2026, 12, 17),
+        totals=CyclingTotals(
+            sessions=1,
+            rides=1,
+            distance_km=50.0,
+            distance_rides=1,
+            moving_time_min=95,
+            moving_time_rides=1,
+        ),
+        daily=(
+            CyclingStatsBucket(
+                bucket_start=date(2026, 12, 14),
+                totals=CyclingTotals(
+                    sessions=1,
+                    rides=1,
+                    distance_km=50.0,
+                    distance_rides=1,
+                    moving_time_min=95,
+                    moving_time_rides=1,
+                ),
+            ),
+        ),
+        weekly=(
+            CyclingStatsBucket(
+                bucket_start=date(2026, 12, 14),
+                totals=CyclingTotals(
+                    sessions=1,
+                    rides=1,
+                    distance_km=50.0,
+                    distance_rides=1,
+                    moving_time_min=95,
+                    moving_time_rides=1,
+                ),
+            ),
+        ),
+    )
+
+    vm = build_cycling_stats_view(parsed, stats)
+    assert vm.has_rides is True
+    assert vm.granularity == "daily"
+    assert vm.distance_display == "50"
+    assert vm.elevation_display is None
+    assert vm.avg_power_display is None
+    assert vm.avg_hr_display is None
+    assert vm.training_load_display is None
+    by_key = {m.key: m for m in vm.metrics}
+    assert by_key["dist"].has_data is True
+    assert by_key["dist"].chart_json is not None
+    assert by_key["dist"].chart_json["values"] == [None, None, None, 50.0, None, None, None]
+    assert by_key["climb"].has_data is False
+    assert by_key["climb"].chart_json is None
+    assert by_key["power"].has_data is False
+    assert by_key["power"].chart_json is None
+
+    errored = build_cycling_stats_view(parse_range_query(range_raw="14d", today=_TODAY), None)
+    assert errored.has_rides is False
+    assert errored.metrics == ()
+
+    # Multi-year span (> 104 weeks) uses sparse weekly buckets with year in labels
+    long_parsed = parse_range_query(
+        range_raw="custom", from_raw="2023-01-01", to_raw="2026-12-17", today=_TODAY
+    )
+    long_stats = stats.model_copy(
+        update={"start_date": date(2023, 1, 1), "end_date": date(2026, 12, 17)}
+    )
+    long_vm = build_cycling_stats_view(long_parsed, long_stats)
+    assert long_vm.granularity == "weekly"
+    long_dist = next(m for m in long_vm.metrics if m.key == "dist")
+    assert long_dist.chart_json is not None
+    assert long_dist.chart_json["labels"] == ["14 Dec 2026"]

@@ -124,6 +124,16 @@ def stats_seeded_page(context: BrowserContext) -> Iterator[Page]:
 
 
 @pytest.fixture
+def stats_cycling_page(context: BrowserContext) -> Iterator[Page]:
+    """A page signed in as a dedicated athlete seeded with both gym (`stats`) and cycling
+    (`cycling`) sessions for cross-sport Statistics switching (#943)."""
+    context.add_cookies([seed_cookie("stats", "cycling", "--as", "e2e-stats-cycling")])
+    page = context.new_page()
+    yield page
+    page.close()
+
+
+@pytest.fixture
 def stats_empty_page(context: BrowserContext) -> Iterator[Page]:
     """A page signed in as a dedicated athlete with zero sessions and zero goals (#746)."""
     context.add_cookies([seed_cookie("athlete", "--as", "e2e-stats-empty")])
