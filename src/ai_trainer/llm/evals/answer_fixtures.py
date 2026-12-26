@@ -8,7 +8,7 @@ from uuid import NAMESPACE_URL, UUID, uuid5
 
 from pydantic import BaseModel
 
-from ai_trainer.application.ports.activities import ExerciseDigest
+from ai_trainer.application.ports.activities import ExerciseDigest, SessionDigest
 from ai_trainer.domain.embeddings import Embedded, EmbeddingOutcome, QueryTask
 from ai_trainer.domain.exercises import (
     CatalogueExercise,
@@ -118,7 +118,7 @@ class CaseHistory:
 
     async def digests(
         self, user_id: UUID, sessions: Sequence[SessionSummary]
-    ) -> Mapping[UUID, ExerciseDigest]:
+    ) -> Mapping[UUID, SessionDigest]:
         """Each listed day's exercises in the fixture's order, lined up as the gym store lines
         them (ticket #665)."""
         found: dict[UUID, ExerciseDigest] = {}

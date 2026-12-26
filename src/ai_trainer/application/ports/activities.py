@@ -1,8 +1,9 @@
 from collections.abc import Mapping, Sequence
+from decimal import Decimal
 from typing import Protocol
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, JsonValue
+from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
 from ai_trainer.domain.clarification import Clarification
 from ai_trainer.domain.training import SessionSummary
@@ -41,6 +42,36 @@ class ExerciseDigest(BaseModel):
 
     lines: tuple[str, ...]
     truncated: bool
+
+
+class RideDigestFigures(BaseModel):
+    """Exact sums and per-measure counts across every ride in one session (ticket #941), even
+    when `RideDigest.lines` is truncated."""
+
+    model_config = ConfigDict(frozen=True)
+
+    rides: int = Field(ge=0)
+    distance_km: Decimal = Field(ge=0)
+    distance_rides: int = Field(ge=0)
+    moving_time_min: int = Field(ge=0)
+    moving_time_rides: int = Field(ge=0)
+    elevation_m: int = Field(ge=0)
+    elevation_rides: int = Field(ge=0)
+
+
+class RideDigest(BaseModel):
+    """A session's rides as a history read lists them (ticket #941): one line per ride built in
+    code by the sport's store, `truncated` when the session has more rides than lines, and
+    `figures` summed over every ride in the session."""
+
+    model_config = ConfigDict(frozen=True)
+
+    lines: tuple[str, ...]
+    truncated: bool
+    figures: RideDigestFigures
+
+
+type SessionDigest = ExerciseDigest | RideDigest
 
 
 class ActivityStorePort[Tx](Protocol):
@@ -83,18 +114,18 @@ class ActivityStorePort[Tx](Protocol):
 
     async def digests(
         self, tx: Tx, user_id: UUID, session_ids: Sequence[UUID]
-    ) -> Mapping[UUID, ExerciseDigest]:
-        """One digest per session among `session_ids` that has exercises in this sport's own
-        tables; another session, another user's included, is absent (ticket #665)."""
+    ) -> Mapping[UUID, SessionDigest]:
+        """One digest per session among `session_ids` that has one in this sport's store;
+        another session, another user's included, is absent (tickets #665, #941)."""
         ...
 
 
 class SessionDigestPort(Protocol):
-    """Each listed session's exercise digest, read through its sport's store (ADR-0032, ticket
-    #665), scoped to one `user_id` from the authenticated session."""
+    """Each listed session's digest, read through its sport's store (ADR-0032, tickets #665,
+    #941), scoped to one `user_id` from the authenticated session."""
 
     async def digests(
         self, user_id: UUID, sessions: Sequence[SessionSummary]
-    ) -> Mapping[UUID, ExerciseDigest]:
+    ) -> Mapping[UUID, SessionDigest]:
         """The digest of each of the user's `sessions` that has one; the rest are absent."""
         ...
