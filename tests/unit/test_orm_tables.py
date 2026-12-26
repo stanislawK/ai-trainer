@@ -28,6 +28,7 @@ EXPECTED_TABLES = {
     "gym_sets",
     "athlete_bands",
     "athlete_machines",
+    "athlete_venues",
     "cycling_rides",
     "knowledge_sources",
     "admin_tokens",

@@ -500,6 +500,30 @@ def _rows() -> dict[str, tuple[Row, ...]]:
                 "updated_at": _at(n, 21),
             }
         )
+        # The athlete's climbing gyms (ADR-0027, #967); B's grading isn't set.
+        rows.setdefault("athlete_venues", []).append(
+            {
+                "id": _id(user, 27),
+                "user_id": user,
+                "name": "Murall" if a else "  Skarpa  Wola ",
+                "disciplines": ["boulder", "lead"] if a else ["top_rope"],
+                "boulder_grading": (
+                    Jsonb(
+                        {
+                            "type": "numbers",
+                            "min": 1,
+                            "max": 9,
+                            "equivalents": {"6": {"original": "6B", "scale": "font"}},
+                        }
+                    )
+                    if a
+                    else None
+                ),
+                "route_grading": Jsonb({"type": "standard", "scale": "french"}) if a else None,
+                "created_at": _at(n, 21),
+                "updated_at": _at(n, 22),
+            }
+        )
         # Shared reference data reaching `users` through its source (#423).
         rows.setdefault("knowledge_chunks", []).append(
             {
