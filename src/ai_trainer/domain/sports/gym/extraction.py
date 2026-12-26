@@ -7,7 +7,6 @@ measure. A log it can't read safely is a question instead: which movement an exe
 means, or which unit a load typed without one is in, its readings likeliest first (B17, ticket
 #206)."""
 
-import math
 import re
 from collections.abc import Mapping, Sequence
 from datetime import date
@@ -23,17 +22,13 @@ from ai_trainer.domain.sports.base import (
     SessionExtraction,
 )
 from ai_trainer.domain.sports.gym.normalize import (
-    SECONDS_PER_MINUTE,
     DistanceUnit,
-    DurationUnit,
     normalize_load,
     to_metres,
-    to_seconds,
 )
 from ai_trainer.domain.sports.gym.payload import (
     MAX_CIRCUIT,
     MAX_DISTANCE_M,
-    MAX_DURATION_S,
     MAX_IMPLEMENTS,
     MAX_INCLINE_PCT,
     MAX_MACHINE_LEVEL,
@@ -59,6 +54,14 @@ from ai_trainer.domain.sports.gym.schemes import (
     numbered_from_one,
     runs,
 )
+from ai_trainer.domain.sports.session_fields import (
+    MAX_RPE,
+    Effort,
+    ExtractedDuration,
+    duration_of,
+    read_envelope,
+    to_seconds,
+)
 
 # A movement option's other readings, in one param (params are strings); no name holds a newline.
 _OTHERS_SEPARATOR = "\n"
@@ -82,19 +85,6 @@ class ExtractedLoad(BaseModel):
         empty one means kg."""
         typed = load.unit == "lb" or _UNIT_TEXT.search(load.original)
         return cls(original=load.original, value=load.value, unit=load.unit if typed else None)
-
-
-class ExtractedDuration(BaseModel):
-    value: float = Field(gt=0)
-    unit: DurationUnit
-
-    # Checked here, on the model's own output, so a wild value is sent back to it: the athlete
-    # has no field to correct one until #398.
-    @model_validator(mode="after")
-    def _fits_a_set(self) -> Self:
-        if to_seconds(self.value, self.unit) > MAX_DURATION_S:
-            raise ValueError("a set's time is too long")
-        return self
 
 
 class ExtractedDistance(BaseModel):
@@ -218,22 +208,6 @@ _MOVEMENT_COPY_KEY = "gym_reading_movement"
 _UNIT_COPY_KEY = "gym_reading_"
 
 
-MAX_RPE = 10
-
-# How hard the athlete said the session was, as a closed word the model picks ("hard",
-# "ciężko"); code reads it as an RPE through `RPE_OF_EFFORT` (owner's table, ticket #622).
-type Effort = Literal["very_easy", "easy", "moderate", "hard", "very_hard", "max"]
-
-RPE_OF_EFFORT: Mapping[Effort, int] = {
-    "very_easy": 2,
-    "easy": 3,
-    "moderate": 5,
-    "hard": 7,
-    "very_hard": 9,
-    "max": 10,
-}
-
-
 class GymExtraction(SessionExtraction):
     """Besides the exercises, the session's own length when the log states it or is one class
     alone, and its effort as a word or a stated RPE (PRD 0013 B41, ticket #622); each is empty
@@ -252,17 +226,7 @@ class GymExtraction(SessionExtraction):
         return self
 
     def envelope(self) -> SessionEnvelope:
-        """The length in whole minutes, a part minute counted as one; a stated RPE over the
-        effort word's."""
-        duration = self.session_duration
-        return SessionEnvelope(
-            duration_min=None
-            if duration is None
-            else max(1, math.ceil(to_seconds(duration.value, duration.unit) / SECONDS_PER_MINUTE)),
-            rpe=self.rpe
-            if self.rpe is not None
-            else (None if self.effort is None else RPE_OF_EFFORT[self.effort]),
-        )
+        return read_envelope(self.session_duration, self.effort, self.rpe)
 
     def answered(self, answer: ChoiceOption) -> Self:
         """A movement pick names every exercise typed as the question asked, or written as one
@@ -320,7 +284,6 @@ class GymExtraction(SessionExtraction):
         date_source: DateSource,
         envelope: SessionEnvelope,
     ) -> Self:
-        length = envelope.duration_min
         return cls(
             occurred_on=occurred_on,
             date_source=date_source,
@@ -329,9 +292,7 @@ class GymExtraction(SessionExtraction):
                 for exercise in GymPayload.model_validate(payload).activities
                 for entry in ExtractedExercise.from_exercise(exercise)
             ],
-            session_duration=None
-            if length is None
-            else ExtractedDuration(value=length, unit="min"),
+            session_duration=duration_of(envelope),
             rpe=envelope.rpe,
         )
 
