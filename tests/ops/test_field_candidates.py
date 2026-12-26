@@ -244,7 +244,7 @@ async def _smoke(sport: str, root: Path, reply: dict[str, Any]) -> int:
         raise AssertionError("an extraction set has no judge")
 
     return await cli.execute_smoke(
-        cli._build_parser().parse_args(["smoke", f"{sport}.extract"]),
+        cli._build_parser().parse_args(["smoke", "--max-usd", "1", f"{sport}.extract"]),
         smoke_root=root,
         registry=cli._default_registry(),
         versions=cli._active_versions(default_sport_registry()),

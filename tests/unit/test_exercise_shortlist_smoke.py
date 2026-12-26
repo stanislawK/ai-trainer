@@ -4,6 +4,7 @@ would do with Jev's answer at the `Settings` threshold, a confident pick or the 
 
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from decimal import Decimal
 from pathlib import Path
 from uuid import uuid4
 
@@ -30,6 +31,7 @@ from ai_trainer.llm.evals.exercise_shortlist_smoke import (
     run_exercise_shortlist_smoke,
 )
 from ai_trainer.llm.evals.smoke import SmokeCaseResult, SmokeError, SmokeSet, read_smoke_set
+from ai_trainer.llm.evals.spend import SpendMeter
 from ai_trainer.llm.exercise_shortlist import EXERCISE_SHORTLIST_ID
 from ai_trainer.llm.prompts.registry import PromptRegistry
 from ai_trainer.settings import Settings
@@ -242,7 +244,7 @@ async def test_the_cli_runs_a_decision_set_on_the_decision_model_at_the_settings
         return await run_exercise_shortlist_smoke(smoke_set, model=model, threshold=_THRESHOLD)
 
     exit_code = await execute_smoke(
-        _build_parser().parse_args(["smoke", "exercise_shortlist"]),
+        _build_parser().parse_args(["smoke", "--max-usd", "1", "exercise_shortlist"]),
         smoke_root=root,
         registry=PromptRegistry(root=ROOT),
         versions={EXERCISE_SHORTLIST_ID: 1},
@@ -286,7 +288,7 @@ def test_main_with_a_blank_key_runs_no_decision_set(
     monkeypatch.setattr(cli_module, "_EVALS_ROOT", tmp_path)
     _set(tmp_path / "smoke", _case("pull ups", "Pull-up", "Pull-up", "Chin-up"))
 
-    assert main(["smoke", "exercise_shortlist"]) == 1
+    assert main(["smoke", "--max-usd", "1", "exercise_shortlist"]) == 1
 
     err = capsys.readouterr().err
     assert "OPENROUTER_API_KEY is blank" in err
@@ -303,7 +305,9 @@ def test_main_builds_the_real_decision_model_and_never_reaches_a_real_one(
     monkeypatch.setattr(cli_module, "_EVALS_ROOT", tmp_path)
     _set(tmp_path / "smoke", _case("pull ups", "Pull-up", "Pull-up", "Chin-up"))
 
-    assert main(["smoke", "exercise_shortlist", "--model", "typesafe/jev-1.13"]) == 1
+    assert (
+        main(["smoke", "--max-usd", "1", "exercise_shortlist", "--model", "typesafe/jev-1.13"]) == 1
+    )
 
     out = capsys.readouterr().out
     assert "exercise_shortlist v1 (typesafe/jev-1.13)" in out
@@ -491,14 +495,18 @@ class _Opens:
         self.opened = 0
 
     @asynccontextmanager
-    async def __call__(self) -> AsyncIterator[_Shortlist]:
+    async def __call__(self, meter: SpendMeter) -> AsyncIterator[_Shortlist]:
         self.opened += 1
         yield self.shortlist
 
 
 def _runner(opens: _Opens | None) -> DecisionSmokeRunner:
     decision_runners, _ = cli_module._own_runners(
-        Settings(), PromptRegistry(root=ROOT), {EXERCISE_SHORTLIST_ID: 1}, opens
+        Settings(),
+        PromptRegistry(root=ROOT),
+        {EXERCISE_SHORTLIST_ID: 1},
+        opens,
+        meter=SpendMeter(Decimal(1)),
     )
     return decision_runners[EXERCISE_SHORTLIST_ID]
 
@@ -552,7 +560,7 @@ def test_main_hands_the_live_shortlister_to_the_smoke_run(
     monkeypatch.setattr(cli_module, "_main_smoke", smoke)
     opens = _Opens(_Shortlist({}))
 
-    assert main(["smoke", "exercise_shortlist"], live_shortlister=opens) == 0
+    assert main(["smoke", "--max-usd", "1", "exercise_shortlist"], live_shortlister=opens) == 0
 
     assert handed == [opens]
 
@@ -566,11 +574,11 @@ def test_the_entry_point_builds_the_live_shortlister_from_the_settings(
 
     def run(argv: list[str] | None, *, live_shortlister: LiveShortlister) -> int:
         seen["argv"] = argv
-        seen["live"] = live_shortlister()
+        seen["live"] = live_shortlister(SpendMeter(Decimal(1)))
         return 7
 
     monkeypatch.setattr(evals_main, "run_evals", run)
 
-    assert evals_main.main(["smoke", "exercise_shortlist"]) == 7
-    assert seen["argv"] == ["smoke", "exercise_shortlist"]
+    assert evals_main.main(["smoke", "--max-usd", "1", "exercise_shortlist"]) == 7
+    assert seen["argv"] == ["smoke", "--max-usd", "1", "exercise_shortlist"]
     assert seen["live"] is not None  # an unopened context manager: no database was touched

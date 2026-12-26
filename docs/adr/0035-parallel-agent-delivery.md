@@ -60,7 +60,7 @@ The owner works in the Claude Code VS Code extension. A tab can move its session
    - a doc conflict;
    - any migration contract step (ADR-0024).
 5. Every full-delivery plan carries a `Real run:` line: a command, its expected result and the paths it exercises, or `none` with a reason. A command is required when the ticket changes tooling that, when run, drives a browser, Docker, ports, the network or a non-test database. A run that needs production, a release or paid model calls is `none` and keeps its own owner gate. A run the `Cost:` line puts over 2 minutes also names a smoke command of 2 minutes or less (amended 2026-12-23, see Consequences).
-6. Every full-delivery plan carries a `Cost:` line: size (the issue's `size:` label), new code lines, new test lines, live runs with their length, owner pauses and agent minutes. Budget: S 300 new code lines, M 800; at most one live run over 2 minutes. Helpers under `tests/` count as code; `test_*.py`, `conftest.py` and generated files don't. A plan over budget adds a `Smaller version:` paragraph saying what it leaves out, with its own `Cost:` line within budget (amended 2026-12-23, see Consequences).
+6. Every full-delivery plan carries a `Cost:` line: size (the issue's `size:` label), new code lines, new test lines, live runs with their length, paid model runs in calls and USD (amended 2026-12-26, see Consequences), owner pauses and agent minutes. Budget: S 300 new code lines, M 800; at most one live run over 2 minutes. Helpers under `tests/` count as code; `test_*.py`, `conftest.py` and generated files don't. A plan over budget adds a `Smaller version:` paragraph saying what it leaves out, with its own `Cost:` line within budget (amended 2026-12-23, see Consequences).
 7. Every full-delivery plan carries a `Concurrency:` line: `Concurrency: lock order <order against account deletion>; failure <who learns of it>; shutdown <what it does to the write>` when the plan has a background write (one that can outlive the request or turn that started it, or that a worker or scheduled job makes) or a write to a table with a cascading foreign key. Otherwise `Concurrency: n/a — <reason>`. (Amended 2026-12-24, see Consequences.)
 8. Every full-delivery plan carries a `Module size:` line: `Module size: <module> <lines now> → <lines after>, <what moves where>` for each `src/` module the plan grows to 380 lines or more, within 20 of ADR-0003's limit of 400. A module exempt in `tests/unit/test_module_size.py` says `exempt` in place of a move. Otherwise `Module size: n/a — <reason>`. (Amended 2026-12-24, see Consequences.)
 
@@ -234,6 +234,11 @@ After the first push:
 - **Why.** On #812, a deadlock with account deletion, a write that could hold shutdown with no limit, and a module over the 400-line limit were all found after the code was written.
 - **What changed.** The *Plan step*'s `Concurrency:` line (item 7) and `Module size:` line (item 8), checked under `plan-critic`'s existing data-safety and size items. Either may be `n/a` with a reason. Module size is measured after the change, so 370 → 385 lines counts. It covers `src/` only, as ADR-0003's size test does, and an exempt module is named but needs no move. The critic no longer answers `n/a` on data safety, because every plan has a `Concurrency:` line to check.
 - **Every gate and invariant stays.** The critic keeps five items. `lightweight` and `hybrid` maintenance post no plan, so they gain nothing.
+
+**Amended 2026-12-26, owner-approved at #986's plan gate: a plan states its paid runs.**
+- **Why.** A plan's `Cost:` line gave the number and length of live runs, not what the paid ones would spend.
+- **What changed.** The *Plan step*'s `Cost:` line (item 6) also states the paid model runs in calls and USD.
+- **Every gate and invariant stays.** The budget and `plan-critic`'s checklist are unchanged.
 
 ### Codex repair evidence (2026-12-21)
 

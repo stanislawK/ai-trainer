@@ -609,7 +609,7 @@ def test_main_runs_the_answer_set_on_the_tools_and_never_reaches_a_real_model(
     monkeypatch.setattr(cli_module, "_EVALS_ROOT", tmp_path)
     _set_with(tmp_path / "smoke", _case({"logged": [_BENCH], "expect": {}}))
 
-    assert main(["smoke", "gym.answer"]) == 1
+    assert main(["smoke", "--max-usd", "1", "gym.answer"]) == 1
 
     out = capsys.readouterr().out
     assert f"gym.answer v{_VERSION} (z-ai/glm-5.3-flash)" in out

@@ -183,7 +183,7 @@ def test_main_runs_the_set_on_the_decision_model_and_never_reaches_a_real_one(
     monkeypatch.setattr(cli_module, "_EVALS_ROOT", tmp_path)
     _set(tmp_path / "smoke", _case("two lifts", _GYM_LOG))
 
-    assert main(["smoke", ROUTER_FAST_ID, "--model", "typesafe/jev-1.13"]) == 1
+    assert main(["smoke", "--max-usd", "1", ROUTER_FAST_ID, "--model", "typesafe/jev-1.13"]) == 1
 
     out = capsys.readouterr().out
     assert f"{ROUTER_FAST_ID} v{ROUTER_FAST_VERSION} (typesafe/jev-1.13)" in out

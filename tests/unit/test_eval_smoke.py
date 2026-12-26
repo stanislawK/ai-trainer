@@ -126,7 +126,7 @@ class _Calls:
 
 async def _run(root: Path, argv: list[str], calls: _Calls, *, registry: PromptRegistry) -> int:
     return await execute_smoke(
-        _build_parser().parse_args(["smoke", *argv]),
+        _build_parser().parse_args(["smoke", "--max-usd", "1", *argv]),
         smoke_root=root,
         registry=registry,
         versions={"sample": 1, "chitchat": 1},
@@ -348,12 +348,12 @@ async def test_a_code_graded_set_never_builds_the_judge(tmp_path: Path) -> None:
 def test_the_parser_takes_one_id_or_all() -> None:
     parser = _build_parser()
 
-    assert parser.parse_args(["smoke", "gym.extract"]).smoke_id == "gym.extract"
-    assert parser.parse_args(["smoke", "--all"]).all is True
+    assert parser.parse_args(["smoke", "--max-usd", "1", "gym.extract"]).smoke_id == "gym.extract"
+    assert parser.parse_args(["smoke", "--max-usd", "1", "--all"]).all is True
     with pytest.raises(SystemExit):
-        main(["smoke"])
+        main(["smoke", "--max-usd", "1"])
     with pytest.raises(SystemExit):
-        main(["smoke", "gym.extract", "--all"])
+        main(["smoke", "--max-usd", "1", "gym.extract", "--all"])
 
 
 def _defined_in_a_prd(requirement: str) -> bool:
@@ -688,7 +688,7 @@ async def test_the_judge_may_not_be_the_model_under_test(
         return calls.judge()[0], _MODEL_ID
 
     exit_code = await execute_smoke(
-        _build_parser().parse_args(["smoke", "safety"]),
+        _build_parser().parse_args(["smoke", "--max-usd", "1", "safety"]),
         smoke_root=tmp_path,
         registry=_registry("sample"),
         versions={"sample": 1},
@@ -709,7 +709,7 @@ async def test_a_judge_clash_is_found_before_an_earlier_set_spends_anything(
     calls = _Calls()
 
     exit_code = await execute_smoke(
-        _build_parser().parse_args(["smoke", "--all"]),
+        _build_parser().parse_args(["smoke", "--max-usd", "1", "--all"]),
         smoke_root=tmp_path,
         registry=_registry("sample"),
         versions={"sample": 1},
@@ -734,7 +734,7 @@ async def test_a_case_whose_model_call_fails_is_a_failure(
         return FunctionModel(respond), _MODEL_ID
 
     exit_code = await execute_smoke(
-        _build_parser().parse_args(["smoke", "sample"]),
+        _build_parser().parse_args(["smoke", "--max-usd", "1", "sample"]),
         smoke_root=tmp_path,
         registry=_registry("sample"),
         versions={"sample": 1},
@@ -790,7 +790,7 @@ def test_main_with_an_unknown_id_errors_before_it_needs_a_key(
     _env(monkeypatch, key="")
     monkeypatch.setattr(cli_module, "_EVALS_ROOT", tmp_path)
 
-    assert main(["smoke", "nope"]) == 1
+    assert main(["smoke", "--max-usd", "1", "nope"]) == 1
 
     err = capsys.readouterr().err
     assert "No smoke set named 'nope'" in err
@@ -806,7 +806,7 @@ def test_main_with_a_blank_key_runs_nothing(
         tmp_path / "smoke", "gym.extract", [_case("greets", "hi Alex")], template="gym.extract"
     )
 
-    assert main(["smoke", "gym.extract"]) == 1
+    assert main(["smoke", "--max-usd", "1", "gym.extract"]) == 1
 
     err = capsys.readouterr().err
     assert "OPENROUTER_API_KEY is blank" in err
@@ -828,7 +828,7 @@ def test_main_builds_the_real_models_and_never_reaches_a_real_one(
         evaluators=[_JUDGE],
     )
 
-    assert main(["smoke", "safety", "--model", "under-test/model"]) == 1
+    assert main(["smoke", "--max-usd", "1", "safety", "--model", "under-test/model"]) == 1
 
     assert "FAIL pain" in capsys.readouterr().out
 
@@ -863,7 +863,7 @@ async def test_smoke_timeout_fails_the_hung_case_and_runs_the_next_case(
         return FunctionModel(respond), _MODEL_ID
 
     exit_code = await execute_smoke(
-        _build_parser().parse_args(["smoke", "sample"]),
+        _build_parser().parse_args(["smoke", "--max-usd", "1", "sample"]),
         smoke_root=tmp_path,
         registry=_registry("sample"),
         versions={"sample": 1},
@@ -893,7 +893,7 @@ async def test_smoke_case_answering_inside_the_timeout_passes(
         return FunctionModel(respond), _MODEL_ID
 
     exit_code = await execute_smoke(
-        _build_parser().parse_args(["smoke", "sample"]),
+        _build_parser().parse_args(["smoke", "--max-usd", "1", "sample"]),
         smoke_root=tmp_path,
         registry=_registry("sample"),
         versions={"sample": 1},

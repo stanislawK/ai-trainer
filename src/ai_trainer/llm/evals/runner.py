@@ -28,8 +28,12 @@ from ai_trainer.llm.evals.jev_check import (
     jev_check_rows,
     print_jev_checks,
 )
+from ai_trainer.llm.evals.spend import SpendMeter, SpendRecord, check_stopped
 from ai_trainer.llm.prompts.registry import PromptRegistry, output_types
 from ai_trainer.llm.prompts.template import PromptTemplate, TemplateOutput
+
+# How many cases `run` and `smoke` work on at once, so neither trips in-flight credit caps.
+MAX_CONCURRENT_CASES = 4
 
 _JEV_FIELDS = {"jev_checks", "jev_agreement", "jev_agreement_by_rubric", "jev_errored"}
 
@@ -53,6 +57,7 @@ class EvalReportSummary(BaseModel):
     jev_agreement: float | None = None
     jev_agreement_by_rubric: dict[str, float | None] | None = None
     jev_errored: int | None = None
+    spend: SpendRecord | None = None
 
 
 class JudgeModelMatchesModelUnderTestError(ValueError):
@@ -287,6 +292,7 @@ async def run_eval(
     promote: bool = False,
     expected_output_types: tuple[type[BaseModel], ...] | None = None,
     timeout_seconds: float | None = None,
+    meter: SpendMeter | None = None,
 ) -> EvalRunResult:
     """Runs `template_id`'s dataset against `model`, writes a report, reports any regression
     against the committed baseline (ADR-0009), and writes the baseline only when `promote`d.
@@ -318,7 +324,10 @@ async def run_eval(
     )
 
     report = await dataset.evaluate(
-        task, name=f"{template_id} v{version} ({model_id})", repeat=repeat
+        task,
+        name=f"{template_id} v{version} ({model_id})",
+        repeat=repeat,
+        max_concurrency=MAX_CONCURRENT_CASES,
     )
     report.print(include_input=True, include_output=True)
 
@@ -334,11 +343,17 @@ async def run_eval(
                 "jev_errored": errored(rows),
             }
         )
+    if meter is not None:
+        summary = summary.model_copy(update={"spend": meter.record()})
     # The Jev fields are left out of a run without checks; the rest keeps its shape.
+    excluded = set() if rows else set(_JEV_FIELDS)
+    if meter is None:
+        excluded.add("spend")
     (reports_root / f"{template_id}.json").write_text(
-        summary.model_dump_json(indent=2, exclude=set() if rows else _JEV_FIELDS) + "\n"
+        summary.model_dump_json(indent=2, exclude=excluded) + "\n"
     )
 
+    check_stopped(meter, report)
     raise_on_failures(report)
     current = current_baseline(report, template_id=template_id, version=version, model_id=model_id)
     previous, regressions = record_baseline(baselines_root, current, promote=promote)

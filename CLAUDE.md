@@ -56,7 +56,7 @@ make start                                    # dev stack + live CSS reload on :
 make worktree issue=<n>                       # ticket <n> in ../ai-trainer-<n> with its own database
 make worktree-prune                           # prune merged ticket worktrees + DBs
 make next-tickets                             # list ready, parallel-safe tickets (ADR-0035)
-uv run ai-trainer-evals smoke <set-id>|--all  # per-change LLM smoke sets (real models, costs cents)
+uv run ai-trainer-evals smoke <set-id>|--all --max-usd <USD>  # per-change LLM smoke sets (real models, costs cents)
 ```
 
 Release commands (`git tag`, the `production` approval, deployment APIs) are the owner's alone; agents never run them (ADR-0023).
