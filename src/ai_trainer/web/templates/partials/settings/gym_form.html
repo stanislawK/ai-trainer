@@ -79,6 +79,6 @@ alone. The server ignores what is hidden. -#}
     <button type="button" class="lg lg-quiet mr-auto" data-gym-remove="{{ id }}-remove">{{ icon("trash-2", "size-4") }}Remove</button>
     {%- endif %}
     <button type="button" class="lg lg-ghost" hx-get="/settings" hx-select="#my-gyms" {{ swap }}>Cancel</button>
-    <button type="submit" class="lg lg-tinted">{{ "Save changes" if card.venue else "Add gym" }}</button>
+    <button type="submit" class="lg lg-tinted{{ " w-full lg:w-auto" if card.venue }}">{{ "Save changes" if card.venue else "Add gym" }}</button>
   </div>
 </form>
