@@ -227,6 +227,7 @@ async def test_invalid_inline_input_marks_aria_invalid_preserves_edits_and_write
     assert 'aria-describedby="copied-' in response.text
     assert 'value="-5"' in response.text
     assert 'value="green"' in response.text
+    assert "Enter a load in kg above 0." in response.text
     assert "3 of 4 exercises" in response.text
     assert drafts.confirmed_at == {}
     (stored,) = drafts.all_of(user_id)

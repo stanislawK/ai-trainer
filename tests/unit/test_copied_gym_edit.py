@@ -145,6 +145,108 @@ def test_apply_copied_edit_clears_load_to_none_when_blank_with_stored_load() -> 
     )
 
     assert all(s.load is None for s in updated.activities[0].sets)
+    assert updated.activities[0].measure == "reps"
+
+
+def test_apply_copied_edit_preserves_non_rep_exercise_with_blank_reps() -> None:
+    payload = GymPayload(
+        activities=[
+            Exercise(
+                name_as_typed="Plank",
+                measure="time",
+                sets=[GymSet(duration_s=45), GymSet(duration_s=45)],
+            ),
+            Exercise(
+                name_as_typed="Rowing",
+                measure="distance_time",
+                sets=[GymSet(distance_m=500, duration_s=105)],
+            ),
+        ]
+    ).model_dump(mode="json")
+
+    updated = apply_copied_gym_edit(
+        payload,
+        values={
+            "copied.0.sets": "2",
+            "copied.0.reps": "",
+            "copied.0.load": "",
+            "copied.1.sets": "1",
+            "copied.1.reps": "",
+            "copied.1.load": "",
+        },
+        excluded=frozenset(),
+    )
+
+    assert [ex.measure for ex in updated.activities] == ["time", "distance_time"]
+    assert all(s.reps is None and s.duration_s == 45 for s in updated.activities[0].sets)
+    assert updated.activities[1].sets[0].distance_m == 500
+
+
+def test_apply_copied_edit_preserves_pyramid_sets_when_untouched() -> None:
+    payload = GymPayload(
+        activities=[
+            Exercise(
+                name_as_typed="Squat",
+                measure="load_reps",
+                sets=[
+                    GymSet(reps=10, load=Load(original="60 kg", value=60, unit="kg", kg=60.0)),
+                    GymSet(reps=8, load=Load(original="70 kg", value=70, unit="kg", kg=70.0)),
+                    GymSet(reps=6, load=Load(original="80 kg", value=80, unit="kg", kg=80.0)),
+                ],
+            )
+        ]
+    ).model_dump(mode="json")
+
+    updated = apply_copied_gym_edit(
+        payload,
+        values={"copied.0.sets": "3", "copied.0.reps": "10", "copied.0.load": "60"},
+        excluded=frozenset(),
+    )
+
+    sets = updated.activities[0].sets
+    assert [s.reps for s in sets] == [10, 8, 6]
+    assert [s.load.kg for s in sets if s.load is not None] == [60.0, 70.0, 80.0]
+
+
+def test_apply_copied_edit_syncs_circuit_rounds() -> None:
+    payload = GymPayload(
+        activities=[
+            Exercise(
+                name_as_typed="Burpees",
+                measure="reps",
+                circuit=1,
+                rounds=2,
+                sets=[GymSet(reps=10)] * 2,
+            ),
+            Exercise(
+                name_as_typed="Squats",
+                measure="reps",
+                circuit=1,
+                rounds=2,
+                sets=[GymSet(reps=15)] * 2,
+            ),
+            Exercise(name_as_typed="Plank", measure="time", sets=[GymSet(duration_s=45)]),
+        ]
+    ).model_dump(mode="json")
+
+    updated = apply_copied_gym_edit(
+        payload,
+        values={
+            "copied.0.sets": "3",
+            "copied.0.reps": "10",
+            "copied.1.sets": "2",
+            "copied.1.reps": "15",
+            "copied.2.sets": "1",
+            "copied.2.reps": "",
+        },
+        excluded=frozenset(),
+    )
+
+    assert updated.activities[0].rounds == 3
+    assert updated.activities[1].rounds == 3
+    assert len(updated.activities[0].sets) == 3
+    assert len(updated.activities[1].sets) == 3
+    assert updated.activities[2].rounds is None
 
 
 @pytest.mark.parametrize(

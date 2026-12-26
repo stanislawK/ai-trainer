@@ -216,10 +216,10 @@
         </label>
         {%- endif %}
       </div>
-      {%- if sets_err %}<p class="text-[12px] text-error" id="{{ sets_err_id }}">{{ sets_err }}</p>{% endif %}
-      {%- if reps_err %}<p class="text-[12px] text-error" id="{{ reps_err_id }}">{{ reps_err }}</p>{% endif %}
-      {%- if load_err %}<p class="text-[12px] text-error" id="{{ load_err_id }}">{{ load_err }}</p>{% endif %}
-      {%- if band_err %}<p class="text-[12px] text-error" id="{{ band_err_id }}">{{ band_err }}</p>{% endif %}
+      {%- if sets_err %}<p class="text-[12px] text-error" id="{{ sets_err_id }}">Enter sets, 1 to 50.</p>{% endif %}
+      {%- if reps_err %}<p class="text-[12px] text-error" id="{{ reps_err_id }}">Enter reps, 1 to 200.</p>{% endif %}
+      {%- if load_err %}<p class="text-[12px] text-error" id="{{ load_err_id }}">Enter a load in kg above 0.</p>{% endif %}
+      {%- if band_err %}<p class="text-[12px] text-error" id="{{ band_err_id }}">Enter the band's name.</p>{% endif %}
     </div>
     <div class="flex items-center justify-between gap-2 rounded-2xl border border-dashed border-base-content/20 px-3 py-2{% if not is_excluded %} hidden{% endif %}" data-copied-collapsed>
       <div class="min-w-0 flex flex-col">
