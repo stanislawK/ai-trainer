@@ -77,8 +77,8 @@ _MONTHS: dict[str, int] = {
 
 _ISO_RE = re.compile(r"^(\d{4})-(\d{2})-(\d{2})$")
 _DMY_RE = re.compile(r"^(\d{1,2})[./-](\d{1,2})(?:[./-](\d{2}|\d{4}))?$")
-_DAY_MONTH_RE = re.compile(r"^(\d{1,2})(?:st|nd|rd|th)?(?:\s+of)?\s+([a-z]+)(?:\s+(\d{4}))?$")
-_MONTH_DAY_RE = re.compile(r"^([a-z]+)\s+(\d{1,2})(?:st|nd|rd|th)?(?:\s+(\d{4}))?$")
+_DAY_MONTH_RE = re.compile(r"^(\d{1,2})(?:\.|st|nd|rd|th)?(?:\s+of)?\s+([a-z]+)(?:,?\s+(\d{4}))?$")
+_MONTH_DAY_RE = re.compile(r"^([a-z]+)\s+(\d{1,2})(?:st|nd|rd|th)?(?:,?\s+(\d{4}))?$")
 
 
 def _safe_date(year: int, month: int, day: int) -> date | None:

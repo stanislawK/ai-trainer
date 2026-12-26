@@ -182,8 +182,24 @@ def _stored_session(
         pytest.param(
             "Nov 6th 2025", date(2027, 1, 15), date(2025, 11, 6), id="en-month-ordinal-year"
         ),
+        pytest.param(
+            "Nov 6, 2026", date(2027, 1, 15), date(2026, 11, 6), id="en-month-day-comma-year"
+        ),
+        pytest.param(
+            "November 6, 2026",
+            date(2027, 1, 15),
+            date(2026, 11, 6),
+            id="en-full-month-day-comma-year",
+        ),
+        pytest.param(
+            "6 November, 2026",
+            date(2027, 1, 15),
+            date(2026, 11, 6),
+            id="en-day-month-comma-year",
+        ),
         # Natural Polish (nominative, genitive, with and without diacritics)
         pytest.param("6 listopada", date(2027, 1, 15), date(2026, 11, 6), id="pl-genitive"),
+        pytest.param("6. listopada", date(2027, 1, 15), date(2026, 11, 6), id="pl-ordinal-dot"),
         pytest.param("6 listopad", date(2027, 1, 15), date(2026, 11, 6), id="pl-nominative"),
         pytest.param("6 lis", date(2027, 1, 15), date(2026, 11, 6), id="pl-abbrev"),
         pytest.param(
