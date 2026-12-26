@@ -1,6 +1,6 @@
-# Smoke set for climbing.extract (ADR-0034, #374): 5 cases taken from
+# Smoke set for climbing.extract (ADR-0034, #374): 10 cases. No real chat yet: 5 come from
 # evals/datasets/climbing.extract.yaml, named in each case's `metadata.dataset`, until real chats
-# arrive in evals/field/. The `session:` cases are synthetic, for the bug #964 reports: v3 dropped
+# arrive in evals/field/. The 5 `session:` cases are synthetic, for the bug #964 reports: v3 dropped
 # the session's length and effort. Graded in code, run once, no judge.
 name: climbing.extract
 cases:

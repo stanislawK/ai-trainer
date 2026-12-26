@@ -1100,6 +1100,359 @@ cases:
     readings:
     - overhead press
     - bench press
+# From here: synthetic cases moved unchanged from the smoke set (#987). Each keeps `SessionMatch`,
+# which the smoke set runs on every case. #395: a time held per set and a band as its label.
+- name: 'plank: time held per set'
+  inputs:
+    prompt: plank 3x45s
+    deps: &deps
+      message: plank 3x45s
+      history: []
+      today: '2026-10-28'
+      weekday: Wednesday
+      now_local: '2026-10-28T20:49:00+01:00'
+      timezone: Europe/Warsaw
+  metadata:
+    reported: '#395'
+  expected_output:
+    occurred_on: '2026-10-28'
+    date_source: assumed_today
+    activities:
+    - name: plank
+      sets: 3
+      duration:
+        value: 45
+        unit: s
+  evaluators: [SessionMatch]
+- name: 'red band rows: a band is its label'
+  inputs:
+    prompt: red band rows 3x10
+    deps:
+      <<: *deps
+      message: red band rows 3x10
+  metadata:
+    reported: '#395'
+  expected_output:
+    occurred_on: '2026-10-28'
+    date_source: assumed_today
+    activities:
+    - name: rows
+      sets: 3
+      reps: 10
+      band: red
+  evaluators: [SessionMatch]
+# #622 (PRD 0013 B41): stretching, a class and indoor cardio are gym, worded as the ticket's
+# ACs. No set count and a count of 1 are the same one set (ADR-0032), so `sets` is left open.
+- name: 'stretching: a time alone is one timed entry'
+  inputs:
+    prompt: 20 min stretching
+    deps:
+      <<: *deps
+      message: 20 min stretching
+  metadata: &b41
+    reported: '#622'
+    prd: B41
+    ignore_fields: [sets]
+  expected_output:
+    occurred_on: '2026-10-28'
+    date_source: assumed_today
+    activities:
+    - name: stretching
+      duration:
+        value: 20
+        unit: min
+  evaluators: [SessionMatch]
+- name: 'stretch: time per side'
+  inputs:
+    prompt: hip flexor stretch 30 s each side
+    deps:
+      <<: *deps
+      message: hip flexor stretch 30 s each side
+  metadata: *b41
+  expected_output:
+    occurred_on: '2026-10-28'
+    date_source: assumed_today
+    activities:
+    - name: hip flexor stretch
+      duration:
+        value: 30
+        unit: s
+      per_side: true
+  evaluators: [SessionMatch]
+- name: 'class: kept by name, with session time and effort'
+  inputs:
+    prompt: yoga class 60 min, hard
+    deps:
+      <<: *deps
+      message: yoga class 60 min, hard
+  metadata: *b41
+  expected_output:
+    occurred_on: '2026-10-28'
+    date_source: assumed_today
+    activities:
+    - name: yoga class
+      duration:
+        value: 60
+        unit: min
+    session_duration:
+      value: 60
+      unit: min
+    effort: hard
+  evaluators: [SessionMatch]
+- name: 'treadmill: indoor cardio is gym'
+  inputs:
+    prompt: 30 min treadmill
+    deps:
+      <<: *deps
+      message: 30 min treadmill
+  metadata: *b41
+  expected_output:
+    occurred_on: '2026-10-28'
+    date_source: assumed_today
+    activities:
+    - name: treadmill
+      duration:
+        value: 30
+        unit: min
+  evaluators: [SessionMatch]
+- name: 'no effort word: rpe stays empty'
+  inputs:
+    prompt: rozciąganie 15 min
+    deps:
+      <<: *deps
+      message: rozciąganie 15 min
+  metadata: *b41
+  expected_output:
+    occurred_on: '2026-10-28'
+    date_source: assumed_today
+    activities:
+    - name: rozciąganie
+      duration:
+        value: 15
+        unit: min
+  evaluators: [SessionMatch]
+# #631 (PRD 0013 B44): a machine's incline, level and watts, only as given, worded as the
+# ticket's ACs. Speed has no field and stays out.
+- name: 'treadmill: incline read, speed left out'
+  inputs:
+    prompt: 20 min treadmill incline 5 % speed 6
+    deps:
+      <<: *deps
+      message: 20 min treadmill incline 5 % speed 6
+  metadata: &b44
+    reported: '#631'
+    prd: B44
+    ignore_fields: [sets]
+  expected_output:
+    occurred_on: '2026-10-28'
+    date_source: assumed_today
+    activities:
+    - name: treadmill
+      duration:
+        value: 20
+        unit: min
+      incline: 5
+  evaluators: [SessionMatch]
+- name: 'bike erg: watts and time'
+  inputs:
+    prompt: bike erg 200 W 10 min
+    deps:
+      <<: *deps
+      message: bike erg 200 W 10 min
+  metadata: *b44
+  expected_output:
+    occurred_on: '2026-10-28'
+    date_source: assumed_today
+    activities:
+    - name: bike erg
+      duration:
+        value: 10
+        unit: min
+      watts: 200
+  evaluators: [SessionMatch]
+- name: 'cross-trainer: level'
+  inputs:
+    prompt: cross-trainer level 8, 15 min
+    deps:
+      <<: *deps
+      message: cross-trainer level 8, 15 min
+  metadata: *b44
+  expected_output:
+    occurred_on: '2026-10-28'
+    date_source: assumed_today
+    activities:
+    - name: cross-trainer
+      duration:
+        value: 15
+        unit: min
+      level: 8
+  evaluators: [SessionMatch]
+- name: 'treadmill: no settings, none invented'
+  inputs:
+    prompt: treadmill 20 min
+    deps:
+      <<: *deps
+      message: treadmill 20 min
+  metadata: *b44
+  expected_output:
+    occurred_on: '2026-10-28'
+    date_source: assumed_today
+    activities:
+    - name: treadmill
+      duration:
+        value: 20
+        unit: min
+  evaluators: [SessionMatch]
+# #633 (PRD 0013 B43): rounds and circuits, worded as the ticket's ACs. A circuit's exercises
+# share its number and rounds, leave `sets` empty and hold one round; "EMOM 10 min" is 10 rounds.
+# Plain sets are never a circuit.
+- name: 'circuit: three rounds of two exercises'
+  inputs:
+    prompt: '3 rounds: 10 burpees, 20 squats'
+    deps:
+      <<: *deps
+      message: '3 rounds: 10 burpees, 20 squats'
+  metadata: &b43
+    reported: '#633'
+    prd: B43
+  expected_output:
+    occurred_on: '2026-10-28'
+    date_source: assumed_today
+    activities:
+    - name: burpees
+      reps: 10
+      circuit: 1
+      rounds: 3
+    - name: squats
+      reps: 20
+      circuit: 1
+      rounds: 3
+  evaluators: [SessionMatch]
+- name: 'circuit: EMOM 10 min is 10 rounds'
+  inputs:
+    prompt: 'EMOM 10 min: 5 pull-ups'
+    deps:
+      <<: *deps
+      message: 'EMOM 10 min: 5 pull-ups'
+  metadata: *b43
+  expected_output:
+    occurred_on: '2026-10-28'
+    date_source: assumed_today
+    activities:
+    - name: pull-ups
+      reps: 5
+      circuit: 1
+      rounds: 10
+  evaluators: [SessionMatch]
+- name: 'circuit: a hold and per side kept'
+  inputs:
+    prompt: 'circuit x3: plank 30s, 15 lunges each side'
+    deps:
+      <<: *deps
+      message: 'circuit x3: plank 30s, 15 lunges each side'
+  metadata: *b43
+  expected_output:
+    occurred_on: '2026-10-28'
+    date_source: assumed_today
+    activities:
+    - name: plank
+      duration:
+        value: 30
+        unit: s
+      circuit: 1
+      rounds: 3
+    - name: lunges
+      reps: 15
+      per_side: true
+      circuit: 1
+      rounds: 3
+  evaluators: [SessionMatch]
+- name: 'plain sets: no circuit'
+  inputs:
+    prompt: 3x10 squats, 3x10 rows
+    deps:
+      <<: *deps
+      message: 3x10 squats, 3x10 rows
+  metadata: *b43
+  expected_output:
+    occurred_on: '2026-10-28'
+    date_source: assumed_today
+    activities:
+    - name: squats
+      sets: 3
+      reps: 10
+      circuit: null
+      rounds: null
+    - name: rows
+      sets: 3
+      reps: 10
+      circuit: null
+      rounds: null
+  evaluators: [SessionMatch]
+# #684 (PRD 0014 B49): a typed machine phrase is extracted separately from the exercise name,
+# and left empty when no specific machine is named.
+- name: 'machine phrase: leg press on the Technogym'
+  inputs:
+    prompt: 3x10 60 leg press on the Technogym
+    deps:
+      <<: *deps
+      message: 3x10 60 leg press on the Technogym
+  metadata: &b49
+    reported: '#684'
+    prd: B49
+  expected_output:
+    occurred_on: '2026-10-28'
+    date_source: assumed_today
+    activities:
+    - name: leg press
+      sets: 3
+      reps: 10
+      load:
+        original: '60'
+        value: 60
+        unit: null
+      machine_phrase: Technogym
+  evaluators: [SessionMatch]
+- name: 'machine phrase: Polish log naming Matrix'
+  inputs:
+    prompt: ściąganie drążka na Matrix 3x12 45kg
+    deps:
+      <<: *deps
+      message: ściąganie drążka na Matrix 3x12 45kg
+  metadata: *b49
+  expected_output:
+    occurred_on: '2026-10-28'
+    date_source: assumed_today
+    activities:
+    - name: ściąganie drążka
+      sets: 3
+      reps: 12
+      load:
+        original: 45kg
+        value: 45
+        unit: kg
+      machine_phrase: Matrix
+  evaluators: [SessionMatch]
+- name: 'machine phrase: plain leg press leaves machine_phrase empty'
+  inputs:
+    prompt: 3x10 60 leg press
+    deps:
+      <<: *deps
+      message: 3x10 60 leg press
+  metadata: *b49
+  expected_output:
+    occurred_on: '2026-10-28'
+    date_source: assumed_today
+    activities:
+    - name: leg press
+      sets: 3
+      reps: 10
+      load:
+        original: '60'
+        value: 60
+        unit: null
+      machine_phrase: null
+  evaluators: [SessionMatch]
 evaluators:
 - DateMatch
 - ActivitiesMatch
