@@ -133,7 +133,7 @@ def test_the_climbing_plugin_names_its_extraction_template() -> None:
 
     assert climbing.extraction == ExtractionSpec(
         template_id=_CLIMBING_EXTRACT,
-        version=3,
+        version=4,
         output_type=ClimbingExtraction,
         payload_type=ClimbingPayload,
         payload_version=CLIMBING_PAYLOAD_VERSION,
@@ -176,6 +176,7 @@ def test_extract_templates_skip_a_sport_without_an_extraction() -> None:
         (_CLIMBING_EXTRACT, 1),
         (_CLIMBING_EXTRACT, 2),
         (_CLIMBING_EXTRACT, 3),
+        (_CLIMBING_EXTRACT, 4),
         ("gym.extract", 1),
         ("gym.extract", 2),
         ("gym.extract", 3),
@@ -487,9 +488,9 @@ def test_every_sport_runs_its_active_extraction_version() -> None:
     (ticket #395); cycling to v4 to leave indoor machines to gym (#619); gym to v6 for
     stretching, classes, indoor cardio and the session's length and effort (#622), to v7 for a
     machine's incline, level and watts (#631), to v8 for rounds and circuits (#633), and to v9
-    for typed machine phrases (#684)."""
+    for typed machine phrases (#684); climbing to v4 for the session's length and effort (#964)."""
     assert {(template.id, template.version) for template in _ACTIVE_EXTRACT_TEMPLATES} == {
-        ("climbing.extract", 3),
+        ("climbing.extract", 4),
         ("gym.extract", 9),
         ("cycling.extract", 4),
     }

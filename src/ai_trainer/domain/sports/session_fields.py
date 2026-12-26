@@ -51,9 +51,9 @@ class ExtractedDuration(BaseModel):
     # Checked here, on the model's own output, so a wild value is sent back to it: the athlete
     # has no field to correct one until #398.
     @model_validator(mode="after")
-    def _fits_a_set(self) -> Self:
+    def _fits_a_day(self) -> Self:
         if to_seconds(self.value, self.unit) > MAX_DURATION_S:
-            raise ValueError("a set's time is too long")
+            raise ValueError("a time is at most a day")
         return self
 
 

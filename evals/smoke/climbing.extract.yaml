@@ -1,6 +1,7 @@
 # Smoke set for climbing.extract (ADR-0034, #374): 5 cases taken from
 # evals/datasets/climbing.extract.yaml, named in each case's `metadata.dataset`, until real chats
-# arrive in evals/field/. Graded in code, run once, no judge.
+# arrive in evals/field/. The `session:` cases are synthetic, for the bug #964 reports: v3 dropped
+# the session's length and effort. Graded in code, run once, no judge.
 name: climbing.extract
 cases:
 - name: 'multi-activity: font boulders (AC)'
@@ -105,6 +106,9 @@ cases:
       style: null
       attempts: null
       route: null
+    session_duration:
+      value: 1
+      unit: h
 - name: 'reading: boulders and leads, a bare 7a asks (AC)'
   inputs:
     prompt: Did 3 7a
@@ -126,7 +130,118 @@ cases:
       grade: 7a
     - kind: lead
       grade: 7a
+- name: 'session: length and effort word (AC)'
+  inputs:
+    prompt: '5 boulders, 2 h, felt hard'
+    deps:
+      message: '5 boulders, 2 h, felt hard'
+      history: []
+      today: '2026-12-26'
+      weekday: Saturday
+      now_local: '2026-12-26T20:00:00+01:00'
+      timezone: Europe/Warsaw
+  metadata:
+    synthetic: reported bug
+    ticket: 964
+  expected_output:
+    occurred_on: '2026-12-26'
+    date_source: assumed_today
+    activities:
+    - kind: boulder
+      count: 5
+      grade: null
+      style: null
+      attempts: null
+      route: null
+    session_duration:
+      value: 2
+      unit: h
+    effort: hard
+- name: 'session: stated RPE beside an effort word (AC)'
+  inputs:
+    prompt: '4 boulders 6B, 90 min, felt easy, RPE 6'
+    deps:
+      message: '4 boulders 6B, 90 min, felt easy, RPE 6'
+      history: []
+      today: '2026-12-26'
+      weekday: Saturday
+      now_local: '2026-12-26T20:00:00+01:00'
+      timezone: Europe/Warsaw
+  metadata:
+    synthetic: reported bug
+    ticket: 964
+  expected_output:
+    occurred_on: '2026-12-26'
+    date_source: assumed_today
+    activities:
+    - kind: boulder
+      count: 4
+      grade: 6B
+      style: null
+      attempts: null
+      route: null
+    session_duration:
+      value: 90
+      unit: min
+    rpe: 6
+- name: 'session: one hard climb is not the session (AC)'
+  inputs:
+    prompt: 'Bouldering: 3 6A, then one really hard 6C'
+    deps:
+      message: 'Bouldering: 3 6A, then one really hard 6C'
+      history: []
+      today: '2026-12-26'
+      weekday: Saturday
+      now_local: '2026-12-26T20:00:00+01:00'
+      timezone: Europe/Warsaw
+  metadata:
+    synthetic: reported bug
+    ticket: 964
+  expected_output:
+    occurred_on: '2026-12-26'
+    date_source: assumed_today
+    activities:
+    - kind: boulder
+      count: 3
+      grade: 6A
+      style: null
+      attempts: null
+      route: null
+    - kind: boulder
+      count: 1
+      grade: 6C
+      style: null
+      attempts: null
+      route: null
+- name: 'session: Polish length and effort'
+  inputs:
+    prompt: '4 drogi 6a na prowadzenie, 1,5 godziny, lekko'
+    deps:
+      message: '4 drogi 6a na prowadzenie, 1,5 godziny, lekko'
+      history: []
+      today: '2026-12-26'
+      weekday: Saturday
+      now_local: '2026-12-26T20:00:00+01:00'
+      timezone: Europe/Warsaw
+  metadata:
+    synthetic: reported bug
+    ticket: 964
+  expected_output:
+    occurred_on: '2026-12-26'
+    date_source: assumed_today
+    activities:
+    - kind: lead
+      count: 4
+      grade: 6a
+      style: null
+      attempts: null
+      route: null
+    session_duration:
+      value: 1.5
+      unit: h
+    effort: easy
 evaluators:
 - DateMatch
 - ActivitiesMatch
+- SessionMatch
 - QuestionMatch
