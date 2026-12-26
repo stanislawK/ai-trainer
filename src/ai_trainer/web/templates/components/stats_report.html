@@ -45,9 +45,9 @@
 {% endif %}
 {%- endmacro %}
 
-{# The header already shows the week on a phone, so the label and badge wait for `lg`: the switch
-   and the stepper then fit one row at 390 px, as in the mock. #}
-{% macro report_controls(nav, query, week_range, active_sport) -%}
+{# With `week_from_lg`, a phone leaves the week to the header, so the switch and the stepper fit one
+   row at 390 px, as in the cycling mock. #}
+{% macro report_controls(nav, query, week_range, active_sport, week_from_lg=false) -%}
 <div class="flex flex-wrap items-center justify-between gap-3">
   <div class="flex flex-wrap items-center gap-2.5 min-w-0">
     <div class="flex flex-wrap gap-2" role="group" aria-label="Sport">
@@ -68,9 +68,9 @@
       </a>
       {% endfor %}
     </div>
-    <span class="hidden lg:inline lbl-2 text-sm font-medium tabular-nums">{{ week_range }}</span>
+    <span class="{{ 'hidden lg:inline ' if week_from_lg }}lbl-2 text-sm font-medium tabular-nums">{{ week_range }}</span>
     {% if query.is_current_week and not query.error %}
-    <span class="hidden lg:inline-flex badge badge-soft badge-sm">This week</span>
+    <span class="{{ 'hidden lg:inline-flex ' if week_from_lg }}badge badge-soft badge-sm">This week</span>
     {% endif %}
   </div>
 

@@ -6,14 +6,15 @@
 {% from "components/stats_header.html" import stats_header %}
 {% from "components/stats_report.html" import duration, goal_rows, report_controls, week_error %}
 
-{% macro tile(label, value, delta, up=false) -%}
+{# On a phone the mock drops "vs last week" from every tile but Rides. #}
+{% macro tile(label, value, delta, up=false, short=true) -%}
 <div class="rounded-2xl bg-base-content/5 p-3">
   <p class="lbl-3 text-xs">{{ label }}</p>
   <p class="lbl-1 mt-1 font-mono text-sm lg:text-base font-semibold tabular-nums">{{ value or "—" }}</p>
   {% if not value %}
   <p class="lbl-2 mt-0.5 text-xs">Not logged</p>
   {% elif delta %}
-  <p class="{{ 'text-primary' if up else 'lbl-2' }} mt-0.5 text-xs">{{ delta }} vs last week</p>
+  <p class="{{ 'text-primary' if up else 'lbl-2' }} mt-0.5 text-xs">{{ delta }} {% if short %}<span class="hidden lg:inline">vs last week</span>{% else %}vs last week{% endif %}</p>
   {% elif vm.prior_week_delta %}
   <p class="lbl-2 mt-0.5 text-xs">Not logged last week</p>
   {% endif %}
@@ -24,7 +25,7 @@
   {% set week_range = vm.start_label ~ " – " ~ vm.end_label %}
   {{ stats_header("report", week_range, week_range, active_sport="cycling") }}
 
-  {{ report_controls(vm.nav, vm.query, week_range, "cycling") }}
+  {{ report_controls(vm.nav, vm.query, week_range, "cycling", week_from_lg=true) }}
 
   {% if vm.query.error %}
   {{ week_error(vm.query.error, vm.nav.current_week_url) }}
@@ -113,7 +114,7 @@
           duration(vm.totals.moving_time_hours, vm.totals.moving_time_minutes) if vm.totals.moving_time_hours is not none,
           delta.moving_time_display if delta,
         ) }}
-        {{ tile("Rides", vm.totals.rides, delta.rides_display if delta) }}
+        {{ tile("Rides", vm.totals.rides, delta.rides_display if delta, short=false) }}
       </div>
     </div>
 
@@ -132,7 +133,7 @@
         {{ ride.date_label }}
         {%- if ride.distance_display is not none and ride_time %} · {{ ride_time }}{% endif %}
         {%- if ride.elevation_display is not none %} · {{ ride.elevation_display }} m climbing{% endif %}
-        {%- if ride.avg_watts is not none %} · {{ ride.avg_watts }} W avg{% endif %}
+        {%- if ride.avg_watts is not none %} · {{ ride.avg_watts }} W<span class="hidden lg:inline"> avg</span>{% endif %}
         {%- if ride.avg_hr is not none %} · {{ ride.avg_hr }} bpm{% endif %}
         {%- if ride.training_load_display is not none %} · Load {{ ride.training_load_display }}{% endif %}
       </p>

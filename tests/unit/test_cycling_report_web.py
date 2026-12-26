@@ -218,7 +218,8 @@ def test_populated_cycling_week_shows_schedule_change_longest_ride_and_goals() -
         ],
     )
 
-    text = _text(client.get(_CYCLING, headers=_HTMX).text)
+    html = client.get(_CYCLING, headers=_HTMX).text
+    text = _text(html)
 
     assert "Rides vs schedule On track Sessions completed 2 / 2 planned" in text
     assert "Moving time 3h 42m / 3h 30m" in text
@@ -226,6 +227,8 @@ def test_populated_cycling_week_shows_schedule_change_longest_ride_and_goals() -
     assert "Climbing 920 m +210 m vs last week" in text
     assert "Moving time 3h 42m +36 min vs last week" in text
     assert "Rides 2 +1 vs last week" in text
+    # The mock's phone frame leaves the words out of every tile but Rides.
+    assert html.count('<span class="hidden lg:inline">vs last week</span>') == 3
     assert (
         "Longest ride 52.4 km 16 Dec · 2h 8m · 610 m climbing · 198 W avg · 152 bpm · Load 142"
     ) in text
@@ -319,3 +322,6 @@ def test_gym_report_keeps_its_urls_and_cards() -> None:
         assert "No sessions logged this week yet. Planned schedule: 3 sessions · 3h 0m" in text
         assert "Goal progress Squat 120 kg Strength Gym" in text
         assert "Ride 100 km" not in text
+        # The phone keeps the week and its badge beside the switch, as before #945.
+        assert '<span class="lbl-2 text-sm font-medium tabular-nums">' in html
+        assert '<span class="badge badge-soft badge-sm">This week</span>' in html
