@@ -18,6 +18,7 @@ Role: product manager. Implements ADR-0001. Never write to GitHub before the dra
    - The title's `<area>` must come from the label set, so a ticket spanning layers takes the area of its substance, not its surface: Google sign-in is `backend`, not `web`.
    - A `web` ticket that implements a screen names its Claude Design file and target template from `docs/design/README.md` in References. If the screen has no design yet, the design comes first; don't ticket the UI blind (ADR-0019). A design ticket asks for Liquid Glass v4 for every new element (`mat-content` for content, lists and sheets included, `lg-*` controls on it, no glass on glass; ADR-0019, 2026-10-24) and for the mock to load `glass-v2.css`.
    - Every ticket is demoable (ADR-0001 invariant 11): a human can see it work at the acceptance gate, in the running app (`make start`) or through a command. If a slice can't be shown on its own, merge it into the ticket that makes it visible, or name the command that demonstrates it.
+   - **Seed data.** When a feature introduces new persisted data or reviewable UI state, include extending or adding a `scripts/seed/` scenario/builder in the ticket's scope and **Demo** line so `make seed s="<scenario>" open=1` can show it.
    - **Parallel lanes (ADR-0035).** Tickets run concurrently, one worktree each, so slice to keep them apart:
      - prefer slices that touch disjoint modules;
      - chain tickets that add a migration (each `Blocked by` the previous), so at most one is in flight;

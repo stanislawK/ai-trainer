@@ -42,7 +42,7 @@ Pass `-C <worktree>` / `--directory <worktree>` when not rooted in the worktree.
 3. Check `make -C <worktree> health` until it responds. Seed a scenario account with `make -C <worktree> seed s="<scenario>"` (or `uv --directory <worktree> run python -m scripts.seed <scenario> --cookie <path|->` when an agent needs the cookie; `scripts/dev_session.py` stays for the default dev user).
 4. Restart the daemon after any new migration or dependency.
 5. If parity screenshots exist under `<worktree>/.acceptance/<n>/parity/`, also start `make -C <worktree> design-studio` (`IsDaemon: true`) and wait for `http://127.0.0.1:8010/health` so `http://127.0.0.1:8010/compare/<n>` is live.
-6. After the gate passes, run `make -C <worktree> stop` and kill both daemon tasks via `manage_task`.
+6. After the gate passes, run `make -C <worktree> stop` and kill the stack, Studio, and seed daemon tasks via `manage_task`.
 
 ### Click-through script
 
@@ -59,6 +59,15 @@ At least one section must exercise an edge or error case from the AC.
 - Ensure stitched side-by-side PNGs (`*-compare-<viewport>-<theme>.png`) exist via `uv --directory <worktree> run python -m scripts.design_studio stitch <worktree>/.acceptance/<n>/parity`.
 - Copy the stitched `*-compare-*.png` files into the conversation's artifact directory and present a user-facing Acceptance Artifact (`RequestFeedback: true`) containing a Markdown **Carousel** (**Design (left) | Implementation (right)** per viewport and theme) with the probe table beneath it. Do **not** `read_file` full-size PNGs into context.
 - Include the interactive curtain-slider link `http://127.0.0.1:8010/compare/<n>` plus clickable links to `<worktree>/.acceptance/<n>/parity/` and `open <worktree>/.acceptance/<n>`.
+
+### Show it
+
+Do both yourself before asking, without being asked, in every round of the gate. The owner should never have to run a command or find a file to see the change; the commands in the script are there to repeat a step or switch accounts.
+
+- **Signed-in app.** Run `make -C <worktree> seed s="<scenario>" open=1` as a background daemon (`IsDaemon: true`), for the first account of the script. It rebuilds that user, opens a headed signed-in window and runs until the window is closed. Then apply any state the seed can't make (such as a faked external connection), check that it took, and tell the owner to reload. When the owner needs another account, or the window was closed, run it again. If no scenario can reach the account (`pending`, the default dev user), say so in the gate message with the steps to get there. Kill the seed daemon task via `manage_task` once the gate passes.
+- **Screenshots**, when `<worktree>/.acceptance/<n>/parity/` has comparison PNGs. Write one page with every comparison image, each under its file name, then open it in the owner's browser:
+  1. `python3 -c 'from pathlib import Path; d = Path("<worktree>/.acceptance/<n>/parity"); (d / "index.html").write_text("<meta charset=utf-8>" + "".join(f"<h3>{p.name}</h3><img src=\"{p.name}\" style=\"max-width:100%\">" for p in sorted(d.glob("*-compare-*.png"))))'`
+  2. `open <worktree>/.acceptance/<n>/parity/index.html`
 
 ### Ask & loop
 
