@@ -251,7 +251,7 @@ def build_cycling_stats_view(
             granularity=granularity,
         )
     totals = stats.totals
-    total_rides = max(totals.rides, totals.sessions)
+    total_rides = totals.ride_count
     granularity, buckets = _bucket_series(stats)
     metrics = _build_metrics(stats, buckets, total_rides=total_rides)
     default_metric: CyclingMetricKey = next(

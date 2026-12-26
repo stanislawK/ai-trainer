@@ -148,6 +148,11 @@ class CyclingTotals(BaseModel):
     training_load: float | None = None
     load_rides: int = 0
 
+    @property
+    def ride_count(self) -> int:
+        """Rides done. A session whose stored rides no longer read still counts as one."""
+        return max(self.rides, self.sessions)
+
 
 class CyclingStatsBucket(BaseModel):
     """Cycling totals grouped into one calendar day or ISO Monday week."""

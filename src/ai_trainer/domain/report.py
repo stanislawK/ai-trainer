@@ -1,6 +1,7 @@
-"""Weekly gym report domain models and pure aggregation (PRD-0014 B6, F5, #743)."""
+"""Weekly gym report domain models and pure aggregation (PRD-0014 B6, F5, #743), with the
+schedule and goal rules every sport's weekly report shares (#945)."""
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from datetime import date, timedelta
 from uuid import UUID
 
@@ -15,8 +16,8 @@ from ai_trainer.domain.stats import GymVolumeTotals, aggregate_gym_stats
 DEFAULT_TOP_EXERCISES_LIMIT = 5
 
 
-class GymSchedule(BaseModel):
-    """Gym training schedule from `sport_profiles` (ADR-0028)."""
+class SportSchedule(BaseModel):
+    """One sport's weekly schedule from `sport_profiles` (ADR-0028)."""
 
     model_config = ConfigDict(frozen=True)
 
@@ -24,9 +25,27 @@ class GymSchedule(BaseModel):
     session_minutes: int | None = None
     preferred_days: tuple[int, ...] = ()
 
+    @property
+    def planned_sessions(self) -> int | None:
+        """Sessions planned for a week: the stated number, else one per preferred day."""
+        if self.sessions_per_week is not None:
+            return self.sessions_per_week
+        return len(self.preferred_days) or None
+
+    @property
+    def planned_minutes(self) -> int | None:
+        """Minutes planned for a week, `None` unless both sessions and length are known."""
+        if self.planned_sessions is None or self.session_minutes is None:
+            return None
+        return self.planned_sessions * self.session_minutes
+
+
+class GymSchedule(SportSchedule):
+    """Gym training schedule."""
+
 
 class AvailabilityComparison(BaseModel):
-    """Weekly completed sessions and time compared against the athlete's gym schedule."""
+    """Weekly completed sessions and time compared against the athlete's schedule for the sport."""
 
     model_config = ConfigDict(frozen=True)
 
@@ -70,7 +89,7 @@ class ExerciseHighlight(BaseModel):
 
 
 class ReportGoal(BaseModel):
-    """Active gym or general goal with kind and signed days to `target_date`.
+    """Active goal with kind and signed days to `target_date`.
 
     `days_remaining` is `None` when `target_date` is unset, and negative when past due.
     """
@@ -141,45 +160,35 @@ class _ExerciseAccumulator:
         )
 
 
-def _monday(day: date) -> date:
+def monday_of(day: date) -> date:
+    """ISO Monday of the week containing `day`."""
     return day - timedelta(days=day.weekday())
 
 
-def _planned_sessions(schedule: GymSchedule | None) -> int | None:
-    if schedule is None:
-        return None
-    if schedule.sessions_per_week is not None:
-        return schedule.sessions_per_week
-    return len(schedule.preferred_days) if schedule.preferred_days else None
-
-
-def _build_availability(
-    week_sessions: Sequence[StoredGymSession],
-    totals: GymVolumeTotals,
-    schedule: GymSchedule | None,
+def compare_with_schedule(
+    schedule: SportSchedule | None,
+    *,
+    completed_sessions: int,
+    completed_days: int,
+    completed_minutes: int | None,
 ) -> AvailabilityComparison:
-    planned_sessions = _planned_sessions(schedule)
-    planned_minutes = (
-        planned_sessions * schedule.session_minutes
-        if schedule is not None
-        and planned_sessions is not None
-        and schedule.session_minutes is not None
-        else None
-    )
-    completed_sessions = totals.sessions
-    completed_days = len({session.span.occurred_on for session in week_sessions})
-    completed_duration_min = totals.duration_min
+    """Compares a week with its schedule. `completed_minutes` is `None` when no time was logged,
+    which leaves the time without a difference."""
+    planned_sessions = schedule.planned_sessions if schedule is not None else None
+    planned_minutes = schedule.planned_minutes if schedule is not None else None
     return AvailabilityComparison(
         planned_sessions=planned_sessions,
         planned_minutes=planned_minutes,
         completed_sessions=completed_sessions,
         completed_days=completed_days,
-        completed_duration_min=completed_duration_min,
+        completed_duration_min=completed_minutes or 0,
         sessions_delta=(
             completed_sessions - planned_sessions if planned_sessions is not None else None
         ),
         minutes_delta=(
-            completed_duration_min - planned_minutes if planned_minutes is not None else None
+            completed_minutes - planned_minutes
+            if completed_minutes is not None and planned_minutes is not None
+            else None
         ),
     )
 
@@ -234,7 +243,10 @@ def _top_exercises(
     return tuple(highlights[:limit])
 
 
-def _report_goals(goals: Sequence[Goal], *, today_local: date) -> tuple[ReportGoal, ...]:
+def report_goals(
+    goals: Sequence[Goal], *, sport_ids: Collection[str | None], today_local: date
+) -> tuple[ReportGoal, ...]:
+    """The goals of `sport_ids` (`None` is a general goal) with their days left."""
     return tuple(
         ReportGoal(
             text=goal.text,
@@ -246,7 +258,7 @@ def _report_goals(goals: Sequence[Goal], *, today_local: date) -> tuple[ReportGo
             ),
         )
         for goal in goals
-        if goal.sport_id in (GYM_SPORT_ID, None)
+        if goal.sport_id in sport_ids
     )
 
 
@@ -260,7 +272,7 @@ def build_weekly_gym_report(
     top_limit: int = DEFAULT_TOP_EXERCISES_LIMIT,
 ) -> WeeklyGymReport:
     """Builds the weekly gym report for `[week_start, week_start + 6 days]`."""
-    target_start = _monday(week_start)
+    target_start = monday_of(week_start)
     target_end = target_start + timedelta(days=6)
     prior_start = target_start - timedelta(days=7)
     prior_end = target_start - timedelta(days=1)
@@ -275,8 +287,13 @@ def build_weekly_gym_report(
         week_start=target_start,
         week_end=target_end,
         totals=current_stats.totals,
-        availability=_build_availability(week_sessions, current_stats.totals, schedule),
+        availability=compare_with_schedule(
+            schedule,
+            completed_sessions=current_stats.totals.sessions,
+            completed_days=len(current_stats.daily),
+            completed_minutes=current_stats.totals.duration_min,
+        ),
         prior_week_delta=_build_delta(current_stats.totals, prior_stats.totals),
         top_exercises=_top_exercises(week_sessions, limit=top_limit),
-        goals=_report_goals(goals, today_local=today_local),
+        goals=report_goals(goals, sport_ids=(GYM_SPORT_ID, None), today_local=today_local),
     )

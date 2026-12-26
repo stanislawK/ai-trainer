@@ -1,7 +1,7 @@
-"""Weekly gym report week validation and view model building (PRD-0014 B6, F5, #745)."""
+"""Weekly gym report view model, with the schedule and goal views every sport's report shares
+(PRD-0014 B6, F5, #745, #945)."""
 
-from contextlib import suppress
-from datetime import date, timedelta
+from datetime import date
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
@@ -16,7 +16,6 @@ from ai_trainer.domain.report import (
 )
 from ai_trainer.domain.stats import GymVolumeTotals
 from ai_trainer.web.stats.formatting import (
-    ISO_DATE_RE,
     format_cardio_duration_parts,
     format_date_label,
     format_distance,
@@ -27,10 +26,14 @@ from ai_trainer.web.stats.formatting import (
     format_signed_duration_min,
     format_signed_int,
     format_signed_number,
-    monday_of,
+)
+from ai_trainer.web.stats.week import (
+    ParsedWeekQuery,
+    ReportNavUrls,
+    build_report_nav_urls,
+    week_labels,
 )
 
-WeekErrorCode = Literal["future", "malformed"]
 AvailabilityStatusKey = Literal["met", "in_progress", "under", "unscheduled"]
 GoalKindTone = Literal["primary", "info", "neutral"]
 
@@ -44,21 +47,8 @@ _GOAL_KIND_TONES: dict[GoalKind, GoalKindTone] = {
 }
 
 
-class ParsedWeekQuery(BaseModel):
-    """Resolved target week and navigation links for the Weekly Report tab."""
-
-    model_config = ConfigDict(frozen=True)
-    week_start: date
-    week_end: date
-    is_current_week: bool
-    prev_week: str
-    next_week: str | None
-    week_value: str
-    error: WeekErrorCode | None = None
-
-
 class ReportAvailabilityView(BaseModel):
-    """Formatted schedule comparison against weekly gym availability."""
+    """Formatted comparison of a week with the sport's schedule."""
 
     model_config = ConfigDict(frozen=True)
     planned_sessions: int | None
@@ -146,6 +136,7 @@ class ReportViewModel(BaseModel):
 
     model_config = ConfigDict(frozen=True)
     query: ParsedWeekQuery
+    nav: ReportNavUrls
     start_label: str
     end_label: str
     has_sessions: bool = False
@@ -154,61 +145,6 @@ class ReportViewModel(BaseModel):
     prior_week_delta: ReportDeltaView | None = None
     top_exercises: tuple[ExerciseHighlightView, ...] = ()
     goals: tuple[ReportGoalView, ...] = ()
-
-
-def _week_result(
-    week_start: date,
-    *,
-    current_week_start: date,
-    week_value: str | None = None,
-    error: WeekErrorCode | None = None,
-) -> ParsedWeekQuery:
-    is_current = week_start == current_week_start
-    return ParsedWeekQuery(
-        week_start=week_start,
-        week_end=week_start + timedelta(days=6),
-        is_current_week=is_current,
-        prev_week=(week_start - timedelta(days=7)).isoformat(),
-        next_week=None if is_current else (week_start + timedelta(days=7)).isoformat(),
-        week_value=week_value if week_value is not None else week_start.isoformat(),
-        error=error,
-    )
-
-
-def parse_week_query(week_raw: str | None, *, today: date) -> ParsedWeekQuery:
-    """Validates `week` (`YYYY-MM-DD`) and rejects invalid formats or future weeks."""
-    current_week_start = monday_of(today)
-    if week_raw is None:
-        return _week_result(current_week_start, current_week_start=current_week_start)
-    text = week_raw.strip()
-    parsed_date: date | None = None
-    if ISO_DATE_RE.fullmatch(text):
-        with suppress(ValueError):
-            parsed_date = date.fromisoformat(text)
-    if parsed_date is None:
-        return _week_result(
-            current_week_start,
-            current_week_start=current_week_start,
-            week_value=text,
-            error="malformed",
-        )
-    target_start = monday_of(parsed_date)
-    if target_start > current_week_start:
-        return _week_result(
-            current_week_start,
-            current_week_start=current_week_start,
-            week_value=text,
-            error="future",
-        )
-    return _week_result(target_start, current_week_start=current_week_start)
-
-
-def _week_labels(week_start: date, week_end: date, *, today: date) -> tuple[str, str]:
-    spans_years = week_start.year != week_end.year or week_start.year != today.year
-    return (
-        format_date_label(week_start, spans_years=spans_years),
-        format_date_label(week_end, spans_years=spans_years),
-    )
 
 
 def _availability_status(
@@ -221,9 +157,10 @@ def _availability_status(
     return "in_progress" if is_current_week else "under"
 
 
-def _build_availability_view(
+def build_availability_view(
     availability: AvailabilityComparison, *, is_current_week: bool
 ) -> ReportAvailabilityView:
+    """Formats a week's schedule comparison, with its progress and status badge."""
     planned_h, planned_m = (
         format_duration_parts(availability.planned_minutes)
         if availability.planned_minutes is not None
@@ -339,7 +276,8 @@ def _build_exercise_highlight(item: ExerciseHighlight) -> ExerciseHighlightView:
     )
 
 
-def _build_goal_view(goal: ReportGoal, *, today: date) -> ReportGoalView:
+def build_goal_view(goal: ReportGoal, *, today: date) -> ReportGoalView:
+    """Formats one goal with its kind tone, target date and days left."""
     target_date_label = (
         format_date_label(goal.target_date, spans_years=goal.target_date.year != today.year)
         if goal.target_date is not None
@@ -363,24 +301,27 @@ def build_report_view(
     today: date,
 ) -> ReportViewModel:
     """Builds the template view model for `partials/stats/report.html`."""
+    nav = build_report_nav_urls("gym", parsed)
     if report is None:
-        start_label, end_label = _week_labels(parsed.week_start, parsed.week_end, today=today)
+        start_label, end_label = week_labels(parsed.week_start, parsed.week_end, today=today)
         return ReportViewModel(
             query=parsed,
+            nav=nav,
             start_label=start_label,
             end_label=end_label,
         )
-    start_label, end_label = _week_labels(report.week_start, report.week_end, today=today)
+    start_label, end_label = week_labels(report.week_start, report.week_end, today=today)
     return ReportViewModel(
         query=parsed,
+        nav=nav,
         start_label=start_label,
         end_label=end_label,
         has_sessions=report.totals.sessions > 0,
         totals=_build_totals_view(report.totals),
-        availability=_build_availability_view(
+        availability=build_availability_view(
             report.availability, is_current_week=parsed.is_current_week
         ),
         prior_week_delta=_build_delta_view(report.prior_week_delta, report.totals),
         top_exercises=tuple(_build_exercise_highlight(item) for item in report.top_exercises),
-        goals=tuple(_build_goal_view(goal, today=today) for goal in report.goals),
+        goals=tuple(build_goal_view(goal, today=today) for goal in report.goals),
     )

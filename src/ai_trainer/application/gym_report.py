@@ -22,6 +22,24 @@ def _monday(day: date) -> date:
     return day - timedelta(days=day.weekday())
 
 
+def resolve_report_week(
+    clock: ClockPort, *, week_start: date | None, timezone: str
+) -> tuple[date, date]:
+    """The athlete's local today and the Monday of the reported week, this week by default.
+
+    Raises `ValueError` when `week_start` falls in a future week.
+    """
+    today_local = clock.now().astimezone(_zone(timezone)).date()
+    current_week_start = _monday(today_local)
+    target_start = _monday(week_start) if week_start is not None else current_week_start
+    if target_start > current_week_start:
+        raise ValueError(
+            f"week_start ({target_start}) must not be in the future "
+            f"relative to current week ({current_week_start})"
+        )
+    return today_local, target_start
+
+
 class GymReportService:
     """Builds weekly gym reports with schedule comparison, prior-week delta, and goals."""
 
@@ -43,15 +61,9 @@ class GymReportService:
         timezone: str = "UTC",
     ) -> WeeklyGymReport:
         """Returns the weekly gym report for `user_id`."""
-        today_local = self._clock.now().astimezone(_zone(timezone)).date()
-        current_week_start = _monday(today_local)
-        target_start = _monday(week_start) if week_start is not None else current_week_start
-        if target_start > current_week_start:
-            raise ValueError(
-                f"week_start ({target_start}) must not be in the future "
-                f"relative to current week ({current_week_start})"
-            )
-
+        today_local, target_start = resolve_report_week(
+            self._clock, week_start=week_start, timezone=timezone
+        )
         prior_start = target_start - timedelta(days=7)
         target_end = target_start + timedelta(days=6)
         sessions = await self._session_reader.list_sessions_in_range(
