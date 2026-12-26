@@ -23,12 +23,21 @@ class Draft:
 
 
 @dataclass(frozen=True, slots=True)
+class DecisionIntent:
+    """One stored routing intent from a decision record (`ApiFieldIntent`)."""
+
+    kind: str
+    sport: str | None
+
+
+@dataclass(frozen=True, slots=True)
 class Turn:
     role: str
     text: str
     sports: frozenset[str]
     created_at: datetime
     drafts: tuple[Draft, ...]
+    intents: tuple[DecisionIntent, ...] | None = None
 
 
 @dataclass(frozen=True, slots=True)

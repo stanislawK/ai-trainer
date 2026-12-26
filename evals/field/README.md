@@ -44,6 +44,8 @@ The same run also drafts an eval case for every message whose draft you confirme
 4. Copy the case into `evals/smoke/<template-id>.yaml`. Drop `review`, `sent_at` and `worth_a_look`, and set `metadata.field` to the transcript's new path.
 5. Run `uv run ai-trainer-evals smoke <template-id>`. It calls a real model and costs cents.
 
+For every athlete turn with a stored routing decision, the same run also drafts a case in `inbox/candidates/router.yaml` marked `label_source: model` with `expected_output.intents` (`kind` and `sport` only) and optional `next_message` for context. An unconfirmed draft on the same turn does not withdraw its router candidate. When promoting one into `evals/smoke/router.yaml`, drop `review`, `label_source`, `sent_at`, `next_message` and `worth_a_look`, fill in `athlete_sports`, ensure `expected_output.intents` has at least one intent (replacing an empty `intents: []` from a skipped or failed step), and add both `span` and `confidence` to every intent entry (e.g. `span: ''` and `confidence: 0.9`, matching `evals/smoke/router.yaml`), because `RouterOutput` requires both fields.
+
 Good to know:
 
 - A run never changes a case that is already in the file, so your edits stay. It only deletes one: when its message is over 14 days old, or when you have undone its session. A file you left with broken YAML is named on every run, and deleted 14 days after your last change to it. Comments you add are lost when the file is rewritten. Keep each case's `name` and the file's first line.
