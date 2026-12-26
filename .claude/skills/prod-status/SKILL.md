@@ -9,7 +9,7 @@ Reports the latest production deployment from GitHub deployment records, committ
 
 ## Commands
 
-Run only these read-only commands:
+Run only these read-only commands, **sequentially (one at a time)** so macOS Keychain authorization prompts never stack:
 
 ```bash
 uv run python scripts/prod/deploy_status.py

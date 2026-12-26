@@ -83,10 +83,16 @@ def check_base_url(base_url: str) -> None:
     raise ClientError("KNOWLEDGE_API_URL must be an https URL (http only for localhost)")
 
 
+USER_AGENT = "ai-trainer-cli/1.0"
+
+
 def sources_request(base_url: str, token: str, after: str | None) -> Request:
     query = {"limit": PAGE_SIZE} | ({"after": after} if after else {})
     url = f"{base_url.rstrip('/')}{SOURCES_PATH}?{urlencode(query)}"
-    return Request(url, headers={"Authorization": f"Bearer {token}"})
+    return Request(
+        url,
+        headers={"Authorization": f"Bearer {token}", "User-Agent": USER_AGENT},
+    )
 
 
 def _error_detail(error: HTTPError) -> str:
@@ -183,7 +189,11 @@ def post_json(base_url: str, token: str, path: str, body: dict[str, Any]) -> dic
         f"{base_url.rstrip('/')}{path}",
         data=json.dumps(body).encode(),
         method="POST",
-        headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Content-Type": "application/json",
+            "User-Agent": USER_AGENT,
+        },
     )
     return fetch_json(request)
 
