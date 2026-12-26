@@ -45,36 +45,36 @@
 {% endif %}
 {%- endmacro %}
 
-{# With `week_from_lg`, a phone leaves the week to the header, so the switch and the stepper fit one
-   row at 390 px, as in the cycling mock. #}
+{# On a phone the switch and the stepper share a row and the week goes below them. With
+   `week_from_lg` a phone leaves the week to the header, as in the cycling mock. #}
 {% macro report_controls(nav, query, week_range, active_sport, week_from_lg=false) -%}
-<div class="flex flex-wrap items-center justify-between gap-3">
-  <div class="flex flex-wrap items-center gap-2.5 min-w-0">
-    <div class="flex flex-wrap gap-2" role="group" aria-label="Sport">
-      {% for sport, label, icon_name, url in [("gym", "Gym", "dumbbell", nav.gym_url), ("cycling", "Cycling", "bike", nav.cycling_url)] %}
-      {%- set active = sport == active_sport %}
-      <a
-        href="{{ url }}"
-        hx-get="{{ url }}"
-        hx-target="#stats-content"
-        hx-swap="outerHTML"
-        hx-push-url="true"
-        class="lg {{ 'lg-tinted' if active else 'lg-clear' }} lg-chip relative"
-        aria-pressed="{{ 'true' if active else 'false' }}"
-      >
-        {{ icon(icon_name, "size-3.5") }}
-        <span>{{ label }}</span>
-        <span aria-hidden="true" class="absolute -inset-x-1 -inset-y-1.5"></span>
-      </a>
-      {% endfor %}
-    </div>
-    <span class="{{ 'hidden lg:inline ' if week_from_lg }}lbl-2 text-sm font-medium tabular-nums">{{ week_range }}</span>
+<div class="flex flex-wrap items-center gap-x-2.5 gap-y-3">
+  <div class="flex flex-wrap gap-2" role="group" aria-label="Sport">
+    {% for sport, label, icon_name, url in [("gym", "Gym", "dumbbell", nav.gym_url), ("cycling", "Cycling", "bike", nav.cycling_url)] %}
+    {%- set active = sport == active_sport %}
+    <a
+      href="{{ url }}"
+      hx-get="{{ url }}"
+      hx-target="#stats-content"
+      hx-swap="outerHTML"
+      hx-push-url="true"
+      class="lg {{ 'lg-tinted' if active else 'lg-clear' }} lg-chip relative"
+      aria-pressed="{{ 'true' if active else 'false' }}"
+    >
+      {{ icon(icon_name, "size-3.5") }}
+      <span>{{ label }}</span>
+      <span aria-hidden="true" class="absolute -inset-x-1 -inset-y-1.5"></span>
+    </a>
+    {% endfor %}
+  </div>
+  <div class="{{ 'hidden lg:flex' if week_from_lg else 'flex' }} order-last w-full lg:order-none lg:w-auto items-center gap-2.5">
+    <span class="lbl-2 text-sm font-medium tabular-nums">{{ week_range }}</span>
     {% if query.is_current_week and not query.error %}
-    <span class="{{ 'hidden lg:inline-flex ' if week_from_lg }}badge badge-soft badge-sm">This week</span>
+    <span class="badge badge-soft badge-sm">This week</span>
     {% endif %}
   </div>
 
-  <nav class="flex items-center gap-2" aria-label="Report week">
+  <nav class="ml-auto flex items-center gap-2" aria-label="Report week">
     {{ _week_step(nav.previous_week_url, "Previous week", "chevron-left") }}
     {{ _week_step(nav.next_week_url, "Next week", "chevron-right") }}
   </nav>
