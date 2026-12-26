@@ -80,9 +80,6 @@ def _is_copy_request(context: ReplyContext) -> bool:
             context.message,
             today=local_today,
             has_open_clarification=False,
-            history_user_messages=tuple(
-                msg.text for msg in context.history if msg.role is ChatRole.USER
-            ),
         )
         is not None
     )

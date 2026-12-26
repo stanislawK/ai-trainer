@@ -67,13 +67,17 @@ async def extract(
     the option the athlete picked on it (`answer`, ticket #164). A failed call ends the reply;
     nothing of it is kept."""
     if answer is None and may_ask:
-        local_today = context.now.astimezone(ZoneInfo(context.timezone)).date()
+        tz = ZoneInfo(context.timezone)
+        local_today = context.now.astimezone(tz).date()
         copy_req = parse_copy_session_request(
             context.message,
             today=local_today,
             has_open_clarification=context.has_open_clarification,
-            history_user_messages=tuple(
-                msg.text for msg in context.history if msg.role is ChatRole.USER
+            inherited_target=context.open_copy_target,
+            history_user_turns=tuple(
+                (msg.text, msg.created_at.astimezone(tz).date())
+                for msg in context.history
+                if msg.role is ChatRole.USER
             ),
         )
         if copy_req is not None:

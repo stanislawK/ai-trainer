@@ -16,7 +16,11 @@ from ai_trainer.application.reply.shared import reply_context
 from ai_trainer.application.reply.turn import start_reply
 from ai_trainer.domain.chat import ChatRole
 from ai_trainer.domain.clarification import (
+    BAND_PURPOSE,
     COPY_SESSION_PURPOSE,
+    EXERCISE_PURPOSE,
+    SAME_SESSION_PURPOSE,
+    SPORT_PURPOSE,
     ChoiceOption,
     Clarification,
 )
@@ -273,6 +277,10 @@ async def test_open_card_correction_redirects_to_copy_past_session_instead_of_no
     assert draft.draft.copied_from == _NOV_6
     assert draft.draft.occurred_on == _YESTERDAY
     assert draft.draft.date_source == "relative"
+    # Turn 1's superseded copy_session card is abandoned so it cannot create a duplicate draft.
+    cards = await clarifications.list_shown(user_id, conv_id)
+    assert len(cards) == 1
+    assert cards[0].status == "abandoned"
 
 
 def test_intent_and_router_schema_stay_lean_without_date_slots() -> None:
@@ -419,6 +427,98 @@ async def test_reply_context_sets_has_open_clarification_only_when_open_exists()
     await clarifications.resolve(user_id, q.id, "answered", option_ids=["a"], resolved_at=_NOW)
     ctx_closed = await reply_context(user_id, msg, "Europe/Warsaw", services)
     assert ctx_closed.has_open_clarification is False
+    assert ctx_closed.open_copy_target is None
+
+
+@pytest.mark.parametrize(
+    "purpose",
+    [BAND_PURPOSE, EXERCISE_PURPOSE, SAME_SESSION_PURPOSE, SPORT_PURPOSE],
+)
+async def test_reply_context_ignores_non_copy_open_clarification_purposes(purpose: str) -> None:
+    """Non-blocking band cards, draft-card questions, and sport cards must not set
+    has_open_clarification or hijack Jev fast-routing."""
+    user_id = uuid4()
+    chat = InMemoryChatRepository()
+    chat.conversations.clock = _FixedClockAt(_NOW)
+    conv_id = (await chat.conversations.create(user_id, "Gym", _NOW)).id
+    msg = await chat.add(user_id, conv_id, ChatRole.USER, "Yesterday I rode 40 km", _NOW)
+    clarifications = InMemoryClarificationRepository()
+    await clarifications.add(
+        user_id,
+        conv_id,
+        msg.id,
+        purpose,
+        Clarification(
+            question="Which?",
+            options=(
+                ChoiceOption(id="a", copy_key="copy_session_option"),
+                ChoiceOption(id="b", copy_key="copy_session_option"),
+            ),
+            pending="log_session",
+            sport=GYM_SPORT_ID,
+        ),
+        created_at=_NOW,
+    )
+    services = reply_services(chat, clarifications=clarifications, clock=_FixedClockAt(_NOW))
+
+    ctx = await reply_context(user_id, msg, "Europe/Warsaw", services)
+    assert ctx.has_open_clarification is False
+    assert ctx.open_copy_target is None
+
+
+async def test_reply_context_reads_open_copy_target_and_skips_malformed_context() -> None:
+    user_id = uuid4()
+    chat = InMemoryChatRepository()
+    chat.conversations.clock = _FixedClockAt(_NOW)
+    conv_id = (await chat.conversations.create(user_id, "Gym", _NOW)).id
+    msg = await chat.add(user_id, conv_id, ChatRole.USER, "Not those", _NOW)
+    clarifications = InMemoryClarificationRepository()
+    services = reply_services(chat, clarifications=clarifications, clock=_FixedClockAt(_NOW))
+
+    await clarifications.add(
+        user_id,
+        conv_id,
+        msg.id,
+        COPY_SESSION_PURPOSE,
+        Clarification(
+            question="Which?",
+            options=(
+                ChoiceOption(id="a", copy_key="copy_session_option"),
+                ChoiceOption(id="b", copy_key="copy_session_option"),
+            ),
+            pending="log_session",
+            sport=GYM_SPORT_ID,
+            context={"target_date": _YESTERDAY.isoformat(), "date_source": "relative"},
+        ),
+        created_at=_NOW,
+    )
+    # Add malformed cards after it to exercise every validation branch in _open_copy_target.
+    for bad_ctx in (
+        {"target_date": 123, "date_source": "relative"},
+        {"target_date": _YESTERDAY.isoformat(), "date_source": "bogus"},
+        {"target_date": "not-a-date", "date_source": "relative"},
+    ):
+        await clarifications.add(
+            user_id,
+            conv_id,
+            msg.id,
+            COPY_SESSION_PURPOSE,
+            Clarification(
+                question="Which?",
+                options=(
+                    ChoiceOption(id="a", copy_key="copy_session_option"),
+                    ChoiceOption(id="b", copy_key="copy_session_option"),
+                ),
+                pending="log_session",
+                sport=GYM_SPORT_ID,
+                context=bad_ctx,  # type: ignore[arg-type]
+            ),
+            created_at=_NOW,
+        )
+
+    ctx = await reply_context(user_id, msg, "Europe/Warsaw", services)
+    assert ctx.has_open_clarification is True
+    assert ctx.open_copy_target == (_YESTERDAY, "relative")
 
 
 async def test_extract_skips_copy_detection_when_resumed_with_choice_answer() -> None:

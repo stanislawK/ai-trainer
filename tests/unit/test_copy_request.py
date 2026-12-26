@@ -33,7 +33,9 @@ def test_parse_correction_followup_extracts_source_target_and_filter() -> None:
         "Not those - upper body excercises from 6th of November!",
         today=_TODAY,
         has_open_clarification=True,
-        history_user_messages=("For yesterday I would like to log the same session like on 6.11",),
+        history_user_turns=(
+            ("For yesterday I would like to log the same session like on 6.11", _TODAY),
+        ),
     )
 
     assert result == CopySessionRequest(
@@ -41,6 +43,46 @@ def test_parse_correction_followup_extracts_source_target_and_filter() -> None:
         target_date=_YESTERDAY,
         date_source="relative",
         filter_hint="upper body",
+    )
+
+
+def test_parse_correction_followup_uses_inherited_target_across_midnight() -> None:
+    """Open copy_session card's persisted target_date wins over re-parsing 'for yesterday' after
+    midnight (ADR-0014)."""
+    after_midnight = date(2026, 12, 27)
+    result = parse_copy_session_request(
+        "Not those - upper body excercises from 6th of November!",
+        today=after_midnight,
+        has_open_clarification=True,
+        inherited_target=(_YESTERDAY, "relative"),
+        history_user_turns=(
+            ("For yesterday I would like to log the same session like on 6.11", _TODAY),
+        ),
+    )
+
+    assert result == CopySessionRequest(
+        source_date=_NOV_6,
+        target_date=_YESTERDAY,
+        date_source="relative",
+        filter_hint="upper body",
+    )
+
+
+def test_standalone_copy_request_does_not_inherit_unrelated_history_target_date() -> None:
+    """Without an open clarification, a standalone copy request defaults to today rather than
+    inheriting 'for yesterday' from an earlier unrelated turn."""
+    result = parse_copy_session_request(
+        "Copy my gym session from 6.11",
+        today=_TODAY,
+        has_open_clarification=False,
+        history_user_turns=(("For yesterday log bench press 50kg 4x6", _TODAY),),
+    )
+
+    assert result == CopySessionRequest(
+        source_date=_NOV_6,
+        target_date=_TODAY,
+        date_source="assumed_today",
+        filter_hint=None,
     )
 
 
@@ -134,7 +176,7 @@ def test_parse_correction_followup_extracts_source_target_and_filter() -> None:
         pytest.param(
             "Nie te - góra z 6 listopada!",
             True,
-            ("Na wczoraj zaloguj taki sam trening jak 6.11",),
+            (("Na wczoraj zaloguj taki sam trening jak 6.11", _TODAY),),
             CopySessionRequest(
                 source_date=_NOV_6,
                 target_date=_YESTERDAY,
@@ -146,7 +188,7 @@ def test_parse_correction_followup_extracts_source_target_and_filter() -> None:
         pytest.param(
             "No, upper body from 6 November",
             True,
-            ("copy session from 5.11",),
+            (("copy session from 5.11", _TODAY),),
             CopySessionRequest(
                 source_date=_NOV_6,
                 target_date=_TODAY,
@@ -167,24 +209,12 @@ def test_parse_correction_followup_extracts_source_target_and_filter() -> None:
             ),
             id="bare-source-date-skips-overlapping-target-span",
         ),
-        pytest.param(
-            "For 31.02 copy session from 6.11",
-            False,
-            (),
-            CopySessionRequest(
-                source_date=_NOV_6,
-                target_date=_TODAY,
-                date_source="assumed_today",
-                filter_hint=None,
-            ),
-            id="invalid-target-date-falls-back-to-assumed-today",
-        ),
     ],
 )
 def test_parse_copy_session_request_en_and_pl_variants(
     message: str,
     has_open: bool,
-    history: tuple[str, ...],
+    history: tuple[tuple[str, date], ...],
     expected: CopySessionRequest,
 ) -> None:
     assert (
@@ -192,7 +222,7 @@ def test_parse_copy_session_request_en_and_pl_variants(
             message,
             today=_TODAY,
             has_open_clarification=has_open,
-            history_user_messages=history,
+            history_user_turns=history,
         )
         == expected
     )
@@ -218,6 +248,13 @@ def test_parse_copy_session_request_en_and_pl_variants(
         pytest.param("How was my session on 6.11?", False, id="report-question-without-copy-cue"),
         pytest.param("Log the same session please", False, id="copy-cue-without-date"),
         pytest.param("Not those!", True, id="correction-without-date"),
+        pytest.param("For 31.02 copy session from 6.11", False, id="invalid-target-date-rejected"),
+        pytest.param("Jak poszedł mój trening wczoraj?", False, id="pl-jak-question-not-copy"),
+        pytest.param("I have the same knee pain since 6.11", False, id="same-pain-not-copy"),
+        pytest.param("I rode 40 km yesterday, same route", False, id="cycling-distance-not-copy"),
+        pytest.param("Yesterday I rode 40 km", True, id="open-card-cycling-log-not-copy"),
+        pytest.param("Bench press yesterday", True, id="open-card-bare-date-log-not-copy"),
+        pytest.param("Sent 6A boulders yesterday", True, id="open-card-climbing-grade-not-copy"),
         pytest.param("", False, id="empty-message"),
     ],
 )

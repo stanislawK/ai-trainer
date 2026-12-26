@@ -4,6 +4,7 @@ import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date
+from typing import Literal
 
 from ai_trainer.domain.copy_date import parse_past_date
 from ai_trainer.domain.sports.base import DateSource
@@ -11,14 +12,17 @@ from ai_trainer.domain.sports.base import DateSource
 _PL_ASCII = str.maketrans("ąćęłńóśźż", "acelnoszz")
 
 _EXPLICIT_EXERCISE_RE = re.compile(
-    r"\b\d+(?:[.,]\d+)?\s*(?:kg|lbs?|lb)\b"
+    r"\b\d+(?:[.,]\d+)?\s*(?:kg|lbs?|lb|km|mi|min|mins|hr|hrs|hours?|h|w|watts?)\b"
     r"|\b\d+\s*[x\u00d7]\s*\d+\b"
     r"|\b\d+\s*(?:sets?|reps?|resps?|series|seri[aei]|powtorzen|powt)\b"
+    r"|\b(?:[4-9][abc]\+?|[vV]\d{1,2}|5\.\d{1,2}[a-d]?)\b"
 )
 
 _COPY_CUE_RE = re.compile(
-    r"\b(?:same|copy|repeat|like on|as on|taki sam|taka sama|ten sam|ta sama|"
-    r"te sama|to samo|skopiuj|kopiuj|powtorz|jak z|jak w|jak na|jak)\b"
+    r"\b(?:same\s+(?:session|workout|training|gym|as|like)|the\s+same\s+(?:as|like)|"
+    r"log\s+the\s+same|copy|repeat|like\s+on|as\s+on|"
+    r"taki\s+sam|taka\s+sama|ten\s+sam|ta\s+sama|te\s+sama|to\s+samo|"
+    r"skopiuj|kopiuj|powtorz|jak\s+z|jak\s+w|jak\s+na)\b"
 )
 
 _MONTH_RE = (
@@ -146,18 +150,23 @@ def _parse_target(raw: str, today: date) -> tuple[date, DateSource] | None:
     return parsed, source
 
 
-def _find_target(text: str, today: date) -> tuple[date, DateSource, tuple[int, int]] | None:
+def _find_target(
+    text: str, today: date
+) -> tuple[date, DateSource, tuple[int, int]] | Literal["invalid"] | None:
+    saw_invalid = False
     for match in _TARGET_DATE_RE.finditer(text):
         parsed = _parse_target(match.group("date"), today)
         if parsed is not None:
             return parsed[0], parsed[1], match.span()
-    return None
+        saw_invalid = True
+    return "invalid" if saw_invalid else None
 
 
 def _find_source(
-    text: str, today: date, *, exclude: tuple[int, int] | None
+    text: str, today: date, *, exclude: tuple[int, int] | None, allow_bare: bool
 ) -> tuple[date, tuple[int, int]] | None:
-    for pattern in (_SOURCE_DATE_RE, _BARE_DATE_RE):
+    patterns = (_SOURCE_DATE_RE, _BARE_DATE_RE) if allow_bare else (_SOURCE_DATE_RE,)
+    for pattern in patterns:
         for match in pattern.finditer(text):
             if _overlaps(match.span(), exclude):
                 continue
@@ -168,11 +177,11 @@ def _find_source(
 
 
 def _history_target(
-    history_user_messages: Sequence[str], today: date
+    history_user_turns: Sequence[tuple[str, date]],
 ) -> tuple[date, DateSource] | None:
-    for prior in reversed(history_user_messages):
-        found = _find_target(_normalize(prior), today)
-        if found is not None:
+    for prior_text, prior_today in reversed(history_user_turns):
+        found = _find_target(_normalize(prior_text), prior_today)
+        if isinstance(found, tuple):
             return found[0], found[1]
     return None
 
@@ -197,19 +206,24 @@ def parse_copy_session_request(
     *,
     today: date,
     has_open_clarification: bool = False,
-    history_user_messages: Sequence[str] = (),
+    inherited_target: tuple[date, DateSource] | None = None,
+    history_user_turns: Sequence[tuple[str, date]] = (),
 ) -> CopySessionRequest | None:
     """Detects a request to copy a past session by date (EN/PL) or a correction follow-up while a
-    clarification card is open. Never matches messages with explicit sets, reps, or loads."""
+    clarification card is open. Never matches messages with explicit sets, reps, loads, distances,
+    durations, power, or climbing grades."""
     norm = _normalize(message)
     if not norm.strip() or _EXPLICIT_EXERCISE_RE.search(norm):
         return None
-    if not has_open_clarification and not _COPY_CUE_RE.search(norm):
+    has_copy_cue = _COPY_CUE_RE.search(norm) is not None
+    if not has_open_clarification and not has_copy_cue:
         return None
 
     target_match = _find_target(norm, today)
+    if target_match == "invalid":
+        return None
     target_span = target_match[2] if target_match is not None else None
-    source_match = _find_source(norm, today, exclude=target_span)
+    source_match = _find_source(norm, today, exclude=target_span, allow_bare=has_copy_cue)
     if source_match is None:
         return None
 
@@ -218,12 +232,14 @@ def parse_copy_session_request(
     if target_match is not None:
         target_date, date_source, span = target_match
         spans.append(span)
-    else:
-        inherited = _history_target(history_user_messages, today)
+    elif has_open_clarification:
+        inherited = inherited_target or _history_target(history_user_turns)
         if inherited is not None:
             target_date, date_source = inherited
         else:
             target_date, date_source = today, "assumed_today"
+    else:
+        target_date, date_source = today, "assumed_today"
 
     return CopySessionRequest(
         source_date=source_date,

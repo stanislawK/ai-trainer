@@ -1,6 +1,6 @@
 from collections.abc import AsyncGenerator, Sequence
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 from typing import Protocol
 from uuid import UUID
 
@@ -9,7 +9,7 @@ from ai_trainer.domain.chat import ChatMessage
 from ai_trainer.domain.conversation import Intent
 from ai_trainer.domain.goals import Goal
 from ai_trainer.domain.llm_calls import LlmCallOutcome
-from ai_trainer.domain.sports.base import ExtractionQuestion, SessionExtraction
+from ai_trainer.domain.sports.base import DateSource, ExtractionQuestion, SessionExtraction
 
 
 @dataclass(frozen=True, slots=True)
@@ -32,6 +32,7 @@ class ReplyContext:
     limits: str | None = None
     tool_calls: ToolCallObserver | None = None
     has_open_clarification: bool = False
+    open_copy_target: tuple[date, DateSource] | None = None
 
 
 @dataclass(frozen=True, slots=True)

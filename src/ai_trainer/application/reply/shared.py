@@ -5,7 +5,7 @@ import asyncio
 from collections.abc import AsyncGenerator, Mapping, Sequence
 from contextlib import aclosing
 from dataclasses import dataclass, field
-from datetime import timedelta
+from datetime import date, timedelta
 from typing import Literal
 from uuid import UUID
 
@@ -34,7 +34,13 @@ from ai_trainer.application.ports.safety_screen import SafetyScreenPort
 from ai_trainer.application.ports.training import TrainingSessionRepositoryPort
 from ai_trainer.application.routing_decisions import RoutingDecisionLog
 from ai_trainer.domain.chat import ChatMessage, ChatRole
-from ai_trainer.domain.clarification import READING_PURPOSE, Clarification, StoredClarification
+from ai_trainer.domain.clarification import (
+    COPY_SESSION_PURPOSE,
+    READING_PURPOSE,
+    Clarification,
+    StoredClarification,
+)
+from ai_trainer.domain.sports.base import DateSource
 from ai_trainer.domain.conversation import LOG_KIND, Intent, IntentKind
 from ai_trainer.domain.knowledge_search import CitedSource
 from ai_trainer.domain.llm_calls import LlmCallOutcome
@@ -326,6 +332,33 @@ async def find_message(
     return message
 
 
+_OPEN_ROUTING_CARD_PURPOSES = frozenset({COPY_SESSION_PURPOSE, READING_PURPOSE})
+_OPEN_COPY_DATE_SOURCES: Mapping[str, DateSource] = {
+    "stated": "stated",
+    "relative": "relative",
+    "assumed_today": "assumed_today",
+}
+
+
+def _open_copy_target(asked: Sequence[StoredClarification]) -> tuple[date, DateSource] | None:
+    """Persisted `(target_date, date_source)` of the latest open `copy_session` card, if valid."""
+    for question in reversed(asked):
+        if question.status != "open" or question.purpose != COPY_SESSION_PURPOSE:
+            continue
+        raw_target = question.clarification.context.get("target_date")
+        raw_source = question.clarification.context.get("date_source")
+        if not isinstance(raw_target, str) or not isinstance(raw_source, str):
+            continue
+        date_source = _OPEN_COPY_DATE_SOURCES.get(raw_source)
+        if date_source is None:
+            continue
+        try:
+            return date.fromisoformat(raw_target), date_source
+        except ValueError:
+            continue
+    return None
+
+
 async def reply_context(
     user_id: UUID,
     message: ChatMessage,
@@ -336,6 +369,10 @@ async def reply_context(
 ) -> ReplyContext:
     profile = await services.profile.get_profile(user_id)
     asked = await services.clarifications.list_shown(user_id, message.conversation_id)
+    has_open = any(
+        question.status == "open" and question.purpose in _OPEN_ROUTING_CARD_PURPOSES
+        for question in asked
+    )
     return ReplyContext(
         user_id=user_id,
         conversation_id=message.conversation_id,
@@ -347,5 +384,6 @@ async def reply_context(
         timezone=timezone,
         limits=profile.limits if profile is not None else None,
         tool_calls=tool_calls,
-        has_open_clarification=any(q.status == "open" for q in asked),
+        has_open_clarification=has_open,
+        open_copy_target=_open_copy_target(asked),
     )
