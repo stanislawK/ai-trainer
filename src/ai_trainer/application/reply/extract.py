@@ -66,7 +66,7 @@ async def extract(
     a fixed intro line, or as the question it asks instead, unless it `may_ask` not or carries
     the option the athlete picked on it (`answer`, ticket #164). A failed call ends the reply;
     nothing of it is kept."""
-    if answer is None:
+    if answer is None and may_ask:
         local_today = context.now.astimezone(ZoneInfo(context.timezone)).date()
         copy_req = parse_copy_session_request(
             context.message,

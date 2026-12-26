@@ -450,6 +450,31 @@ async def test_extract_skips_copy_detection_when_resumed_with_choice_answer() ->
     assert conversation.extract_options[0][1] == ("boulder",)
 
 
+async def test_extract_skips_copy_detection_when_may_ask_is_false() -> None:
+    """Callers requiring a draft (change_draft_sport, retry_draft) pass may_ask=False and must
+    not be hijacked into copy_past_session (which can return draft=None)."""
+    user_id = uuid4()
+    chat = InMemoryChatRepository()
+    conv_id = await chat.start(user_id)
+    conversation = ScriptedConversation()
+    services = reply_services(chat, conversation=conversation)
+    ctx = ReplyContext(
+        user_id=user_id,
+        conversation_id=conv_id,
+        message="copy my gym session from 6.11",
+        history=(),
+        athlete_sports=(GYM_SPORT_ID,),
+        goals=(),
+        now=_NOW,
+        timezone="Europe/Warsaw",
+    )
+
+    answer = await extract(ctx, GYM_SPORT_ID, services, may_ask=False)
+
+    assert len(conversation.extracted) == 1
+    assert answer.draft is not None  # type: ignore[union-attr]
+
+
 async def test_route_message_direct_llm_when_open_clarification_carries_logged_sports() -> None:
     user_id = uuid4()
     chat = InMemoryChatRepository()
