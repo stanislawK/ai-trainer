@@ -63,3 +63,11 @@ cases:
     deps: {}
   expected_output:
     sport: none
+- name: last week's distance, a ride
+  metadata:
+    prd: PRD 0015 B54, "How far did I ride last week?" (#944)
+  inputs:
+    prompt: How far did I ride last week?
+    deps: {}
+  expected_output:
+    sport: cycling

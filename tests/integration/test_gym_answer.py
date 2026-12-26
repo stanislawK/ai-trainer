@@ -146,6 +146,7 @@ async def _ask(
     max_requests: int = 6,
     passages: Sequence[KnowledgeHit] = (),
     question: str = "How is my bench going?",
+    sport: str = "gym",
 ) -> _Turn:
     """One whole reply on the real stack. The scripted model makes `tool_calls` in order, then
     reads each `logged` row `find_exercise` returned, then says `say`."""
@@ -220,9 +221,9 @@ async def _ask(
     services = replace(
         reply_services(
             chat,
-            profile=InMemoryProfile(sports={user_id: ["gym"]}),
+            profile=InMemoryProfile(sports={user_id: [sport]}),
             fast_router=ScriptedFastRouter(intents=_BENCH),
-            question_sport=ScriptedQuestionSport(sport="gym"),
+            question_sport=ScriptedQuestionSport(sport=sport),
         ),
         conversation=conversation,
         sports=default_sport_registry(),

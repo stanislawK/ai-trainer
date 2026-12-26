@@ -3,10 +3,10 @@ training, through the MCP tools (B40, ADR-0008, ADR-0010). Each plugin names its
 sport needs no edit here. The reply is text, so it streams (F1)."""
 
 from collections.abc import Sequence
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, computed_field
 
 from ai_trainer.domain.goals import Goal, GoalKind
 from ai_trainer.domain.sports.base import AnswerSpec
@@ -29,7 +29,8 @@ class AnswerDeps(BaseModel):
     """Every answer template's variables (ADR-0008): the message, the recent turns, the time
     context (ADR-0014), and the athlete's goals in the answered sport or in none, and their limits
     (B46, ADR-0028). The athlete's identity is no variable: the host's hook sends it to the tools
-    (ADR-0010)."""
+    (ADR-0010). Weeks run Monday to Sunday and are worked out here from `today`, because a wrong
+    range gives a wrong total (PRD 0015 B54, #944)."""
 
     message: str
     history: list[ChatTurn] = []
@@ -38,6 +39,21 @@ class AnswerDeps(BaseModel):
     timezone: str
     goals: list[AnswerGoal] = []
     limits: str | None = None
+
+    @computed_field  # type: ignore[prop-decorator]  # pydantic's documented property form
+    @property
+    def this_week_start(self) -> date:
+        return self.today - timedelta(days=self.today.weekday())
+
+    @computed_field  # type: ignore[prop-decorator]  # pydantic's documented property form
+    @property
+    def last_week_start(self) -> date:
+        return self.this_week_start - timedelta(days=7)
+
+    @computed_field  # type: ignore[prop-decorator]  # pydantic's documented property form
+    @property
+    def last_week_end(self) -> date:
+        return self.this_week_start - timedelta(days=1)
 
 
 def build_answer_deps(

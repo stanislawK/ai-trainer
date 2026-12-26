@@ -42,7 +42,7 @@ from ai_trainer.llm.router import ROUTER_VERSIONS, ChatTurn, build_router_deps, 
 from ai_trainer.llm.simple_howto import simple_howto_template
 
 NOT_YET_REPLY_ID = "not_yet"
-_NOT_YET_VERSION = 2
+_NOT_YET_VERSION = 3
 # The line above a draft card, sent as written (ADR-0008 fixed replies).
 DRAFT_READY_REPLY_ID = "draft_ready"
 _DRAFT_READY_VERSION = 1

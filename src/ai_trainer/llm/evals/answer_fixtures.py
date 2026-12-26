@@ -6,9 +6,14 @@ from collections.abc import Collection, Mapping, Sequence
 from datetime import date
 from uuid import NAMESPACE_URL, UUID, uuid5
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
-from ai_trainer.application.ports.activities import ExerciseDigest, SessionDigest
+from ai_trainer.application.ports.activities import (
+    ExerciseDigest,
+    RideDigest,
+    RideDigestFigures,
+    SessionDigest,
+)
 from ai_trainer.domain.embeddings import Embedded, EmbeddingOutcome, QueryTask
 from ai_trainer.domain.exercises import (
     CatalogueExercise,
@@ -26,6 +31,9 @@ from ai_trainer.domain.exercises import (
 from ai_trainer.domain.knowledge import EvidenceTier, SourceLanguage, SourceType
 from ai_trainer.domain.knowledge_document import Locator, SectionLocator
 from ai_trainer.domain.knowledge_search import KnowledgeCandidates, KnowledgeFilters, KnowledgeHit
+from ai_trainer.domain.sports.cycling.digest import summarize_rides
+from ai_trainer.domain.sports.cycling.normalize import normalize_distance, normalize_elevation
+from ai_trainer.domain.sports.cycling.payload import Ride
 from ai_trainer.domain.sports.gym.digest import MAX_DIGEST_LINES, last_set_line
 from ai_trainer.domain.training import SessionSummary
 
@@ -57,6 +65,33 @@ class LoggedFixture(BaseModel):
     sets: list[SetFixture]
 
 
+class RideFixture(BaseModel):
+    """One saved ride. A measure left out isn't recorded, and a mistyped one is refused, or a
+    case would grade a ride without it."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    day: date
+    km: float | None = None
+    minutes: int | None = None
+    climbing_m: int | None = None
+    avg_watts: int | None = None
+    avg_hr: int | None = None
+
+    def ride(self) -> Ride:
+        return Ride(
+            distance=None
+            if self.km is None
+            else normalize_distance(f"{self.km} km", self.km, "km"),
+            moving_time_min=self.minutes,
+            elevation=None
+            if self.climbing_m is None
+            else normalize_elevation(f"{self.climbing_m} m", self.climbing_m, "m"),
+            avg_watts=self.avg_watts,
+            avg_hr=self.avg_hr,
+        )
+
+
 class PassageFixture(BaseModel):
     """One passage of a case's knowledge base."""
 
@@ -86,11 +121,16 @@ class CaseHistory:
     """Implements the ports the tools read, over one case's fixture. The case has one athlete."""
 
     def __init__(
-        self, sport_id: str, logged: Sequence[LoggedFixture], catalogue: Sequence[str]
+        self,
+        sport_id: str,
+        logged: Sequence[LoggedFixture],
+        catalogue: Sequence[str],
+        rides: Sequence[RideFixture] = (),
     ) -> None:
         self._sport_id = sport_id
         self._logged = logged
         self._catalogue = catalogue
+        self._rides = rides
 
     async def list_sessions(
         self,
@@ -101,12 +141,13 @@ class CaseHistory:
         until: date | None,
         limit: int,
     ) -> Sequence[SessionSummary]:
+        saved = {entry.day for entry in self._logged} | {ride.day for ride in self._rides}
         days = sorted(
-            {
-                entry.day
-                for entry in self._logged
-                if (since is None or entry.day >= since) and (until is None or entry.day <= until)
-            },
+            (
+                day
+                for day in saved
+                if (since is None or day >= since) and (until is None or day <= until)
+            ),
             reverse=True,
         )
         if sport_id not in (None, self._sport_id):
@@ -120,9 +161,19 @@ class CaseHistory:
         self, user_id: UUID, sessions: Sequence[SessionSummary]
     ) -> Mapping[UUID, SessionDigest]:
         """Each listed day's exercises in the fixture's order, lined up as the gym store lines
-        them (ticket #665)."""
-        found: dict[UUID, ExerciseDigest] = {}
+        them (ticket #665), or its rides summed by the app's own `summarize_rides` (#944)."""
+        found: dict[UUID, SessionDigest] = {}
         for listed in sessions:
+            rides = [ride.ride() for ride in self._rides if ride.day == listed.occurred_on]
+            if rides:
+                summary = summarize_rides(rides)
+                figures = summary.model_dump(exclude={"lines", "truncated"})
+                found[listed.id] = RideDigest(
+                    lines=summary.lines,
+                    truncated=summary.truncated,
+                    figures=RideDigestFigures(**figures),
+                )
+                continue
             lines = [
                 last_set_line(
                     entry.typed,
