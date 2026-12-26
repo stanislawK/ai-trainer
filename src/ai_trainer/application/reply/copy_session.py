@@ -20,6 +20,7 @@ from ai_trainer.domain.clarification import (
     UnknownOptionError,
 )
 from ai_trainer.domain.conversation import LOG_KIND
+from ai_trainer.domain.copy_date import parse_past_date
 from ai_trainer.domain.sports.base import DateSource
 from ai_trainer.domain.training import SESSION_COPIED_TEMPLATE_ID
 
@@ -49,29 +50,36 @@ async def copy_past_session(
     context: ReplyContext,
     *,
     sport_id: str,
-    source_date: date,
+    source_date: date | str,
     target_date: date | None = None,
     date_source: DateSource = "assumed_today",
     services: ReplyServices,
 ) -> Answer:
-    """Drafts a copy of a saved session from `source_date`, asks a choice card when multiple
-    sessions match, or returns a fixed fallback reply when no session matches or the sport has
-    no copier registered. Makes zero LLM calls."""
+    """Drafts a copy of a saved session from `source_date` (an already-resolved `date` or a
+    day-first / natural date expression resolved via `parse_past_date` in the athlete's
+    timezone), asks a choice card when multiple sessions match, or returns a fixed fallback
+    reply when no session matches or the sport has no copier registered. Makes zero LLM calls."""
     copier = services.copiers.get(sport_id)
     if copier is None:
         fixed = services.conversation.copy_session_gym_only()
         return Answer(fixed.text, fixed.template, (sport_id,))
 
-    candidates = await copier.list_on_date(context.user_id, source_date=source_date)
+    local_today = context.now.astimezone(ZoneInfo(context.timezone)).date()
+    resolved_source = (
+        parse_past_date(source_date, today=local_today)
+        if isinstance(source_date, str)
+        else source_date
+    )
+    if resolved_source is None:
+        fixed = services.conversation.copy_session_not_found()
+        return Answer(fixed.text, fixed.template, (sport_id,))
+
+    candidates = await copier.list_on_date(context.user_id, source_date=resolved_source)
     if not candidates:
         fixed = services.conversation.copy_session_not_found()
         return Answer(fixed.text, fixed.template, (sport_id,))
 
-    resolved_target = (
-        target_date
-        if target_date is not None
-        else context.now.astimezone(ZoneInfo(context.timezone)).date()
-    )
+    resolved_target = target_date if target_date is not None else local_today
     if len(candidates) == 1:
         copied_draft, payload_version = copier.build_draft(
             candidates[0],
@@ -104,7 +112,7 @@ async def copy_past_session(
             pending=LOG_KIND,
             sport=sport_id,
             context={
-                "source_date": source_date.isoformat(),
+                "source_date": resolved_source.isoformat(),
                 "target_date": resolved_target.isoformat(),
                 "date_source": date_source,
             },

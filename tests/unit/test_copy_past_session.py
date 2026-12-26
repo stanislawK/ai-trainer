@@ -741,3 +741,55 @@ def test_copy_session_choice_card_template_renders_time_summary_and_extra() -> N
     assert rendered_extra == "Session at 18:30|Deadlift, Row, Pull-up (+2 more)"
     assert opt_plain.id not in rendered_plain
     assert opt_extra.id not in rendered_extra
+
+
+async def test_copy_past_session_resolves_string_dates_and_handles_invalid_date() -> None:
+    """AC2: copy_past_session accepts natural/numeric date strings via parse_past_date + Clock,
+    and returns copy_session_not_found on unparseable dates."""
+    user_id = uuid4()
+    now = datetime(2027, 1, 15, 10, 0, tzinfo=UTC)
+    source = _stored_session(
+        occurred_on=date(2026, 11, 6),
+        logged_at=datetime(2026, 11, 6, 8, 0, tzinfo=UTC),
+        exercises=(
+            Exercise(
+                name_as_typed="Bench",
+                measure="load_reps",
+                sets=[
+                    GymSet(
+                        reps=6,
+                        load=Load(original="80 kg", value=80.0, unit="kg", kg=80.0),
+                    )
+                ],
+            ),
+        ),
+    )
+    chat = InMemoryChatRepository()
+    conv_id = await chat.start(user_id)
+    services = reply_services(
+        chat,
+        copiers={GYM_SPORT_ID: GymPastSessionCopier(_InMemoryGymReader([(user_id, source)]))},
+    )
+
+    answer = await copy_past_session(
+        _reply_context(user_id, conv_id, now),
+        sport_id=GYM_SPORT_ID,
+        source_date="6.11",
+        services=services,
+    )
+    assert answer.draft is not None
+    _, draft, _ = answer.draft
+    assert draft.copied_from == date(2026, 11, 6)
+    payload = GymPayload.model_validate(draft.payload)
+    assert payload.activities[0].sets[0].load == Load(
+        original="80 kg", value=80.0, unit="kg", kg=80.0
+    )
+
+    invalid = await copy_past_session(
+        _reply_context(user_id, conv_id, now),
+        sport_id=GYM_SPORT_ID,
+        source_date="31.02",
+        services=services,
+    )
+    assert invalid.draft is None
+    assert invalid.template.id == COPY_SESSION_NOT_FOUND_TEMPLATE_ID

@@ -371,7 +371,7 @@ async def test_copy_preserves_all_gym_measures_round_trip(
     answer = await copy_past_session(
         ctx,
         sport_id=GYM_SPORT_ID,
-        source_date=_SOURCE_DAY,
+        source_date="6.11",
         target_date=_TARGET_DAY,
         date_source="assumed_today",
         services=services,
@@ -396,7 +396,13 @@ async def test_copy_preserves_all_gym_measures_round_trip(
     assert reloaded.exercises[0].implements == 2
     assert reloaded.exercises[0].rir == 2
     assert reloaded.exercises[0].machine_id == machine_id
+    assert reloaded.exercises[0].sets[0].reps == 8
+    assert reloaded.exercises[0].sets[0].load == Load(
+        original="22.5 kg", value=22.5, unit="kg", kg=22.5
+    )
     assert reloaded.exercises[0].sets[0].incline_pct == 15.0
+    assert reloaded.labels["DB Bench"].name == "Dumbbell Bench Press"
+    assert reloaded.exercises[1].sets[0].reps == 10
     assert reloaded.exercises[1].sets[0].band_label == "red"
     assert reloaded.exercises[2].sets[0].distance_m == 2400.0
     assert reloaded.exercises[2].sets[0].duration_s == 600
@@ -404,8 +410,10 @@ async def test_copy_preserves_all_gym_measures_round_trip(
     assert reloaded.exercises[2].sets[0].watts == 175
     assert reloaded.exercises[3].circuit == 1
     assert reloaded.exercises[3].rounds == 2
+    assert [s.reps for s in reloaded.exercises[3].sets] == [15, 15]
     assert reloaded.exercises[4].circuit == 1
     assert reloaded.exercises[4].rounds == 2
+    assert [s.duration_s for s in reloaded.exercises[4].sets] == [45, 45]
 
 
 async def test_copied_keep_name_and_settled_entries_never_ask_exercise_question(
@@ -484,7 +492,7 @@ async def test_copied_keep_name_and_settled_entries_never_ask_exercise_question(
     answer = await copy_past_session(
         ctx,
         sport_id=GYM_SPORT_ID,
-        source_date=_SOURCE_DAY,
+        source_date="6.11",
         target_date=_TARGET_DAY,
         date_source="assumed_today",
         services=services,
@@ -551,7 +559,7 @@ async def test_copy_writes_nothing_before_confirm_and_saves_on_target_date_with_
     answer = await copy_past_session(
         ctx,
         sport_id=GYM_SPORT_ID,
-        source_date=_SOURCE_DAY,
+        source_date="6.11",
         target_date=_TARGET_DAY,
         date_source="assumed_today",
         services=services,
@@ -613,7 +621,7 @@ async def test_answering_copy_choice_card_creates_pre_settled_draft(
     answer = await copy_past_session(
         ctx,
         sport_id=GYM_SPORT_ID,
-        source_date=_SOURCE_DAY,
+        source_date="6.11",
         target_date=_TARGET_DAY,
         date_source="assumed_today",
         services=services,
