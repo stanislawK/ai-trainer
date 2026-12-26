@@ -1,0 +1,844 @@
+<!doctype html>
+<html lang="en" data-theme="trainer-dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>My gyms — Design Options · ai-trainer</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/studio.css">
+  <script src="/mocks/studio-shell.js" defer></script>
+</head>
+<body class="wallpaper min-h-screen p-6 text-base-content antialiased">
+  <header class="mx-auto mb-8 max-w-[1900px]">
+    <div class="mat-content rounded-3xl p-6">
+      <div class="flex flex-wrap items-center justify-between gap-4">
+        <div class="min-w-0">
+          <p class="lbl-3 text-xs font-medium uppercase tracking-wider">Design Options · #966 · PRD-0015 B27, B28, F18 · ADR-0019 / ADR-0027</p>
+          <h1 class="lbl-1 mt-1 text-2xl font-semibold">My gyms — Settings &amp; Onboarding Options</h1>
+          <p class="lbl-2 mt-1 text-sm">Three distinct layout and interaction models for managing climbing gyms, grading scales, and optional grade mappings. Use the bottom-right toggle to switch Dark / Light themes.</p>
+        </div>
+        <nav class="flex flex-wrap gap-2" aria-label="Options">
+          <a href="#option-a" class="lg lg-clear lg-sm relative">Option A · Inline Card<span aria-hidden="true" class="absolute -inset-x-1 -inset-y-2"></span></a>
+          <a href="#option-b" class="lg lg-clear lg-sm relative">Option B · List + Sheet<span aria-hidden="true" class="absolute -inset-x-1 -inset-y-2"></span></a>
+          <a href="#option-c" class="lg lg-clear lg-sm relative">Option C · Guided Accordion<span aria-hidden="true" class="absolute -inset-x-1 -inset-y-2"></span></a>
+        </nav>
+      </div>
+    </div>
+  </header>
+
+  <main class="mx-auto flex max-w-[1900px] flex-col gap-16">
+
+    <!-- ============================================================ -->
+    <!-- OPTION A: Inline Card Editor                                 -->
+    <!-- ============================================================ -->
+    <section id="option-a" class="flex flex-col gap-4">
+      <div class="px-1">
+        <h2 class="lbl-1 text-lg font-semibold">Option A — Inline Card Editor</h2>
+        <p class="lbl-2 text-sm">Each gym is a stacked <code>mat-content</code> card in Settings showing name, discipline chips, and grading summary. Tapping Edit expands the form right inside the card with a segmented grading-type picker and optional step-to-grade mapping rows. Onboarding uses a single compact quick-add card with a quiet Skip control.</p>
+      </div>
+
+      <div class="flex flex-wrap items-start gap-8">
+        <!-- Mobile 390x844 -->
+        <div
+          data-screen-label="Option A — Mobile (390×844)"
+          class="wallpaper relative flex h-[844px] w-[390px] shrink-0 flex-col overflow-hidden rounded-[40px] border border-base-content/10"
+        >
+          <div class="flex-1 overflow-y-auto px-4 pt-10 pb-24">
+            <div class="flex flex-col gap-5">
+              <h3 class="lbl-1 px-1 text-[34px]/[40px] font-semibold tracking-tight">Settings</h3>
+
+              <!-- Settings: My gyms -->
+              <div class="flex flex-col gap-2">
+                <div class="flex items-center justify-between px-1">
+                  <p class="lbl-2 text-[13px] font-medium">My gyms</p>
+                  <button type="button" class="lg lg-tinted lg-sm relative">
+                    <span aria-hidden="true" class="absolute inset-x-0 -inset-y-2"></span>
+                    <studio-icon name="plus" class="size-4"></studio-icon>
+                    <span>Add gym</span>
+                  </button>
+                </div>
+
+                <!-- Gym 1: expanded inline edit (Numbers + mapping) -->
+                <div class="mat-content rounded-box flex flex-col gap-3.5 p-4">
+                  <div class="flex items-center justify-between gap-2">
+                    <div class="flex min-w-0 items-center gap-2.5">
+                      <span class="grid size-8 shrink-0 place-items-center rounded-xl bg-base-content/10 text-primary">
+                        <studio-icon name="mountain" class="size-4"></studio-icon>
+                      </span>
+                      <p class="lbl-1 truncate text-[15px] font-semibold">Murall</p>
+                    </div>
+                    <span class="badge badge-soft badge-sm shrink-0">Editing</span>
+                  </div>
+
+                  <div class="flex flex-col gap-1.5">
+                    <label for="oa-m-name" class="lbl-2 text-[12px] font-medium">Gym name</label>
+                    <input id="oa-m-name" type="text" value="Murall" class="lg-field" />
+                  </div>
+
+                  <div class="flex flex-col gap-1.5">
+                    <p class="lbl-2 text-[12px] font-medium">Disciplines</p>
+                    <div class="flex flex-wrap gap-2">
+                      <button type="button" class="lg lg-tinted lg-chip relative" aria-pressed="true">
+                        <span aria-hidden="true" class="absolute -inset-x-0.5 -inset-y-2"></span>
+                        <span>Boulder</span>
+                      </button>
+                      <button type="button" class="lg lg-tinted lg-chip relative" aria-pressed="true">
+                        <span aria-hidden="true" class="absolute -inset-x-0.5 -inset-y-2"></span>
+                        <span>Lead</span>
+                      </button>
+                      <button type="button" class="lg lg-clear lg-chip relative" aria-pressed="false">
+                        <span aria-hidden="true" class="absolute -inset-x-0.5 -inset-y-2"></span>
+                        <span>Top rope</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  <div class="flex flex-col gap-1.5">
+                    <p class="lbl-2 text-[12px] font-medium">Boulder grading</p>
+                    <div class="relative grid w-full grid-cols-4 gap-0.5 rounded-2xl bg-base-content/10 p-1" role="group" aria-label="Boulder grading type">
+                      <button type="button" class="relative flex h-10 items-center justify-center rounded-xl bg-base-content/10 text-[12px] font-semibold text-base-content" aria-pressed="true">
+                        <span aria-hidden="true" class="absolute inset-x-0 -inset-y-1"></span>Numbers
+                      </button>
+                      <button type="button" class="relative flex h-10 items-center justify-center rounded-xl text-[12px] font-medium lbl-2" aria-pressed="false">
+                        <span aria-hidden="true" class="absolute inset-x-0 -inset-y-1"></span>Colours
+                      </button>
+                      <button type="button" class="relative flex h-10 items-center justify-center rounded-xl text-[12px] font-medium lbl-2" aria-pressed="false">
+                        <span aria-hidden="true" class="absolute inset-x-0 -inset-y-1"></span>Scale
+                      </button>
+                      <button type="button" class="relative flex h-10 items-center justify-center rounded-xl text-[12px] font-medium lbl-2" aria-pressed="false">
+                        <span aria-hidden="true" class="absolute inset-x-0 -inset-y-1"></span>Not set
+                      </button>
+                    </div>
+                  </div>
+
+                  <div class="grid grid-cols-2 gap-3">
+                    <div class="flex flex-col gap-1">
+                      <label for="oa-m-min" class="lbl-2 text-[12px]">From</label>
+                      <input id="oa-m-min" type="number" value="1" class="lg-field tabular-nums" />
+                    </div>
+                    <div class="flex flex-col gap-1">
+                      <label for="oa-m-max" class="lbl-2 text-[12px]">To</label>
+                      <input id="oa-m-max" type="number" value="10" class="lg-field tabular-nums" />
+                    </div>
+                  </div>
+
+                  <div class="flex flex-col gap-2 border-t border-base-content/10 pt-3">
+                    <div class="flex items-center justify-between">
+                      <p class="lbl-2 text-[12px] font-medium">Optional grade mapping</p>
+                      <span class="lbl-3 text-[11px]">Shown as ≈</span>
+                    </div>
+                    <div class="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
+                      <span class="lbl-1 text-[13px] font-medium tabular-nums">6 (gym)</span>
+                      <span class="lbl-3 text-xs">≈</span>
+                      <input type="text" value="6B" aria-label="Mapped grade for 6" class="lg-field h-11 text-[14px]" />
+                    </div>
+                    <div class="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
+                      <span class="lbl-1 text-[13px] font-medium tabular-nums">7 (gym)</span>
+                      <span class="lbl-3 text-xs">≈</span>
+                      <input type="text" value="6C+" aria-label="Mapped grade for 7" class="lg-field h-11 text-[14px]" />
+                    </div>
+                  </div>
+
+                  <div class="flex items-center justify-between gap-2 pt-1">
+                    <button type="button" class="lg lg-quiet relative">
+                      <span aria-hidden="true" class="absolute inset-0"></span>
+                      <studio-icon name="trash-2" class="size-4"></studio-icon>
+                      <span>Remove</span>
+                    </button>
+                    <div class="flex gap-2">
+                      <button type="button" class="lg lg-ghost">Cancel</button>
+                      <button type="button" class="lg lg-tinted">Save</button>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Gym 2: collapsed (Colours, no mapping) -->
+                <div class="mat-content rounded-box flex items-center justify-between gap-3 p-4">
+                  <div class="min-w-0 flex-1">
+                    <p class="lbl-1 truncate text-[15px] font-semibold">Avatar</p>
+                    <p class="lbl-2 mt-0.5 text-[13px] break-words">Boulder · Yellow → Green → Blue → Red → Black</p>
+                    <p class="lbl-3 mt-0.5 text-[12px]">No grade mapping</p>
+                  </div>
+                  <button type="button" class="lg lg-clear lg-icon shrink-0" aria-label="Edit Avatar">
+                    <studio-icon name="pencil" class="size-4"></studio-icon>
+                  </button>
+                </div>
+              </div>
+
+              <!-- Onboarding card preview -->
+              <div class="flex flex-col gap-2">
+                <p class="lbl-2 px-1 text-[13px] font-medium">Onboarding preview (skippable)</p>
+                <div class="mat-content rounded-box flex flex-col gap-3 p-4">
+                  <div class="flex items-start gap-3">
+                    <span class="grid size-9 shrink-0 place-items-center rounded-2xl bg-base-content/10 text-primary">
+                      <studio-icon name="mountain" class="size-5"></studio-icon>
+                    </span>
+                    <div class="min-w-0">
+                      <p class="lbl-1 text-[15px] font-semibold">Where do you climb?</p>
+                      <p class="lbl-2 mt-0.5 text-[13px] leading-[18px]">Add your gyms so numbers like “6” stay gym grades, not 6A.</p>
+                    </div>
+                  </div>
+                  <div class="flex items-center gap-2">
+                    <button type="button" class="lg lg-tinted flex-1">
+                      <studio-icon name="plus" class="size-4"></studio-icon>
+                      <span>Add a gym</span>
+                    </button>
+                    <button type="button" class="lg lg-ghost">Skip</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Desktop 1440x900 -->
+        <div
+          data-screen-label="Option A — Desktop (1440×900)"
+          class="wallpaper relative flex h-[900px] w-[1440px] shrink-0 overflow-hidden rounded-3xl border border-base-content/10"
+        >
+          <aside class="mat-content m-4 flex w-72 shrink-0 flex-col justify-between rounded-3xl p-4">
+            <div class="flex flex-col gap-1">
+              <div class="mb-4 flex items-center gap-2.5 px-2 py-1">
+                <span class="lg lg-clear lg-mark flex items-center justify-center"><studio-icon name="trending-up" class="size-4 text-primary"></studio-icon></span>
+                <span class="lbl-1 text-[15px] font-semibold">AI Trainer</span>
+              </div>
+              <div class="lbl-2 flex h-11 items-center gap-3 rounded-full px-3 text-[14px]"><studio-icon name="message-circle" class="size-4"></studio-icon><span>Chat</span></div>
+              <div class="lbl-2 flex h-11 items-center gap-3 rounded-full px-3 text-[14px]"><studio-icon name="history" class="size-4"></studio-icon><span>History</span></div>
+              <div class="lbl-2 flex h-11 items-center gap-3 rounded-full px-3 text-[14px]"><studio-icon name="chart-no-axes-column" class="size-4"></studio-icon><span>Stats</span></div>
+              <div class="lg lg-clear lg-nav w-full justify-start" aria-current="page"><studio-icon name="settings" class="size-4"></studio-icon><span>Settings</span></div>
+            </div>
+            <div class="flex items-center gap-3 border-t border-base-content/10 px-2 pt-3">
+              <span class="grid size-9 place-items-center rounded-full bg-base-content/10 text-xs font-semibold">SK</span>
+              <div class="min-w-0 flex-1"><p class="lbl-1 truncate text-[13px] font-medium">Stanislaw</p><p class="lbl-3 truncate text-[12px]">Climbing · Gym</p></div>
+            </div>
+          </aside>
+
+          <div class="flex-1 overflow-y-auto px-8 py-6">
+            <div class="mx-auto flex w-[680px] flex-col gap-5">
+              <h3 class="lbl-1 flex h-14 items-center px-1 text-[28px]/[34px] font-semibold tracking-tight">Settings</h3>
+
+              <div class="flex flex-col gap-3">
+                <div class="flex items-center justify-between px-1">
+                  <div>
+                    <p class="lbl-2 text-[13px] font-medium">My gyms</p>
+                    <p class="lbl-3 text-[12px]">Inline expansion keeps every gym and its mapping on one calm column.</p>
+                  </div>
+                  <button type="button" class="lg lg-tinted">
+                    <studio-icon name="plus" class="size-4"></studio-icon>
+                    <span>Add gym</span>
+                  </button>
+                </div>
+
+                <!-- Expanded inline edit card -->
+                <div class="mat-content rounded-box flex flex-col gap-4 p-5">
+                  <div class="flex items-center justify-between">
+                    <div class="flex items-center gap-3">
+                      <span class="grid size-9 shrink-0 place-items-center rounded-xl bg-base-content/10 text-primary">
+                        <studio-icon name="mountain" class="size-5"></studio-icon>
+                      </span>
+                      <div>
+                        <p class="lbl-1 text-[16px] font-semibold">Murall</p>
+                        <p class="lbl-3 text-[12px]">Editing gym details &amp; grading</p>
+                      </div>
+                    </div>
+                    <span class="badge badge-soft badge-sm">Editing</span>
+                  </div>
+
+                  <div class="grid grid-cols-2 gap-4">
+                    <div class="flex flex-col gap-1.5">
+                      <label for="oa-d-name" class="lbl-2 text-[12px] font-medium">Gym name</label>
+                      <input id="oa-d-name" type="text" value="Murall" class="lg-field" />
+                    </div>
+                    <div class="flex flex-col gap-1.5">
+                      <p class="lbl-2 text-[12px] font-medium">Disciplines</p>
+                      <div class="flex flex-wrap items-center gap-2 pt-1.5">
+                        <button type="button" class="lg lg-tinted lg-chip relative" aria-pressed="true"><span aria-hidden="true" class="absolute -inset-x-0.5 -inset-y-2"></span>Boulder</button>
+                        <button type="button" class="lg lg-tinted lg-chip relative" aria-pressed="true"><span aria-hidden="true" class="absolute -inset-x-0.5 -inset-y-2"></span>Lead</button>
+                        <button type="button" class="lg lg-clear lg-chip relative" aria-pressed="false"><span aria-hidden="true" class="absolute -inset-x-0.5 -inset-y-2"></span>Top rope</button>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div class="grid grid-cols-[1.2fr_1fr] gap-4">
+                    <div class="flex flex-col gap-1.5">
+                      <p class="lbl-2 text-[12px] font-medium">Boulder grading</p>
+                      <div class="relative grid grid-cols-4 gap-0.5 rounded-2xl bg-base-content/10 p-1" role="group" aria-label="Boulder grading type">
+                        <button type="button" class="relative flex h-10 items-center justify-center rounded-xl bg-base-content/10 text-[13px] font-semibold text-base-content" aria-pressed="true"><span aria-hidden="true" class="absolute inset-x-0 -inset-y-1"></span>Numbers</button>
+                        <button type="button" class="relative flex h-10 items-center justify-center rounded-xl text-[13px] font-medium lbl-2" aria-pressed="false"><span aria-hidden="true" class="absolute inset-x-0 -inset-y-1"></span>Colours</button>
+                        <button type="button" class="relative flex h-10 items-center justify-center rounded-xl text-[13px] font-medium lbl-2" aria-pressed="false"><span aria-hidden="true" class="absolute inset-x-0 -inset-y-1"></span>Standard</button>
+                        <button type="button" class="relative flex h-10 items-center justify-center rounded-xl text-[13px] font-medium lbl-2" aria-pressed="false"><span aria-hidden="true" class="absolute inset-x-0 -inset-y-1"></span>Not set</button>
+                      </div>
+                    </div>
+                    <div class="grid grid-cols-2 gap-3">
+                      <div class="flex flex-col gap-1.5">
+                        <label for="oa-d-min" class="lbl-2 text-[12px] font-medium">From</label>
+                        <input id="oa-d-min" type="number" value="1" class="lg-field tabular-nums" />
+                      </div>
+                      <div class="flex flex-col gap-1.5">
+                        <label for="oa-d-max" class="lbl-2 text-[12px] font-medium">To</label>
+                        <input id="oa-d-max" type="number" value="10" class="lg-field tabular-nums" />
+                      </div>
+                    </div>
+                  </div>
+
+                  <div class="flex flex-col gap-2 border-t border-base-content/10 pt-3">
+                    <p class="lbl-2 text-[12px] font-medium">Optional grade mapping (boulder numbers → Font)</p>
+                    <div class="grid grid-cols-3 gap-3">
+                      <div class="flex items-center gap-2">
+                        <span class="lbl-1 w-8 text-[13px] font-semibold tabular-nums">5 ≈</span>
+                        <input type="text" value="6A" aria-label="Mapped grade for 5" class="lg-field text-[14px]" />
+                      </div>
+                      <div class="flex items-center gap-2">
+                        <span class="lbl-1 w-8 text-[13px] font-semibold tabular-nums">6 ≈</span>
+                        <input type="text" value="6B" aria-label="Mapped grade for 6" class="lg-field text-[14px]" />
+                      </div>
+                      <div class="flex items-center gap-2">
+                        <span class="lbl-1 w-8 text-[13px] font-semibold tabular-nums">7 ≈</span>
+                        <input type="text" value="6C+" aria-label="Mapped grade for 7" class="lg-field text-[14px]" />
+                      </div>
+                    </div>
+                  </div>
+
+                  <div class="flex items-center justify-between pt-1">
+                    <button type="button" class="lg lg-quiet">
+                      <studio-icon name="trash-2" class="size-4"></studio-icon>
+                      <span>Remove gym</span>
+                    </button>
+                    <div class="flex gap-2">
+                      <button type="button" class="lg lg-ghost">Cancel</button>
+                      <button type="button" class="lg lg-tinted">Save changes</button>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Gym 2 & 3 collapsed -->
+                <div class="mat-content rounded-box flex items-center justify-between gap-4 p-4">
+                  <div class="min-w-0 flex-1">
+                    <p class="lbl-1 text-[15px] font-semibold">Avatar</p>
+                    <p class="lbl-2 mt-0.5 text-[13px]">Boulder · Colours: Yellow → Green → Blue → Red → Black · No mapping</p>
+                  </div>
+                  <button type="button" class="lg lg-clear lg-sm relative">
+                    <span aria-hidden="true" class="absolute inset-x-0 -inset-y-2"></span>
+                    <studio-icon name="pencil" class="size-4"></studio-icon>
+                    <span>Edit</span>
+                  </button>
+                </div>
+                <div class="mat-content rounded-box flex items-center justify-between gap-4 p-4">
+                  <div class="min-w-0 flex-1">
+                    <p class="lbl-1 text-[15px] font-semibold">Reni Sport</p>
+                    <p class="lbl-2 mt-0.5 text-[13px]">Lead, Top rope · Standard scale: Kurtyka (Polish)</p>
+                  </div>
+                  <button type="button" class="lg lg-clear lg-sm relative">
+                    <span aria-hidden="true" class="absolute inset-x-0 -inset-y-2"></span>
+                    <studio-icon name="pencil" class="size-4"></studio-icon>
+                    <span>Edit</span>
+                  </button>
+                </div>
+              </div>
+
+              <!-- Onboarding card desktop -->
+              <div class="mt-2 flex flex-col gap-2">
+                <p class="lbl-2 px-1 text-[13px] font-medium">Onboarding preview (climbers only, skippable)</p>
+                <div class="mat-content rounded-box flex items-center justify-between gap-4 p-5">
+                  <div class="flex items-start gap-3">
+                    <span class="grid size-10 shrink-0 place-items-center rounded-2xl bg-base-content/10 text-primary">
+                      <studio-icon name="mountain" class="size-5"></studio-icon>
+                    </span>
+                    <div>
+                      <p class="lbl-1 text-[16px] font-semibold">Where do you climb?</p>
+                      <p class="lbl-2 mt-0.5 text-[14px]">Add your gyms now, or later in Settings. Bare numbers stay gym grades until you map them.</p>
+                    </div>
+                  </div>
+                  <div class="flex shrink-0 items-center gap-2">
+                    <button type="button" class="lg lg-ghost">Skip for now</button>
+                    <button type="button" class="lg lg-tinted"><studio-icon name="plus" class="size-4"></studio-icon>Add a gym</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================================================ -->
+    <!-- OPTION B: Compact List + Sheet Editor                        -->
+    <!-- ============================================================ -->
+    <section id="option-b" class="flex flex-col gap-4">
+      <div class="px-1">
+        <h2 class="lbl-1 text-lg font-semibold">Option B — Compact List + Dedicated Sheet Editor</h2>
+        <p class="lbl-2 text-sm">Settings shows a dense, scannable single-card list of gyms (one row per gym with mapping indicator). Tapping Add or a gym row opens a focused <code>mat-content</code> editor sheet (bottom sheet on phone, right/centered modal on desktop) with radio-row grading choices so long mapping lists never clutter Settings.</p>
+      </div>
+
+      <div class="flex flex-wrap items-start gap-8">
+        <!-- Mobile 390x844 -->
+        <div
+          data-screen-label="Option B — Mobile (390×844)"
+          class="wallpaper relative flex h-[844px] w-[390px] shrink-0 flex-col overflow-hidden rounded-[40px] border border-base-content/10"
+        >
+          <div class="flex-1 overflow-y-auto px-4 pt-10 pb-8 opacity-40">
+            <h3 class="lbl-1 px-1 text-[34px]/[40px] font-semibold tracking-tight">Settings</h3>
+            <div class="mt-4 mat-content rounded-box divide-y divide-base-content/10">
+              <div class="flex items-center justify-between p-4">
+                <div><p class="lbl-1 text-[15px] font-semibold">Murall</p><p class="lbl-2 text-[13px]">Boulder · 1–10 (mapped)</p></div>
+                <studio-icon name="chevron-right" class="size-4 lbl-3"></studio-icon>
+              </div>
+              <div class="flex items-center justify-between p-4">
+                <div><p class="lbl-1 text-[15px] font-semibold">Avatar</p><p class="lbl-2 text-[13px]">Boulder · Colours</p></div>
+                <studio-icon name="chevron-right" class="size-4 lbl-3"></studio-icon>
+              </div>
+            </div>
+          </div>
+
+          <!-- Focused Bottom Sheet Editor -->
+          <div class="mat-content flex flex-col gap-3.5 rounded-t-[32px] p-5 pb-8">
+            <span class="mx-auto h-1.5 w-10 rounded-full bg-base-content/20" aria-hidden="true"></span>
+            <div class="flex items-center justify-between">
+              <h4 class="lbl-1 text-[18px] font-semibold">Edit Murall</h4>
+              <button type="button" class="lg lg-ghost lg-icon" aria-label="Close editor">
+                <studio-icon name="x" class="size-5"></studio-icon>
+              </button>
+            </div>
+
+            <div class="flex flex-col gap-1.5">
+              <label for="ob-m-name" class="lbl-2 text-[12px] font-medium">Name</label>
+              <input id="ob-m-name" type="text" value="Murall" class="lg-field" />
+            </div>
+
+            <div class="flex flex-col gap-1.5">
+              <p class="lbl-2 text-[12px] font-medium">Grading system (Boulder)</p>
+              <div class="flex flex-col gap-2">
+                <label class="flex min-h-11 cursor-pointer items-center justify-between rounded-2xl bg-base-content/10 px-3.5 py-2.5">
+                  <span class="flex items-center gap-2.5">
+                    <input type="radio" name="ob-m-type" class="radio radio-primary radio-sm" checked />
+                    <span class="lbl-1 text-[14px] font-medium">Numbers on a range</span>
+                  </span>
+                  <span class="lbl-3 text-[12px] tabular-nums">1–10</span>
+                </label>
+                <label class="flex min-h-11 cursor-pointer items-center justify-between rounded-2xl bg-base-content/5 px-3.5 py-2.5">
+                  <span class="flex items-center gap-2.5">
+                    <input type="radio" name="ob-m-type" class="radio radio-primary radio-sm" />
+                    <span class="lbl-1 text-[14px]">Colours in order</span>
+                  </span>
+                  <span class="lbl-3 text-[12px]">e.g. Yellow → Red</span>
+                </label>
+                <label class="flex min-h-11 cursor-pointer items-center justify-between rounded-2xl bg-base-content/5 px-3.5 py-2.5">
+                  <span class="flex items-center gap-2.5">
+                    <input type="radio" name="ob-m-type" class="radio radio-primary radio-sm" />
+                    <span class="lbl-1 text-[14px]">Standard scale</span>
+                  </span>
+                  <span class="lbl-3 text-[12px]">French, Kurtyka…</span>
+                </label>
+                <label class="flex min-h-11 cursor-pointer items-center justify-between rounded-2xl bg-base-content/5 px-3.5 py-2.5">
+                  <span class="flex items-center gap-2.5">
+                    <input type="radio" name="ob-m-type" class="radio radio-primary radio-sm" />
+                    <span class="lbl-1 text-[14px]">Not set yet</span>
+                  </span>
+                </label>
+              </div>
+            </div>
+
+            <div class="flex items-center justify-between rounded-2xl bg-base-content/10 px-3.5 py-2.5">
+              <div class="min-w-0">
+                <p class="lbl-1 text-[13px] font-medium">Step mapping</p>
+                <p class="lbl-3 text-[12px]">6 → 6B · 7 → 6C+ (optional)</p>
+              </div>
+              <button type="button" class="lg lg-clear lg-sm relative">
+                <span aria-hidden="true" class="absolute inset-x-0 -inset-y-2"></span>Edit map
+              </button>
+            </div>
+
+            <div class="flex items-center gap-2 pt-1">
+              <button type="button" class="lg lg-quiet" aria-label="Remove Murall"><studio-icon name="trash-2" class="size-4"></studio-icon></button>
+              <button type="button" class="lg lg-tinted flex-1">Save gym</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Desktop 1440x900 -->
+        <div
+          data-screen-label="Option B — Desktop (1440×900)"
+          class="wallpaper relative flex h-[900px] w-[1440px] shrink-0 overflow-hidden rounded-3xl border border-base-content/10"
+        >
+          <aside class="mat-content m-4 flex w-72 shrink-0 flex-col justify-between rounded-3xl p-4">
+            <div class="flex flex-col gap-1">
+              <div class="mb-4 flex items-center gap-2.5 px-2 py-1">
+                <span class="lg lg-clear lg-mark flex items-center justify-center"><studio-icon name="trending-up" class="size-4 text-primary"></studio-icon></span>
+                <span class="lbl-1 text-[15px] font-semibold">AI Trainer</span>
+              </div>
+              <div class="lbl-2 flex h-11 items-center gap-3 rounded-full px-3 text-[14px]"><studio-icon name="message-circle" class="size-4"></studio-icon><span>Chat</span></div>
+              <div class="lbl-2 flex h-11 items-center gap-3 rounded-full px-3 text-[14px]"><studio-icon name="history" class="size-4"></studio-icon><span>History</span></div>
+              <div class="lbl-2 flex h-11 items-center gap-3 rounded-full px-3 text-[14px]"><studio-icon name="chart-no-axes-column" class="size-4"></studio-icon><span>Stats</span></div>
+              <div class="lg lg-clear lg-nav w-full justify-start" aria-current="page"><studio-icon name="settings" class="size-4"></studio-icon><span>Settings</span></div>
+            </div>
+            <div class="flex items-center gap-3 border-t border-base-content/10 px-2 pt-3">
+              <span class="grid size-9 place-items-center rounded-full bg-base-content/10 text-xs font-semibold">SK</span>
+              <div class="min-w-0 flex-1"><p class="lbl-1 truncate text-[13px] font-medium">Stanislaw</p><p class="lbl-3 truncate text-[12px]">Climbing · Gym</p></div>
+            </div>
+          </aside>
+
+          <!-- Main Settings compact list + right sheet -->
+          <div class="flex flex-1 gap-6 overflow-y-auto px-8 py-6">
+            <div class="flex max-w-[560px] flex-1 flex-col gap-5">
+              <h3 class="lbl-1 flex h-14 items-center px-1 text-[28px]/[34px] font-semibold tracking-tight">Settings</h3>
+
+              <div class="flex flex-col gap-2">
+                <div class="flex items-center justify-between px-1">
+                  <p class="lbl-2 text-[13px] font-medium">My gyms</p>
+                  <button type="button" class="lg lg-tinted lg-sm relative">
+                    <span aria-hidden="true" class="absolute inset-x-0 -inset-y-2"></span>
+                    <studio-icon name="plus" class="size-4"></studio-icon><span>Add gym</span>
+                  </button>
+                </div>
+
+                <div class="mat-content rounded-box divide-y divide-base-content/10 overflow-hidden">
+                  <button type="button" class="flex min-h-16 w-full items-center justify-between gap-3 bg-base-content/10 px-4 py-3 text-left">
+                    <div class="min-w-0">
+                      <p class="lbl-1 flex items-center gap-2 text-[15px] font-semibold">Murall <span class="badge badge-soft badge-sm">Mapped</span></p>
+                      <p class="lbl-2 text-[13px]">Boulder (1–10) · Lead (French)</p>
+                    </div>
+                    <studio-icon name="chevron-right" class="size-4 shrink-0 text-primary"></studio-icon>
+                  </button>
+                  <button type="button" class="flex min-h-16 w-full items-center justify-between gap-3 px-4 py-3 text-left hover:bg-base-content/5">
+                    <div class="min-w-0">
+                      <p class="lbl-1 text-[15px] font-semibold">Avatar</p>
+                      <p class="lbl-2 text-[13px]">Boulder (Colours) · No mapping</p>
+                    </div>
+                    <studio-icon name="chevron-right" class="size-4 shrink-0 lbl-3"></studio-icon>
+                  </button>
+                  <button type="button" class="flex min-h-16 w-full items-center justify-between gap-3 px-4 py-3 text-left hover:bg-base-content/5">
+                    <div class="min-w-0">
+                      <p class="lbl-1 text-[15px] font-semibold">Reni Sport</p>
+                      <p class="lbl-2 text-[13px]">Lead, Top rope (Kurtyka)</p>
+                    </div>
+                    <studio-icon name="chevron-right" class="size-4 shrink-0 lbl-3"></studio-icon>
+                  </button>
+                  <button type="button" class="flex min-h-16 w-full items-center justify-between gap-3 px-4 py-3 text-left hover:bg-base-content/5">
+                    <div class="min-w-0">
+                      <p class="lbl-1 text-[15px] font-semibold">Skarpa</p>
+                      <p class="lbl-3 text-[13px]">Boulder, Lead · Grading not set</p>
+                    </div>
+                    <studio-icon name="chevron-right" class="size-4 shrink-0 lbl-3"></studio-icon>
+                  </button>
+                </div>
+              </div>
+
+              <!-- Onboarding card desktop -->
+              <div class="flex flex-col gap-2">
+                <p class="lbl-2 px-1 text-[13px] font-medium">Onboarding preview (skippable)</p>
+                <div class="mat-content rounded-box flex flex-col gap-3 p-5">
+                  <p class="lbl-1 text-[16px] font-semibold">Add your climbing gyms</p>
+                  <p class="lbl-2 text-[14px]">Optional — skip anytime and add gyms in Settings later.</p>
+                  <div class="flex gap-2">
+                    <button type="button" class="lg lg-tinted"><studio-icon name="plus" class="size-4"></studio-icon>Add a gym</button>
+                    <button type="button" class="lg lg-ghost">Skip for now</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Right-side detail sheet -->
+            <div class="mat-content flex w-[420px] shrink-0 flex-col gap-4 self-start rounded-3xl p-6">
+              <div class="flex items-center justify-between">
+                <h4 class="lbl-1 text-[18px] font-semibold">Edit Murall</h4>
+                <button type="button" class="lg lg-ghost lg-icon" aria-label="Close"><studio-icon name="x" class="size-5"></studio-icon></button>
+              </div>
+              <div class="flex flex-col gap-1.5">
+                <label for="ob-d-name" class="lbl-2 text-[12px] font-medium">Gym name</label>
+                <input id="ob-d-name" type="text" value="Murall" class="lg-field" />
+              </div>
+              <div class="flex flex-col gap-1.5">
+                <p class="lbl-2 text-[12px] font-medium">Disciplines</p>
+                <div class="flex flex-wrap gap-2">
+                  <button type="button" class="lg lg-tinted lg-chip relative"><span aria-hidden="true" class="absolute -inset-x-0.5 -inset-y-2"></span>Boulder</button>
+                  <button type="button" class="lg lg-tinted lg-chip relative"><span aria-hidden="true" class="absolute -inset-x-0.5 -inset-y-2"></span>Lead</button>
+                  <button type="button" class="lg lg-clear lg-chip relative"><span aria-hidden="true" class="absolute -inset-x-0.5 -inset-y-2"></span>Top rope</button>
+                </div>
+              </div>
+              <div class="flex flex-col gap-1.5">
+                <p class="lbl-2 text-[12px] font-medium">Boulder grading</p>
+                <div class="grid grid-cols-2 gap-2">
+                  <label class="flex min-h-11 cursor-pointer items-center gap-2 rounded-2xl bg-base-content/10 px-3">
+                    <input type="radio" name="ob-d-type" class="radio radio-primary radio-sm" checked />
+                    <span class="lbl-1 text-[13px] font-medium">Numbers (1–10)</span>
+                  </label>
+                  <label class="flex min-h-11 cursor-pointer items-center gap-2 rounded-2xl bg-base-content/5 px-3">
+                    <input type="radio" name="ob-d-type" class="radio radio-primary radio-sm" />
+                    <span class="lbl-1 text-[13px]">Colours</span>
+                  </label>
+                  <label class="flex min-h-11 cursor-pointer items-center gap-2 rounded-2xl bg-base-content/5 px-3">
+                    <input type="radio" name="ob-d-type" class="radio radio-primary radio-sm" />
+                    <span class="lbl-1 text-[13px]">Standard</span>
+                  </label>
+                  <label class="flex min-h-11 cursor-pointer items-center gap-2 rounded-2xl bg-base-content/5 px-3">
+                    <input type="radio" name="ob-d-type" class="radio radio-primary radio-sm" />
+                    <span class="lbl-1 text-[13px]">Not set</span>
+                  </label>
+                </div>
+              </div>
+              <div class="flex flex-col gap-2 border-t border-base-content/10 pt-3">
+                <p class="lbl-2 text-[12px] font-medium">Optional mapping</p>
+                <div class="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
+                  <span class="lbl-1 text-[13px] tabular-nums">6 (gym)</span>
+                  <span class="lbl-3 text-xs">≈</span>
+                  <input type="text" value="6B" aria-label="Mapped grade for 6" class="lg-field text-[14px]" />
+                </div>
+                <div class="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
+                  <span class="lbl-1 text-[13px] tabular-nums">7 (gym)</span>
+                  <span class="lbl-3 text-xs">≈</span>
+                  <input type="text" value="6C+" aria-label="Mapped grade for 7" class="lg-field text-[14px]" />
+                </div>
+              </div>
+              <div class="flex items-center justify-between pt-2">
+                <button type="button" class="lg lg-quiet"><studio-icon name="trash-2" class="size-4"></studio-icon><span>Remove</span></button>
+                <button type="button" class="lg lg-tinted">Save changes</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================================================ -->
+    <!-- OPTION C: Guided Accordion Setup                             -->
+    <!-- ============================================================ -->
+    <section id="option-c" class="flex flex-col gap-4">
+      <div class="px-1">
+        <h2 class="lbl-1 text-lg font-semibold">Option C — Guided Accordion Setup</h2>
+        <p class="lbl-2 text-sm">One calm <code>mat-content</code> section holds native <code>&lt;details&gt;</code> disclosures per gym, breaking configuration into 3 numbered steps (1. Name &amp; disciplines, 2. Grading type as large choice rows, 3. Optional step mapping). Zero modal layer needed; onboarding mirrors the exact same step 1 inline with Skip.</p>
+      </div>
+
+      <div class="flex flex-wrap items-start gap-8">
+        <!-- Mobile 390x844 -->
+        <div
+          data-screen-label="Option C — Mobile (390×844)"
+          class="wallpaper relative flex h-[844px] w-[390px] shrink-0 flex-col overflow-hidden rounded-[40px] border border-base-content/10"
+        >
+          <div class="flex-1 overflow-y-auto px-4 pt-10 pb-24">
+            <div class="flex flex-col gap-5">
+              <h3 class="lbl-1 px-1 text-[34px]/[40px] font-semibold tracking-tight">Settings</h3>
+
+              <div class="flex flex-col gap-2">
+                <p class="lbl-2 px-1 text-[13px] font-medium">My gyms</p>
+                <div class="mat-content rounded-box divide-y divide-base-content/10 overflow-hidden">
+                  <details open class="group">
+                    <summary class="flex min-h-14 cursor-pointer list-none items-center justify-between gap-3 px-4 py-3">
+                      <div class="min-w-0">
+                        <p class="lbl-1 text-[15px] font-semibold">Murall</p>
+                        <p class="lbl-3 text-[12px]">Boulder · Lead · 1–10 mapped</p>
+                      </div>
+                      <studio-icon name="chevron-down" class="size-4 shrink-0 lbl-2 transition-transform group-open:rotate-180"></studio-icon>
+                    </summary>
+                    <div class="flex flex-col gap-4 px-4 pb-4">
+                      <div class="flex items-start gap-3">
+                        <span class="mt-0.5 grid size-6 shrink-0 place-items-center rounded-full bg-primary/20 text-[12px] font-semibold tabular-nums text-primary">1</span>
+                        <div class="min-w-0 flex-1 flex flex-col gap-2">
+                          <p class="lbl-1 text-[13px] font-medium">Name &amp; disciplines</p>
+                          <input type="text" value="Murall" aria-label="Gym name" class="lg-field" />
+                          <div class="flex flex-wrap gap-1.5">
+                            <button type="button" class="lg lg-tinted lg-chip relative"><span aria-hidden="true" class="absolute -inset-x-0.5 -inset-y-2"></span>Boulder</button>
+                            <button type="button" class="lg lg-tinted lg-chip relative"><span aria-hidden="true" class="absolute -inset-x-0.5 -inset-y-2"></span>Lead</button>
+                            <button type="button" class="lg lg-clear lg-chip relative"><span aria-hidden="true" class="absolute -inset-x-0.5 -inset-y-2"></span>Top rope</button>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div class="flex items-start gap-3">
+                        <span class="mt-0.5 grid size-6 shrink-0 place-items-center rounded-full bg-primary/20 text-[12px] font-semibold tabular-nums text-primary">2</span>
+                        <div class="min-w-0 flex-1 flex flex-col gap-2">
+                          <p class="lbl-1 text-[13px] font-medium">How does it grade?</p>
+                          <button type="button" class="lg lg-tinted lg-row min-h-12 py-2">
+                            <div class="min-w-0 flex-1">
+                              <p class="text-[14px] font-semibold">Numbers (1–10)</p>
+                              <p class="text-[12px] opacity-80">Own scale, never auto-converted</p>
+                            </div>
+                            <studio-icon name="check" class="size-4 shrink-0"></studio-icon>
+                          </button>
+                          <button type="button" class="lg lg-clear lg-row min-h-12 py-2">
+                            <div class="min-w-0 flex-1">
+                              <p class="lbl-1 text-[14px] font-medium">Colours in order</p>
+                            </div>
+                            <studio-icon name="chevron-right" class="size-4 shrink-0 lbl-3"></studio-icon>
+                          </button>
+                          <button type="button" class="lg lg-clear lg-row min-h-12 py-2">
+                            <div class="min-w-0 flex-1">
+                              <p class="lbl-1 text-[14px] font-medium">Standard scale or not set</p>
+                            </div>
+                            <studio-icon name="chevron-right" class="size-4 shrink-0 lbl-3"></studio-icon>
+                          </button>
+                        </div>
+                      </div>
+
+                      <div class="flex items-start gap-3">
+                        <span class="mt-0.5 grid size-6 shrink-0 place-items-center rounded-full bg-base-content/10 text-[12px] font-semibold tabular-nums">3</span>
+                        <div class="min-w-0 flex-1 flex flex-col gap-2">
+                          <p class="lbl-1 text-[13px] font-medium">Optional grade mapping</p>
+                          <p class="lbl-3 text-[12px]">6 ≈ 6B · 7 ≈ 6C+</p>
+                        </div>
+                      </div>
+
+                      <div class="flex items-center justify-between pt-1">
+                        <button type="button" class="lg lg-quiet"><studio-icon name="trash-2" class="size-4"></studio-icon>Remove</button>
+                        <button type="button" class="lg lg-tinted">Save</button>
+                      </div>
+                    </div>
+                  </details>
+
+                  <details class="group">
+                    <summary class="flex min-h-14 cursor-pointer list-none items-center justify-between gap-3 px-4 py-3">
+                      <div class="min-w-0">
+                        <p class="lbl-1 text-[15px] font-semibold">Avatar</p>
+                        <p class="lbl-3 text-[12px]">Boulder · Colours · No mapping</p>
+                      </div>
+                      <studio-icon name="chevron-down" class="size-4 shrink-0 lbl-2 transition-transform group-open:rotate-180"></studio-icon>
+                    </summary>
+                  </details>
+                </div>
+
+                <button type="button" class="lg lg-clear w-full">
+                  <studio-icon name="plus" class="size-4"></studio-icon>
+                  <span>Add another gym</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Desktop 1440x900 -->
+        <div
+          data-screen-label="Option C — Desktop (1440×900)"
+          class="wallpaper relative flex h-[900px] w-[1440px] shrink-0 overflow-hidden rounded-3xl border border-base-content/10"
+        >
+          <aside class="mat-content m-4 flex w-72 shrink-0 flex-col justify-between rounded-3xl p-4">
+            <div class="flex flex-col gap-1">
+              <div class="mb-4 flex items-center gap-2.5 px-2 py-1">
+                <span class="lg lg-clear lg-mark flex items-center justify-center"><studio-icon name="trending-up" class="size-4 text-primary"></studio-icon></span>
+                <span class="lbl-1 text-[15px] font-semibold">AI Trainer</span>
+              </div>
+              <div class="lbl-2 flex h-11 items-center gap-3 rounded-full px-3 text-[14px]"><studio-icon name="message-circle" class="size-4"></studio-icon><span>Chat</span></div>
+              <div class="lbl-2 flex h-11 items-center gap-3 rounded-full px-3 text-[14px]"><studio-icon name="history" class="size-4"></studio-icon><span>History</span></div>
+              <div class="lbl-2 flex h-11 items-center gap-3 rounded-full px-3 text-[14px]"><studio-icon name="chart-no-axes-column" class="size-4"></studio-icon><span>Stats</span></div>
+              <div class="lg lg-clear lg-nav w-full justify-start" aria-current="page"><studio-icon name="settings" class="size-4"></studio-icon><span>Settings</span></div>
+            </div>
+            <div class="flex items-center gap-3 border-t border-base-content/10 px-2 pt-3">
+              <span class="grid size-9 place-items-center rounded-full bg-base-content/10 text-xs font-semibold">SK</span>
+              <div class="min-w-0 flex-1"><p class="lbl-1 truncate text-[13px] font-medium">Stanislaw</p><p class="lbl-3 truncate text-[12px]">Climbing · Gym</p></div>
+            </div>
+          </aside>
+
+          <div class="flex-1 overflow-y-auto px-8 py-6">
+            <div class="mx-auto flex w-[680px] flex-col gap-5">
+              <h3 class="lbl-1 flex h-14 items-center px-1 text-[28px]/[34px] font-semibold tracking-tight">Settings</h3>
+
+              <div class="flex flex-col gap-3">
+                <div class="flex items-center justify-between px-1">
+                  <p class="lbl-2 text-[13px] font-medium">My gyms</p>
+                  <button type="button" class="lg lg-tinted lg-sm relative">
+                    <span aria-hidden="true" class="absolute inset-x-0 -inset-y-2"></span>
+                    <studio-icon name="plus" class="size-4"></studio-icon><span>Add gym</span>
+                  </button>
+                </div>
+
+                <div class="mat-content rounded-box divide-y divide-base-content/10 overflow-hidden">
+                  <details open class="group">
+                    <summary class="flex min-h-16 cursor-pointer list-none items-center justify-between gap-4 px-5 py-3">
+                      <div>
+                        <p class="lbl-1 text-[16px] font-semibold">Murall</p>
+                        <p class="lbl-2 text-[13px]">Boulder (1–10, mapped) · Lead (French)</p>
+                      </div>
+                      <studio-icon name="chevron-down" class="size-4 lbl-2 transition-transform group-open:rotate-180"></studio-icon>
+                    </summary>
+                    <div class="flex flex-col gap-4 px-5 pb-5">
+                      <div class="flex items-start gap-3">
+                        <span class="mt-0.5 grid size-6 shrink-0 place-items-center rounded-full bg-primary/20 text-[12px] font-semibold tabular-nums text-primary">1</span>
+                        <div class="grid flex-1 grid-cols-2 gap-4">
+                          <div class="flex flex-col gap-1.5">
+                            <label for="oc-d-name" class="lbl-2 text-[12px] font-medium">Gym name</label>
+                            <input id="oc-d-name" type="text" value="Murall" class="lg-field" />
+                          </div>
+                          <div class="flex flex-col gap-1.5">
+                            <p class="lbl-2 text-[12px] font-medium">Disciplines</p>
+                            <div class="flex flex-wrap gap-2 pt-1.5">
+                              <button type="button" class="lg lg-tinted lg-chip relative"><span aria-hidden="true" class="absolute -inset-x-0.5 -inset-y-2"></span>Boulder</button>
+                              <button type="button" class="lg lg-tinted lg-chip relative"><span aria-hidden="true" class="absolute -inset-x-0.5 -inset-y-2"></span>Lead</button>
+                              <button type="button" class="lg lg-clear lg-chip relative"><span aria-hidden="true" class="absolute -inset-x-0.5 -inset-y-2"></span>Top rope</button>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div class="flex items-start gap-3">
+                        <span class="mt-0.5 grid size-6 shrink-0 place-items-center rounded-full bg-primary/20 text-[12px] font-semibold tabular-nums text-primary">2</span>
+                        <div class="flex flex-1 flex-col gap-2">
+                          <p class="lbl-1 text-[13px] font-medium">How does Murall grade boulders?</p>
+                          <div class="grid grid-cols-2 gap-2">
+                            <button type="button" class="lg lg-tinted lg-row min-h-14">
+                              <div class="flex-1"><p class="text-[14px] font-semibold">Numbers (1–10)</p><p class="text-[12px] opacity-80">Gym scale</p></div>
+                              <studio-icon name="check" class="size-4"></studio-icon>
+                            </button>
+                            <button type="button" class="lg lg-clear lg-row min-h-14">
+                              <div class="flex-1"><p class="lbl-1 text-[14px] font-medium">Colours in order</p><p class="lbl-3 text-[12px]">e.g. Yellow → Black</p></div>
+                            </button>
+                            <button type="button" class="lg lg-clear lg-row min-h-14">
+                              <div class="flex-1"><p class="lbl-1 text-[14px] font-medium">Standard scale</p><p class="lbl-3 text-[12px]">French, Font, Kurtyka, UIAA…</p></div>
+                            </button>
+                            <button type="button" class="lg lg-clear lg-row min-h-14">
+                              <div class="flex-1"><p class="lbl-1 text-[14px] font-medium">Not set yet</p><p class="lbl-3 text-[12px]">Keep grades as typed</p></div>
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div class="flex items-start gap-3">
+                        <span class="mt-0.5 grid size-6 shrink-0 place-items-center rounded-full bg-base-content/10 text-[12px] font-semibold tabular-nums">3</span>
+                        <div class="flex flex-1 flex-col gap-2">
+                          <p class="lbl-1 text-[13px] font-medium">Optional grade mapping</p>
+                          <p class="lbl-2 text-[13px]">Mapped steps show as “6 (Murall) ≈ 6B” when reading logs.</p>
+                        </div>
+                      </div>
+
+                      <div class="flex items-center justify-between pt-2">
+                        <button type="button" class="lg lg-quiet"><studio-icon name="trash-2" class="size-4"></studio-icon>Remove gym</button>
+                        <button type="button" class="lg lg-tinted">Save changes</button>
+                      </div>
+                    </div>
+                  </details>
+
+                  <details class="group">
+                    <summary class="flex min-h-16 cursor-pointer list-none items-center justify-between gap-4 px-5 py-3">
+                      <div>
+                        <p class="lbl-1 text-[16px] font-semibold">Avatar</p>
+                        <p class="lbl-2 text-[13px]">Boulder · Colours (no mapping)</p>
+                      </div>
+                      <studio-icon name="chevron-down" class="size-4 lbl-2 transition-transform group-open:rotate-180"></studio-icon>
+                    </summary>
+                  </details>
+                </div>
+
+                <!-- Onboarding preview -->
+                <div class="mt-2 flex flex-col gap-2">
+                  <p class="lbl-2 px-1 text-[13px] font-medium">Onboarding preview (skippable)</p>
+                  <div class="mat-content rounded-box flex items-center justify-between gap-4 p-5">
+                    <div class="flex items-start gap-3">
+                      <span class="grid size-6 shrink-0 place-items-center rounded-full bg-primary/20 text-[12px] font-semibold tabular-nums text-primary">1</span>
+                      <div>
+                        <p class="lbl-1 text-[15px] font-semibold">Add a gym (optional)</p>
+                        <p class="lbl-2 text-[13px]">Tell us the name and how it grades so bare numbers stay gym grades.</p>
+                      </div>
+                    </div>
+                    <div class="flex shrink-0 gap-2">
+                      <button type="button" class="lg lg-ghost">Skip for now</button>
+                      <button type="button" class="lg lg-tinted">Add gym</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+  </main>
+</body>
+</html>
