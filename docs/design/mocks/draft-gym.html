@@ -1,0 +1,423 @@
+<!doctype html>
+<html lang="en" data-theme="trainer-dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Climbing draft gym · Final mock (Option C) · ai-trainer</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/studio.css">
+  <script src="/mocks/studio-shell.js" defer></script>
+</head>
+<body class="wallpaper min-h-screen py-6 text-base-content antialiased">
+  <header class="mb-10 px-4 sm:px-6">
+    <div class="mat-content rounded-3xl p-6 flex flex-col gap-4 max-w-[1440px] mx-auto">
+      <div class="flex flex-col gap-1">
+        <p class="text-[13px]/[20px] lbl-2">Final mock · Option C (Dedicated venue bar + inline rows) · #968 · PRD 0015 B16, B28, B29, F2, F9 · Liquid Glass v4</p>
+        <h1 class="text-[24px]/[30px] font-semibold tracking-tight lbl-1">Gym venue bar, picker &amp; choice card on the climbing draft</h1>
+        <p class="text-[15px]/[22px] lbl-2 max-w-[85ch]">
+          Extends <code class="text-[13px] font-mono">draft_card.html</code>, <code class="text-[13px] font-mono">draft_climbing.html</code>,
+          <code class="text-[13px] font-mono">draft_confirmed.html</code>, <code class="text-[13px] font-mono">logged_climbing.html</code>, and
+          <code class="text-[13px] font-mono">choice_card.html</code>. Every state below renders at
+          <strong>390×844</strong> (phone) and <strong>1440×900</strong> (desktop) in both themes via the floating toggle.
+        </p>
+      </div>
+      <nav class="flex flex-wrap gap-2" aria-label="States">
+        <a href="#state-with-gym" class="lg lg-clear">With gym</a>
+        <a href="#state-no-gym" class="lg lg-clear">No gym</a>
+        <a href="#state-no-saved-gyms" class="lg lg-clear">No saved gyms</a>
+        <a href="#state-picker-open" class="lg lg-clear">Picker open</a>
+        <a href="#state-new-gym" class="lg lg-clear">New gym field</a>
+        <a href="#state-invalid-name" class="lg lg-clear">Invalid name</a>
+        <a href="#state-add-to-session" class="lg lg-clear">Add to session</a>
+        <a href="#state-choice-card" class="lg lg-clear">Choice card</a>
+        <a href="#state-logged" class="lg lg-clear">Logged rows</a>
+        <a href="#state-loading" class="lg lg-clear">Loading</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="states" class="flex flex-col gap-20 sm:px-6 max-w-[1440px] mx-auto pb-24"></main>
+
+  <script>
+    const icon = (name, cls) => `<studio-icon name="${name}" class="${cls}"></studio-icon>`;
+
+    const SAVED_GYMS = [
+      { id: "murall", name: "Murall", detail: "Boulder · numbers 1–8" },
+      { id: "makak", name: "Makak", detail: "Lead & boulder · colours" },
+      { id: "volta", name: "Volta", detail: "Boulder · no grading set" },
+    ];
+
+    const dateChip = `
+      <button type="button" class="lg lg-clear lg-chip self-start">
+        <span class="absolute -inset-x-px -inset-y-[6px]" aria-hidden="true"></span>
+        ${icon("calendar", "size-3.5 chip-cal")}
+        <span>Assumed: today, Sat 26 Dec</span>
+        <span class="sr-only">, change date</span>
+        ${icon("pencil", "size-3 chip-edit")}
+      </button>`;
+
+    const actionRow = (confirmDisabled = false) => `
+      <div class="flex gap-2">
+        <button type="button" class="lg lg-tinted flex-1"${confirmDisabled ? ' aria-disabled="true"' : ""}>${icon("check", "size-4")}Confirm</button>
+        <button type="button" class="lg lg-clear">Edit</button>
+        <button type="button" class="lg lg-quiet">Discard</button>
+      </div>`;
+
+    const gymActivities = `
+      <ul class="flex flex-col gap-2" aria-label="Activities">
+        <li class="flex items-baseline justify-between gap-4">
+          <span class="text-[16px] font-medium tabular-nums">3 × 6 (Murall)</span>
+          <span class="text-[12px] lbl-2 text-right">Boulder · Flash</span>
+        </li>
+        <li class="flex items-baseline justify-between gap-4">
+          <span class="text-[16px] font-medium tabular-nums">2 × 6 (Murall) ≈ 6B</span>
+          <span class="text-[12px] lbl-2 text-right">Boulder · Redpoint · 3 tries</span>
+        </li>
+      </ul>`;
+
+    const plainActivities = `
+      <ul class="flex flex-col gap-2" aria-label="Activities">
+        <li class="flex items-baseline justify-between gap-4">
+          <span class="text-[16px] font-medium tabular-nums">4 × 6A</span>
+          <span class="text-[12px] lbl-2 text-right">Boulder · Flash</span>
+        </li>
+        <li class="flex items-baseline justify-between gap-4">
+          <span class="text-[16px] font-medium tabular-nums">1 × 6B</span>
+          <span class="text-[12px] lbl-2 text-right">Boulder · Redpoint · 2 tries</span>
+        </li>
+      </ul>`;
+
+    const venueBar = ({ label, hint, expanded = false, toggleId = "", locked = false }) => {
+      if (locked) {
+        return `
+          <div class="w-full min-h-11 rounded-2xl bg-base-content/5 px-3 py-2 flex items-center justify-between gap-2">
+            <span class="flex flex-col min-w-0">
+              <span class="text-[14px]/[20px] font-medium lbl-1 truncate">${label}</span>
+              ${hint ? `<span class="text-[12px] lbl-2 truncate">${hint}</span>` : ""}
+            </span>
+            <span class="flex items-center gap-1 text-[12px] lbl-3 shrink-0">
+              ${icon("layers", "size-3.5")}
+              <span>From session</span>
+            </span>
+          </div>`;
+      }
+      return `
+        <button type="button" class="w-full min-h-11 rounded-2xl bg-base-content/5 hover:bg-base-content/10 px-3 py-2 flex items-center justify-between gap-2 text-left transition-colors" aria-expanded="${expanded}"${toggleId ? ` data-toggle="${toggleId}"` : ""}>
+          <span class="flex flex-col min-w-0">
+            <span class="text-[14px]/[20px] font-medium lbl-1 truncate">${label}</span>
+            ${hint ? `<span class="text-[12px] lbl-2 truncate">${hint}</span>` : ""}
+          </span>
+          <span class="flex items-center gap-1 text-[12px] lbl-2 shrink-0">
+            <span>${expanded ? "Hide" : "Change"}</span>
+            ${icon("chevron-down", `size-4 ${expanded ? "rotate-180" : ""}`)}
+          </span>
+        </button>`;
+    };
+
+    const pickerRows = ({ selected = "Murall", includeSaved = true, showNewField = false, invalid = false, viewport = "mobile", stateId = "picker" }) => {
+      const errId = `${stateId}-${viewport}-gym-error`;
+      const gymsHtml = includeSaved
+        ? SAVED_GYMS.map((g) => `
+            <button type="button" class="lg ${selected === g.name ? "lg-tinted" : "lg-clear"} lg-row justify-between">
+              <span class="flex flex-col min-w-0">
+                <span class="text-[15px]/[20px] font-medium truncate">${g.name}</span>
+                <span class="text-[12px] lbl-2 truncate">${g.detail}</span>
+              </span>
+              ${selected === g.name ? icon("check", "size-4 shrink-0") : icon("chevron-right", "size-4 lbl-3 shrink-0")}
+            </button>`).join("")
+        : `
+            <p class="rounded-2xl border border-dashed border-base-content/20 px-3 py-2.5 text-[13px] lbl-2">
+              You haven't saved any gyms yet. Pick Outdoors or add your first gym below.
+            </p>`;
+
+      const newFieldHtml = showNewField ? `
+        <div class="flex flex-col gap-2 pt-2 border-t border-base-content/10">
+          ${invalid ? `
+            <p class="flex items-center gap-2 rounded-2xl bg-error/10 px-3 py-2 text-[13px] text-error" role="alert">
+              ${icon("circle-alert", "size-4 shrink-0")}
+              <span>Enter a unique gym name between 2 and 60 characters.</span>
+            </p>` : ""}
+          <label class="flex flex-col gap-1 min-w-0">
+            <span class="text-[12px] font-medium lbl-2">New gym name</span>
+            <input
+              type="text"
+              class="lg-field"
+              placeholder="e.g. Camp4"
+              value="${invalid ? "Murall" : "Camp4"}"
+              autocomplete="off"
+              aria-label="New gym name"
+              ${invalid ? `aria-invalid="true" aria-describedby="${errId}"` : ""}
+            >
+          </label>
+          ${invalid ? `<p class="text-[12px] text-error" id="${errId}">You already have a gym named “Murall”. Pick it above or enter a different name.</p>` : ""}
+          <div class="flex gap-2">
+            <button type="button" class="lg lg-tinted lg-sm flex-1 relative"${invalid ? ' aria-disabled="true"' : ""}>
+              <span class="absolute -inset-x-px -inset-y-1" aria-hidden="true"></span>
+              Add gym
+            </button>
+            <button type="button" class="lg lg-clear lg-sm relative">
+              <span class="absolute -inset-x-px -inset-y-1" aria-hidden="true"></span>
+              Cancel
+            </button>
+          </div>
+        </div>` : "";
+
+      return `
+        <div class="flex flex-col gap-2 pt-1" role="region" aria-label="Choose gym">
+          ${gymsHtml}
+          <button type="button" class="lg ${selected === "Outdoors" ? "lg-tinted" : "lg-clear"} lg-row justify-between">
+            <span class="flex items-center gap-2 text-[15px]/[20px] font-medium">${icon("route", "size-4 shrink-0")}Outdoors</span>
+            ${selected === "Outdoors" ? icon("check", "size-4 shrink-0") : icon("chevron-right", "size-4 lbl-3 shrink-0")}
+          </button>
+          <button type="button" class="lg ${showNewField ? "lg-clear" : "lg-ghost"} lg-row justify-between">
+            <span class="flex items-center gap-2 text-[15px]/[20px] font-medium text-primary">${icon("plus", "size-4 shrink-0")}New gym</span>
+            ${icon("chevron-right", "size-4 lbl-3 shrink-0")}
+          </button>
+          ${newFieldHtml}
+        </div>`;
+    };
+
+    const draftCard = ({ label, body }) => `
+      <article class="mat-content rounded-box p-4 flex flex-col gap-3 w-full" aria-label="${label}">
+        <header class="flex items-center gap-2 text-[13px] font-medium lbl-2">
+          ${icon("mountain", "size-4 shrink-0")}
+          <span>Climbing · draft</span>
+        </header>
+        ${body}
+      </article>`;
+
+    const STATES = [
+      {
+        id: "state-with-gym",
+        title: "Draft with a gym",
+        summary: "Default closed state when the venue is inferred from the message or session. Shows both “6 (Murall)” and the mapped equivalent “6 (Murall) ≈ 6B” (B28).",
+        render: () => draftCard({
+          label: "Draft with gym",
+          body: `
+            ${venueBar({ label: "Murall", hint: "Boulder · numbers 1–8" })}
+            ${gymActivities}
+            ${dateChip}
+            ${actionRow()}`,
+        }),
+      },
+      {
+        id: "state-no-gym",
+        title: "Draft with no gym",
+        summary: "When no venue could be inferred, the bar reads “No gym set” and invites the athlete to pick a saved gym, Outdoors, or add a new one.",
+        render: () => draftCard({
+          label: "Draft with no gym",
+          body: `
+            ${venueBar({ label: "No gym set", hint: "Tap to choose a gym or outdoors" })}
+            ${plainActivities}
+            ${dateChip}
+            ${actionRow()}`,
+        }),
+      },
+      {
+        id: "state-no-saved-gyms",
+        title: "Athlete with no saved gyms",
+        summary: "First-time climbing athlete with zero saved venues. Opening the venue bar explains that no gyms are saved yet and offers Outdoors or New gym.",
+        render: (vp) => draftCard({
+          label: "Draft with no saved gyms",
+          body: `
+            ${venueBar({ label: "No gym set", hint: "No saved gyms yet — add one or pick Outdoors", expanded: true })}
+            ${pickerRows({ selected: "", includeSaved: false, viewport: vp, stateId: "no-saved" })}
+            ${plainActivities}
+            ${dateChip}
+            ${actionRow()}`,
+        }),
+      },
+      {
+        id: "state-picker-open",
+        title: "Gym picker open",
+        summary: "Inline lg-clear lg-row picker listing the athlete's saved gyms with their grading hints, Outdoors, and New gym. Zero floating overlays and zero glass-on-glass.",
+        render: (vp) => draftCard({
+          label: "Draft with picker open",
+          body: `
+            ${venueBar({ label: "Murall", hint: "Boulder · numbers 1–8", expanded: true })}
+            ${pickerRows({ selected: "Murall", viewport: vp, stateId: "picker-open" })}
+            ${gymActivities}
+            ${dateChip}
+            ${actionRow()}`,
+        }),
+      },
+      {
+        id: "state-new-gym",
+        title: "New gym name field",
+        summary: "Selecting “New gym” expands an inline lg-field name input with Add gym and Cancel controls.",
+        render: (vp) => draftCard({
+          label: "Draft with new gym name field",
+          body: `
+            ${venueBar({ label: "No gym set", hint: "Adding a new gym", expanded: true })}
+            ${pickerRows({ selected: "", showNewField: true, viewport: vp, stateId: "new-gym" })}
+            ${plainActivities}
+            ${dateChip}
+            ${actionRow()}`,
+        }),
+      },
+      {
+        id: "state-invalid-name",
+        title: "Invalid new gym name",
+        summary: "Inline validation error for a duplicate or invalid gym name, using aria-invalid=\"true\", aria-describedby, and a role=\"alert\" banner.",
+        render: (vp) => draftCard({
+          label: "Draft with invalid new gym name",
+          body: `
+            ${venueBar({ label: "No gym set", hint: "Adding a new gym", expanded: true })}
+            ${pickerRows({ selected: "", showNewField: true, invalid: true, viewport: vp, stateId: "invalid-name" })}
+            ${plainActivities}
+            ${dateChip}
+            ${actionRow(true)}`,
+        }),
+      },
+      {
+        id: "state-add-to-session",
+        title: "Addition to a session at a gym (B16)",
+        summary: "When a log joins an existing session within the merge window, it inherits that session's gym (“From session”) and shows the B16 note above the actions.",
+        render: () => draftCard({
+          label: "Addition to session at Murall",
+          body: `
+            ${venueBar({ label: "Murall", hint: "Boulder · numbers 1–8", locked: true })}
+            ${gymActivities}
+            ${dateChip}
+            <p class="flex items-center gap-1.5 text-[13px] lbl-2" data-adds-to-session>
+              ${icon("layers", "size-4 shrink-0")}
+              <span>Add to the session at 18:10 · Murall</span>
+            </p>
+            ${actionRow()}`,
+        }),
+      },
+      {
+        id: "state-choice-card",
+        title: "Gym choice card (B29, F9)",
+        summary: "Structured clarification when several gyms stay plausible: athlete's saved gyms with grading hints, Outdoors, Another gym, and Let me type instead.",
+        render: () => `
+          <article class="mat-content rounded-box p-4 flex flex-col gap-3 w-full" aria-label="Choose gym">
+            <p class="text-[16px]/[24px] lbl-1">Which gym was this session at?</p>
+            <div class="flex flex-col gap-2">
+              ${SAVED_GYMS.map((g) => `
+                <button type="button" class="lg lg-clear lg-row justify-between">
+                  <span class="flex flex-col min-w-0">
+                    <span class="text-[16px] font-medium truncate">${g.name}</span>
+                    <span class="text-[13px] lbl-2 truncate">${g.detail}</span>
+                  </span>
+                  ${icon("chevron-right", "size-4 lbl-2 shrink-0")}
+                </button>`).join("")}
+              <button type="button" class="lg lg-clear lg-row justify-between">
+                <span class="flex flex-col min-w-0">
+                  <span class="text-[16px] font-medium">Outdoors</span>
+                  <span class="text-[13px] lbl-2">Crag or boulders outside</span>
+                </span>
+                ${icon("chevron-right", "size-4 lbl-2 shrink-0")}
+              </button>
+              <button type="button" class="lg lg-clear lg-row justify-between">
+                <span class="flex flex-col min-w-0">
+                  <span class="text-[16px] font-medium">Another gym</span>
+                  <span class="text-[13px] lbl-2">Enter a gym name</span>
+                </span>
+                ${icon("chevron-right", "size-4 lbl-2 shrink-0")}
+              </button>
+            </div>
+            <button type="button" class="lg lg-ghost self-start">Let me type instead</button>
+          </article>`,
+      },
+      {
+        id: "state-logged",
+        title: "Logged rows (B28 & B16)",
+        summary: "Confirmed rows showing “6 (Murall)”, “6 (Murall) ≈ 6B”, and the session-addition confirmation row with Undo.",
+        render: () => `
+          <div class="flex flex-col gap-2.5 w-full">
+            <div class="mat-content rounded-box px-4 py-3 flex items-center gap-3" role="status">
+              ${icon("circle-check", "size-5 text-success shrink-0")}
+              <span class="flex-1 text-[15px] lbl-1">Logged 3 × 6 (Murall) to Sat 26 Dec</span>
+              <button type="button" class="lg lg-ghost lg-sm relative">
+                <span class="absolute -inset-x-px -inset-y-1" aria-hidden="true"></span>
+                Undo
+              </button>
+            </div>
+            <div class="mat-content rounded-box px-4 py-3 flex items-center gap-3" role="status">
+              ${icon("circle-check", "size-5 text-success shrink-0")}
+              <span class="flex-1 text-[15px] lbl-1">Logged 2 × 6 (Murall) ≈ 6B to Sat 26 Dec</span>
+              <button type="button" class="lg lg-ghost lg-sm relative">
+                <span class="absolute -inset-x-px -inset-y-1" aria-hidden="true"></span>
+                Undo
+              </button>
+            </div>
+            <div class="mat-content rounded-box px-4 py-3 flex items-center gap-3" role="status">
+              ${icon("circle-check", "size-5 text-success shrink-0")}
+              <span class="flex-1 text-[15px] lbl-1">Added 3 × 6 (Murall) to the session at 18:10</span>
+              <button type="button" class="lg lg-ghost lg-sm relative">
+                <span class="absolute -inset-x-px -inset-y-1" aria-hidden="true"></span>
+                Undo
+              </button>
+            </div>
+          </div>`,
+      },
+      {
+        id: "state-loading",
+        title: "Loading skeleton",
+        summary: "Layout-matched skeleton shown while the draft card or venue change re-renders.",
+        render: () => `
+          <article class="mat-content rounded-box p-4 flex flex-col gap-3 w-full" aria-label="Loading climbing draft" aria-busy="true">
+            <span class="sr-only" role="status">Loading climbing draft…</span>
+            <div class="skeleton h-4 w-32 rounded" aria-hidden="true"></div>
+            <div class="rounded-2xl bg-base-content/5 px-3 py-2.5 flex items-center justify-between gap-2" aria-hidden="true">
+              <div class="flex flex-col gap-1.5">
+                <div class="skeleton h-4 w-24 rounded"></div>
+                <div class="skeleton h-3 w-36 rounded"></div>
+              </div>
+              <div class="skeleton h-4 w-16 rounded"></div>
+            </div>
+            <div class="flex flex-col gap-2" aria-hidden="true">
+              <div class="flex items-center justify-between gap-4">
+                <div class="skeleton h-5 w-28 rounded"></div>
+                <div class="skeleton h-3.5 w-24 rounded"></div>
+              </div>
+              <div class="flex items-center justify-between gap-4">
+                <div class="skeleton h-5 w-40 rounded"></div>
+                <div class="skeleton h-3.5 w-32 rounded"></div>
+              </div>
+            </div>
+            <div class="skeleton h-8 w-44 rounded-full" aria-hidden="true"></div>
+            <div class="flex gap-2" aria-hidden="true">
+              <div class="skeleton h-11 flex-1 rounded-full"></div>
+              <div class="skeleton h-11 w-20 rounded-full"></div>
+              <div class="skeleton h-11 w-24 rounded-full"></div>
+            </div>
+          </article>`,
+      },
+    ];
+
+    document.getElementById("states").innerHTML = STATES.map((sec) => `
+      <section id="${sec.id}" class="flex flex-col gap-6">
+        <div class="flex flex-col gap-1 px-4 sm:px-0">
+          <h2 class="text-[20px]/[26px] font-semibold lbl-1">${sec.title}</h2>
+          <p class="text-[14px]/[20px] lbl-2 max-w-[78ch]">${sec.summary}</p>
+        </div>
+        <div class="flex flex-wrap items-start gap-8">
+          <section
+            data-screen-label="${sec.title} — Phone"
+            class="wallpaper relative w-[390px] max-w-full min-h-[844px] overflow-hidden sm:rounded-3xl p-4 flex flex-col gap-4 shrink-0"
+          >
+            <div class="flex items-center justify-between px-1">
+              <span class="text-[13px] font-medium lbl-2">Phone · 390×844</span>
+              <span class="text-[12px] lbl-3">Chat</span>
+            </div>
+            ${sec.render("mobile")}
+          </section>
+          <section
+            data-screen-label="${sec.title} — Desktop"
+            class="wallpaper relative w-[1440px] max-w-full min-h-[900px] overflow-hidden sm:rounded-3xl p-6 flex flex-col gap-6"
+          >
+            <div class="flex items-center justify-between">
+              <span class="text-[13px] font-medium lbl-2">Desktop · 1440×900</span>
+              <span class="text-[12px] lbl-3">720 px chat column</span>
+            </div>
+            <div class="w-full max-w-[720px] mx-auto flex flex-col gap-4">
+              ${sec.render("desktop")}
+            </div>
+          </section>
+        </div>
+      </section>`).join("");
+  </script>
+</body>
+</html>

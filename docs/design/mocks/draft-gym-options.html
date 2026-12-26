@@ -1,0 +1,398 @@
+<!doctype html>
+<html lang="en" data-theme="trainer-dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Climbing draft gym · Design options · ai-trainer</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/studio.css">
+  <script src="/mocks/studio-shell.js" defer></script>
+</head>
+<body class="wallpaper min-h-screen py-6 text-base-content antialiased">
+  <header class="mb-10 px-4 sm:px-6">
+    <div class="mat-content rounded-3xl p-6 flex flex-col gap-4 max-w-[1440px] mx-auto">
+      <div class="flex flex-col gap-1">
+        <p class="text-[13px]/[20px] lbl-2">Design options · #968 · PRD 0015 B28, B29, F2, F9 · ADR-0015, ADR-0019, ADR-0027 · Liquid Glass v4</p>
+        <h1 class="text-[24px]/[30px] font-semibold tracking-tight lbl-1">Gym chip &amp; picker on the climbing draft card</h1>
+        <p class="text-[15px]/[22px] lbl-2 max-w-[85ch]">
+          Three distinct ways to place the gym chip, its picker (saved gyms, <strong>Outdoors</strong>, <strong>New gym</strong>), and the new gym name field on
+          <code class="text-[13px] font-mono">draft_card.html</code> + <code class="text-[13px] font-mono">draft_climbing.html</code>.
+          Each option is interactive: click the gym chip or venue bar to open/close the picker, and click <strong>New gym</strong> to toggle the name field.
+          All frames render at <strong>390×844</strong> (phone) and <strong>1440×900</strong> (desktop) in both themes via the floating toggle.
+        </p>
+      </div>
+      <nav class="flex flex-wrap gap-2" aria-label="Options">
+        <a href="#option-a" class="lg lg-clear">Option A · Header chip + popover</a>
+        <a href="#option-b" class="lg lg-clear">Option B · Meta row chip + inline well</a>
+        <a href="#option-c" class="lg lg-clear">Option C · Dedicated venue bar</a>
+        <a href="#shared-choice" class="lg lg-clear">Shared · Choice card &amp; logged row</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="options" class="flex flex-col gap-20 px-4 sm:px-6 max-w-[1440px] mx-auto pb-24"></main>
+
+  <script>
+    const icon = (name, cls) => `<studio-icon name="${name}" class="${cls}"></studio-icon>`;
+
+    const SAVED_GYMS = [
+      { id: "murall", name: "Murall", detail: "Boulder · numbers 1–8" },
+      { id: "makak", name: "Makak", detail: "Lead & boulder · colours" },
+      { id: "volta", name: "Volta", detail: "Boulder · no grading set" },
+    ];
+
+    const state = {
+      a: { open: true, newGym: false, gym: "Murall" },
+      b: { open: true, newGym: true, gym: "Murall" },
+      c: { open: true, newGym: false, gym: "Murall" },
+    };
+
+    const climbingActivities = `
+      <ul class="flex flex-col gap-2" aria-label="Activities">
+        <li class="flex items-baseline justify-between gap-4">
+          <span class="text-[16px] font-medium tabular-nums">3 × 6 (Murall)</span>
+          <span class="text-[12px] lbl-2 text-right">Boulder · Flash</span>
+        </li>
+        <li class="flex items-baseline justify-between gap-4">
+          <span class="text-[16px] font-medium tabular-nums">2 × 6 (Murall) ≈ 6B</span>
+          <span class="text-[12px] lbl-2 text-right">Boulder · Redpoint · 3 tries</span>
+        </li>
+      </ul>`;
+
+    const dateChip = `
+      <button type="button" class="lg lg-clear lg-chip self-start">
+        <span class="absolute -inset-x-px -inset-y-[6px]" aria-hidden="true"></span>
+        ${icon("calendar", "size-3.5 chip-cal")}
+        <span>Assumed: today, Sat 26 Dec</span>
+        <span class="sr-only">, change date</span>
+        ${icon("pencil", "size-3 chip-edit")}
+      </button>`;
+
+    const actions = `
+      <div class="flex gap-2">
+        <button type="button" class="lg lg-tinted flex-1">${icon("check", "size-4")}Confirm</button>
+        <button type="button" class="lg lg-clear">Edit</button>
+        <button type="button" class="lg lg-quiet">Discard</button>
+      </div>`;
+
+    const newGymField = (optKey, idSuffix, insideGlass = false) => `
+      <div class="flex flex-col gap-2 pt-2 border-t border-base-content/10">
+        <label class="flex flex-col gap-1 min-w-0">
+          <span class="text-[12px] font-medium lbl-2">New gym name</span>
+          <input id="new-gym-${optKey}-${idSuffix}" type="text" class="${insideGlass ? "w-full min-h-11 px-3 rounded-xl bg-base-content/5 border border-base-content/15 text-[15px] text-base-content placeholder:text-base-content/45 focus-visible:outline-2 focus-visible:outline-primary" : "lg-field"}" placeholder="e.g. Camp4" value="" autocomplete="off">
+        </label>
+        <div class="flex gap-2">
+          ${insideGlass
+            ? `<button type="button" class="flex-1 min-h-11 px-4 rounded-xl bg-primary/20 hover:bg-primary/30 text-primary text-[14px] font-semibold transition-colors" data-close-new="${optKey}">Add gym</button>
+               <button type="button" class="min-h-11 px-4 rounded-xl hover:bg-base-content/10 text-base-content/85 text-[14px] font-medium transition-colors" data-close-new="${optKey}">Cancel</button>`
+            : `<button type="button" class="lg lg-tinted lg-sm flex-1 relative" data-close-new="${optKey}">
+                 <span class="absolute -inset-x-px -inset-y-1" aria-hidden="true"></span>
+                 Add gym
+               </button>
+               <button type="button" class="lg lg-clear lg-sm relative" data-close-new="${optKey}">
+                 <span class="absolute -inset-x-px -inset-y-1" aria-hidden="true"></span>
+                 Cancel
+               </button>`}
+        </div>
+      </div>`;
+
+    function renderOptionA(viewport) {
+      const s = state.a;
+      const chipLabel = s.gym || "Add gym";
+      const popover = s.open ? `
+        <div class="mt-2 w-full sm:w-72 rounded-2xl glass-thick glass-rim bg-base-100! p-2 flex flex-col gap-1 text-[15px] font-normal text-base-content relative z-20" role="menu" aria-label="Choose gym">
+          ${SAVED_GYMS.map((g) => `
+            <button type="button" role="menuitem" class="w-full min-h-11 px-3 rounded-xl flex items-center justify-between gap-2 text-left hover:bg-base-content/10" data-pick="a:${g.name}">
+              <span class="flex flex-col min-w-0">
+                <span class="text-[14px]/[20px] font-medium lbl-1 truncate">${g.name}</span>
+                <span class="text-[12px] lbl-2 truncate">${g.detail}</span>
+              </span>
+              ${s.gym === g.name ? icon("check", "size-4 text-primary shrink-0") : ""}
+            </button>`).join("")}
+          <div class="border-t border-base-content/10 my-0.5"></div>
+          <button type="button" role="menuitem" class="w-full min-h-11 px-3 rounded-xl flex items-center justify-between gap-2 text-left hover:bg-base-content/10" data-pick="a:Outdoors">
+            <span class="flex items-center gap-2 text-[14px] font-medium lbl-1">${icon("route", "size-4 shrink-0")}Outdoors</span>
+            ${s.gym === "Outdoors" ? icon("check", "size-4 text-primary shrink-0") : ""}
+          </button>
+          <button type="button" role="menuitem" class="w-full min-h-11 px-3 rounded-xl flex items-center gap-2 text-left hover:bg-base-content/10 text-primary" data-toggle-new="a">
+            ${icon("plus", "size-4 shrink-0")}
+            <span class="text-[14px] font-medium">New gym</span>
+          </button>
+          ${s.newGym ? newGymField("a", viewport, true) : ""}
+        </div>` : "";
+
+      return `
+        <article class="mat-content rounded-box p-4 flex flex-col gap-3 w-full" aria-label="Draft session option A">
+          <header class="flex flex-col gap-1">
+            <div class="flex flex-wrap items-center gap-2 text-[13px] font-medium lbl-2">
+              ${icon("mountain", "size-4 shrink-0")}
+              <span>Climbing · draft</span>
+              <button type="button" class="lg lg-clear lg-chip" data-toggle-picker="a" aria-expanded="${s.open}">
+                <span class="absolute -inset-x-px -inset-y-[6px]" aria-hidden="true"></span>
+                <span class="truncate max-w-[140px]">${chipLabel}</span>
+                <span class="sr-only">, change gym</span>
+                ${icon("chevron-down", "size-3.5")}
+              </button>
+            </div>
+            ${popover}
+          </header>
+          ${climbingActivities}
+          ${dateChip}
+          ${actions}
+        </article>`;
+    }
+
+    function renderOptionB(viewport) {
+      const s = state.b;
+      const chipLabel = s.gym || "Add gym";
+      const well = s.open ? `
+        <div class="rounded-2xl bg-base-content/5 p-3 flex flex-col gap-2" role="region" aria-label="Choose gym">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-[12px] font-medium lbl-2">Where did you climb?</span>
+            <button type="button" class="lg lg-ghost lg-xs relative" data-toggle-picker="b" aria-label="Close gym picker">
+              <span class="absolute -inset-x-2 -inset-y-2" aria-hidden="true"></span>
+              ${icon("x", "size-3.5")}
+            </button>
+          </div>
+          <div class="flex flex-wrap gap-2">
+            ${SAVED_GYMS.map((g) => `
+              <button type="button" class="lg ${s.gym === g.name ? "lg-tinted" : "lg-clear"} lg-chip" data-pick="b:${g.name}">
+                <span class="absolute -inset-x-px -inset-y-[6px]" aria-hidden="true"></span>
+                ${g.name}
+              </button>`).join("")}
+            <button type="button" class="lg ${s.gym === "Outdoors" ? "lg-tinted" : "lg-clear"} lg-chip" data-pick="b:Outdoors">
+              <span class="absolute -inset-x-px -inset-y-[6px]" aria-hidden="true"></span>
+              Outdoors
+            </button>
+            <button type="button" class="lg lg-ghost lg-chip" data-toggle-new="b">
+              <span class="absolute -inset-x-px -inset-y-[6px]" aria-hidden="true"></span>
+              ${icon("plus", "size-3.5")}
+              New gym
+            </button>
+          </div>
+          ${s.newGym ? newGymField("b", viewport) : ""}
+        </div>` : "";
+
+      return `
+        <article class="mat-content rounded-box p-4 flex flex-col gap-3 w-full" aria-label="Draft session option B">
+          <header class="flex items-center gap-2 text-[13px] font-medium lbl-2">
+            ${icon("mountain", "size-4 shrink-0")}
+            <span>Climbing · draft</span>
+          </header>
+          ${climbingActivities}
+          <div class="flex flex-wrap items-center gap-2">
+            ${dateChip}
+            <button type="button" class="lg lg-clear lg-chip" data-toggle-picker="b" aria-expanded="${s.open}">
+              <span class="absolute -inset-x-px -inset-y-[6px]" aria-hidden="true"></span>
+              ${icon("mountain", "size-3.5 chip-cal")}
+              <span class="truncate max-w-[140px]">${chipLabel}</span>
+              <span class="sr-only">, change gym</span>
+              ${icon("chevron-down", "size-3.5 chip-edit")}
+            </button>
+          </div>
+          ${well}
+          ${actions}
+        </article>`;
+    }
+
+    function renderOptionC(viewport) {
+      const s = state.c;
+      const venueLabel = s.gym || "No gym set";
+      const venueHint = s.gym === "Murall" ? "Boulder · numbers 1–8" : (s.gym ? "" : "Tap to choose a gym or outdoors");
+      const rows = s.open ? `
+        <div class="flex flex-col gap-2 pt-1" role="region" aria-label="Choose gym">
+          ${SAVED_GYMS.map((g) => `
+            <button type="button" class="lg ${s.gym === g.name ? "lg-tinted" : "lg-clear"} lg-row justify-between" data-pick="c:${g.name}">
+              <span class="flex flex-col min-w-0">
+                <span class="text-[15px]/[20px] font-medium truncate">${g.name}</span>
+                <span class="text-[12px] lbl-2 truncate">${g.detail}</span>
+              </span>
+              ${s.gym === g.name ? icon("check", "size-4 shrink-0") : icon("chevron-right", "size-4 lbl-3 shrink-0")}
+            </button>`).join("")}
+          <button type="button" class="lg ${s.gym === "Outdoors" ? "lg-tinted" : "lg-clear"} lg-row justify-between" data-pick="c:Outdoors">
+            <span class="flex items-center gap-2 text-[15px]/[20px] font-medium">${icon("route", "size-4 shrink-0")}Outdoors</span>
+            ${s.gym === "Outdoors" ? icon("check", "size-4 shrink-0") : icon("chevron-right", "size-4 lbl-3 shrink-0")}
+          </button>
+          <button type="button" class="lg lg-ghost lg-row justify-between" data-toggle-new="c">
+            <span class="flex items-center gap-2 text-[15px]/[20px] font-medium text-primary">${icon("plus", "size-4 shrink-0")}New gym</span>
+            ${icon("chevron-right", "size-4 lbl-3 shrink-0")}
+          </button>
+          ${s.newGym ? newGymField("c", viewport) : ""}
+        </div>` : "";
+
+      return `
+        <article class="mat-content rounded-box p-4 flex flex-col gap-3 w-full" aria-label="Draft session option C">
+          <header class="flex items-center gap-2 text-[13px] font-medium lbl-2">
+            ${icon("mountain", "size-4 shrink-0")}
+            <span>Climbing · draft</span>
+          </header>
+          <button type="button" class="w-full min-h-11 rounded-2xl bg-base-content/5 hover:bg-base-content/10 px-3 py-2 flex items-center justify-between gap-2 text-left transition-colors" data-toggle-picker="c" aria-expanded="${s.open}">
+            <span class="flex flex-col min-w-0">
+              <span class="text-[14px]/[20px] font-medium lbl-1 truncate">${venueLabel}</span>
+              ${venueHint ? `<span class="text-[12px] lbl-2 truncate">${venueHint}</span>` : ""}
+            </span>
+            <span class="flex items-center gap-1 text-[12px] lbl-2 shrink-0">
+              <span>${s.open ? "Hide" : "Change"}</span>
+              ${icon("chevron-down", `size-4 ${s.open ? "rotate-180" : ""}`)}
+            </span>
+          </button>
+          ${rows}
+          ${climbingActivities}
+          ${dateChip}
+          ${actions}
+        </article>`;
+    }
+
+    function renderChoiceCard() {
+      return `
+        <article class="mat-content rounded-box p-4 flex flex-col gap-3 w-full" aria-label="Choose gym">
+          <p class="text-[16px]/[24px] lbl-1">Which gym was this session at?</p>
+          <div class="flex flex-col gap-2">
+            ${SAVED_GYMS.map((g) => `
+              <button type="button" class="lg lg-clear lg-row justify-between">
+                <span class="flex flex-col min-w-0">
+                  <span class="text-[16px] font-medium truncate">${g.name}</span>
+                  <span class="text-[13px] lbl-2 truncate">${g.detail}</span>
+                </span>
+                ${icon("chevron-right", "size-4 lbl-2 shrink-0")}
+              </button>`).join("")}
+            <button type="button" class="lg lg-clear lg-row justify-between">
+              <span class="flex flex-col min-w-0">
+                <span class="text-[16px] font-medium">Outdoors</span>
+                <span class="text-[13px] lbl-2">Crag or boulders outside</span>
+              </span>
+              ${icon("chevron-right", "size-4 lbl-2 shrink-0")}
+            </button>
+            <button type="button" class="lg lg-clear lg-row justify-between">
+              <span class="flex flex-col min-w-0">
+                <span class="text-[16px] font-medium">Another gym</span>
+                <span class="text-[13px] lbl-2">Enter a gym name</span>
+              </span>
+              ${icon("chevron-right", "size-4 lbl-2 shrink-0")}
+            </button>
+          </div>
+          <button type="button" class="lg lg-ghost self-start">Let me type instead</button>
+        </article>`;
+    }
+
+    function renderLoggedRow() {
+      return `
+        <div class="flex flex-col gap-2 w-full">
+          <div class="mat-content rounded-box px-4 py-3 flex items-center gap-3" role="status">
+            ${icon("circle-check", "size-5 text-success shrink-0")}
+            <span class="flex-1 text-[15px] lbl-1">Logged 3 × 6 (Murall) to Sat 26 Dec</span>
+            <button type="button" class="lg lg-ghost lg-sm relative">
+              <span class="absolute -inset-x-px -inset-y-1" aria-hidden="true"></span>
+              Undo
+            </button>
+          </div>
+          <div class="mat-content rounded-box px-4 py-3 flex items-center gap-3" role="status">
+            ${icon("circle-check", "size-5 text-success shrink-0")}
+            <span class="flex-1 text-[15px] lbl-1">Logged 2 × 6 (Murall) ≈ 6B to Sat 26 Dec</span>
+            <button type="button" class="lg lg-ghost lg-sm relative">
+              <span class="absolute -inset-x-px -inset-y-1" aria-hidden="true"></span>
+              Undo
+            </button>
+          </div>
+        </div>`;
+    }
+
+    const SECTIONS = [
+      {
+        id: "option-a",
+        title: "Option A · Header chip + floating popover",
+        summary: "Matches the existing sport chip pattern in draft_card.html. Keeps the card compact when closed; opens a floating thick-glass popover with saved gyms, Outdoors, and New gym.",
+        render: renderOptionA,
+      },
+      {
+        id: "option-b",
+        title: "Option B · Meta row chip + inline well",
+        summary: "Pairs the gym chip with the date chip below the activities. Tapping opens an inline recessed well inside the card — zero floating overlays, zero glass-on-glass.",
+        render: renderOptionB,
+      },
+      {
+        id: "option-c",
+        title: "Option C · Dedicated venue bar + inline rows",
+        summary: "Places a full-width venue bar between header and activities so gym-grade context is unmistakable. Expands inline into large lg-clear lg-row buttons matching the choice card.",
+        render: renderOptionC,
+      },
+      {
+        id: "shared-choice",
+        title: "Shared · Gym choice card & logged rows",
+        summary: "B29 choice card (saved gyms, Outdoors, Another gym) built with choice_card.html's lg-clear lg-row pattern, plus B28 logged rows showing 6 (Murall) and 6 (Murall) ≈ 6B.",
+        render: () => `<div class="flex flex-col gap-4 w-full">${renderChoiceCard()}${renderLoggedRow()}</div>`,
+      },
+    ];
+
+    function mount() {
+      const root = document.getElementById("options");
+      root.innerHTML = SECTIONS.map((sec) => `
+        <section id="${sec.id}" class="flex flex-col gap-6">
+          <div class="flex flex-col gap-1">
+            <h2 class="text-[20px]/[26px] font-semibold lbl-1">${sec.title}</h2>
+            <p class="text-[14px]/[20px] lbl-2 max-w-[78ch]">${sec.summary}</p>
+          </div>
+          <div class="flex flex-wrap items-start gap-8">
+            <section
+              data-screen-label="${sec.title} — Phone"
+              class="wallpaper relative w-[390px] min-h-[844px] overflow-hidden rounded-3xl p-4 flex flex-col gap-4 shrink-0"
+            >
+              <div class="flex items-center justify-between px-1">
+                <span class="text-[13px] font-medium lbl-2">Phone · 390×844</span>
+                <span class="text-[12px] lbl-3">Chat</span>
+              </div>
+              ${sec.render("mobile")}
+            </section>
+            <section
+              data-screen-label="${sec.title} — Desktop"
+              class="wallpaper relative w-[1440px] max-w-full min-h-[900px] overflow-hidden rounded-3xl p-6 flex flex-col gap-6"
+            >
+              <div class="flex items-center justify-between">
+                <span class="text-[13px] font-medium lbl-2">Desktop · 1440×900</span>
+                <span class="text-[12px] lbl-3">720 px chat column</span>
+              </div>
+              <div class="w-full max-w-[720px] mx-auto flex flex-col gap-4">
+                ${sec.render("desktop")}
+              </div>
+            </section>
+          </div>
+        </section>`).join("");
+    }
+
+    document.addEventListener("click", (e) => {
+      const togglePicker = e.target.closest("[data-toggle-picker]");
+      if (togglePicker) {
+        const key = togglePicker.dataset.togglePicker;
+        state[key].open = !state[key].open;
+        if (!state[key].open) state[key].newGym = false;
+        mount();
+        return;
+      }
+      const pick = e.target.closest("[data-pick]");
+      if (pick) {
+        const [key, gym] = pick.dataset.pick.split(":");
+        state[key].gym = gym;
+        state[key].newGym = false;
+        state[key].open = false;
+        mount();
+        return;
+      }
+      const toggleNew = e.target.closest("[data-toggle-new]");
+      if (toggleNew) {
+        const key = toggleNew.dataset.toggleNew;
+        state[key].newGym = !state[key].newGym;
+        mount();
+        return;
+      }
+      const closeNew = e.target.closest("[data-close-new]");
+      if (closeNew) {
+        const key = closeNew.dataset.closeNew;
+        state[key].newGym = false;
+        mount();
+      }
+    });
+
+    mount();
+  </script>
+</body>
+</html>
