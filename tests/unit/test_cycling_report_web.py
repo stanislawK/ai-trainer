@@ -176,8 +176,9 @@ def test_switching_sport_keeps_week_and_changing_week_keeps_sport() -> None:
     [
         ("2026-12-21", "Future weeks aren't available yet"),
         ("not-a-date", "Enter a valid week date"),
+        ("0001-01-01", "Enter a valid week date"),
     ],
-    ids=["future", "malformed"],
+    ids=["future", "malformed", "no-earlier-week"],
 )
 def test_cycling_report_rejects_future_and_malformed_weeks(week: str, message: str) -> None:
     response = _client(_session(date(2026, 12, 15), _ride(50))).get(

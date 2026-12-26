@@ -12,6 +12,8 @@ from ai_trainer.web.stats.formatting import ISO_DATE_RE, format_date_label, mond
 
 WeekErrorCode = Literal["future", "malformed"]
 
+_WEEK = timedelta(days=7)
+
 
 class ParsedWeekQuery(BaseModel):
     """Resolved target week and navigation links for the Weekly Report tab."""
@@ -49,8 +51,8 @@ def _week_result(
         week_start=week_start,
         week_end=week_start + timedelta(days=6),
         is_current_week=is_current,
-        prev_week=(week_start - timedelta(days=7)).isoformat(),
-        next_week=None if is_current else (week_start + timedelta(days=7)).isoformat(),
+        prev_week=(week_start - _WEEK).isoformat(),
+        next_week=None if is_current else (week_start + _WEEK).isoformat(),
         week_value=week_value if week_value is not None else week_start.isoformat(),
         error=error,
     )
@@ -66,7 +68,8 @@ def parse_week_query(week_raw: str | None, *, today: date) -> ParsedWeekQuery:
     if ISO_DATE_RE.fullmatch(text):
         with suppress(ValueError):
             parsed_date = date.fromisoformat(text)
-    if parsed_date is None:
+    # The first week a `date` can hold has no week before it to link to or compare with.
+    if parsed_date is None or parsed_date < date.min + _WEEK:
         return _week_result(
             current_week_start,
             current_week_start=current_week_start,
