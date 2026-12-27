@@ -579,6 +579,8 @@ _UPPER_BODY_LIST = (
     "Ok, for yesterday log in: bench press 50kg 4 sets 6 resps, pullup[s 4 sets 8 reps, "
     "facepull 12kg 3 sets 12 reps"
 )
+_COSSAK = "Cossak squats 3 X 8 12kg"
+_SETS_FIRST = "Bench 3x8 65kg, squat 5x5 100kg, rower 8x3 min"
 
 
 def _covered_cases(smoke_id: str) -> list[SmokeCase]:
@@ -603,6 +605,7 @@ def test_the_december_chats_are_promoted_with_their_transcript() -> None:
     assert promoted == {
         "gym.extract": {
             "Rdl 10x3 50kg": _RDL_AND_SQUATS,
+            _COSSAK: _RDL_AND_SQUATS,
             _FOUR_EXERCISES: _YESTERDAYS_SESSION,
             _UPPER_BODY_LIST: _UPPER_BODY,
         },
@@ -620,7 +623,7 @@ def test_the_december_chats_are_promoted_with_their_transcript() -> None:
 
 def test_the_december_gym_cases_expect_what_the_message_states() -> None:
     """The confirmed drafts lost set and rep counts the message holds, and saved "10x3" as 10
-    sets of 3; the owner meant 3 sets of 10, which v9 can't read yet (#991)."""
+    sets of 3; the owner meant 3 sets of 10 (#991)."""
     read = {
         prompt: (
             _gym_smoke_case(prompt)["expected_output"]["occurred_on"],
@@ -648,8 +651,28 @@ def test_the_december_gym_cases_expect_what_the_message_states() -> None:
             [("bench press", 4, 6, 50), ("pullups", 4, 8, None), ("facepull", 3, 12, 12)],
         ),
     }
-    known_gaps = read_smoke_set("gym.extract", smoke_root=ROOT / "evals" / "smoke").known_gaps
-    assert known_gaps == {_gym_smoke_case("Rdl 10x3 50kg")["name"]: "#991"}
+
+
+# AC (#991): "10x3" is read, so its case left `known_gaps`.
+def test_gym_smoke_has_no_known_gaps() -> None:
+    assert read_smoke_set("gym.extract", smoke_root=ROOT / "evals" / "smoke").known_gaps == {}
+
+
+# AC (#991): "3x8" and "5x5" stay sets, then reps, and a time after the "x" is not a set count.
+def test_gym_smoke_guards_sets_first_logs_and_timed_sets() -> None:
+    read = {
+        prompt: [
+            (a["sets"], a.get("reps"), a.get("duration"))
+            for a in _gym_smoke_case(prompt)["expected_output"]["activities"]
+        ]
+        for prompt in (_COSSAK, _SETS_FIRST)
+    }
+
+    assert read == {
+        _COSSAK: [(3, 8, None)],
+        _SETS_FIRST: [(3, 8, None), (5, 5, None), (8, None, {"value": 3, "unit": "min"})],
+    }
+    assert _gym_smoke_case(_SETS_FIRST)["metadata"]["reported"] == "#991"
 
 
 # AC (#987): `gym.extract` has more real cases than synthetic ones, PRD-worded ones included.
