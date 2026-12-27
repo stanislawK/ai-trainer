@@ -715,6 +715,91 @@ async def test_replacing_open_copy_card_abandons_prior_and_tolerates_resolved_ra
     assert all_cards[prior_2.id].status == "abandoned"
 
 
+async def test_open_copy_card_does_not_hijack_non_copier_sport_date_log() -> None:
+    """When a gym copy_session card is open, a unit-less climbing log with a date preposition
+    must run normal climbing extraction rather than returning copy_session_gym_only."""
+    user_id = uuid4()
+    chat = InMemoryChatRepository()
+    conv_id = await chat.start(user_id)
+    conversation = ScriptedConversation()
+    services = reply_services(
+        chat,
+        conversation=conversation,
+        copiers={GYM_SPORT_ID: GymPastSessionCopier(_InMemoryGymReader())},
+    )
+    ctx = ReplyContext(
+        user_id=user_id,
+        conversation_id=conv_id,
+        message="I went climbing on 25.12",
+        history=(),
+        athlete_sports=(GYM_SPORT_ID, "climbing"),
+        goals=(),
+        now=_NOW,
+        timezone="Europe/Warsaw",
+        has_open_clarification=True,
+        has_open_copy_card=True,
+    )
+
+    await extract(ctx, "climbing", services)
+
+    assert len(conversation.extracted) == 1
+
+
+async def test_copy_request_skips_conversation_sport_even_with_recent_other_sport_draft() -> None:
+    """When Jev declines a copy request with split plausible_sports and a recent non-gym draft
+    sits inside the merge window, route_message skips _conversation_sport and calls the router."""
+    from ai_trainer.domain.training import SessionDraft
+
+    user_id = uuid4()
+    chat = InMemoryChatRepository()
+    chat.conversations.clock = _FixedClockAt(_NOW)
+    conv_id = (await chat.conversations.create(user_id, "Mixed", _NOW)).id
+    prior_msg = await chat.add(
+        user_id, conv_id, ChatRole.USER, "Rode 20km", datetime(2026, 12, 26, 9, 50, tzinfo=UTC)
+    )
+    conversation = ScriptedConversation(intents=[[Intent(kind="log_session", sport=GYM_SPORT_ID)]])
+    fast_router = ScriptedFastRouter(
+        intents=None,
+        single_intent="log_session",
+        plausible_sports=("cycling", GYM_SPORT_ID),
+    )
+    services = reply_services(
+        chat,
+        conversation=conversation,
+        fast_router=fast_router,
+        clock=_FixedClockAt(_NOW),
+    )
+    await services.drafts.add(
+        user_id,
+        conv_id,
+        prior_msg.id,
+        "cycling",
+        SessionDraft(
+            occurred_on=date(2026, 12, 26),
+            date_source="assumed_today",
+            timezone="Europe/Warsaw",
+            payload={},
+        ),
+        payload_version=1,
+        created_at=datetime(2026, 12, 26, 9, 50, tzinfo=UTC),
+    )
+    ctx = ReplyContext(
+        user_id=user_id,
+        conversation_id=conv_id,
+        message="Copy my gym session from 6.11",
+        history=(prior_msg,),
+        athlete_sports=("cycling", GYM_SPORT_ID),
+        goals=(),
+        now=_NOW,
+        timezone="Europe/Warsaw",
+    )
+
+    routing = await route_message(ctx, services)
+
+    assert len(conversation.routed) == 1
+    assert list(routing.intents) == [Intent(kind="log_session", sport=GYM_SPORT_ID)]
+
+
 async def test_extract_skips_copy_detection_when_resumed_with_choice_answer() -> None:
     """When extract() is resumed with an explicit ChoiceOption answer, it runs normal extraction."""
     user_id = uuid4()

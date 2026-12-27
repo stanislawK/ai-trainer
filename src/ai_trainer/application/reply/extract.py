@@ -72,7 +72,7 @@ async def extract(
         copy_req = parse_copy_session_request(
             context.message,
             today=local_today,
-            has_open_clarification=context.has_open_copy_card,
+            has_open_clarification=context.has_open_copy_card and sport_id in services.copiers,
             inherited_target=context.open_copy_target,
             history_user_turns=tuple(
                 (msg.text, msg.created_at.astimezone(tz).date())
