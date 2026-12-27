@@ -226,6 +226,35 @@ async def test_an_addition_names_the_gym_and_outdoors_drops_it() -> None:
     assert "Add to the session" not in app.pick(draft, "outdoors")
 
 
+async def test_a_card_promises_no_join_when_its_session_took_another_gym() -> None:
+    app = _App()
+    murall, avatar = await app.gym(), await app.gym(_AVATAR)
+    session_id = uuid4()
+    span = SessionSpan(
+        id=session_id,
+        occurred_on=THREE_6A_TWO_6B.occurred_on,
+        first_logged_at=FROZEN_NOW,
+        last_logged_at=FROZEN_NOW,
+    )
+    app.drafts.spans[session_id] = span
+    draft = await app.drafts.add(
+        app.user_id,
+        uuid4(),
+        uuid4(),
+        "climbing",
+        _session_draft(THREE_6A_TWO_6B.to_payload()),
+        payload_version=1,
+        created_at=FROZEN_NOW,
+        extends_session_id=session_id,
+    )
+    assert "data-adds-to-session" in app.pick(draft, avatar.id)
+
+    # Another draft is confirmed into the session, which takes that one's gym.
+    app.drafts.spans[session_id] = span.model_copy(update={"athlete_venue_id": murall.id})
+
+    assert "data-adds-to-session" not in app.card(draft)
+
+
 @pytest.mark.parametrize("gym", ["foreign", "removed", "malformed", "missing"])
 async def test_refused_gym_is_422_with_the_card_unchanged(gym: str) -> None:
     app = _App()

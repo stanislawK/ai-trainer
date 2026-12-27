@@ -61,6 +61,8 @@ class SessionSpan(BaseModel):
     occurred_on: date
     first_logged_at: datetime
     last_logged_at: datetime
+    # Where it was, when known (ADR-0027). A session not yet given one, or outdoors, has none.
+    athlete_venue_id: UUID | None = None
 
 
 class SessionSummary(BaseModel):

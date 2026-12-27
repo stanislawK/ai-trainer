@@ -60,7 +60,7 @@ class SqlAlchemyRideSessionReader:
         )
 
     async def _read(
-        self, spans: Select[UUID, date, datetime, datetime]
+        self, spans: Select[UUID, date, datetime, datetime, UUID | None]
     ) -> Sequence[StoredRideSession]:
         """The cycling sessions `spans` selects, with their rides."""
         query = spans.add_columns(
@@ -80,6 +80,7 @@ class SqlAlchemyRideSessionReader:
                     occurred_on=occurred_on,
                     first_logged_at=first_logged_at,
                     last_logged_at=last_logged_at,
+                    athlete_venue_id=venue_id,
                 ),
                 updated_at=updated_at,
                 started_at=started_at,
@@ -92,6 +93,7 @@ class SqlAlchemyRideSessionReader:
                 occurred_on,
                 first_logged_at,
                 last_logged_at,
+                venue_id,
                 updated_at,
                 started_at,
                 payload,

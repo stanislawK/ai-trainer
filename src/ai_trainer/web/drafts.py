@@ -33,6 +33,7 @@ from ai_trainer.domain.training import (
     RIDES_IMPORTED_TEMPLATE_ID,
     SESSION_COPIED_TEMPLATE_ID,
     StoredDraft,
+    gym_fits,
     joins_day,
 )
 from ai_trainer.web.clarifications import ChoiceCard
@@ -101,9 +102,14 @@ class DraftCard:
     def adds_at(self) -> str | None:
         """When the session this draft adds to began, as `HH:MM` in the draft's own timezone
         (ADR-0014): "Add to the session at 11:10" (B16). `None` when it extends no session, or
-        no longer can, since the athlete edited it to another day."""
+        no longer can, since the athlete edited it to another day or the session took another
+        gym from a draft confirmed since. A confirmed draft was checked when it was saved."""
         extends = self.draft.extends
         if extends is None or not joins_day(self.draft.draft, extends.occurred_on):
+            return None
+        if self.draft.status == "pending" and not gym_fits(
+            self.draft.athlete_venue_id, self.draft.draft.outdoors, extends.athlete_venue_id
+        ):
             return None
         local = extends.first_logged_at.astimezone(ZoneInfo(self.draft.draft.timezone))
         return f"{local:%H:%M}"

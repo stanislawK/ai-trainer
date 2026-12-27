@@ -289,6 +289,26 @@ async def test_session_without_a_gym_takes_the_drafts(db_session_factory: Factor
     assert await ada.session_gym(session_id) == murall
 
 
+async def test_a_drafts_span_carries_the_gym_its_session_took_since(
+    db_session_factory: Factory,
+) -> None:
+    ada = await _Climber.create(db_session_factory, "gym-span")
+    murall, avatar = await ada.gym("Murall"), await ada.gym("Avatar")
+    session_id = await ada.session()
+    first, second = (
+        await ada.draft(extends=session_id),
+        await ada.draft(extends=session_id),
+    )
+    await ada.pick(first, murall)
+    await ada.pick(second, avatar)
+    await ada.confirm(first)
+
+    stale = await ada.drafts.get(ada.user_id, second.id)
+
+    assert stale.extends is not None
+    assert stale.extends.athlete_venue_id == murall
+
+
 async def test_draft_without_a_gym_takes_the_joined_sessions(db_session_factory: Factory) -> None:
     ada = await _Climber.create(db_session_factory, "gym-inherit")
     murall = await ada.gym("Murall")

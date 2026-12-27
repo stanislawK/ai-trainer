@@ -487,7 +487,9 @@ class InMemoryDraftRepository:
     async def get(self, user_id: UUID, draft_id: UUID) -> StoredDraft:
         for owner, draft in self.rows:
             if owner == user_id and draft.id == draft_id:
-                return draft
+                # The session's span is read live, as the repository's join does.
+                span = draft.extends and self.spans.get(draft.extends.id, draft.extends)
+                return draft.model_copy(update={"extends": span})
         raise DraftNotFoundError(draft_id)
 
     async def update(
