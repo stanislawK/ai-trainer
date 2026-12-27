@@ -281,6 +281,15 @@ async def test_a_removed_gym_leaves_the_list(ada: Athlete) -> None:
     assert "Murall" not in _words(ada.page())
 
 
+async def test_the_remove_dialog_opens_on_cancel(ada: Athlete) -> None:
+    """`showModal()` focuses the first control, and a held Enter must not remove the gym."""
+    await ada.add(MURALL)
+
+    [dialog] = re.findall(r"<dialog id=\"gym-.*?</dialog>", ada.page(), re.DOTALL)
+
+    assert "Cancel" in re.findall(r"<button.*?</button>", dialog, re.DOTALL)[0]
+
+
 async def test_another_athletes_gym_is_404_and_unchanged(ada: Athlete, ben: Athlete) -> None:
     gym = await ada.add(MURALL)
     before = await ada.rows()

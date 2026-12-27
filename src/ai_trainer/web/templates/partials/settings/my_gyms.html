@@ -68,9 +68,9 @@
           <span class="grid size-12 place-items-center rounded-[22%] bg-error/20 text-error">{{ icon("triangle-alert", "size-6") }}</span>
           <h3 class="text-[22px]/[28px] font-semibold tracking-tight break-words">Remove {{ card.venue.name }}?</h3>
           <p class="lbl-2 text-[15px] leading-[22px] break-words">Your logged sessions stay intact. Their gym grades will keep showing as typed, without {{ card.venue.name }}’s name.</p>
-          <div class="flex flex-col gap-2 lg:flex-row-reverse">
-            <button type="button" class="lg lg-danger w-full lg:w-auto" hx-delete="/settings/gyms/{{ card.venue.id }}" {{ swap }}>{{ icon("trash-2", "size-4") }}Remove gym</button>
+          <div class="flex flex-col-reverse gap-2 lg:flex-row lg:justify-end">
             <form method="dialog"><button class="lg lg-ghost w-full lg:w-auto">Cancel</button></form>
+            <button type="button" class="lg lg-danger w-full lg:w-auto" hx-delete="/settings/gyms/{{ card.venue.id }}" {{ swap }}>{{ icon("trash-2", "size-4") }}Remove gym</button>
           </div>
         </div>
         <form method="dialog" class="modal-backdrop"><button>close</button></form>
