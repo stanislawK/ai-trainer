@@ -183,7 +183,7 @@ async def test_route_runs_the_router_template_and_returns_its_intents_in_order()
     [call] = gateway.runs
     assert (call["template_id"], call["template_version"], call["model_id"]) == (
         "router",
-        5,
+        ACTIVE_ROUTER_VERSION,
         "test/router-model",
     )
     assert (call["user_id"], call["prompt"]) == (context.user_id, "log my ride, also hi")
@@ -209,6 +209,22 @@ async def test_route_runs_the_router_template_and_returns_its_intents_in_order()
     assert call["instructions"] == expected
     # No persona (ADR-0026 step 6).
     assert expected.startswith("# Task: route the athlete's message")
+
+
+async def test_route_passes_has_open_clarification_to_router_deps() -> None:
+    gateway = RecordingGateway(
+        run_output={
+            "intents": [
+                {"kind": "log_session", "sport": "gym", "confidence": 0.9, "span": "upper body"}
+            ]
+        }
+    )
+    context = replace(_context(), has_open_clarification=True)
+
+    await _conversation(gateway).route(context)
+
+    [call] = gateway.runs
+    assert "open choice card" in call["instructions"].lower()
 
 
 async def test_a_failed_router_call_routes_nowhere_and_reports_its_outcome() -> None:

@@ -609,6 +609,8 @@ def test_the_december_chats_are_promoted_with_their_transcript() -> None:
         "router": {
             "Zakroki 12kg 3 sets 8 reps": _RDL_AND_SQUATS,
             _FOUR_EXERCISES: _YESTERDAYS_SESSION,
+            "For yesterday I would like to log the same session like on 6.11": _UPPER_BODY,
+            "Not those - upper body excercises from 6th of November!": _UPPER_BODY,
         },
     }
     for smoke_id, cases in promoted.items():

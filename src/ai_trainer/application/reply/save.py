@@ -26,10 +26,16 @@ from ai_trainer.application.reply.shared import (
 )
 from ai_trainer.application.reply.store_draft import question_on
 from ai_trainer.domain.chat import ChatMessage, ChatRole
-from ai_trainer.domain.clarification import Clarification, StoredClarification
+from ai_trainer.domain.clarification import (
+    COPY_SESSION_PURPOSE,
+    Clarification,
+    ClarificationResolvedError,
+    StoredClarification,
+)
 from ai_trainer.domain.sports.gym.names import GYM_SPORT_ID
 from ai_trainer.domain.training import (
     DRAFT_FAILED_TEMPLATE_ID,
+    SESSION_COPIED_TEMPLATE_ID,
     SessionDraft,
     StoredDraft,
 )
@@ -190,6 +196,38 @@ async def _flush_deferred_plain(
             questions.append(question)
 
 
+async def _abandon_superseded_copy_cards(
+    user_id: UUID,
+    conversation_id: UUID,
+    *,
+    drafts: Sequence[StoredDraft],
+    questions: Sequence[StoredClarification],
+    services: ReplyServices,
+) -> None:
+    """Abandons prior open `copy_session` cards once a follow-up turn saves a copied draft or a
+    replacement `copy_session` card, preventing duplicate drafts (ADR-0015 invariant 1, #954)."""
+    replaced = any(draft.template_id == SESSION_COPIED_TEMPLATE_ID for draft in drafts) or any(
+        question.purpose == COPY_SESSION_PURPOSE for question in questions
+    )
+    if not replaced:
+        return
+    keep_ids = {question.id for question in questions}
+    asked = await services.clarifications.list_shown(user_id, conversation_id)
+    now = services.clock.now()
+    for prior in asked:
+        if (
+            prior.status == "open"
+            and prior.purpose == COPY_SESSION_PURPOSE
+            and prior.id not in keep_ids
+        ):
+            try:
+                await services.clarifications.resolve(
+                    user_id, prior.id, "abandoned", option_ids=None, resolved_at=now
+                )
+            except ClarificationResolvedError:
+                continue
+
+
 async def save(
     user_id: UUID,
     message: ChatMessage,
@@ -248,4 +286,11 @@ async def save(
     )
     if failed or deferred_plain:
         saved.sort(key=lambda part: part.created_at)
+    await _abandon_superseded_copy_cards(
+        user_id,
+        message.conversation_id,
+        drafts=drafts,
+        questions=questions,
+        services=services,
+    )
     return ReplyDone(messages=saved, drafts=tuple(drafts), clarifications=tuple(questions))

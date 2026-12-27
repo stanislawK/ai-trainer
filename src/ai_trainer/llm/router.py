@@ -16,8 +16,8 @@ from ai_trainer.llm.prompts.template import PromptTemplate
 ROUTER_TEMPLATE_ID = "router"
 # Every version with a body file stays registered so evals can compare them (ADR-0008
 # invariant 2); the app runs the active one.
-ROUTER_VERSIONS = (1, 2, 3, 4, 5)
-ACTIVE_ROUTER_VERSION = 5
+ROUTER_VERSIONS = (1, 2, 3, 4, 5, 6)
+ACTIVE_ROUTER_VERSION = 6
 # From this version the router names one flat intent object and does without the persona
 # (ADR-0026 steps 6-7); earlier versions keep their union and persona for comparison.
 _LEAN_ROUTER_VERSION = 3
@@ -44,6 +44,7 @@ class RouterDeps(BaseModel):
     today: date
     now_local: datetime
     timezone: str
+    has_open_clarification: bool = False
 
 
 def recent_turns(turns: list[ChatTurn], *, limit: int) -> list[ChatTurn]:
@@ -58,6 +59,7 @@ def build_router_deps(
     now: datetime,
     timezone: str,
     history_turns: int,
+    has_open_clarification: bool = False,
 ) -> RouterDeps:
     """`now` comes from the `Clock` port; `today` and `now_local` are resolved in the
     athlete's timezone so relative dates need no tool call (ADR-0014)."""
@@ -69,6 +71,7 @@ def build_router_deps(
         today=now_local.date(),
         now_local=now_local,
         timezone=timezone,
+        has_open_clarification=has_open_clarification,
     )
 
 

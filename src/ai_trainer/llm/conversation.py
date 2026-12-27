@@ -177,6 +177,7 @@ class LlmConversation:
             now=context.now,
             timezone=context.timezone,
             history_turns=self._history_turns,
+            has_open_clarification=context.has_open_clarification,
         )
         result = await self._gateway.run(
             user_id=context.user_id,

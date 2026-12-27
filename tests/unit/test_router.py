@@ -313,8 +313,8 @@ def test_build_router_deps_resolves_today_and_now_local_in_the_user_timezone() -
     assert deps.athlete_sports == ["gym"]
 
 
-def test_the_active_router_version_is_five() -> None:
-    assert ACTIVE_ROUTER_VERSION == 5
+def test_the_active_router_version_is_six() -> None:
+    assert ACTIVE_ROUTER_VERSION == 6
     assert router_template(default_sport_registry()).version == ACTIVE_ROUTER_VERSION
 
 
@@ -325,7 +325,7 @@ def test_an_earlier_router_version_can_still_be_built_for_comparison() -> None:
 def test_the_prompt_registry_holds_every_router_version_with_a_body() -> None:
     registry = build_prompt_registry(_PROMPTS_ROOT, default_sport_registry())
 
-    for version in (1, 2, 3, 4, 5):
+    for version in (1, 2, 3, 4, 5, 6):
         assert registry.get(ROUTER_TEMPLATE_ID, version).version == version
         assert registry.build_agent(ROUTER_TEMPLATE_ID, version) is not None
 
@@ -546,3 +546,26 @@ def test_router_v5_reads_indoor_machines_as_gym() -> None:
         ROUTER_TEMPLATE_ID, 5, _deps(message="bike erg 20 min", athlete_sports=["gym", "cycling"])
     )
     assert "bike erg 20 min" in rendered
+
+
+def test_router_v6_renders_open_clarification_guidance_only_when_true() -> None:
+    """v6 adds past-session copy and open-card correction guidance while leaving v5 untouched
+    (ADR-0008 invariant 2, #954)."""
+    registry = build_prompt_registry(_PROMPTS_ROOT, default_sport_registry())
+    agent = registry.build_agent(ROUTER_TEMPLATE_ID, 6)
+    assert agent is not None
+
+    without_card = registry.render_instructions(
+        ROUTER_TEMPLATE_ID, 6, _deps(message="For yesterday log the same session like on 6.11")
+    )
+    with_card = registry.render_instructions(
+        ROUTER_TEMPLATE_ID,
+        6,
+        _deps(
+            message="Not those - upper body excercises from 6th of November!",
+            has_open_clarification=True,
+        ),
+    )
+
+    assert "open choice card" not in without_card.lower()
+    assert "open choice card" in with_card.lower()

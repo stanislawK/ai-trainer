@@ -6,6 +6,7 @@ import asyncio
 from collections.abc import Sequence
 from dataclasses import replace
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 from ai_trainer.application.chat import normalize_photo_text
 from ai_trainer.application.ports.conversation import ReplyContext, Routing
@@ -18,6 +19,7 @@ from ai_trainer.application.reply.shared import (
 from ai_trainer.application.routing_decisions import TurnDecisions
 from ai_trainer.domain.chat import ChatRole
 from ai_trainer.domain.conversation import LOG_KIND, Intent
+from ai_trainer.domain.copy_request import parse_copy_session_request
 from ai_trainer.domain.llm_calls import LlmCallOutcome
 from ai_trainer.domain.sports.gym.names import GYM_SPORT_ID
 
@@ -31,23 +33,30 @@ async def route_message(context: ReplyContext, services: ReplyServices) -> Routi
     sport, else the LLM router (ADR-0008 amendment, ADR-0026 step 5). A declined message pays
     the fast path's wait, capped by its timeout, before the router, unless the sport is still
     split between two or more loggable sports: then the athlete is asked (B23, ADR-0015).
-    Either way the routing carries Jev's plausible sports when it gave them (B23), and the
-    router's own logged sports when it did not."""
+    When an open clarification card is waiting, Jev is skipped so the LLM router sees full
+    conversation context (#954). Either way the routing carries Jev's plausible sports when it
+    gave them (B23), and the router's own logged sports when it did not."""
+    if context.has_open_clarification:
+        routed = await services.conversation.route(context)
+        return replace(routed, plausible_sports=_logged_sports(routed.intents))
     fast = await services.fast_router.route(context)
-    if fast.intents is not None:
+    is_copy = _is_copy_request(context)
+    if fast.intents is not None and (
+        not is_copy or all(intent.kind == LOG_KIND for intent in fast.intents)
+    ):
         return Routing(
             intents=fast.intents,
             outcome=LlmCallOutcome.SUCCESS,
             plausible_sports=fast.plausible_sports or (),
         )
-    sport = await _conversation_sport(context, fast, services)
+    sport = None if is_copy else await _conversation_sport(context, fast, services)
     if sport is not None:
         return Routing(
             intents=[Intent(kind=LOG_KIND, sport=sport)],
             outcome=LlmCallOutcome.SUCCESS,
             plausible_sports=fast.plausible_sports or (),
         )
-    choice = _sport_choice(fast, services)
+    choice = () if is_copy else _sport_choice(fast, services)
     if choice:
         # The likeliest sport stands in for the intent, for a reply that cannot wait on the
         # athlete's tap (a pain mention); the router is not called, since it would only guess.
@@ -62,6 +71,18 @@ async def route_message(context: ReplyContext, services: ReplyServices) -> Routi
         # Jev gave none, or a floor above every sport left nothing in play.
         return replace(routed, plausible_sports=_logged_sports(routed.intents))
     return replace(routed, plausible_sports=fast.plausible_sports)
+
+
+def _is_copy_request(context: ReplyContext) -> bool:
+    local_today = context.now.astimezone(ZoneInfo(context.timezone)).date()
+    return (
+        parse_copy_session_request(
+            context.message,
+            today=local_today,
+            has_open_clarification=False,
+        )
+        is not None
+    )
 
 
 async def routed_message(

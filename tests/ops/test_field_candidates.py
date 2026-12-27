@@ -739,6 +739,7 @@ def test_router_candidate_carries_pending_and_model_label_source(
         "today": "2026-12-21",
         "now_local": "2026-12-21T00:30:00+01:00",
         "timezone": "Europe/Warsaw",
+        "has_open_clarification": False,
     }
     assert case["metadata"] == {
         "field": f"evals/field/gym/{STEM}.md",
