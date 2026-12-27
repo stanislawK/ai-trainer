@@ -103,6 +103,7 @@ from ai_trainer.adapters.training_session_editor import (
 from ai_trainer.adapters.training_session_repository import SqlAlchemyTrainingSessionRepository
 from ai_trainer.adapters.user_status_changer import SqlAlchemyUserStatusChanger
 from ai_trainer.adapters.users_repository import SqlAlchemyUsersRepository
+from ai_trainer.adapters.venue_repository import SqlAlchemyVenueRepository
 from ai_trainer.adapters.wger import HttpxWgerImages
 from ai_trainer.application.admin_api_reads import AdminApiReadRecorder
 from ai_trainer.application.admin_tokens import AdminTokens, TokenAuthenticator
@@ -188,6 +189,7 @@ from ai_trainer.application.session_history import (
     SessionHistory,
 )
 from ai_trainer.application.training_history import ExerciseTrainingHistory, TrainingHistory
+from ai_trainer.application.venues import MyGyms
 from ai_trainer.application.wger_picture_import import ImportWgerPictures, ShortlistLimits
 from ai_trainer.domain.media_generation import PictureSpendLimits
 from ai_trainer.domain.pmc import PMC_JATS_MAX_BYTES
@@ -242,6 +244,7 @@ from ai_trainer.web.settings import build_settings_router
 from ai_trainer.web.sign_in import build_sign_in_router
 from ai_trainer.web.stats import build_stats_router
 from ai_trainer.web.templating import STATIC_DIR, build_templates
+from ai_trainer.web.venues import build_gyms_router
 
 _PROMPTS_ROOT = Path(__file__).resolve().parent / "llm" / "prompts"
 _RIDES_IMPORTED_VERSION = 1
@@ -1530,6 +1533,8 @@ def create_app(  # noqa: PLR0915 -- composition root: objects are built only her
         clock=clock,
         retention_days=settings.conversation_retention_days,
     )
+    gyms = MyGyms(SqlAlchemyVenueRepository(session_factory), clock)
+    app.include_router(build_gyms_router(templates, gyms=gyms))
     app.include_router(
         build_settings_router(
             templates,
@@ -1537,6 +1542,7 @@ def create_app(  # noqa: PLR0915 -- composition root: objects are built only her
             profile=onboarding,
             connections=connections,
             sync_window_days=sync_rides.recent_days,
+            gyms=gyms,
         )
     )
     app.include_router(

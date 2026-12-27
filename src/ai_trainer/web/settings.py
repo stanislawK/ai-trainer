@@ -6,10 +6,13 @@ from ai_trainer.application.account import delete_account
 from ai_trainer.application.machine_photos import AthleteSportsPort
 from ai_trainer.application.ports.external_connections import ExternalConnectionsPort
 from ai_trainer.application.ports.users import UsersRepositoryPort
+from ai_trainer.application.venues import MyGyms
+from ai_trainer.domain.sports.climbing.payload import CLIMBING_SPORT_ID
 from ai_trainer.domain.sports.cycling.imports import CYCLING_SPORT_ID
 from ai_trainer.domain.users import User
 from ai_trainer.web.auth import SESSION_COOKIE_NAME
 from ai_trainer.web.cycling_card import CyclingCard, connected_athlete_id
+from ai_trainer.web.venues import gyms_section
 
 
 def build_settings_router(
@@ -19,8 +22,9 @@ def build_settings_router(
     profile: AthleteSportsPort,
     connections: ExternalConnectionsPort,
     sync_window_days: int,
+    gyms: MyGyms,
 ) -> APIRouter:
-    """Wires `GET /settings` (ticket #41, the cycling card #856) and
+    """Wires `GET /settings` (ticket #41, the cycling card #856, My gyms #967) and
     `POST /settings/delete-account` (ticket #17, G7). Training and the rest of Account ship in M1.
     The theme choice itself lives only in the browser (`static/js/theme.js`, ADR-0019);
     `GET /settings` carries no theme state.
@@ -32,15 +36,23 @@ def build_settings_router(
         is_htmx = request.headers.get("HX-Request") == "true"
         template_name = "partials/settings/index.html" if is_htmx else "pages/settings/index.html"
         user: User = request.state.user
-        cycling = None
-        # Before onboarding ends the gate would send the card's requests to `/onboarding`.
-        if user.onboarded_at and CYCLING_SPORT_ID in await profile.list_sports(user.id):
+        cycling = my_gyms = None
+        # Before onboarding ends the gate would send either section's requests to `/onboarding`.
+        sports = await profile.list_sports(user.id) if user.onboarded_at else ()
+        if CYCLING_SPORT_ID in sports:
             cycling = CyclingCard(
                 athlete_id=await connected_athlete_id(user.id, connections=connections),
                 sync_window_days=sync_window_days,
                 outcome=request.query_params.get("intervals"),
             )
-        return templates.TemplateResponse(request, template_name, {"cycling": cycling})
+        if user.onboarded_at:
+            venues = await gyms.list(user.id)
+            # A gym saved earlier stays theirs to edit after climbing leaves their sports.
+            if venues or CLIMBING_SPORT_ID in sports:
+                my_gyms = gyms_section(venues)
+        return templates.TemplateResponse(
+            request, template_name, {"cycling": cycling, "gyms": my_gyms}
+        )
 
     @router.post("/settings/delete-account")
     async def settings_delete_account(request: Request) -> Response:

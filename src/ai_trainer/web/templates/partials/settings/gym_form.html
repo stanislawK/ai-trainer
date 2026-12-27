@@ -1,0 +1,92 @@
+{#- One gym's form (#967, mock `my-gyms.html`): `card` is a `GymCard`. The grading of a group shows
+once one of its disciplines is ticked, and its range or colours once that type is picked, in CSS
+alone. The server ignores what is hidden. -#}
+{%- set id = "gym-" ~ card.key -%}
+{%- set labels = {"boulder": "Boulder", "route": "Lead & Top rope"} -%}
+{%- macro invalid(name, error=none) %}{% if name in card.problems %} aria-invalid="true" aria-describedby="{{ id }}-{{ error or name }}-error"{% endif %}{% endmacro -%}
+{%- macro problem(name, copy) %}
+<p id="{{ id }}-{{ name }}-error" role="alert" class="flex items-start gap-1.5 text-[13px] leading-[18px] text-error">{{ icon("circle-alert", "mt-px size-4 shrink-0") }}<span class="min-w-0 break-words">{{ copy }}</span></p>
+{%- endmacro -%}
+{%- macro step(number, title) %}
+<p class="flex items-center gap-2.5 text-[15px] font-semibold"><span class="grid size-6 shrink-0 place-items-center rounded-full bg-primary/20 text-[13px] tabular-nums text-primary" aria-hidden="true">{{ number }}</span>{{ title }}</p>
+{%- endmacro -%}
+<form class="group/gym flex flex-col gap-5 p-4 lg:p-5" novalidate aria-label="{{ "Edit " ~ card.venue.name if card.venue else "Add a gym" }}" hx-post="/settings/gyms{{ "/" ~ card.venue.id if card.venue }}" {{ swap }}>
+  <div class="flex flex-col gap-3">
+    {{ step(1, "Name and disciplines") }}
+    <div class="flex flex-col gap-3 lg:grid lg:grid-cols-[minmax(0,1fr)_auto] lg:gap-x-5">
+      <div class="flex min-w-0 flex-col gap-3">
+        <label class="flex flex-col gap-1.5">
+          <span class="lbl-2 text-[13px]">Gym name</span>
+          <input class="lg-field" type="text" name="name" value="{{ card.form.name }}" autocomplete="off" placeholder="Your climbing gym"{{ invalid("name") }}>
+        </label>
+        {%- if "name" in card.problems %}{{ problem("name", {
+          "required": "Enter a name for the gym.",
+          "long": "Use at most 80 characters.",
+          "taken": "You already have a gym named “" ~ card.taken ~ "”.",
+        }[card.problems.name]) }}{% endif %}
+      </div>
+      <div class="flex min-w-0 flex-col gap-3">
+        <fieldset name="disciplines" class="flex min-w-0 flex-col gap-1"{{ invalid("disciplines") }}>
+          <legend class="lbl-2 text-[13px]">What do you climb there?</legend>
+          <div class="flex flex-wrap gap-x-2">
+            {%- for value, label in discipline_labels.items() %}
+            <label class="grid h-11 cursor-pointer place-items-center"><span class="lg lg-clear lg-chip"><input type="checkbox" class="sr-only" name="disciplines" value="{{ value }}" data-group="{{ "boulder" if value == "boulder" else "route" }}"{{ " checked" if value in card.form.disciplines }}>{{ label }}</span></label>
+            {%- endfor %}
+          </div>
+        </fieldset>
+        {%- if "disciplines" in card.problems %}{{ problem("disciplines", "Choose disciplines from the list.") }}{% endif %}
+      </div>
+    </div>
+  </div>
+  <div class="flex flex-col gap-3">
+    {{ step(2, "How it grades") }}
+    <p class="lbl-2 text-[14px] leading-[20px] group-has-[[data-group]:checked]/gym:hidden">Pick a discipline to say how the gym grades it. You can do it later.</p>
+    <div class="flex flex-col gap-3 lg:grid lg:grid-cols-2 lg:items-start">
+      {%- for group, label in labels.items() %}
+      {%- set typed = card.form[group] %}
+      {%- set type_name, min_name, max_name, colours_name = group ~ "_type", group ~ "_min", group ~ "_max", group ~ "_colours" %}
+      <div class="group/grading hidden flex-col gap-3 rounded-2xl bg-base-content/10 p-3.5 {{ "group-has-[[data-group=boulder]:checked]/gym:flex" if group == "boulder" else "group-has-[[data-group=route]:checked]/gym:flex" }}">
+        <label class="flex flex-col gap-1.5">
+          <span class="text-[14px] font-medium">{{ label }}</span>
+          <select class="lg-field lg-select" name="{{ type_name }}"{{ invalid(type_name) }}>
+            <option value="">Not set</option>
+            {%- for value, option in {"numbers": "Numbers", "colours": "Colours"}.items() %}
+            <option value="{{ value }}"{{ " selected" if typed.type == value }}>{{ option }}</option>
+            {%- endfor %}
+            {%- for scale in gyms.scales[group] %}
+            <option value="{{ scale }}"{{ " selected" if typed.type == scale }}>{{ scale_labels[scale] }}</option>
+            {%- endfor %}
+          </select>
+        </label>
+        {%- if type_name in card.problems %}{{ problem(type_name, "Choose a grading from the list.") }}{% endif %}
+        <div class="hidden flex-col gap-2 group-has-[option[value=numbers]:checked]/grading:flex">
+          <div class="grid grid-cols-2 gap-3">
+            {%- for name, value, bound in ((min_name, typed.min, "Easiest"), (max_name, typed.max, "Hardest")) %}
+            <label class="flex min-w-0 flex-col gap-1.5">
+              <span class="lbl-2 text-[13px]">{{ bound }}</span>
+              <input class="lg-field" type="text" inputmode="numeric" name="{{ name }}" value="{{ value }}" autocomplete="off"{{ invalid(name, group ~ "_range") }}>
+            </label>
+            {%- endfor %}
+          </div>
+          {%- set wrong = card.problems.get(min_name) or card.problems.get(max_name) %}
+          {%- if wrong %}{{ problem(group ~ "_range", "The starting grade (" ~ typed.min ~ ") must be lower than the highest grade (" ~ typed.max ~ ")." if wrong == "reversed" else "Use whole numbers from 0 to 100.") }}{% endif %}
+        </div>
+        <div class="hidden flex-col gap-2 group-has-[option[value=colours]:checked]/grading:flex">
+          <label class="flex flex-col gap-1.5">
+            <span class="lbl-2 text-[13px]">Colours from easiest to hardest, with commas</span>
+            <input class="lg-field" type="text" name="{{ colours_name }}" value="{{ typed.colours }}" autocomplete="off" placeholder="Yellow, Green, Blue"{{ invalid(colours_name) }}>
+          </label>
+          {%- if colours_name in card.problems %}{{ problem(colours_name, "Enter 2 to 30 different colours, each at most 30 characters.") }}{% endif %}
+        </div>
+      </div>
+      {%- endfor %}
+    </div>
+  </div>
+  <div class="flex flex-wrap items-center justify-end gap-2">
+    {%- if card.venue %}
+    <button type="button" class="lg lg-quiet mr-auto" data-gym-remove="{{ id }}-remove">{{ icon("trash-2", "size-4") }}Remove</button>
+    {%- endif %}
+    <button type="button" class="lg lg-ghost" hx-get="/settings" hx-select="#my-gyms" {{ swap }}>Cancel</button>
+    <button type="submit" class="lg lg-tinted{{ " w-full lg:w-auto" if card.venue }}">{{ "Save changes" if card.venue else "Add gym" }}</button>
+  </div>
+</form>

@@ -46,6 +46,7 @@ from ai_trainer.adapters.orm.users import (
     UserStatusChangeOrm,
     WeeklyAvailabilityOrm,
 )
+from ai_trainer.adapters.orm.venues import AthleteVenueOrm
 
 __all__ = [
     "AdminApiReadOrm",
@@ -53,6 +54,7 @@ __all__ = [
     "AthleteBandOrm",
     "AthleteMachineOrm",
     "AthleteProfileOrm",
+    "AthleteVenueOrm",
     "Base",
     "ChatMessageOrm",
     "ClarificationOrm",

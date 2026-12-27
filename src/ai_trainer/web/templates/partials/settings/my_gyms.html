@@ -1,0 +1,83 @@
+{% from "components/icon.html" import icon %}
+{#- My gyms (PRD 0015 B27, F18, #967, mock `my-gyms.html`): `gyms` is a `GymsSection`. Every write swaps the whole section; `static/js/my_gyms.js` opens the new gym's form and the remove dialogs. #}
+{%- set discipline_labels = {"boulder": "Boulder", "lead": "Lead", "top_rope": "Top rope"} %}
+{%- set scale_labels = {"font": "Font", "v": "V scale", "french": "French", "kurtyka": "Kurtyka", "uiaa": "UIAA", "yds": "YDS"} %}
+{%- set swap %}hx-target="#my-gyms" hx-swap="outerHTML" hx-disable="#my-gyms button" hx-status:404="swap:outerHTML" hx-status:422="swap:outerHTML" hx-status:4xx="swap:none" hx-status:5xx="swap:none"{% endset %}
+{%- macro grading_text(grading) -%}
+{% if grading is none %}not set{% elif grading.type == "numbers" %}{{ grading.min }}–{{ grading.max }}{% elif grading.type == "colours" %}{{ grading.colours | join(" → ") }}{% else %}{{ scale_labels[grading.scale] }}{% endif %}
+{%- endmacro %}
+{%- macro summary_line(venue) -%}
+{%- set names = discipline_labels.items() | selectattr(0, "in", venue.disciplines) | map(attribute=1) | list -%}
+{%- if not names %}No disciplines yet
+{%- elif venue.boulder_grading is none and venue.route_grading is none %}{{ names | join(", ") }} · Grading not set
+{%- else -%}
+{%- set routes = names | reject("equalto", "Boulder") | list -%}
+{%- if "Boulder" in names %}Boulder: {{ grading_text(venue.boulder_grading) }}{{ " · " if routes }}{% endif -%}
+{%- if routes %}{{ routes | join(", ") }}: {{ grading_text(venue.route_grading) }}{% endif -%}
+{%- endif -%}
+{%- endmacro %}
+<section id="my-gyms" class="group/gyms flex flex-col gap-2" aria-label="My gyms">
+  <div class="flex items-center justify-between gap-3 px-1">
+    <div class="min-w-0">
+      <h2 class="text-[13px] font-medium text-base-content/70 outline-none" tabindex="-1">My gyms</h2>
+      {%- if gyms.cards %}
+      <p class="lbl-2 hidden text-[13px] leading-[18px] lg:block">Expand any gym to edit its disciplines or grading.</p>
+      {%- endif %}
+    </div>
+    {%- if gyms.cards %}
+    <button type="button" class="relative lg lg-tinted lg-sm shrink-0" data-gym-add><span class="absolute inset-x-0 -inset-y-1" aria-hidden="true"></span>{{ icon("plus", "size-4") }}Add gym</button>
+    {%- endif %}
+  </div>
+  <div class="mat-content flex items-start gap-2.5 rounded-box p-3" role="alert" data-gyms-failed hidden>
+    {{ icon("circle-alert", "mt-0.5 size-4 shrink-0 text-error") }}
+    <p class="lbl-1 min-w-0 flex-1 text-[13px] leading-[19px]">That didn't work. Check your connection and try again.</p>
+  </div>
+  {%- if gyms.gone %}
+  <div class="mat-content flex items-start gap-2.5 rounded-box p-3" role="alert">
+    {{ icon("info", "mt-0.5 size-4 shrink-0 text-info") }}
+    <p class="lbl-1 min-w-0 flex-1 text-[13px] leading-[19px]">That gym is no longer in your list.</p>
+  </div>
+  {%- endif %}
+  {%- if not gyms.cards %}
+  <div class="mat-content flex flex-col items-center gap-3 rounded-box p-6 text-center group-has-[[data-new-gym][open]]/gyms:hidden">
+    <span class="grid size-12 place-items-center rounded-2xl bg-base-content/10 text-primary">{{ icon("mountain", "size-6") }}</span>
+    <p class="text-[17px] font-semibold">No gyms yet</p>
+    <p class="lbl-2 max-w-sm text-[14px] leading-[20px]">Add your climbing gyms so grades like “6” stay tied to the gym instead of becoming 6A.</p>
+    <button type="button" class="lg lg-tinted" data-gym-add>{{ icon("plus", "size-4") }}Add your first gym</button>
+  </div>
+  {%- endif %}
+  <details class="mat-content hidden overflow-hidden rounded-box open:block" data-new-gym{{ " open" if gyms.new.problems }}>
+    <summary class="flex min-h-11 list-none items-center px-4 pt-3 text-[16px] font-semibold lg:px-5">Add a gym</summary>
+    {%- with card = gyms.new %}{% include "partials/settings/gym_form.html" %}{% endwith %}
+  </details>
+  {%- if gyms.cards %}
+  <div class="mat-content divide-y divide-base-content/10 overflow-hidden rounded-box">
+    {%- for card in gyms.cards %}
+    <details class="group"{{ " open" if card.problems }}>
+      <summary class="flex min-h-[64px] cursor-pointer list-none items-center gap-3 px-4 py-3 lg:px-5">
+        <span class="grid size-10 shrink-0 place-items-center rounded-2xl bg-base-content/10 text-primary">{{ icon("mountain", "size-5") }}</span>
+        <span class="min-w-0 flex-1">
+          <span class="lbl-1 block text-[16px] font-medium leading-[22px] break-words">{{ card.venue.name }}</span>
+          <span class="lbl-2 block text-[13px] leading-[18px] break-words">{{ summary_line(card.venue) }}</span>
+        </span>
+        {{ icon("chevron-down", "size-4 shrink-0 lbl-2 transition-transform motion-reduce:transition-none group-open:rotate-180") }}
+      </summary>
+      <div class="border-t border-base-content/10">{% include "partials/settings/gym_form.html" %}</div>
+      <dialog id="gym-{{ card.key }}-remove" class="modal modal-bottom lg:modal-middle" aria-label="Remove {{ card.venue.name }}">
+        <div class="modal-box mat-content flex max-w-none flex-col gap-4 rounded-3xl p-6 pb-10 lg:max-w-md lg:pb-6">
+          <span class="grid size-12 place-items-center rounded-[22%] bg-error/20 text-error">{{ icon("triangle-alert", "size-6") }}</span>
+          <h3 class="text-[22px]/[28px] font-semibold tracking-tight break-words">Remove {{ card.venue.name }}?</h3>
+          <p class="lbl-2 text-[15px] leading-[22px] break-words">Your logged sessions stay intact. Their gym grades will keep showing as typed, without {{ card.venue.name }}’s name.</p>
+          <div class="flex flex-col-reverse gap-2 lg:flex-row lg:justify-end">
+            <form method="dialog"><button class="lg lg-ghost w-full lg:w-auto">Cancel</button></form>
+            <button type="button" class="lg lg-danger w-full lg:w-auto" hx-delete="/settings/gyms/{{ card.venue.id }}" {{ swap }}>{{ icon("trash-2", "size-4") }}Remove gym</button>
+          </div>
+        </div>
+        <form method="dialog" class="modal-backdrop"><button>close</button></form>
+      </dialog>
+    </details>
+    {%- endfor %}
+  </div>
+  {%- endif %}
+  <p class="lbl-3 px-1 text-[12px] leading-[17px]">Bare numbers like “6” are never converted to Font or French.</p>
+</section>

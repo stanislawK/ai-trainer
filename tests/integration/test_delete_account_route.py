@@ -24,6 +24,7 @@ from ai_trainer.adapters.orm import (
 from ai_trainer.adapters.session_draft_repository import SqlAlchemySessionDraftRepository
 from ai_trainer.adapters.sessions_repository import SqlAlchemySessionsRepository
 from ai_trainer.adapters.users_repository import SqlAlchemyUsersRepository
+from ai_trainer.application.venues import MyGyms
 from ai_trainer.domain.chat import ChatMessage, ChatRole, Conversation
 from ai_trainer.domain.llm_calls import LlmCallOutcome, NewLlmCall
 from ai_trainer.domain.sessions import NewSession
@@ -39,7 +40,7 @@ from tests.chat_support import FixedClock
 from tests.integration.test_gym_activity_store import _gym
 from tests.integration.test_session_continuity_repository import _START, _athlete
 from tests.unit.test_external_connections import FakeConnections
-from tests.unit.test_settings_route import FakeSports
+from tests.unit.test_settings_route import FakeSports, NoGyms
 
 FROZEN_NOW = datetime(2026, 9, 25, 12, 0, tzinfo=UTC)
 SECRET = b"integration-test-secret"
@@ -64,6 +65,7 @@ def _client(
             profile=FakeSports(),
             connections=FakeConnections(),
             sync_window_days=14,
+            gyms=MyGyms(NoGyms(), FakeClock()),
         )
     )
     app.add_middleware(
@@ -515,6 +517,43 @@ async def test_account_deletion_removes_admin_api_reads(
         counts = [
             await db.scalar(
                 text("SELECT count(*) FROM admin_api_reads WHERE user_id = :id"), {"id": user.id}
+            )
+            for user in (leaving, staying)
+        ]
+    assert counts == [0, 1]
+
+
+async def test_account_deletion_removes_the_athletes_gyms(
+    db_session_factory: Callable[[], AsyncSession],
+) -> None:
+    """Climbing gyms go with their athlete's account (G7, ADR-0027, #967); another's stay."""
+    users = SqlAlchemyUsersRepository(db_session_factory)
+    sessions = SqlAlchemySessionsRepository(db_session_factory)
+    leaving = await _create_active_user(users, sub="delete-me-venues")
+    staying = await _create_active_user(users, sub="delete-me-venues-other")
+    async with db_session_factory() as db:
+        for user in (leaving, staying):
+            await db.execute(
+                text(
+                    "INSERT INTO athlete_venues (id, user_id, name, disciplines, created_at,"
+                    " updated_at) VALUES (:id, :user_id, 'Murall', '{boulder}', :at, :at)"
+                ),
+                {"id": uuid4(), "user_id": user.id, "at": FROZEN_NOW},
+            )
+        await db.commit()
+    client = _client(users=users, sessions=sessions)
+    client.cookies.set(SESSION_COOKIE_NAME, str(await _create_session(sessions, leaving)))
+    token = _csrf_token(client)
+
+    response = client.post(
+        "/settings/delete-account", headers={CSRF_HEADER_NAME: token, "HX-Request": "true"}
+    )
+
+    assert response.status_code == 200
+    async with db_session_factory() as db:
+        counts = [
+            await db.scalar(
+                text("SELECT count(*) FROM athlete_venues WHERE user_id = :id"), {"id": user.id}
             )
             for user in (leaving, staying)
         ]

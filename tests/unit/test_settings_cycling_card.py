@@ -16,6 +16,7 @@ from ai_trainer.application.ports.cycling_platform import (
     PlatformReconnectError,
     PlatformUnavailableError,
 )
+from ai_trainer.application.venues import MyGyms
 from ai_trainer.domain.external_connections import ExternalGrant, ExternalProvider
 from ai_trainer.domain.sports.cycling.imports import PlatformRide
 from ai_trainer.domain.users import User
@@ -31,6 +32,7 @@ from tests.unit.test_settings_route import (
     FakeSessionsRepository,
     FakeSports,
     FakeUsersRepository,
+    NoGyms,
     _session,
     _user,
 )
@@ -117,6 +119,7 @@ def _client(
             profile=FakeSports(*sports),
             connections=connections,
             sync_window_days=sync_rides.recent_days,
+            gyms=MyGyms(NoGyms(), FakeClock()),
         )
     )
     app.include_router(

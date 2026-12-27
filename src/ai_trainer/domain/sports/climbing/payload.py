@@ -6,6 +6,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+CLIMBING_SPORT_ID = "climbing"
 CLIMBING_PAYLOAD_VERSION = 1
 
 type ClimbingKind = Literal["boulder", "lead", "top_rope"]

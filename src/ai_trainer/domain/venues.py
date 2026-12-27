@@ -1,0 +1,155 @@
+"""The athlete's own climbing gyms and how each grades (ADR-0027, B27). A gym's grading is its
+own scale: nothing here reads a gym's "6" as a Font or French grade."""
+
+from abc import ABC, abstractmethod
+from collections.abc import Mapping
+from enum import StrEnum
+from typing import Annotated, Literal, Self
+from uuid import UUID
+
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    model_validator,
+)
+from pydantic_core import PydanticCustomError
+
+MAX_NAME_LENGTH = 80
+MAX_NUMBER = 100
+MIN_COLOURS, MAX_COLOURS = 2, 30
+
+type StandardScale = Literal["french", "font", "kurtyka", "uiaa", "v", "yds"]
+
+
+class DuplicateVenueNameError(Exception):
+    """The athlete already has a gym of that name, in any case."""
+
+
+class VenueNotFoundError(Exception):
+    """No gym with that ID, or not the athlete's own."""
+
+
+class Discipline(StrEnum):
+    BOULDER = "boulder"
+    LEAD = "lead"
+    TOP_ROPE = "top_rope"
+
+
+def _one_line(value: object) -> object:
+    """Single spaces, and no NUL, which PostgreSQL can't store."""
+    return " ".join(value.replace("\x00", "").split()) if isinstance(value, str) else value
+
+
+def _in_order(disciplines: tuple[Discipline, ...]) -> tuple[Discipline, ...]:
+    return tuple(d for d in Discipline if d in disciplines)
+
+
+def _distinct(colours: tuple[str, ...]) -> tuple[str, ...]:
+    if len({colour.casefold() for colour in colours}) < len(colours):
+        raise PydanticCustomError("repeated_colour", "Each colour is listed once.")
+    return colours
+
+
+type _Colour = Annotated[
+    str, StringConstraints(min_length=1, max_length=30), BeforeValidator(_one_line)
+]
+
+
+class _Frozen(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+
+class StepEquivalent(_Frozen):
+    """What the athlete says one step of the gym's scale equals."""
+
+    original: str
+    scale: Literal["font", "french"]
+
+
+class _StepGrading(_Frozen, ABC):
+    # From a step to its equivalent; #979 lets the athlete enter them.
+    equivalents: Mapping[str, StepEquivalent] = Field(default_factory=dict)
+
+    @property
+    @abstractmethod
+    def steps(self) -> tuple[str, ...]: ...
+
+    @model_validator(mode="after")
+    def _maps_only_its_steps(self) -> Self:
+        if not self.equivalents.keys() <= set(self.steps):
+            raise PydanticCustomError("unknown_step", "Only a step of the scale has an equivalent.")
+        return self
+
+
+class NumbersGrading(_StepGrading):
+    type: Literal["numbers"] = "numbers"
+    min: int = Field(ge=0, le=MAX_NUMBER)
+    max: int = Field(ge=0, le=MAX_NUMBER)
+
+    @property
+    def steps(self) -> tuple[str, ...]:
+        return tuple(str(step) for step in range(self.min, self.max + 1))
+
+    @model_validator(mode="after")
+    def _runs_upwards(self) -> Self:
+        if self.min >= self.max:
+            raise PydanticCustomError("reversed_range", "The range starts below its end.")
+        return self
+
+
+class ColoursGrading(_StepGrading):
+    """Colours from the easiest to the hardest."""
+
+    type: Literal["colours"] = "colours"
+    colours: Annotated[
+        tuple[_Colour, ...],
+        Field(min_length=MIN_COLOURS, max_length=MAX_COLOURS),
+        AfterValidator(_distinct),
+    ]
+
+    @property
+    def steps(self) -> tuple[str, ...]:
+        return self.colours
+
+
+class StandardGrading(_Frozen):
+    type: Literal["standard"] = "standard"
+    scale: StandardScale
+
+
+type VenueGrading = Annotated[
+    NumbersGrading | ColoursGrading | StandardGrading, Field(discriminator="type")
+]
+
+
+class VenueDetails(_Frozen):
+    """What the athlete enters about a gym. A null grading is one they haven't told us."""
+
+    name: Annotated[
+        str,
+        StringConstraints(min_length=1, max_length=MAX_NAME_LENGTH),
+        BeforeValidator(_one_line),
+    ]
+    disciplines: Annotated[tuple[Discipline, ...], AfterValidator(_in_order)] = ()
+    boulder_grading: VenueGrading | None = None
+    route_grading: VenueGrading | None = None
+
+
+class Venue(VenueDetails):
+    id: UUID
+
+
+def carry_equivalents(old: VenueGrading | None, new: VenueGrading | None) -> VenueGrading | None:
+    """`new` with the equivalents of `old` for every step they share, so saving a form that
+    doesn't show the mapping never wipes it. One that `new` gives itself wins."""
+    if not isinstance(old, _StepGrading) or not isinstance(new, _StepGrading):
+        return new
+    if old.type != new.type:
+        return new
+    known = {step.casefold(): equivalent for step, equivalent in old.equivalents.items()}
+    kept = {step: known[step.casefold()] for step in new.steps if step.casefold() in known}
+    return new.model_copy(update={"equivalents": {**kept, **new.equivalents}})
