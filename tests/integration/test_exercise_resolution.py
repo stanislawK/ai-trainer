@@ -914,9 +914,14 @@ async def test_scored_card_makes_one_llm_call_per_name(
             question=ScriptedConversation().exercise_question,
             limits=_LIMITS,
         )
-        payload = _extraction("bench press", "chest press").to_payload().model_dump(mode="json")
+        draft = SessionDraft(
+            occurred_on=_START.date(),
+            date_source="assumed_today",
+            timezone="Europe/Warsaw",
+            payload=_extraction("bench press", "chest press").to_payload().model_dump(mode="json"),
+        )
         with gateway.agent.override(model=jev):
-            settled = await resolver.settle(user_id, payload)
+            settled = await resolver.settle(user_id, draft)
             first = await resolver.next_question(user_id, settled)
             second = await resolver.next_question(user_id, settled, settled=["bench press"])
 
@@ -933,5 +938,5 @@ async def test_scored_card_makes_one_llm_call_per_name(
         assert len(offered) >= 2  # so the likeliest, last on the shortlist, moved up
         assert question.options[0].id == offered[-1]
         assert question.options[-1].id == KEEP_NAME_OPTION
-    entries = GymPayload.model_validate(settled).activities
+    entries = GymPayload.model_validate(settled.payload).activities
     assert all(entry.exercise_id is None and entry.candidate_scores for entry in entries)

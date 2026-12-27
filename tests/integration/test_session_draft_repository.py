@@ -1074,7 +1074,9 @@ async def test_the_proposal_survives_an_edit_a_choice_answer_and_a_confirm(
         draft.id,
         question_id,
         option_id=KEEP_NAME_OPTION,
-        settle=lambda payload: {**payload, "activities": [{"kind": "boulder", "count": 1}]},
+        settle=lambda d: d.model_copy(
+            update={"payload": {**d.payload, "activities": [{"kind": "boulder", "count": 1}]}}
+        ),
         asks=None,
         answered_at=_START,
     )
@@ -1230,3 +1232,91 @@ async def test_each_session_of_a_mixed_log_keeps_the_whole_message_as_its_source
             )
         ).all()
     assert [tuple(row) for row in rows] == [("climbing", _MIXED), ("cycling", _MIXED)]
+
+
+async def test_settle_name_persists_draft_field_outside_payload(
+    db_session_factory: Callable[[], AsyncSession],
+) -> None:
+    """AC1 (#969): `settle_name` persists changes to `SessionDraft` fields outside `payload`."""
+    drafts = SqlAlchemySessionDraftRepository(db_session_factory, stores=STORES)
+    user_id, conversation_id, message_id = await _log(db_session_factory, "settle-envelope")
+    draft = await drafts.add(
+        user_id,
+        conversation_id,
+        message_id,
+        "climbing",
+        _DRAFT,
+        payload_version=1,
+        created_at=_START,
+        asks=Clarification(
+            question="Which venue?",
+            options=(ChoiceOption(id=KEEP_NAME_OPTION, copy_key="keep"),),
+            pending="log_session",
+            subject="venue",
+        ),
+    )
+    async with db_session_factory() as db:
+        question_id = await db.scalar(
+            text("SELECT id FROM clarifications WHERE draft_id = :id"), {"id": draft.id}
+        )
+    assert isinstance(question_id, UUID)
+
+    settled = await drafts.settle_name(
+        user_id,
+        draft.id,
+        question_id,
+        option_id=KEEP_NAME_OPTION,
+        settle=lambda d: d.model_copy(update={"notes": "settled-at-gym"}),
+        asks=None,
+        answered_at=_START,
+    )
+
+    assert settled.draft.notes == "settled-at-gym"
+    assert (await drafts.get(user_id, draft.id)).draft.notes == "settled-at-gym"
+
+
+async def test_settle_name_rejects_other_users_draft_and_question(
+    db_session_factory: Callable[[], AsyncSession],
+) -> None:
+    """AC4 (#969): another athlete's answer to a draft question fails and writes nothing."""
+    drafts = SqlAlchemySessionDraftRepository(db_session_factory, stores=STORES)
+    owner, conversation_id, message_id = await _log(db_session_factory, "settle-owner")
+    stranger, _, _ = await _log(db_session_factory, "settle-stranger")
+    draft = await drafts.add(
+        owner,
+        conversation_id,
+        message_id,
+        "climbing",
+        _DRAFT,
+        payload_version=1,
+        created_at=_START,
+        asks=Clarification(
+            question="Which venue?",
+            options=(ChoiceOption(id=KEEP_NAME_OPTION, copy_key="keep"),),
+            pending="log_session",
+            subject="venue",
+        ),
+    )
+    async with db_session_factory() as db:
+        question_id = await db.scalar(
+            text("SELECT id FROM clarifications WHERE draft_id = :id"), {"id": draft.id}
+        )
+    assert isinstance(question_id, UUID)
+
+    with pytest.raises(DraftNotFoundError):
+        await drafts.settle_name(
+            stranger,
+            draft.id,
+            question_id,
+            option_id=KEEP_NAME_OPTION,
+            settle=lambda d: d.model_copy(update={"notes": "hijacked"}),
+            asks=None,
+            answered_at=_START,
+        )
+
+    assert (await drafts.get(owner, draft.id)).draft == _DRAFT
+    async with db_session_factory() as db:
+        status = await db.scalar(
+            text("SELECT status FROM clarifications WHERE id = :id"), {"id": question_id}
+        )
+    assert status == "open"

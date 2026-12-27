@@ -53,17 +53,16 @@ async def settle_draft(
     then (ticket #399)."""
     settler = services.settlers.get(sport_id)
     same_session_first = kind == "ask" and latest is not None
-    payload = (
-        draft.payload
+    settled = (
+        draft
         if settler is None
-        else await settler.settle(user_id, draft.payload, pick=not same_session_first)
+        else await settler.settle(user_id, draft, pick=not same_session_first)
     )
-    settled = draft.model_copy(update={"payload": payload})
     if same_session_first and latest is not None:
         return settled, same_session_question(draft, latest, services)
     if settler is None:
         return settled, None
-    return settled, await settler.next_question(user_id, payload)
+    return settled, await settler.next_question(user_id, settled)
 
 
 def same_session_question(

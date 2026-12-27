@@ -1,8 +1,7 @@
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Sequence
 from datetime import datetime
 from uuid import UUID
 
-from pydantic import JsonValue
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -297,7 +296,7 @@ class SqlAlchemySessionDraftRepository:
         clarification_id: UUID,
         *,
         option_id: str | None,
-        settle: Callable[[Mapping[str, JsonValue]], dict[str, JsonValue]],
+        settle: Callable[[SessionDraft], SessionDraft],
         asks: Clarification | None,
         answered_at: datetime,
         typed_name: str | None = None,

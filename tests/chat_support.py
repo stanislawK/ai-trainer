@@ -557,7 +557,7 @@ class InMemoryDraftRepository:
         clarification_id: UUID,
         *,
         option_id: str | None,
-        settle: Callable[[Mapping[str, JsonValue]], dict[str, JsonValue]],
+        settle: Callable[[SessionDraft], SessionDraft],
         asks: Clarification | None,
         answered_at: datetime,
         typed_name: str | None = None,
@@ -582,7 +582,7 @@ class InMemoryDraftRepository:
             )
             if typed_name is not None:
                 self.questions.name_answer(user_id, clarification_id, typed_name)
-            draft = stored.draft.model_copy(update={"payload": settle(stored.draft.payload)})
+            draft = settle(stored.draft)
             stored = stored.model_copy(update={"draft": draft})
             self.rows[index] = (owner, stored)
             self._ask(user_id, stored, asks, answered_at)
@@ -1190,8 +1190,8 @@ class FailingDraftSettler:
     """A `DraftSettlerPort` whose `settle` raises `RuntimeError` (issue #819)."""
 
     async def settle(
-        self, user_id: UUID, payload: Mapping[str, JsonValue], *, pick: bool = True
-    ) -> dict[str, JsonValue]:
+        self, user_id: UUID, draft: SessionDraft, *, pick: bool = True
+    ) -> SessionDraft:
         raise RuntimeError("settler boom")
 
     def overridden_picks(
@@ -1200,18 +1200,14 @@ class FailingDraftSettler:
         raise NotImplementedError
 
     async def next_question(
-        self, user_id: UUID, payload: Mapping[str, JsonValue], *, settled: Collection[str] = ()
+        self, user_id: UUID, draft: SessionDraft, *, settled: Collection[str] = ()
     ) -> Clarification | None:
         raise NotImplementedError
 
-    def answered(
-        self, payload: Mapping[str, JsonValue], subject: str, option_id: str
-    ) -> dict[str, JsonValue]:
+    def answered(self, draft: SessionDraft, subject: str, option_id: str) -> SessionDraft:
         raise NotImplementedError
 
-    def typed(
-        self, payload: Mapping[str, JsonValue], subject: str, name: str
-    ) -> dict[str, JsonValue]:
+    def typed(self, draft: SessionDraft, subject: str, name: str) -> SessionDraft:
         raise NotImplementedError
 
     async def labels(

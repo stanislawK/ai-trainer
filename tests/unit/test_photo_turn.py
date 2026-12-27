@@ -1144,16 +1144,21 @@ async def test_resolve_exercises_next_question_uses_machine_step1_and_kind_fallb
         ) -> MachineCandidate:
             raise NotImplementedError
 
-    payload = GymPayload(
-        activities=[
-            Exercise(
-                name_as_typed="Leg Press",
-                measure="load_reps",
-                sets=[GymSet()],
-                machine_id=machine_id,
-            )
-        ]
-    ).model_dump(mode="json")
+    draft = SessionDraft(
+        occurred_on=FROZEN_NOW.date(),
+        date_source="assumed_today",
+        timezone="Europe/Warsaw",
+        payload=GymPayload(
+            activities=[
+                Exercise(
+                    name_as_typed="Leg Press",
+                    measure="load_reps",
+                    sets=[GymSet()],
+                    machine_id=machine_id,
+                )
+            ]
+        ).model_dump(mode="json"),
+    )
     fixed = FixedReply(text="Which exercise?", template=TemplateRef(id="ex_q", version=1))
 
     names_with_logged = _FakeNames()
@@ -1173,7 +1178,7 @@ async def test_resolve_exercises_next_question_uses_machine_step1_and_kind_fallb
             machine=None,
         ),
     )
-    q_logged = await resolver_logged.next_question(user_id, payload)
+    q_logged = await resolver_logged.next_question(user_id, draft)
     assert q_logged is not None
     assert q_logged.options[0].id == str(ex_logged)
     assert names_with_logged.shortlist_calls == []
@@ -1195,7 +1200,7 @@ async def test_resolve_exercises_next_question_uses_machine_step1_and_kind_fallb
             ),
         ),
     )
-    q_kind = await resolver_kind.next_question(user_id, payload)
+    q_kind = await resolver_kind.next_question(user_id, draft)
     assert q_kind is not None
     assert q_kind.options[0].id == str(ex_catalogue)
     assert names_fallback.shortlist_calls == [equipment_for_machine("leg press")]
@@ -1208,7 +1213,7 @@ async def test_resolve_exercises_next_question_uses_machine_step1_and_kind_fallb
         limits=ResolutionLimits(near_match=0.75, candidate_floor=0.25, shortlist_size=4),
         machines=_FakeMachines(logged=(), machine=None),
     )
-    await resolver_missing.next_question(user_id, payload)
+    await resolver_missing.next_question(user_id, draft)
     assert names_missing_machine.shortlist_calls == [None]
 
 

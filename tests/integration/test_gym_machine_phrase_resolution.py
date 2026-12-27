@@ -3,6 +3,7 @@ matching against `athlete_machines.match_text`, deterministic kind disambiguatio
 machines match, tenancy isolation, and asserting nothing is written before confirm."""
 
 from collections.abc import Callable, Sequence
+from datetime import date
 from uuid import UUID, uuid4
 
 from sqlalchemy import text
@@ -17,6 +18,7 @@ from ai_trainer.application.ports.conversation import FixedReply
 from ai_trainer.domain.exercises import ExerciseCandidate, ExercisePick
 from ai_trainer.domain.sports.gym.extraction import GymExtraction
 from ai_trainer.domain.sports.gym.payload import GymPayload
+from ai_trainer.domain.training import SessionDraft
 from ai_trainer.domain.users import NewUser, UserStatus
 from ai_trainer.settings_values import MachinePickSettings
 from tests.chat_support import EXERCISE_QUESTION_TEMPLATE, EXERCISE_QUESTION_TEXT
@@ -154,12 +156,17 @@ async def test_typed_machine_phrase_matches_saved_machine_via_trigram(
     before = await _table_counts(db_session_factory, owner)
     picker = _NoCallExercisePicker()
     resolver = _resolver(db_session_factory, picker)
-    payload = _draft_payload("leg press", machine_phrase="Technogym").model_dump(mode="json")
+    draft = SessionDraft(
+        occurred_on=date(2026, 10, 2),
+        date_source="assumed_today",
+        timezone="Europe/Warsaw",
+        payload=_draft_payload("leg press", machine_phrase="Technogym").model_dump(mode="json"),
+    )
 
-    settled_owner = await resolver.settle(owner, payload)
-    settled_other = await resolver.settle(other, payload)
+    settled_owner = await resolver.settle(owner, draft)
+    settled_other = await resolver.settle(other, draft)
 
-    [entry_owner] = GymPayload.model_validate(settled_owner).activities
+    [entry_owner] = GymPayload.model_validate(settled_owner.payload).activities
     assert entry_owner.machine_id == machine_id
     assert entry_owner.machine_new is None
     assert entry_owner.machine_phrase is None
@@ -167,7 +174,7 @@ async def test_typed_machine_phrase_matches_saved_machine_via_trigram(
     assert await resolver.next_question(owner, settled_owner) is None
 
     # Another athlete never sees or matches the owner's saved machine.
-    [entry_other] = GymPayload.model_validate(settled_other).activities
+    [entry_other] = GymPayload.model_validate(settled_other.payload).activities
     assert entry_other.machine_id is None
     assert entry_other.machine_phrase is None
     assert entry_other.exercise_id == other_exercise_id
@@ -191,11 +198,16 @@ async def test_unmatched_machine_phrase_returns_no_machine_via_trigram(
     before = await _table_counts(db_session_factory, user_id)
     picker = _NoCallExercisePicker()
     resolver = _resolver(db_session_factory, picker)
-    payload = _draft_payload("leg press", machine_phrase="Cybex").model_dump(mode="json")
+    draft = SessionDraft(
+        occurred_on=date(2026, 10, 2),
+        date_source="assumed_today",
+        timezone="Europe/Warsaw",
+        payload=_draft_payload("leg press", machine_phrase="Cybex").model_dump(mode="json"),
+    )
 
-    settled = await resolver.settle(user_id, payload)
+    settled = await resolver.settle(user_id, draft)
 
-    [entry] = GymPayload.model_validate(settled).activities
+    [entry] = GymPayload.model_validate(settled.payload).activities
     assert entry.machine_id is None
     assert entry.machine_new is None
     assert entry.machine_phrase is None
@@ -226,10 +238,15 @@ async def test_multiple_trigram_matches_disambiguated_by_kind_on_postgres(
         brand="Technogym",
     )
     resolver = _resolver(db_session_factory, _NoCallExercisePicker())
-    payload = _draft_payload("leg press", machine_phrase="Technogym").model_dump(mode="json")
+    draft = SessionDraft(
+        occurred_on=date(2026, 10, 2),
+        date_source="assumed_today",
+        timezone="Europe/Warsaw",
+        payload=_draft_payload("leg press", machine_phrase="Technogym").model_dump(mode="json"),
+    )
 
-    unique_settled = await resolver.settle(user_id, payload)
-    assert GymPayload.model_validate(unique_settled).activities[0].machine_id == leg_press
+    unique_settled = await resolver.settle(user_id, draft)
+    assert GymPayload.model_validate(unique_settled.payload).activities[0].machine_id == leg_press
 
     await _add_machine(
         db_session_factory,
@@ -238,6 +255,6 @@ async def test_multiple_trigram_matches_disambiguated_by_kind_on_postgres(
         kind="leg press",
         brand="Technogym",
     )
-    ambiguous_settled = await resolver.settle(user_id, payload)
-    assert GymPayload.model_validate(ambiguous_settled).activities[0].machine_id is None
+    ambiguous_settled = await resolver.settle(user_id, draft)
+    assert GymPayload.model_validate(ambiguous_settled.payload).activities[0].machine_id is None
     assert await resolver.next_question(user_id, ambiguous_settled) is None

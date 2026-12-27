@@ -4,7 +4,7 @@ search leaves today's shortlist, and a name history knows never reaches the sear
 
 import asyncio
 from collections.abc import Collection, Mapping, Sequence
-from datetime import timedelta
+from datetime import date, timedelta
 from uuid import UUID, uuid4
 
 import pytest
@@ -19,6 +19,7 @@ from ai_trainer.application.exercise_resolution import ResolutionLimits, Resolve
 from ai_trainer.application.ports.conversation import FixedReply
 from ai_trainer.domain.exercises import ExerciseCandidate, ExerciseLabel
 from ai_trainer.domain.sports.gym.payload import GymPayload
+from ai_trainer.domain.training import SessionDraft
 from tests.ingestion_support import FrozenClock
 from tests.picker_support import ScriptedPicker
 
@@ -472,24 +473,35 @@ def _never_asked() -> FixedReply:
     raise AssertionError("settling reads no question")
 
 
+def _draft(payload: GymPayload) -> SessionDraft:
+    return SessionDraft(
+        occurred_on=date(2026, 10, 2),
+        date_source="assumed_today",
+        timezone="Europe/Warsaw",
+        payload=payload.model_dump(mode="json"),
+    )
+
+
 async def test_a_name_in_the_athletes_history_makes_no_search_and_no_embedding_call() -> None:
     search = _Search([_LATERAL])
     picker = ScriptedPicker()
     names = _names([_STABILITY], search, inner=_Names(aliases={_TYPED: _LATERAL.id}))
     resolver = ResolveExercises(names, picker, question=_never_asked, limits=_LIMITS)
-    payload = GymPayload.model_validate(
-        {
-            "activities": [
-                {
-                    "name": _TYPED,
-                    "sets": 3,
-                    "reps": 8,
-                }
-            ]
-        }
-    ).model_dump(mode="json")
+    draft = _draft(
+        GymPayload.model_validate(
+            {
+                "activities": [
+                    {
+                        "name": _TYPED,
+                        "sets": 3,
+                        "reps": 8,
+                    }
+                ]
+            }
+        )
+    )
 
-    settled = GymPayload.model_validate(await resolver.settle(_USER, payload))
+    settled = GymPayload.model_validate((await resolver.settle(_USER, draft)).payload)
 
     assert search.asked == []
     assert picker.asked == []
@@ -501,16 +513,18 @@ async def test_only_the_name_history_does_not_know_reaches_the_search() -> None:
     picker = ScriptedPicker()
     names = _names([_STABILITY], search, inner=_Names(aliases={_TYPED: _LATERAL.id}))
     resolver = ResolveExercises(names, picker, question=_never_asked, limits=_LIMITS)
-    payload = GymPayload.model_validate(
-        {
-            "activities": [
-                {"name": _TYPED, "sets": 3, "reps": 8},
-                {"name": "front raises", "sets": 3, "reps": 10},
-            ]
-        }
-    ).model_dump(mode="json")
+    draft = _draft(
+        GymPayload.model_validate(
+            {
+                "activities": [
+                    {"name": _TYPED, "sets": 3, "reps": 8},
+                    {"name": "front raises", "sets": 3, "reps": 10},
+                ]
+            }
+        )
+    )
 
-    settled = GymPayload.model_validate(await resolver.settle(_USER, payload))
+    settled = GymPayload.model_validate((await resolver.settle(_USER, draft)).payload)
 
     assert search.asked == [(_USER, "front raises")]
     assert [name for _, name, _ in picker.asked] == ["front raises"]
@@ -524,11 +538,11 @@ async def test_a_log_still_drafts_when_the_search_times_out() -> None:
     picker = ScriptedPicker({_TYPED: _STABILITY})
     names = _names([_STABILITY], search, timeout=0.01)
     resolver = ResolveExercises(names, picker, question=_never_asked, limits=_LIMITS)
-    payload = GymPayload.model_validate(
-        {"activities": [{"name": _TYPED, "sets": 3, "reps": 8}]}
-    ).model_dump(mode="json")
+    draft = _draft(
+        GymPayload.model_validate({"activities": [{"name": _TYPED, "sets": 3, "reps": 8}]})
+    )
 
-    settled = GymPayload.model_validate(await resolver.settle(_USER, payload))
+    settled = GymPayload.model_validate((await resolver.settle(_USER, draft)).payload)
 
     assert [candidates for _, _, candidates in picker.asked] == [(_STABILITY,)]
     assert settled.activities[0].exercise_id == _STABILITY.id
@@ -538,11 +552,11 @@ async def test_jev_is_shown_the_fused_shortlist_when_the_search_answers() -> Non
     picker = ScriptedPicker()
     names = _names([_STABILITY], _Search([_LATERAL]))
     resolver = ResolveExercises(names, picker, question=_never_asked, limits=_LIMITS)
-    payload = GymPayload.model_validate(
-        {"activities": [{"name": _TYPED, "sets": 3, "reps": 8}]}
-    ).model_dump(mode="json")
+    draft = _draft(
+        GymPayload.model_validate({"activities": [{"name": _TYPED, "sets": 3, "reps": 8}]})
+    )
 
-    await resolver.settle(_USER, payload)
+    await resolver.settle(_USER, draft)
 
     [(_, _, shown)] = picker.asked
     assert {c.id for c in shown} == {_STABILITY.id, _LATERAL.id}
