@@ -4,7 +4,7 @@ unless it names another day; joining appends its activities through the sport's 
 and taking it back removes exactly them."""
 
 from datetime import UTC, date, datetime, timedelta
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from pydantic import JsonValue, ValidationError
@@ -15,6 +15,7 @@ from ai_trainer.domain.training import (
     SessionDraft,
     SessionSpan,
     continuity,
+    gym_fits,
     joins_day,
     joins_session,
 )
@@ -170,3 +171,25 @@ def test_a_log_naming_another_day_inside_the_window_starts_a_new_session() -> No
     yesterday = _draft(date(2026, 10, 1), "relative")
 
     assert continuity(yesterday, _LAST_LOG + timedelta(minutes=5), _SESSION, _WINDOW) == "new"
+
+
+_MURALL, _MAKAK = uuid4(), uuid4()
+
+
+@pytest.mark.parametrize(
+    ("venue_id", "outdoors", "session_venue_id", "fits"),
+    [
+        (None, False, None, True),
+        (_MURALL, False, None, True),
+        (None, False, _MURALL, True),
+        (_MURALL, False, _MURALL, True),
+        (_MAKAK, False, _MURALL, False),
+        (None, True, None, True),
+        (None, True, _MURALL, False),
+    ],
+    ids=["neither", "log-only", "session-only", "same", "another", "outdoors", "out-of-a-gym"],
+)
+def test_a_log_fits_a_session_unless_it_names_another_place(
+    venue_id: UUID | None, outdoors: bool, session_venue_id: UUID | None, fits: bool
+) -> None:
+    assert gym_fits(venue_id, outdoors, session_venue_id) is fits

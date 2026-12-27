@@ -150,6 +150,8 @@ def _existing_tables() -> set[str]:
 # (table, columns, referenced table, ON DELETE): `c` is CASCADE, `n` is SET NULL.
 _FOREIGN_KEYS = {
     ("training_sessions", ("user_id",), "users", "c"),
+    # The athlete's gym (ADR-0027, #970).
+    ("training_sessions", ("athlete_venue_id", "user_id"), "athlete_venues", "n"),
     ("training_session_sources", ("user_id",), "users", "c"),
     ("training_session_sources", ("session_id", "user_id"), "training_sessions", "c"),
     ("session_drafts", ("user_id",), "users", "c"),
@@ -157,6 +159,7 @@ _FOREIGN_KEYS = {
     ("session_drafts", ("message_id", "user_id"), "chat_messages", "c"),
     ("session_drafts", ("extends_session_id", "user_id"), "training_sessions", "n"),
     ("session_drafts", ("session_id", "user_id"), "training_sessions", "n"),
+    ("session_drafts", ("athlete_venue_id", "user_id"), "athlete_venues", "n"),
     ("clarifications", ("user_id",), "users", "c"),
     ("clarifications", ("conversation_id", "user_id"), "conversations", "c"),
     ("clarifications", ("message_id", "user_id"), "chat_messages", "c"),
@@ -186,6 +189,9 @@ _INDEXES = {
         "ix_training_sessions_user_id_sport_id_occurred_on": (
             "(user_id, sport_id, occurred_on DESC)"
         ),
+        "ix_training_sessions_user_id_athlete_venue_id": (
+            "(user_id, athlete_venue_id) WHERE (athlete_venue_id IS NOT NULL)"
+        ),
     },
     "training_session_sources": {
         "ix_training_session_sources_user_id": "(user_id)",
@@ -197,6 +203,9 @@ _INDEXES = {
         "ix_session_drafts_user_id_conversation_id_status": "(user_id, conversation_id, status)",
         "ix_session_drafts_message_id": "(message_id)",
         "session_drafts_id_user_id_key": "(id, user_id)",
+        "ix_session_drafts_user_id_athlete_venue_id": (
+            "(user_id, athlete_venue_id) WHERE (athlete_venue_id IS NOT NULL)"
+        ),
     },
     "clarifications": {
         "ix_clarifications_user_id_conversation_id_status": "(user_id, conversation_id, status)",

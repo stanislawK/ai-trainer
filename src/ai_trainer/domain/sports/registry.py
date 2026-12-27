@@ -77,6 +77,7 @@ def default_sport_registry() -> SportRegistry:
                     question=QuestionSpec(type=ClimbingQuestion, since_version=3),
                     recent=recent_kinds,
                 ),
+                has_venue=True,
             ),
             SportPlugin(
                 id="gym",

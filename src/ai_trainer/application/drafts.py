@@ -33,6 +33,10 @@ from ai_trainer.domain.training import (
     SessionDraft,
     StoredDraft,
 )
+from ai_trainer.domain.venues import VenueNotFoundError
+
+# The gym picker's option for a session at no gym.
+OUTDOORS = "outdoors"
 
 # The envelope fields the edit form carries (F2); the sport's own fields are its plugin's.
 _ENVELOPE_FIELDS = ("occurred_on", "duration_min", "rpe", "feeling")
@@ -180,6 +184,34 @@ async def edit_draft(
             await record_overridden_picks(user_id, stored, saved, questions, feedback)
         await drop_stale_question(user_id, stored, saved, questions)
     return saved
+
+
+async def set_draft_gym(
+    user_id: UUID,
+    draft_id: UUID,
+    choice: str,
+    *,
+    drafts: SessionDraftRepositoryPort,
+    sports: SportRegistry,
+) -> StoredDraft:
+    """Sets where the athlete's pending draft was climbed (B29, #970): `choice` is the ID of one
+    of their gyms, or `OUTDOORS`. Anything else raises `VenueNotFoundError`, as another
+    athlete's gym does. A confirmed or discarded draft is refused; another user's, or one of a
+    sport with no venue, is not found."""
+    stored = _pending(await drafts.get(user_id, draft_id))
+    try:
+        has_venue = sports.get(stored.sport_id).has_venue
+    except UnknownSportError:
+        has_venue = False
+    if not has_venue:
+        raise DraftNotFoundError(draft_id)
+    if choice == OUTDOORS:
+        return await drafts.set_gym(user_id, draft_id, None, outdoors=True)
+    try:
+        venue_id = UUID(choice)
+    except ValueError:
+        raise VenueNotFoundError from None
+    return await drafts.set_gym(user_id, draft_id, venue_id, outdoors=False)
 
 
 def _pending(draft: StoredDraft) -> StoredDraft:

@@ -45,6 +45,9 @@ class SessionDraft(BaseModel):
     notes: str | None = Field(default=None, max_length=2000)
     # The source session's local date when this draft was copied from a past session (#953).
     copied_from: date | None = None
+    # The athlete picked "Outdoors" on the card, which a missing gym alone can't say (#970). The
+    # saved session keeps only that it has no gym (ADR-0027).
+    outdoors: bool = False
     payload: dict[str, JsonValue]
 
 
@@ -80,6 +83,15 @@ def joins_day(draft: SessionDraft, occurred_on: date) -> bool:
     day never does, while one assumed to be today does, so a session running past midnight
     stays one (ADR-0014 Consequences, ticket #165)."""
     return draft.date_source == "assumed_today" or draft.occurred_on == occurred_on
+
+
+def gym_fits(venue_id: UUID | None, outdoors: bool, session_venue_id: UUID | None) -> bool:
+    """Whether a draft at `venue_id`, or outdoors, can be part of a session at
+    `session_venue_id` (ADR-0014's 2026-12-26 table): not when both name a gym and they differ,
+    nor an outdoor log in a gym session. A gym either side doesn't name is no obstacle."""
+    if session_venue_id is None:
+        return True
+    return not outdoors and venue_id in (None, session_venue_id)
 
 
 def joins_session(
@@ -135,6 +147,8 @@ class StoredDraft(BaseModel):
     # (ADR-0034 feedback events).
     template_id: str | None = None
     template_version: int | None = None
+    # The gym picked on its card (ADR-0027, #970).
+    athlete_venue_id: UUID | None = None
     created_at: datetime
 
 

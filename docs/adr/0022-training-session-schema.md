@@ -37,6 +37,7 @@ Four user-owned tables. Each has `user_id` NOT NULL, FK `users` `ON DELETE CASCA
 | `rpe` | smallint NULL | `CHECK (rpe BETWEEN 1 AND 10)` |
 | `feeling` | text NULL | `CHECK (char_length(feeling) <= 200)` |
 | `notes` | text NULL | `CHECK (char_length(notes) <= 2000)` |
+| `athlete_venue_id` | uuid NULL | the gym (ADR-0027, #970): FK `athlete_venues` keyed with `user_id`, `ON DELETE SET NULL (athlete_venue_id)`; NULL outdoors or unset. Partial index `(user_id, athlete_venue_id)` where set |
 | `payload` | jsonb NOT NULL | the sport payload with its activities (ADR-0006). `CHECK (jsonb_typeof(payload) = 'object')` |
 | `payload_version` | smallint NOT NULL | `CHECK (payload_version >= 1)` |
 | `created_at`, `updated_at` | timestamptz NOT NULL | set from the `Clock` port |
@@ -70,6 +71,7 @@ The envelope's single `raw_text` and `source` from ADR-0006 become this child ta
 | `payload_version` | smallint NOT NULL | |
 | `template_id`, `template_version` | text NULL, bigint NULL | the extraction template the draft came from (ADR-0034); NULL for a draft made before they existed |
 | `extends_session_id` | uuid NULL | FK `training_sessions` `ON DELETE SET NULL`, the session B16 offers to add this to |
+| `athlete_venue_id` | uuid NULL | the gym picked on the card (ADR-0027, #970), keyed, cleared and indexed as on `training_sessions` |
 | `status` | text NOT NULL | `CHECK (status IN ('pending', 'confirmed', 'discarded'))` |
 | `session_id` | uuid NULL | FK `training_sessions` `ON DELETE SET NULL`, the session a confirm produced |
 | `session_deleted_at` | timestamptz NULL | when the athlete deleted the session this draft made from History; NULL otherwise, an undo included (#931) |
