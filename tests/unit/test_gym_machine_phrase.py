@@ -572,9 +572,9 @@ def test_v9_payload_reads_unchanged_with_no_machine_phrase() -> None:
     assert GymPayload.model_validate(payload.model_dump(mode="json")) == payload
 
 
-async def test_prompt_v9_loads_and_parses_machine_phrase() -> None:
+async def test_prompt_v10_loads_and_parses_machine_phrase() -> None:
     registry = build_prompt_registry(_PROMPTS_ROOT, default_sport_registry())
-    agent = registry.build_agent("gym.extract", 9)
+    agent = registry.build_agent("gym.extract", 10)
     deps = build_extract_deps(
         message="3x10 60 leg press on the Technogym",
         history=[],
@@ -583,7 +583,7 @@ async def test_prompt_v9_loads_and_parses_machine_phrase() -> None:
         history_turns=4,
     )
 
-    instructions = registry.render_instructions("gym.extract", 9, deps)
+    instructions = registry.render_instructions("gym.extract", 10, deps)
     assert "machine_phrase" in instructions
     assert "Technogym" in instructions
 
