@@ -504,7 +504,7 @@ def test_gym_v10_reads_a_high_first_number_as_reps() -> None:
 
     assert '"3\N{MULTIPLICATION SIGN}8" is 3 sets of 8 reps.' in rendered
     assert (
-        "Only when the first number is 8 or more and the second is 5 or less is it reps first: "
+        "Only when the first number is 8 to 20 and the second is 5 or less is it reps first: "
         '"10x3" is 3 sets of 10 reps.'
     ) in rendered
     assert (

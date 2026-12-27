@@ -675,6 +675,16 @@ def test_gym_smoke_guards_sets_first_logs_and_timed_sets() -> None:
     assert _gym_smoke_case(_SETS_FIRST)["metadata"]["reported"] == "#991"
 
 
+# #991 code review: a load typed without its unit before an "x" is not a count of reps.
+def test_gym_smoke_guards_a_load_without_a_unit_before_the_x() -> None:
+    case = _gym_smoke_case("Deadlift 140 x5")
+    (activity,) = case["expected_output"]["activities"]
+
+    assert (activity["sets"], activity["reps"]) == (None, 5)
+    assert activity["load"] == {"original": "140", "value": 140, "unit": None}
+    assert case["metadata"]["reported"] == "#991"
+
+
 # AC (#987): `gym.extract` has more real cases than synthetic ones, PRD-worded ones included.
 def test_gym_smoke_has_more_real_cases_than_synthetic_ones() -> None:
     cases = _covered_cases("gym.extract")

@@ -1,12 +1,12 @@
-# Smoke set for gym.extract (ADR-0034): 11 cases, 9 of them from the owner's gym chats of 28 Oct and
+# Smoke set for gym.extract (ADR-0034): 12 cases, 9 of them from the owner's gym chats of 28 Oct and
 # 15, 22 and 26 Dec 2026 in evals/field/gym/. Messages are verbatim, typos included, and a case
 # expects what its message states, not the draft that was confirmed. Exercise names are left open
 # (`ignore_fields`): naming is code's job from M1g (ADR-0031). The plank with red band rows is
 # synthetic, from the gaps #395 reports (`metadata.reported`): no chat holds a time or "red band"
-# wording. It grades the name too, as a band's words must stay out of it. The bench, squat and
-# rower case is synthetic too, from #991: reading "10x3" as reps first must leave "3x8", "5x5"
-# and "8x3 min" alone. The other synthetic cases moved to evals/datasets/gym.extract.yaml (#987).
-# Graded in code, run once, no judge.
+# wording. It grades the name too, as a band's words must stay out of it. Two more are synthetic,
+# from #991: reading "10x3" as reps first must leave "3x8", "5x5" and "8x3 min" alone, and must not
+# take a load typed without its unit ("140 x5") for reps. The other synthetic cases moved to
+# evals/datasets/gym.extract.yaml (#987). Graded in code, run once, no judge.
 name: gym.extract
 cases:
 - name: 'pull ups: reps before sets'
@@ -308,6 +308,26 @@ cases:
       duration:
         value: 3
         unit: min
+- name: 'deadlift 140 x5: a load without a unit is not reps'
+  inputs:
+    prompt: Deadlift 140 x5
+    deps:
+      <<: *rdl_deps
+      message: Deadlift 140 x5
+  metadata:
+    reported: '#991'
+    ignore_fields: [name]
+  expected_output:
+    occurred_on: '2026-12-15'
+    date_source: assumed_today
+    activities:
+    - name: Deadlift
+      sets: null
+      reps: 5
+      load:
+        original: '140'
+        value: 140
+        unit: null
 evaluators:
 - DateMatch
 - ActivitiesMatch
