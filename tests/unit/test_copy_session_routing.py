@@ -19,10 +19,14 @@ from ai_trainer.domain.clarification import (
     BAND_PURPOSE,
     COPY_SESSION_PURPOSE,
     EXERCISE_PURPOSE,
+    READING_PURPOSE,
     SAME_SESSION_PURPOSE,
     SPORT_PURPOSE,
     ChoiceOption,
     Clarification,
+    ClarificationResolvedError,
+    ClarificationStatus,
+    StoredClarification,
 )
 from ai_trainer.domain.conversation import Intent
 from ai_trainer.domain.history import StoredGymSession
@@ -569,7 +573,146 @@ async def test_reply_context_reads_open_copy_target_and_skips_malformed_context(
 
     ctx = await reply_context(user_id, msg, "Europe/Warsaw", services)
     assert ctx.has_open_clarification is True
+    assert ctx.has_open_copy_card is True
     assert ctx.open_copy_target == (_YESTERDAY, "relative")
+
+
+async def test_open_reading_card_sets_router_flag_but_not_copy_card_flag() -> None:
+    """An open READING_PURPOSE card informs the router but does not set has_open_copy_card,
+    so a unit-less log like 'I went climbing on 25.12' is not hijacked into copy_past_session."""
+    user_id = uuid4()
+    chat = InMemoryChatRepository()
+    chat.conversations.clock = _FixedClockAt(_NOW)
+    conv_id = (await chat.conversations.create(user_id, "Climbing", _NOW)).id
+    msg = await chat.add(user_id, conv_id, ChatRole.USER, "I went climbing on 25.12", _NOW)
+    clarifications = InMemoryClarificationRepository()
+    await clarifications.add(
+        user_id,
+        conv_id,
+        msg.id,
+        READING_PURPOSE,
+        Clarification(
+            question="Which did you mean?",
+            options=(
+                ChoiceOption(id="a", copy_key="boulder"),
+                ChoiceOption(id="b", copy_key="route"),
+            ),
+            pending="log_session",
+            sport="climbing",
+        ),
+        created_at=_NOW,
+    )
+    conversation = ScriptedConversation()
+    services = reply_services(
+        chat, clarifications=clarifications, conversation=conversation, clock=_FixedClockAt(_NOW)
+    )
+
+    ctx = await reply_context(user_id, msg, "Europe/Warsaw", services)
+    assert ctx.has_open_clarification is True
+    assert ctx.has_open_copy_card is False
+    await extract(ctx, "climbing", services)
+    assert len(conversation.extracted) == 1
+
+
+async def test_replacing_open_copy_card_abandons_prior_and_tolerates_resolved_race() -> None:
+    """Saving a replacement multi-candidate copy_session card keeps the new card open, abandons
+    the prior open copy_session card, and tolerates ClarificationResolvedError on concurrent tap."""
+    user_id = uuid4()
+    chat = InMemoryChatRepository()
+    chat.conversations.clock = _FixedClockAt(_NOW)
+    conv_id = (await chat.conversations.create(user_id, "Gym", _NOW)).id
+    turn1 = await chat.add(user_id, conv_id, ChatRole.USER, "copy 6.11", _NOW)
+    clarifications = InMemoryClarificationRepository()
+    prior_1 = await clarifications.add(
+        user_id,
+        conv_id,
+        turn1.id,
+        COPY_SESSION_PURPOSE,
+        Clarification(
+            question="Which?",
+            options=(
+                ChoiceOption(id="a", copy_key="copy_session_option"),
+                ChoiceOption(id="b", copy_key="copy_session_option"),
+            ),
+            pending="log_session",
+            sport=GYM_SPORT_ID,
+        ),
+        created_at=_NOW,
+    )
+    prior_2 = await clarifications.add(
+        user_id,
+        conv_id,
+        turn1.id,
+        COPY_SESSION_PURPOSE,
+        Clarification(
+            question="Which?",
+            options=(
+                ChoiceOption(id="c", copy_key="copy_session_option"),
+                ChoiceOption(id="d", copy_key="copy_session_option"),
+            ),
+            pending="log_session",
+            sport=GYM_SPORT_ID,
+        ),
+        created_at=_NOW,
+    )
+    orig_resolve = clarifications.resolve
+
+    async def racing_resolve(
+        user_id: UUID,
+        clarification_id: UUID,
+        status: ClarificationStatus,
+        *,
+        option_ids: Sequence[str] | None,
+        resolved_at: datetime,
+    ) -> StoredClarification:
+        if clarification_id == prior_1.id:
+            raise ClarificationResolvedError(clarification_id)
+        return await orig_resolve(
+            user_id,
+            clarification_id,
+            status,
+            option_ids=option_ids,
+            resolved_at=resolved_at,
+        )
+
+    clarifications.resolve = racing_resolve  # type: ignore[method-assign]
+    turn2 = await chat.add(
+        user_id,
+        conv_id,
+        ChatRole.USER,
+        "Not those - arms from 6th of November!",
+        datetime(2026, 12, 26, 10, 1, tzinfo=UTC),
+    )
+    first = _stored_session(
+        occurred_on=_NOV_6,
+        logged_at=datetime(2026, 11, 6, 8, 0, tzinfo=UTC),
+        exercises=(Exercise(name_as_typed="Bench press", measure="reps", sets=[GymSet(reps=5)]),),
+    )
+    second = _stored_session(
+        occurred_on=_NOV_6,
+        logged_at=datetime(2026, 11, 6, 17, 0, tzinfo=UTC),
+        exercises=(Exercise(name_as_typed="Squat", measure="reps", sets=[GymSet(reps=5)]),),
+    )
+    conversation = ScriptedConversation(intents=[[Intent(kind="log_session", sport=GYM_SPORT_ID)]])
+    services = reply_services(
+        chat,
+        clarifications=clarifications,
+        conversation=conversation,
+        clock=_FixedClockAt(datetime(2026, 12, 26, 10, 1, tzinfo=UTC)),
+        copiers={
+            GYM_SPORT_ID: GymPastSessionCopier(
+                _InMemoryGymReader([(user_id, first), (user_id, second)])
+            )
+        },
+    )
+
+    events = await _collect_reply(user_id, turn2.id, services)
+    done = events[-1]
+    assert len(done.clarifications) == 1  # type: ignore[attr-defined]
+    new_card = done.clarifications[0]  # type: ignore[attr-defined]
+    all_cards = {c.id: c for c in await clarifications.list_shown(user_id, conv_id)}
+    assert all_cards[new_card.id].status == "open"
+    assert all_cards[prior_2.id].status == "abandoned"
 
 
 async def test_extract_skips_copy_detection_when_resumed_with_choice_answer() -> None:

@@ -373,6 +373,9 @@ async def reply_context(
         question.status == "open" and question.purpose in _OPEN_ROUTING_CARD_PURPOSES
         for question in asked
     )
+    has_open_copy = any(
+        question.status == "open" and question.purpose == COPY_SESSION_PURPOSE for question in asked
+    )
     return ReplyContext(
         user_id=user_id,
         conversation_id=message.conversation_id,
@@ -385,5 +388,6 @@ async def reply_context(
         limits=profile.limits if profile is not None else None,
         tool_calls=tool_calls,
         has_open_clarification=has_open,
+        has_open_copy_card=has_open_copy,
         open_copy_target=_open_copy_target(asked),
     )

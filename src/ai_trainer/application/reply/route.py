@@ -49,7 +49,7 @@ async def route_message(context: ReplyContext, services: ReplyServices) -> Routi
             outcome=LlmCallOutcome.SUCCESS,
             plausible_sports=fast.plausible_sports or (),
         )
-    sport = await _conversation_sport(context, fast, services)
+    sport = None if is_copy else await _conversation_sport(context, fast, services)
     if sport is not None:
         return Routing(
             intents=[Intent(kind=LOG_KIND, sport=sport)],

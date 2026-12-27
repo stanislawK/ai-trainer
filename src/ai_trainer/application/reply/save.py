@@ -29,6 +29,7 @@ from ai_trainer.domain.chat import ChatMessage, ChatRole
 from ai_trainer.domain.clarification import (
     COPY_SESSION_PURPOSE,
     Clarification,
+    ClarificationResolvedError,
     StoredClarification,
 )
 from ai_trainer.domain.sports.gym.names import GYM_SPORT_ID
@@ -219,9 +220,12 @@ async def _abandon_superseded_copy_cards(
             and prior.purpose == COPY_SESSION_PURPOSE
             and prior.id not in keep_ids
         ):
-            await services.clarifications.resolve(
-                user_id, prior.id, "abandoned", option_ids=None, resolved_at=now
-            )
+            try:
+                await services.clarifications.resolve(
+                    user_id, prior.id, "abandoned", option_ids=None, resolved_at=now
+                )
+            except ClarificationResolvedError:
+                continue
 
 
 async def save(

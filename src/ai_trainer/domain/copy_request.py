@@ -12,16 +12,18 @@ from ai_trainer.domain.sports.base import DateSource
 _PL_ASCII = str.maketrans("ąćęłńóśźż", "acelnoszz")
 
 _EXPLICIT_EXERCISE_RE = re.compile(
-    r"\b\d+(?:[.,]\d+)?\s*(?:kg|lbs?|lb|km|mi|min|mins|hr|hrs|hours?|h|w|watts?)\b"
+    r"\b\d+(?:[.,]\d+)?\s*(?:kg|lbs?|lb|km|mi|min|mins|hr|hrs|hours?|h|watts?)\b"
+    r"|\b\d+(?:[.,]\d+)?w\b"
     r"|\b\d+\s*[x\u00d7]\s*\d+\b"
     r"|\b\d+\s*(?:sets?|reps?|resps?|series|seri[aei]|powtorzen|powt)\b"
-    r"|\b(?:[4-9][abc]\+?|[vV]\d{1,2}|5\.\d{1,2}[a-d]?)\b"
+    r"|\b(?:[4-9][abc]\+?|[vV]\d{1,2}|5\.\d{1,2}[a-d])\b"
 )
+_EXPLICIT_WATTS_RE = re.compile(r"\b\d+(?:[.,]\d+)?\s*W\b")
 
 _COPY_CUE_RE = re.compile(
     r"\b(?:same\s+(?:session|workout|training|gym|as|like)|the\s+same\s+(?:as|like)|"
     r"log\s+the\s+same|copy|repeat|like\s+on|as\s+on|"
-    r"taki\s+sam|taka\s+sama|ten\s+sam|ta\s+sama|te\s+sama|to\s+samo|"
+    r"taki\s+sam|taka\s+sama|ten\s+sam|ta\s+sama|te\s+same|to\s+samo|"
     r"skopiuj|kopiuj|powtorz|jak\s+z|jak\s+w|jak\s+na)\b"
 )
 
@@ -196,7 +198,7 @@ def _extract_filter_hint(message: str, spans: Sequence[tuple[int, int]]) -> str 
     kept = [
         word
         for word in _WORD_RE.findall(" ".join(parts))
-        if _normalize(word) not in _BOILERPLATE_WORDS
+        if len(word) >= 2 and _normalize(word) not in _BOILERPLATE_WORDS
     ]
     return " ".join(kept) if kept else None
 
@@ -213,7 +215,7 @@ def parse_copy_session_request(
     clarification card is open. Never matches messages with explicit sets, reps, loads, distances,
     durations, power, or climbing grades."""
     norm = _normalize(message)
-    if not norm.strip() or _EXPLICIT_EXERCISE_RE.search(norm):
+    if not norm.strip() or _EXPLICIT_EXERCISE_RE.search(norm) or _EXPLICIT_WATTS_RE.search(message):
         return None
     has_copy_cue = _COPY_CUE_RE.search(norm) is not None
     if not has_open_clarification and not has_copy_cue:

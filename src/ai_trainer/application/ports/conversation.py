@@ -32,6 +32,7 @@ class ReplyContext:
     limits: str | None = None
     tool_calls: ToolCallObserver | None = None
     has_open_clarification: bool = False
+    has_open_copy_card: bool = False
     open_copy_target: tuple[date, DateSource] | None = None
 
 

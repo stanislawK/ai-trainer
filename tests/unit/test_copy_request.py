@@ -209,6 +209,66 @@ def test_standalone_copy_request_does_not_inherit_unrelated_history_target_date(
             ),
             id="bare-source-date-skips-overlapping-target-span",
         ),
+        pytest.param(
+            "copy my gym session from 5.11",
+            False,
+            (),
+            CopySessionRequest(
+                source_date=date(2026, 11, 5),
+                target_date=_TODAY,
+                date_source="assumed_today",
+                filter_hint=None,
+            ),
+            id="european-day-5-dot-date-not-blocked-as-yds",
+        ),
+        pytest.param(
+            "copy my gym session from 5.11.2026",
+            False,
+            (),
+            CopySessionRequest(
+                source_date=date(2026, 11, 5),
+                target_date=_TODAY,
+                date_source="assumed_today",
+                filter_hint=None,
+            ),
+            id="european-day-5-full-dmy-not-blocked-as-yds",
+        ),
+        pytest.param(
+            "Powtórz trening z 6.11 w sobotę",
+            False,
+            (),
+            CopySessionRequest(
+                source_date=_NOV_6,
+                target_date=_TODAY,
+                date_source="assumed_today",
+                filter_hint="sobotę",
+            ),
+            id="polish-preposition-w-after-date-not-blocked-as-watts",
+        ),
+        pytest.param(
+            "Zaloguj te same ćwiczenia z 6.11",
+            False,
+            (),
+            CopySessionRequest(
+                source_date=_NOV_6,
+                target_date=_TODAY,
+                date_source="assumed_today",
+                filter_hint=None,
+            ),
+            id="polish-plural-te-same-cue",
+        ),
+        pytest.param(
+            "For yesterday I'd like to log the same session like on 6.11",
+            False,
+            (),
+            CopySessionRequest(
+                source_date=_NOV_6,
+                target_date=_YESTERDAY,
+                date_source="relative",
+                filter_hint=None,
+            ),
+            id="contraction-does-not-leak-single-letter-filter-hint",
+        ),
     ],
 )
 def test_parse_copy_session_request_en_and_pl_variants(
