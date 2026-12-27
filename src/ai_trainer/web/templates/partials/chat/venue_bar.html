@@ -25,7 +25,7 @@
       {{ icon("chevron-down", "size-4 transition-transform motion-reduce:transition-none group-open/venue:rotate-180") }}
     </span>
   </summary>
-  <div class="flex flex-col gap-2 pt-3" role="region" aria-label="Choose gym">
+  <div class="flex flex-col gap-2 pt-4" role="region" aria-label="Choose gym">
     {%- for venue in gym.gyms %}
     {%- set chosen = gym.current is not none and venue.id == gym.current.id %}
     <button type="button" class="lg {{ "lg-tinted" if chosen else "lg-clear" }} lg-row justify-between" {{ pick }} hx-vals='{{ {"gym": venue.id | string} | tojson }}' data-gym-option="{{ venue.id }}" aria-pressed="{{ "true" if chosen else "false" }}">
