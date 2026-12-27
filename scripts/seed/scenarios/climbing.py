@@ -11,9 +11,9 @@ from ai_trainer.domain.venues import (
     StandardGrading,
     VenueDetails,
 )
-from scripts.seed.builders.chat import ZONE, at, local_day, session
+from scripts.seed.builders.chat import ZONE, at, just_now, local_day, session
 from scripts.seed.builders.climbing import climb, climbing_session
-from scripts.seed.scenario import Scenario, SeedData
+from scripts.seed.scenario import Scenario, SeedData, SeedDraft
 
 # Days before the run, what was typed, and what it became. All within chat retention.
 _VISITS = (
@@ -54,6 +54,19 @@ _GYMS = (
 
 
 def _build(anchor: datetime) -> SeedData:
+    logged = just_now(anchor)
+    # Its gym is still to pick on the card (#970).
+    draft = session(
+        "climbing",
+        "Bouldering: 2x 6A, 1x 6B",
+        logged,
+        climbing_session(
+            logged.astimezone(ZONE).date(),
+            climb("boulder", "6A", count=2),
+            climb("boulder", "6B"),
+            timezone=ZONE.key,
+        ),
+    )
     return SeedData(
         sport_profiles={
             "climbing": SportProfile(
@@ -80,6 +93,7 @@ def _build(anchor: datetime) -> SeedData:
             )
             for days_ago, text, climbs in _VISITS
         ),
+        drafts=(SeedDraft(draft),),
         gyms=_GYMS,
     )
 
@@ -88,7 +102,7 @@ SCENARIOS = (
     Scenario(
         "climbing",
         "4 climbing sessions over the last two weeks, Font boulders and French routes, "
-        "a goal, a profile and two gyms.",
+        "a goal, a profile, two gyms and a pending draft to pick one on.",
         "training",
         _build,
     ),
