@@ -83,6 +83,7 @@ class _ClarificationRoutes:
                     pictures=await ctx.exercise_pictures(questions),
                     howtos=await ctx.exercise_howtos(questions),
                     machines=await ctx.draft_machines(user, reply.drafts),
+                    gyms=await ctx.draft_gyms(user, reply.drafts),
                 ),
             },
         )

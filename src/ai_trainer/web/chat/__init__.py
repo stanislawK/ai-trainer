@@ -17,6 +17,7 @@ from ai_trainer.application.machine_photos import MachinePhotos
 from ai_trainer.application.ports.chat import ChatRepositoryPort
 from ai_trainer.application.ports.machines import MachineContextPort, MachineRepositoryPort
 from ai_trainer.application.reply import ReplyServices
+from ai_trainer.application.venues import MyGyms
 from ai_trainer.domain.sports.registry import SportRegistry
 from ai_trainer.web.chat.card_pictures import build_card_pictures_router
 from ai_trainer.web.chat.clarifications import build_clarifications_router
@@ -25,7 +26,7 @@ from ai_trainer.web.chat.drafts import build_drafts_router
 from ai_trainer.web.chat.photos import build_photos_router
 from ai_trainer.web.chat.reply import build_reply_router
 from ai_trainer.web.chat.thread import build_thread_router
-from ai_trainer.web.drafts import build_failed_draft_sport
+from ai_trainer.web.failed_drafts import build_failed_draft_sport
 from ai_trainer.web.glyphs import build_reply_glyph
 
 
@@ -43,6 +44,7 @@ def build_chat_router(
     machine_photos: MachinePhotos | None = None,
     machines: MachineRepositoryPort | None = None,
     machine_context: MachineContextPort | None = None,
+    gyms: MyGyms | None = None,
 ) -> APIRouter:
     templates.env.globals["reply_glyph"] = build_reply_glyph(sports)
     templates.env.globals["failed_draft_sport"] = build_failed_draft_sport(sports)
@@ -59,6 +61,7 @@ def build_chat_router(
         machine_photos=machine_photos,
         machines=machines,
         machine_context=machine_context,
+        gyms=gyms,
     )
     router = APIRouter()
     # In this order, so the routes and the OpenAPI document stay as they were.

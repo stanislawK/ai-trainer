@@ -1,6 +1,6 @@
-"""A session draft's card and its actions: show, edit, confirm, discard, undo and the sport chip
-(PRD-0004 F2, B4, B23, ADR-0022, tickets #154, #158, #163, #165 and #166). Each answers with the
-card or the row it collapsed to, which replaces the one the athlete tapped."""
+"""A session draft's card and its actions: show, edit, confirm, discard, undo, the sport chip
+and the gym (PRD-0004 F2, B4, B23, ADR-0022, tickets #154, #158, #163, #165, #166 and #970). Each
+answers with the card or the row it collapsed to, which replaces the one the athlete tapped."""
 
 from collections.abc import Iterable, Mapping
 
@@ -15,6 +15,7 @@ from ai_trainer.application.drafts import (
     draft_to_edit,
     edit_draft,
     find_draft,
+    set_draft_gym,
     undo_log,
 )
 from ai_trainer.application.reply import MessageNotFoundError, ReplyFailed, change_draft_sport
@@ -30,6 +31,7 @@ from ai_trainer.domain.training import (
     SessionNotFoundError,
 )
 from ai_trainer.domain.users import User
+from ai_trainer.domain.venues import VenueNotFoundError
 from ai_trainer.web.chat.context import (
     CONFLICT,
     NOT_FOUND,
@@ -198,6 +200,7 @@ class _DraftRoutes:
                 status_code=UNPROCESSABLE,
             )
         labels = await ctx.draft_labels(user, [draft])
+        gyms = await ctx.draft_gyms(user, [draft])
         asked = await ctx.replies.clarifications.list_shown(user.id, draft.conversation_id)
         card = draft_card(
             draft,
@@ -206,6 +209,7 @@ class _DraftRoutes:
             labels=labels.get(draft.id),
             # The log may have left a band-order question under the row (B39, ticket #431).
             bands=band_questions(asked, draft),
+            gym=gyms.get(draft.id),
         )
         return ctx.templates.TemplateResponse(
             request, "partials/chat/draft_confirmed.html", {"card": card, "draft": draft}
@@ -294,6 +298,40 @@ class _DraftRoutes:
         card = await ctx.shown_card(user, changed)
         return ctx.templates.TemplateResponse(request, card.template, {"card": card})
 
+    async def set_gym(self, request: Request, draft_id: str) -> HTMLResponse:
+        """The venue bar's pick (B29, ADR-0027, #970): `gym` is one of the athlete's gyms, by
+        its ID, or `outdoors`. Answers with the card. A gym that isn't in their list, removed in
+        another tab or not theirs, is a 422 with the card as it was and a note. A confirmed or
+        discarded draft is a 409; another user's, an unknown one, or one of a sport with no
+        venue, is a 404."""
+        ctx = self._ctx
+        user: User = request.state.user
+        parsed_id = parse_id(draft_id)
+        choice = (await request.form()).get("gym")
+        gone = False
+        try:
+            draft = await set_draft_gym(
+                user.id,
+                parsed_id,
+                choice if isinstance(choice, str) else "",
+                drafts=ctx.replies.drafts,
+                sports=ctx.sports,
+            )
+        except DraftNotFoundError:
+            raise HTTPException(status_code=NOT_FOUND) from None
+        except DraftConfirmedError, DraftDiscardedError:
+            raise HTTPException(status_code=CONFLICT) from None
+        except VenueNotFoundError:
+            gone = True
+            draft = await find_draft(user.id, parsed_id, drafts=ctx.replies.drafts)
+        card = await ctx.shown_card(user, draft)
+        return ctx.templates.TemplateResponse(
+            request,
+            card.template,
+            {"card": card, "draft": draft, "gym_gone": gone},
+            status_code=UNPROCESSABLE if gone else 200,
+        )
+
 
 def _machine_labels(items: Iterable[tuple[str, object]]) -> dict[int, str]:
     labels: dict[int, str] = {}
@@ -315,4 +353,5 @@ def build_drafts_router(ctx: ChatContext) -> APIRouter:
     router.post("/drafts/{draft_id}/discard", response_class=HTMLResponse)(routes.discard)
     router.post("/drafts/{draft_id}/undo", response_class=HTMLResponse)(routes.undo)
     router.post("/drafts/{draft_id}/sport", response_class=HTMLResponse)(routes.change_sport)
+    router.post("/drafts/{draft_id}/gym", response_class=HTMLResponse)(routes.set_gym)
     return router

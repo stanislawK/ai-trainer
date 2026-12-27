@@ -104,6 +104,7 @@ class _ThreadRoutes:
                 pictures=await ctx.exercise_pictures(asked),
                 howtos=await ctx.exercise_howtos(asked),
                 machines=await ctx.draft_machines(user, shown),
+                gyms=await ctx.draft_gyms(user, shown),
             )
             questions = choice_cards(history, asked, log_id=log_id)
         local_hour = ctx.clock.now().astimezone(ZoneInfo(user.timezone)).hour

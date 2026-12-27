@@ -1,21 +1,7 @@
 {% from "components/icon.html" import icon %}
+{% from "components/venue_summary.html" import discipline_labels, scale_labels, summary_line %}
 {#- My gyms (PRD 0015 B27, F18, #967, mock `my-gyms.html`): `gyms` is a `GymsSection`. Every write swaps the whole section; `static/js/my_gyms.js` opens the new gym's form and the remove dialogs. #}
-{%- set discipline_labels = {"boulder": "Boulder", "lead": "Lead", "top_rope": "Top rope"} %}
-{%- set scale_labels = {"font": "Font", "v": "V scale", "french": "French", "kurtyka": "Kurtyka", "uiaa": "UIAA", "yds": "YDS"} %}
 {%- set swap %}hx-target="#my-gyms" hx-swap="outerHTML" hx-disable="#my-gyms button" hx-status:404="swap:outerHTML" hx-status:422="swap:outerHTML" hx-status:4xx="swap:none" hx-status:5xx="swap:none"{% endset %}
-{%- macro grading_text(grading) -%}
-{% if grading is none %}not set{% elif grading.type == "numbers" %}{{ grading.min }}–{{ grading.max }}{% elif grading.type == "colours" %}{{ grading.colours | join(" → ") }}{% else %}{{ scale_labels[grading.scale] }}{% endif %}
-{%- endmacro %}
-{%- macro summary_line(venue) -%}
-{%- set names = discipline_labels.items() | selectattr(0, "in", venue.disciplines) | map(attribute=1) | list -%}
-{%- if not names %}No disciplines yet
-{%- elif venue.boulder_grading is none and venue.route_grading is none %}{{ names | join(", ") }} · Grading not set
-{%- else -%}
-{%- set routes = names | reject("equalto", "Boulder") | list -%}
-{%- if "Boulder" in names %}Boulder: {{ grading_text(venue.boulder_grading) }}{{ " · " if routes }}{% endif -%}
-{%- if routes %}{{ routes | join(", ") }}: {{ grading_text(venue.route_grading) }}{% endif -%}
-{%- endif -%}
-{%- endmacro %}
 <section id="my-gyms" class="group/gyms flex flex-col gap-2" aria-label="My gyms">
   <div class="flex items-center justify-between gap-3 px-1">
     <div class="min-w-0">

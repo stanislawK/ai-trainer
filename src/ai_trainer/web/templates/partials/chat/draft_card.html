@@ -44,7 +44,7 @@
   {%- if card.question %}
   {{ choice_options(card.question, "closest article", "[data-draft-id='" ~ card.draft.id ~ "'] button:not([disabled])") }}
   {%- elif card.adds_at %}
-  <p class="flex items-center gap-1.5 text-[13px] text-base-content/70" data-adds-to-session>{{ icon("layers", "size-4") }}Add to the session at {{ card.adds_at }}</p>
+  <p class="flex items-center gap-1.5 text-[13px] text-base-content/70" data-adds-to-session>{{ icon("layers", "size-4") }}Add to the session at {{ card.adds_at }}{% if card.gym and card.gym.current %} · {{ card.gym.current.name }}{% endif %}</p>
   {%- endif %}
   {%- if copied_sport_edit %}
   <div class="flex gap-2"><button type="button" class="lg lg-tinted flex-1" hx-post="/drafts/{{ card.draft.id }}/confirm" hx-include="[data-draft-id='{{ card.draft.id }}'] [data-machine-label], [data-draft-id='{{ card.draft.id }}'] [data-copied-field]" hx-target="closest article" hx-swap="outerHTML" hx-disable="this" hx-status:4xx="swap:none" hx-status:422="swap:outerHTML"{% if card.question %} disabled{% endif %}>{{ icon("check", "size-4") }}Confirm</button><button type="button" class="lg lg-quiet" hx-post="/drafts/{{ card.draft.id }}/discard" hx-target="closest article" hx-swap="outerHTML" hx-disable="this" hx-status:4xx="swap:none">Discard</button></div>
