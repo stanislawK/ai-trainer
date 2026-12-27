@@ -1,4 +1,4 @@
-{#- Where a climbing draft was climbed (PRD 0015 B29, ADR-0027, #970, mock `draft-gym.html`): the bar names the gym, "Outdoors" or neither, and opens the picker in place, a native `<details>`, so no script. A pick swaps in the settled card; the bar shows a spinner while it runs. A gym that is no longer in the athlete's list (`gym_gone`, a 422) brings the card back as it was with a note and the picker open. "New gym" comes with #975. `card.gym` is a `DraftGymView`. -#}
+{#- Where a climbing draft was climbed (PRD 0015 B29, ADR-0027, #970, mock `draft-gym.html`): the bar names the gym, "Outdoors" or neither, and opens the picker in place, a native `<details>`, so no script. A pick swaps in the settled card; the bar's text is a skeleton of the same size while it runs. A gym that is no longer in the athlete's list (`gym_gone`, a 422) brings the card back as it was with a note and the picker open. "New gym" comes with #975. `card.gym` is a `DraftGymView`. -#}
 {%- from "components/icon.html" import icon -%}
 {%- from "components/venue_summary.html" import summary_line -%}
 {%- set gym = card.gym -%}
@@ -8,7 +8,8 @@
 {%- endif %}
 <details class="group/venue"{{ " open" if gym_gone is defined and gym_gone }}>
   <summary class="w-full min-h-11 rounded-2xl bg-base-content/5 hover:bg-base-content/10 px-3 py-2 flex items-center justify-between gap-2 text-left transition-colors cursor-pointer list-none [&::-webkit-details-marker]:hidden" data-venue-bar>
-    <span class="flex flex-col min-w-0">
+    <span class="hidden [.htmx-request_&]:flex flex-col gap-1.5 py-0.5" aria-hidden="true" data-venue-loading><span class="skeleton h-4 w-24 rounded"></span><span class="skeleton h-3 w-36 rounded"></span></span>
+    <span class="flex [.htmx-request_&]:hidden flex-col min-w-0">
       {%- if gym.current %}
       <span class="text-[14px]/[20px] font-medium lbl-1 truncate">{{ gym.current.name }}</span>
       <span class="text-[12px] lbl-2 truncate">{{ summary_line(gym.current) }}</span>
@@ -20,7 +21,6 @@
       {%- endif %}
     </span>
     <span class="flex items-center gap-1 text-[12px] lbl-2 shrink-0">
-      <span class="loading loading-spinner loading-xs hidden [.htmx-request_&]:inline-block" aria-hidden="true"></span>
       <span class="group-open/venue:hidden">Change</span><span class="hidden group-open/venue:inline">Hide</span>
       {{ icon("chevron-down", "size-4 transition-transform motion-reduce:transition-none group-open/venue:rotate-180") }}
     </span>

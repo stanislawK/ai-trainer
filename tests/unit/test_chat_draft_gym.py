@@ -131,6 +131,19 @@ async def test_the_bar_lists_saved_gyms_and_outdoors_and_a_pick_shows_on_it() ->
     assert (stored.athlete_venue_id, stored.draft.outdoors) == (None, True)
 
 
+async def test_a_pick_shows_a_skeleton_in_the_bar_while_it_runs() -> None:
+    app = _App()
+    await app.gym()
+    draft = await app.draft()
+
+    html = app.client.post(f"/drafts/{draft.id}/gym", data={"gym": OUTDOORS}, headers=_HTMX).text
+
+    bar = html[html.index("<summary") : html.index("</summary>")]
+    assert "data-venue-loading" in bar
+    assert bar.count("skeleton ") == 2
+    assert "loading-spinner" not in bar
+
+
 async def test_an_athlete_with_no_gyms_is_sent_to_settings() -> None:
     app = _App()
 
