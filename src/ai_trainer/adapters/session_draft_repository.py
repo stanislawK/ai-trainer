@@ -13,6 +13,8 @@ from ai_trainer.adapters.orm import (
     ClarificationOrm,
     FeedbackEventOrm,
     SessionDraftOrm,
+    TrainingSessionOrm,
+    UserOrm,
 )
 from ai_trainer.adapters.session_draft_gym import set_gym
 from ai_trainer.adapters.session_draft_lifecycle import (
@@ -39,9 +41,22 @@ from ai_trainer.domain.training import (
 
 
 async def _flush_with_venue_fallback(session: AsyncSession, row: SessionDraftOrm) -> None:
-    """Flushes `row`, holding a KEY SHARE lock on an inherited gym or clearing it if gone."""
+    """Flushes `row`, acquiring FK locks in `users` -> `training_sessions` -> `athlete_venues`
+    order (matching `users.delete` and `venues.remove`) before clearing a gone inherited gym."""
     if row.athlete_venue_id is not None:
         with session.no_autoflush:
+            await session.scalar(
+                select(UserOrm.id).where(UserOrm.id == row.user_id).with_for_update(key_share=True)
+            )
+            if row.extends_session_id is not None:
+                await session.scalar(
+                    select(TrainingSessionOrm.id)
+                    .where(
+                        TrainingSessionOrm.id == row.extends_session_id,
+                        TrainingSessionOrm.user_id == row.user_id,
+                    )
+                    .with_for_update(key_share=True)
+                )
             still_there = await session.scalar(
                 select(AthleteVenueOrm.id)
                 .where(

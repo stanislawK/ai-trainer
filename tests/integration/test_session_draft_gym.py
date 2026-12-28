@@ -652,6 +652,7 @@ async def test_confirm_starts_new_session_when_extended_session_gym_changed(
 async def test_inheriting_a_deleted_gym_falls_back_to_none(db_session_factory: Factory) -> None:
     ada = await _Climber.create(db_session_factory, "gym-inherit-deleted")
     murall = await ada.gym("Murall")
+    session_id = await ada.session(murall)
     await ada.venues.remove(ada.user_id, murall)
 
     draft = await ada.drafts.add(
@@ -662,6 +663,50 @@ async def test_inheriting_a_deleted_gym_falls_back_to_none(db_session_factory: F
         _DRAFT,
         payload_version=1,
         created_at=_START,
+        extends_session_id=session_id,
         athlete_venue_id=murall,
     )
     assert draft.athlete_venue_id is None
+
+
+async def test_removing_a_gym_during_inherited_draft_insert_does_not_deadlock() -> None:
+    """On real connections: `add` locks `users` -> `training_sessions` -> `athlete_venues`
+    (`FOR KEY SHARE`), so a concurrent `venues.remove` does not deadlock with it."""
+    engine = build_engine(str(Settings().database_url))
+    setup = async_sessionmaker(engine, expire_on_commit=False)
+    _PausingSession.locked, _PausingSession.resume = asyncio.Event(), asyncio.Event()
+    pausing = async_sessionmaker(engine, class_=_PausingSession, expire_on_commit=False)
+    ada: _Climber | None = None
+    try:
+        ada = await _Climber.create(setup, f"gym-add-race-{uuid4()}")
+        murall = await ada.gym("Murall")
+        session_id = await ada.session(murall)
+        drafts = SqlAlchemySessionDraftRepository(pausing, stores=STORES)
+
+        add = asyncio.create_task(
+            drafts.add(
+                ada.user_id,
+                ada.conversation_id,
+                ada.message_id,
+                "climbing",
+                _DRAFT,
+                payload_version=1,
+                created_at=_START,
+                extends_session_id=session_id,
+                athlete_venue_id=murall,
+            )
+        )
+        await _PausingSession.locked.wait()
+        remove = asyncio.create_task(ada.venues.remove(ada.user_id, murall))
+        await asyncio.wait({remove}, timeout=0.5)
+        _PausingSession.resume.set()
+        created, _ = await asyncio.wait_for(asyncio.gather(add, remove), timeout=20)
+
+        assert (await ada.stored(created)).athlete_venue_id is None
+        assert await ada.session_gym(session_id) is None
+    finally:
+        if ada is not None:
+            async with setup() as db:
+                await db.execute(text("DELETE FROM users WHERE id = :id"), {"id": ada.user_id})
+                await db.commit()
+        await engine.dispose()
