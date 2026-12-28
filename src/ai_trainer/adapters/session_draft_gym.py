@@ -122,6 +122,6 @@ async def _abandon_unfitting_same_session(
                     )
                 ).one_or_none()
             )
-            if found is None or not gym_fits(venue_id, outdoors, found[0]):
+            if outdoors or found is None or not gym_fits(venue_id, outdoors, found[0]):
                 question.status = "abandoned"
                 question.answered_at = None

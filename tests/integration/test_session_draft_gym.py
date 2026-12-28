@@ -561,6 +561,29 @@ async def test_setting_gym_abandons_same_session_question_when_offered_session_i
     assert question.status == "abandoned"
 
 
+async def test_outdoors_closes_same_session_question_for_no_gym_session(
+    db_session_factory: Factory,
+) -> None:
+    ada = await _Climber.create(db_session_factory, "gym-close-q-outdoors-nogym")
+    morning = await ada.session()
+    asks = Clarification(
+        question="Was this part of your earlier session?",
+        options=(
+            ChoiceOption(id=str(morning), copy_key=SAME_SESSION_ADD_COPY_KEY),
+            ChoiceOption(id="new", copy_key="same_session_new"),
+        ),
+        allow_free_text=False,
+        pending=LOG_KIND,
+    )
+    draft = await ada.draft(asks=asks)
+
+    await ada.pick(draft, None)
+
+    clarifications = SqlAlchemyClarificationRepository(db_session_factory)
+    [question] = await clarifications.list_shown(ada.user_id, ada.conversation_id)
+    assert question.status == "abandoned"
+
+
 async def test_session_with_no_gym_takes_logs_gym_and_keeps_it_after_undo(
     db_session_factory: Factory,
 ) -> None:
