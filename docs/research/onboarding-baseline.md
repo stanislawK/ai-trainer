@@ -77,12 +77,18 @@ from tests.unit import test_ai_onboarding_route as onboarding
 
 mount = onboarding.include_chat  # Save once, outside the loop.
 
+
 # Inside each case, after creating conversation, drafts and profile
 def include(app, templates):
     return mount(
-        app, templates, conversation=conversation, drafts=drafts,
-        profile=profile, question_sport=ScriptedQuestionSport(sport="gym"),
+        app,
+        templates,
+        conversation=conversation,
+        drafts=drafts,
+        profile=profile,
+        question_sport=ScriptedQuestionSport(sport="gym"),
     )
+
 
 monkeypatch.setattr(onboarding, "include_chat", include)
 athletes = onboarding._athlete(reader=FakeReader(REPLIES.get))
