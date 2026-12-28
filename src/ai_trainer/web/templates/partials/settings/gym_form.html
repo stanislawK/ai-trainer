@@ -3,6 +3,9 @@ once one of its disciplines is ticked, and its range or colours once that type i
 alone. The server ignores what is hidden. -#}
 {%- set id = "gym-" ~ card.key -%}
 {%- set labels = {"boulder": "Boulder", "route": "Lead & Top rope"} -%}
+{%- set action_base = action_base | default("/settings/gyms") -%}
+{%- set cancel_href = cancel_href | default("/settings") -%}
+{%- set cancel_select = cancel_select | default("#my-gyms") -%}
 {%- macro invalid(name, error=none) %}{% if name in card.problems %} aria-invalid="true" aria-describedby="{{ id }}-{{ error or name }}-error"{% endif %}{% endmacro -%}
 {%- macro problem(name, copy) %}
 <p id="{{ id }}-{{ name }}-error" role="alert" class="flex items-start gap-1.5 text-[13px] leading-[18px] text-error">{{ icon("circle-alert", "mt-px size-4 shrink-0") }}<span class="min-w-0 break-words">{{ copy }}</span></p>
@@ -10,7 +13,7 @@ alone. The server ignores what is hidden. -#}
 {%- macro step(number, title) %}
 <p class="flex items-center gap-2.5 text-[15px] font-semibold"><span class="grid size-6 shrink-0 place-items-center rounded-full bg-primary/20 text-[13px] tabular-nums text-primary" aria-hidden="true">{{ number }}</span>{{ title }}</p>
 {%- endmacro -%}
-<form class="group/gym flex flex-col gap-5 p-4 lg:p-5" novalidate aria-label="{{ "Edit " ~ card.venue.name if card.venue else "Add a gym" }}" hx-post="/settings/gyms{{ "/" ~ card.venue.id if card.venue }}" {{ swap }}>
+<form class="group/gym flex flex-col gap-5 p-4 lg:p-5" novalidate aria-label="{{ "Edit " ~ card.venue.name if card.venue else "Add a gym" }}" hx-post="{{ action_base }}{{ "/" ~ card.venue.id if card.venue }}" {{ swap }}>
   <div class="flex flex-col gap-3">
     {{ step(1, "Name and disciplines") }}
     <div class="flex flex-col gap-3 lg:grid lg:grid-cols-[minmax(0,1fr)_auto] lg:gap-x-5">
@@ -86,7 +89,7 @@ alone. The server ignores what is hidden. -#}
     {%- if card.venue %}
     <button type="button" class="lg lg-quiet mr-auto" data-gym-remove="{{ id }}-remove">{{ icon("trash-2", "size-4") }}Remove</button>
     {%- endif %}
-    <button type="button" class="lg lg-ghost" hx-get="/settings" hx-select="#my-gyms" {{ swap }}>Cancel</button>
+    <button type="button" class="lg lg-ghost" hx-get="{{ cancel_href }}" hx-select="{{ cancel_select }}" {{ swap }}>Cancel</button>
     <button type="submit" class="lg lg-tinted{{ " w-full lg:w-auto" if card.venue }}">{{ "Save changes" if card.venue else "Add gym" }}</button>
   </div>
 </form>

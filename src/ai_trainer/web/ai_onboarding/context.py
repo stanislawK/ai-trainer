@@ -8,12 +8,20 @@ from fastapi import Request, Response
 from fastapi.responses import HTMLResponse, RedirectResponse
 from starlette.templating import Jinja2Templates
 
-from ai_trainer.application.ai_onboarding import OnboardingCard, Place, current_card, flow_of
+from ai_trainer.application.ai_onboarding import (
+    STEP_OF,
+    OnboardingCard,
+    Place,
+    current_card,
+    flow_of,
+    venue_sports_of,
+)
 from ai_trainer.application.background_reads import BackgroundReads
 from ai_trainer.application.feedback import FeedbackRecorder
 from ai_trainer.application.ports.clock import ClockPort
 from ai_trainer.application.ports.draft_settling import DecisionRef
 from ai_trainer.application.ports.onboarding import OnboardingAnswersPort, OnboardingReaderPort
+from ai_trainer.application.venues import MyGyms
 from ai_trainer.domain.sports.registry import SportRegistry
 from ai_trainer.domain.users import User
 
@@ -22,12 +30,14 @@ HOME_PATH = "/"
 CARD_PATHS = {
     OnboardingCard.SPORT: "/onboarding/sport",
     OnboardingCard.ABOUT_YOU: "/onboarding/about-you",
+    OnboardingCard.GYMS: "/onboarding/gyms",
     OnboardingCard.MORE: "/onboarding/more",
     OnboardingCard.SUMMARY: "/onboarding/summary",
 }
-SPORT, ABOUT_YOU, MORE, SUMMARY = (
+SPORT, ABOUT_YOU, GYMS, MORE, SUMMARY = (
     Place(OnboardingCard.SPORT),
     Place(OnboardingCard.ABOUT_YOU),
+    Place(OnboardingCard.GYMS),
     Place(OnboardingCard.MORE),
     Place(OnboardingCard.SUMMARY),
 )
@@ -56,6 +66,7 @@ class OnboardingContext:
     reads: BackgroundReads
     reader: OnboardingReaderPort
     clock: ClockPort
+    gyms: MyGyms
     feedback: FeedbackRecorder | None = None
     goal_kind_decision: DecisionRef | None = None
 
@@ -70,7 +81,11 @@ class OnboardingContext:
 
     async def flow(self, user: User) -> tuple[Place, ...]:
         sports = await self.answers.list_sports(user.id)
-        return flow_of(sports, sport_count=len(self.registry.all()))
+        return flow_of(
+            sports,
+            sport_count=len(self.registry.all()),
+            venue_sports=venue_sports_of(self.registry),
+        )
 
     async def due(self, user: User) -> Place:
         return await current_card(user.id, answers=self.answers, registry=self.registry)
@@ -89,6 +104,24 @@ class OnboardingContext:
         if due.card is OnboardingCard.MORE and place.card is OnboardingCard.SUMMARY:
             # "No, show my summary" stores nothing (#256): the summary opens while the offer is
             # due, and `/onboarding` comes back to the offer.
+            return None
+        if due.card is OnboardingCard.GYMS and places.index(place) > places.index(due):
+            # Skipping or continuing past My gyms stores no onboarding answer (#972), so advance
+            # only as far as the next unanswered card (and allow SUMMARY when that card is MORE).
+            stored = {
+                (answer.step, answer.sport_id)
+                for answer in await self.answers.list_answers(user.id)
+            }
+            next_due = next(
+                candidate
+                for candidate in places[places.index(due) + 1 :]
+                if (step := STEP_OF.get(candidate.card)) is None
+                or (step, candidate.sport_id) not in stored
+            )
+            if next_due.card is OnboardingCard.MORE and place.card is OnboardingCard.SUMMARY:
+                return None
+            if places.index(next_due) < places.index(place):
+                return go(request, path(next_due))
             return None
         if places.index(due) < places.index(place):
             return go(request, path(due))

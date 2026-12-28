@@ -79,9 +79,9 @@ async def test_the_card_follows_about_you_with_goals_level_and_schedule(
         )
         await answers.skip_answer(user, step, "climbing")
 
-    # The other two sports are left to add (#256).
+    # Climbing goes to the skippable gyms card before "Add another sport?" (#972).
     assert await current_card(user, answers=answers, registry=REGISTRY) == Place(
-        OnboardingCard.MORE
+        OnboardingCard.GYMS
     )
 
 

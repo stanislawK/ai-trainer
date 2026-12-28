@@ -14,6 +14,7 @@ from fastapi.testclient import TestClient
 from pydantic import JsonValue
 
 from ai_trainer.application.background_reads import BackgroundReads
+from ai_trainer.application.venues import MyGyms
 from ai_trainer.domain.athlete_profile import AthleteProfile
 from ai_trainer.domain.onboarding import AnswerStatus, OnboardingStep
 from ai_trainer.domain.sessions import Session
@@ -23,7 +24,7 @@ from ai_trainer.web.active_user_gate import ActiveUserGateMiddleware
 from ai_trainer.web.ai_onboarding import build_ai_onboarding_router
 from ai_trainer.web.auth import SESSION_COOKIE_NAME
 from ai_trainer.web.templating import build_templates
-from tests.chat_support import include_chat
+from tests.chat_support import InMemoryVenues, include_chat
 from tests.onboarding_support import (
     FakeOnboardingAnswers,
     FakeReader,
@@ -119,6 +120,7 @@ def _athlete(
             reads=reads,
             reader=reader,
             clock=FakeClock(),
+            gyms=MyGyms(InMemoryVenues(), FakeClock()),
         )
     )
     app.add_middleware(

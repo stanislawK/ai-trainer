@@ -1,0 +1,9 @@
+{% from "components/onboarding_frame.html" import frame, column %}
+{#- My gyms during onboarding (PRD 0015 B27, F6, F18, #972, mock `my-gyms.html` State 5):
+    climbers-only, skippable card sharing Settings' form and `static/js/my_gyms.js`. -#}
+<main id="onboarding-card" class="{{ column }} lg:max-w-[720px]">
+  {{ frame(0, 1, back_href=back_href, label="My gyms") }}
+  <div class="relative flex-1 min-h-0 flex flex-col px-4 pb-[max(2rem,env(safe-area-inset-bottom))] pt-2">
+    {% include "partials/onboarding/gyms_section.html" %}
+  </div>
+</main>
