@@ -142,6 +142,20 @@ async def test_a_pick_shows_a_skeleton_in_the_bar_while_it_runs() -> None:
     assert "data-venue-loading" in bar
     assert bar.count("skeleton ") == 2
     assert "loading-spinner" not in bar
+    # Only a pick's own request, on the bar's `details`, shows it: a sport change marks the card.
+    assert "[.htmx-request_&]" not in bar
+    assert bar.count("group-[.htmx-request]/venue:") == 2
+
+
+async def test_a_server_error_on_a_pick_leaves_the_card() -> None:
+    app = _App()
+    await app.gym()
+
+    html = app.card(await app.draft())
+
+    options = re.findall(r"<button[^>]*data-gym-option[^>]*>", html)
+    assert len(options) == 2
+    assert all('hx-status:5xx="swap:none"' in option for option in options)
 
 
 async def test_an_athlete_with_no_gyms_is_sent_to_settings() -> None:
@@ -149,7 +163,7 @@ async def test_an_athlete_with_no_gyms_is_sent_to_settings() -> None:
 
     card = app.card(await app.draft())
 
-    assert "No saved gyms yet" in _bar(card)
+    assert "Add one in Settings or pick Outdoors" in _bar(card)
     assert _options(card) == [("outdoors", False)]
     assert 'href="/settings"' in card
 
