@@ -149,8 +149,8 @@ async def test_skip_and_send_lead_through_level_and_schedule_to_another_sport(
 
     assert skipped.headers["HX-Redirect"] == "/onboarding/climbing/level"
     assert sent.headers["HX-Redirect"] == "/onboarding/climbing/schedule"
-    # Two sports are left, so "Add another sport?" comes before the summary (#256).
-    assert last.headers["HX-Redirect"] == "/onboarding/more"
+    # Climbing goes to the skippable gyms card before "Add another sport?" (#972).
+    assert last.headers["HX-Redirect"] == "/onboarding/gyms"
 
 
 async def test_a_blank_answer_shows_the_card_again_with_an_error(athlete: Athlete) -> None:

@@ -61,27 +61,27 @@ async def test_after_the_first_sports_schedule_another_sport_is_offered() -> Non
     await _done(answers, user, "climbing")
 
     assert await current_card(user, answers=answers, registry=registry) == Place(
-        OnboardingCard.MORE
+        OnboardingCard.GYMS
     )
 
 
 async def test_a_second_sport_gets_its_three_steps_and_no_about_you() -> None:
-    """AC: gym picked after climbing gets three gym chats and no About you."""
+    """AC: cycling picked after gym gets three cycling chats and no About you."""
     answers, user = FakeOnboardingAnswers(), uuid4()
     registry = default_sport_registry()
-    await answers.start(user, "climbing", "UTC")
+    await answers.start(user, "gym", "UTC")
     await answers.skip_answer(user, ABOUT_YOU, None)
-    await _done(answers, user, "climbing")
+    await _done(answers, user, "gym")
 
-    await add_sport(user, "gym", registry=registry, answers=answers)
+    await add_sport(user, "cycling", registry=registry, answers=answers)
 
-    assert await answers.list_sports(user) == ["climbing", "gym"]
+    assert await answers.list_sports(user) == ["gym", "cycling"]
     for step in SPORT_STEPS:
         place = await current_card(user, answers=answers, registry=registry)
-        assert place == Place(OnboardingCard(step.value), "gym")
-        await answers.skip_answer(user, step, "gym")
-    # Climbing's answers are kept.
-    assert len([a for a in await answers.list_answers(user) if a.sport_id == "climbing"]) == 3
+        assert place == Place(OnboardingCard(step.value), "cycling")
+        await answers.skip_answer(user, step, "cycling")
+    # Gym's answers are kept.
+    assert len([a for a in await answers.list_answers(user) if a.sport_id == "gym"]) == 3
 
 
 async def test_with_every_sport_picked_the_summary_is_due_without_the_offer() -> None:
@@ -96,7 +96,7 @@ async def test_with_every_sport_picked_the_summary_is_due_without_the_offer() ->
         await _done(answers, user, sport)
 
     assert await current_card(user, answers=answers, registry=registry) == Place(
-        OnboardingCard.SUMMARY
+        OnboardingCard.GYMS
     )
 
 
@@ -140,7 +140,7 @@ async def test_the_first_sports_schedule_leads_to_the_offer(athlete: Athlete) ->
 
     response = athlete.client.post("/onboarding/climbing/schedule/skip", headers=HX)
 
-    assert response.headers["HX-Redirect"] == "/onboarding/more"
+    assert response.headers["HX-Redirect"] == "/onboarding/gyms"
 
 
 async def test_the_offer_lists_only_the_sports_not_picked_and_the_way_to_the_summary(
@@ -159,8 +159,8 @@ async def test_the_offer_lists_only_the_sports_not_picked_and_the_way_to_the_sum
         assert f'hx-vals=\'{{"sport": "{sport}"}}\'' in response.text
     assert 'href="/onboarding/summary"' in response.text
     assert "No, show my summary" in response.text
-    # Back to the last sport's schedule; the next round's progress starts here, 1 of 4.
-    assert 'href="/onboarding/climbing/schedule"' in response.text
+    # Back to the gyms card; the next round's progress starts here, 1 of 4.
+    assert 'href="/onboarding/gyms"' in response.text
     assert 'aria-valuenow="1"' in response.text
     assert 'aria-valuemax="4"' in response.text
 
@@ -185,8 +185,8 @@ async def test_gym_picked_after_climbing_gets_three_gym_chats_and_no_about_you(
 
     goals = athlete.client.get("/onboarding/gym/goals")
     assert "What are you training for in the gym?" in goals.text
-    # Back skips the offer: the sport is already stored, so it goes to climbing's schedule.
-    assert 'href="/onboarding/climbing/schedule"' in goals.text
+    # Back skips the offer: the sport is already stored, so it goes to the gyms card.
+    assert 'href="/onboarding/gyms"' in goals.text
     assert 'aria-valuenow="2"' in goals.text
     assert 'aria-valuemax="4"' in goals.text
 
@@ -225,8 +225,8 @@ async def test_after_all_three_sports_there_is_no_offer(athlete: Athlete) -> Non
     start = athlete.client.get("/onboarding", follow_redirects=False)
 
     assert last.headers["HX-Redirect"] == "/onboarding/summary"
-    assert offer.headers["location"] == "/onboarding/summary"
-    assert start.headers["location"] == "/onboarding/summary"
+    assert offer.headers["location"] == "/onboarding/gyms"
+    assert start.headers["location"] == "/onboarding/gyms"
 
 
 async def test_the_offer_resumes_on_a_reload_and_the_summary_stays_open(athlete: Athlete) -> None:
@@ -237,7 +237,7 @@ async def test_the_offer_resumes_on_a_reload_and_the_summary_stays_open(athlete:
     start = athlete.client.get("/onboarding", follow_redirects=False)
     summary = athlete.client.get("/onboarding/summary", follow_redirects=False)
 
-    assert start.headers["location"] == "/onboarding/more"
+    assert start.headers["location"] == "/onboarding/gyms"
     assert summary.status_code == 200
 
 
@@ -269,9 +269,9 @@ async def test_a_sport_not_picked_has_no_cards(athlete: Athlete) -> None:
 
     for path in ("/onboarding/gym/goals", "/onboarding/chess/level"):
         response = athlete.client.get(path, follow_redirects=False)
-        assert response.headers["location"] == "/onboarding/more", path
+        assert response.headers["location"] == "/onboarding/gyms", path
     response = athlete.client.post("/onboarding/gym/goals/skip", follow_redirects=False)
-    assert response.headers["location"] == "/onboarding/more"
+    assert response.headers["location"] == "/onboarding/gyms"
     assert not [
         a for a in await athlete.answers.list_answers(athlete.user.id) if a.sport_id == "gym"
     ]

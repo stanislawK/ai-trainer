@@ -8,7 +8,6 @@ import asyncio
 import logging
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from enum import StrEnum
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
@@ -16,6 +15,19 @@ from ai_trainer.application.background_reads import BackgroundReads
 from ai_trainer.application.feedback import FeedbackRecorder
 from ai_trainer.application.goal_kind_overrides import overridden_kinds, record_overridden_kinds
 from ai_trainer.application.onboarding import timezone_names
+from ai_trainer.application.onboarding_flow import (
+    CARD_OF as _CARD_OF,
+)
+from ai_trainer.application.onboarding_flow import (
+    SPORT_STEPS,
+    OnboardingCard,
+    Place,
+    flow_of,
+    venue_sports_of,
+)
+from ai_trainer.application.onboarding_flow import (
+    STEP_OF as _STEP_OF,
+)
 from ai_trainer.application.ports.clock import ClockPort
 from ai_trainer.application.ports.draft_settling import DecisionRef
 from ai_trainer.application.ports.onboarding import OnboardingAnswersPort, OnboardingReaderPort
@@ -46,48 +58,17 @@ logger = logging.getLogger(__name__)
 _FALLBACK_TIMEZONE = "UTC"
 _UNREAD = (AnswerStatus.PENDING, AnswerStatus.FAILED)
 
-
-class OnboardingCard(StrEnum):
-    """The card a reload resumes at, derived from what the server holds (ADR-0028)."""
-
-    SPORT = "sport"
-    ABOUT_YOU = "about_you"
-    GOALS = "goals"
-    LEVEL = "level"
-    SCHEDULE = "schedule"
-    MORE = "more"
-    SUMMARY = "summary"
-
-
-# The steps asked per sport (B33), in card order.
-SPORT_STEPS = (OnboardingStep.GOALS, OnboardingStep.LEVEL, OnboardingStep.SCHEDULE)
-_CARD_OF = {
-    OnboardingStep.ABOUT_YOU: OnboardingCard.ABOUT_YOU,
-    OnboardingStep.GOALS: OnboardingCard.GOALS,
-    OnboardingStep.LEVEL: OnboardingCard.LEVEL,
-    OnboardingStep.SCHEDULE: OnboardingCard.SCHEDULE,
-}
-_STEP_OF = {card: step for step, card in _CARD_OF.items()}
-
-
-@dataclass(frozen=True)
-class Place:
-    """A card in the athlete's flow; a sport's step names its sport."""
-
-    card: OnboardingCard
-    sport_id: str | None = None
-
-
-def flow_of(sports: Sequence[str], *, sport_count: int) -> tuple[Place, ...]:
-    """Every card in order for an athlete with `sports`, of `sport_count` there are: the sport,
-    About you, each sport's three steps in the order picked, "Add another sport?" while a sport
-    is left, and the summary."""
-    places = [Place(OnboardingCard.SPORT), Place(OnboardingCard.ABOUT_YOU)]
-    places += [Place(_CARD_OF[step], sport) for sport in sports for step in SPORT_STEPS]
-    if len(sports) < sport_count:
-        places.append(Place(OnboardingCard.MORE))
-    places.append(Place(OnboardingCard.SUMMARY))
-    return tuple(places)
+__all__ = [
+    "CARD_OF",
+    "SPORT_STEPS",
+    "STEP_OF",
+    "OnboardingCard",
+    "Place",
+    "flow_of",
+    "venue_sports_of",
+]
+CARD_OF = _CARD_OF
+STEP_OF = _STEP_OF
 
 
 class AlreadyPickedError(Exception):
@@ -175,7 +156,9 @@ async def current_card(
     # The flow ends with the summary, which has no step, so there is always a first match.
     return next(
         place
-        for place in flow_of(sports, sport_count=len(registry.all()))[1:]
+        for place in flow_of(
+            sports, sport_count=len(registry.all()), venue_sports=venue_sports_of(registry)
+        )[1:]
         if (step := _STEP_OF.get(place.card)) is None or (step, place.sport_id) not in stored
     )
 

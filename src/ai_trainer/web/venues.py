@@ -122,7 +122,7 @@ class GymForm:
         )
 
 
-def _problem(error: ErrorDetails) -> dict[str, str]:
+def form_problem(error: ErrorDetails) -> dict[str, str]:
     """The form fields an error marks, each with the key of its message in the template."""
     place, *rest = (str(part) for part in error["loc"])
     if place == "name":
@@ -168,7 +168,7 @@ def gyms_section(venues: Sequence[Venue], *, gone: bool = False) -> GymsSection:
     return GymsSection([GymCard(GymForm.of(venue), venue) for venue in venues], gone=gone)
 
 
-def _refused(
+def refused_section(
     venues: Sequence[Venue], venue_id: UUID | None, form: GymForm, problems: Mapping[str, str]
 ) -> GymsSection:
     """The section with the refused form as typed; `gone` when its gym isn't in the list. A name
@@ -190,6 +190,43 @@ def _refused(
     return GymsSection(cards, gone=venue_id not in {venue.id for venue in venues})
 
 
+async def save_gym_form(
+    request: Request, gyms: MyGyms, user_id: UUID, venue_id: UUID | None
+) -> tuple[GymsSection, int]:
+    """Validates and saves a gym form, returning `(section, status_code)` shared by Settings
+    and onboarding."""
+    async with request.form(max_files=0, max_fields=20) as posted:
+        form = GymForm.posted(posted)
+    problems: dict[str, str] = {}
+    try:
+        details = form.details()
+        if venue_id is None:
+            await gyms.add(user_id, details)
+        else:
+            await gyms.edit(user_id, venue_id, details)
+    except ValidationError as error:
+        for found in error.errors():
+            problems |= form_problem(found)
+    except DuplicateVenueNameError:
+        problems = {"name": "taken"}
+    except VenueNotFoundError:
+        return gyms_section(await gyms.list(user_id), gone=True), NOT_FOUND
+    venues = await gyms.list(user_id)
+    if not problems:
+        return gyms_section(venues), 200
+    section = refused_section(venues, venue_id, form, problems)
+    return section, NOT_FOUND if section.gone else UNPROCESSABLE
+
+
+async def remove_gym(gyms: MyGyms, user_id: UUID, venue_id: UUID) -> tuple[GymsSection, int]:
+    """Removes a gym, returning `(section, status_code)` shared by Settings and onboarding."""
+    try:
+        await gyms.remove(user_id, venue_id)
+    except VenueNotFoundError:
+        return gyms_section(await gyms.list(user_id), gone=True), NOT_FOUND
+    return gyms_section(await gyms.list(user_id)), 200
+
+
 def _clean(name: str) -> str:
     return " ".join(name.split())
 
@@ -207,41 +244,20 @@ class _GymRoutes:
 
     async def remove(self, request: Request, gym_id: str) -> HTMLResponse:
         user: User = request.state.user
-        try:
-            await self._gyms.remove(user.id, parse_id(gym_id))
-        except VenueNotFoundError:
-            return self._render(request, gyms_section(await self._gyms.list(user.id), gone=True))
-        return self._render(request, gyms_section(await self._gyms.list(user.id)))
+        section, status = await remove_gym(self._gyms, user.id, parse_id(gym_id))
+        return self._render(request, section, status)
 
     async def _save(self, request: Request, venue_id: UUID | None) -> HTMLResponse:
         user: User = request.state.user
-        async with request.form(max_files=0, max_fields=20) as posted:
-            form = GymForm.posted(posted)
-        problems: dict[str, str] = {}
-        try:
-            details = form.details()
-            if venue_id is None:
-                await self._gyms.add(user.id, details)
-            else:
-                await self._gyms.edit(user.id, venue_id, details)
-        except ValidationError as error:
-            for found in error.errors():
-                problems |= _problem(found)
-        except DuplicateVenueNameError:
-            problems = {"name": "taken"}
-        except VenueNotFoundError:
-            return self._render(request, gyms_section(await self._gyms.list(user.id), gone=True))
-        venues = await self._gyms.list(user.id)
-        if not problems:
-            return self._render(request, gyms_section(venues))
-        return self._render(request, _refused(venues, venue_id, form, problems), UNPROCESSABLE)
+        section, status = await save_gym_form(request, self._gyms, user.id, venue_id)
+        return self._render(request, section, status)
 
     def _render(self, request: Request, section: GymsSection, status: int = 200) -> HTMLResponse:
         return self._templates.TemplateResponse(
             request,
             _SECTION,
             {"gyms": section},
-            status_code=NOT_FOUND if section.gone else status,
+            status_code=status,
         )
 
 

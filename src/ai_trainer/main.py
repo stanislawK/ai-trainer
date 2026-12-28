@@ -1494,6 +1494,7 @@ def create_app(  # noqa: PLR0915 -- composition root: objects are built only her
                 settings, sport_registry, gateway, clock, decisions=decisions
             ),
             clock=clock,
+            gyms=gyms,
             feedback=feedback,
             goal_kind_decision=DecisionRef(GOAL_KIND_ID, GOAL_KIND_VERSION, ("kind",)),
         )

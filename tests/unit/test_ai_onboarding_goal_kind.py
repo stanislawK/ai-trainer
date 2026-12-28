@@ -17,6 +17,7 @@ from ai_trainer.application.background_reads import BackgroundReads
 from ai_trainer.application.feedback import FeedbackRecorder
 from ai_trainer.application.goal_kind_overrides import overridden_kinds
 from ai_trainer.application.ports.draft_settling import DecisionRef
+from ai_trainer.application.venues import MyGyms
 from ai_trainer.domain.feedback import FeedbackKind
 from ai_trainer.domain.goals import Goal, GoalKind
 from ai_trainer.domain.onboarding import OnboardingStep
@@ -27,7 +28,7 @@ from ai_trainer.web.active_user_gate import ActiveUserGateMiddleware
 from ai_trainer.web.ai_onboarding import build_ai_onboarding_router
 from ai_trainer.web.auth import SESSION_COOKIE_NAME
 from ai_trainer.web.templating import build_templates
-from tests.chat_support import include_chat
+from tests.chat_support import InMemoryVenues, include_chat
 from tests.feedback_support import InMemoryFeedbackEvents
 from tests.onboarding_support import (
     FakeOnboardingAnswers,
@@ -72,6 +73,7 @@ def athlete(events: InMemoryFeedbackEvents) -> Iterator[Athlete]:
             reads=reads,
             reader=reader,
             clock=FakeClock(),
+            gyms=MyGyms(InMemoryVenues(), FakeClock()),
             feedback=FeedbackRecorder(events, clock=FakeClock()),
             goal_kind_decision=DECISION,
         )
