@@ -28,14 +28,20 @@ async def session_continuity(
     sport_id: str,
     draft: SessionDraft,
     services: ReplyServices,
+    *,
+    venue_id: UUID | None = None,
 ) -> tuple[Continuity, SessionSpan | None]:
     """What the log is to the athlete's latest session in the sport (ADR-0014): an addition to
-    it when sent within the merge window of its latest log, on a day the draft can belong to
-    (B16); a question when sent later on its day (ticket #166); else a session of its own."""
+    it when sent within the merge window of its latest log, on a day and at a gym the draft can
+    belong to (B16); a question when sent later on its day (ticket #166); else a session of its
+    own."""
     latest = await services.sessions.latest_in_sport(user_id, sport_id)
     if latest is None:
         return "new", None
-    return continuity(draft, message.created_at, latest, services.merge_window), latest
+    return (
+        continuity(draft, message.created_at, latest, services.merge_window, venue_id=venue_id),
+        latest,
+    )
 
 
 async def settle_draft(

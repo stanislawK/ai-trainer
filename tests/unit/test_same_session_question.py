@@ -481,3 +481,37 @@ async def test_change_sport_in_window_inherits_session_gym() -> None:
     assert isinstance(changed, StoredDraft)
     assert changed.extends == lifted
     assert changed.athlete_venue_id == murall
+
+
+async def test_session_continuity_forwards_venue_id() -> None:
+    from ai_trainer.application.reply.settle import session_continuity
+    from ai_trainer.domain.training import SessionDraft
+
+    murall, makak = uuid4(), uuid4()
+    session = _MORNING.model_copy(
+        update={
+            "athlete_venue_id": murall,
+            "last_logged_at": FROZEN_NOW - timedelta(minutes=10),
+        }
+    )
+    athlete = _Athlete(session)
+    conversation_id = await athlete.chat.conversation_of(athlete.user_id)
+    message = await athlete.chat.add(
+        athlete.user_id, conversation_id, ChatRole.USER, _CLIMB, FROZEN_NOW
+    )
+    draft = SessionDraft(
+        occurred_on=date(2026, 10, 2),
+        date_source="assumed_today",
+        timezone="Europe/Warsaw",
+        payload=THREE_6A_TWO_6B.to_payload().model_dump(mode="json"),
+    )
+
+    kind_other, _ = await session_continuity(
+        athlete.user_id, message, "climbing", draft, athlete.services, venue_id=makak
+    )
+    kind_same, _ = await session_continuity(
+        athlete.user_id, message, "climbing", draft, athlete.services, venue_id=murall
+    )
+
+    assert kind_other == "new"
+    assert kind_same == "join"
