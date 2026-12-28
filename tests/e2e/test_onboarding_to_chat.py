@@ -21,9 +21,9 @@ def _press(page: Page, name: str) -> None:
 
 
 def test_new_account_onboards_two_sports_and_lands_in_chat(not_onboarded_page: Page) -> None:
-    """Climbing, About you and its three steps, then Gym from "Add another sport?" with only its
-    three steps, all skipped (so no model call leaves the stack), then the summary with a section
-    per sport, and confirm (ADR-0028, tickets #254-#256)."""
+    """Climbing, About you and its three steps, the skippable My gyms card (#972), then Gym from
+    "Add another sport?" with only its three steps, all skipped (so no model call leaves the
+    stack), then the summary with a section per sport, and confirm (ADR-0028, tickets #254-#256)."""
     page = not_onboarded_page
     page.goto(f"{BASE_URL}/")
     expect(page).to_have_url(f"{BASE_URL}/onboarding/sport")
@@ -34,6 +34,9 @@ def test_new_account_onboards_two_sports_and_lands_in_chat(not_onboarded_page: P
     for step in ("goals", "level", "schedule"):
         expect(page).to_have_url(f"{BASE_URL}/onboarding/climbing/{step}")
         _press(page, "Skip")
+
+    expect(page).to_have_url(f"{BASE_URL}/onboarding/gyms")
+    page.get_by_role("link", name="Skip for now").click()
 
     expect(page).to_have_url(f"{BASE_URL}/onboarding/more")
     expect(page.get_by_role("button", name="Climbing")).to_have_count(0)
