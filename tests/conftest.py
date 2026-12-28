@@ -109,6 +109,8 @@ _XDIST_GROUPS = {
         "tests/integration/test_latency_scenario_script.py",
         "tests/integration/test_clarification_repository.py",
         "tests/integration/test_session_draft_repository.py",
+        # Commits an athlete for two real connections (#970).
+        "tests/integration/test_session_draft_gym.py",
         "tests/integration/test_session_deleter.py",
         "tests/integration/test_request_tracing.py",
         "tests/integration/test_request_logs.py",

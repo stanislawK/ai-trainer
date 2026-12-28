@@ -98,6 +98,31 @@ def _rows() -> dict[str, tuple[Row, ...]]:
                 "tool_name": None if a else "query_sessions",
             }
         )
+        # The athlete's climbing gyms (ADR-0027, #967); B's grading isn't set. Before the
+        # sessions and drafts that name them (#970).
+        rows.setdefault("athlete_venues", []).append(
+            {
+                "id": _id(user, 27),
+                "user_id": user,
+                "name": "Murall" if a else "  Skarpa  Wola ",
+                "disciplines": ["boulder", "lead"] if a else ["top_rope"],
+                "boulder_grading": (
+                    Jsonb(
+                        {
+                            "type": "numbers",
+                            "min": 1,
+                            "max": 9,
+                            "equivalents": {"6": {"original": "6B", "scale": "font"}},
+                        }
+                    )
+                    if a
+                    else None
+                ),
+                "route_grading": Jsonb({"type": "standard", "scale": "french"}) if a else None,
+                "created_at": _at(n, 21),
+                "updated_at": _at(n, 22),
+            }
+        )
         rows.setdefault("training_sessions", []).append(
             {
                 "id": training,
@@ -116,6 +141,7 @@ def _rows() -> dict[str, tuple[Row, ...]]:
                     else {"distance_km": 40.5, "elevation_m": None}
                 ),
                 "payload_version": 1 if a else 2,
+                "athlete_venue_id": _id(user, 27) if a else None,
                 "created_at": _at(n, 11),
                 "updated_at": _at(n, 12),
             }
@@ -145,6 +171,7 @@ def _rows() -> dict[str, tuple[Row, ...]]:
                 "extends_session_id": None if a else training,
                 "status": "confirmed" if a else "pending",
                 "session_id": training if a else None,
+                "athlete_venue_id": _id(user, 27) if a else None,
                 "created_at": _at(n, 10),
                 "resolved_at": _at(n, 11) if a else None,
             }
@@ -498,30 +525,6 @@ def _rows() -> dict[str, tuple[Row, ...]]:
                 "expires_at": _at(n, 21) if a else None,
                 "created_at": _at(n, 20),
                 "updated_at": _at(n, 21),
-            }
-        )
-        # The athlete's climbing gyms (ADR-0027, #967); B's grading isn't set.
-        rows.setdefault("athlete_venues", []).append(
-            {
-                "id": _id(user, 27),
-                "user_id": user,
-                "name": "Murall" if a else "  Skarpa  Wola ",
-                "disciplines": ["boulder", "lead"] if a else ["top_rope"],
-                "boulder_grading": (
-                    Jsonb(
-                        {
-                            "type": "numbers",
-                            "min": 1,
-                            "max": 9,
-                            "equivalents": {"6": {"original": "6B", "scale": "font"}},
-                        }
-                    )
-                    if a
-                    else None
-                ),
-                "route_grading": Jsonb({"type": "standard", "scale": "french"}) if a else None,
-                "created_at": _at(n, 21),
-                "updated_at": _at(n, 22),
             }
         )
         # Shared reference data reaching `users` through its source (#423).

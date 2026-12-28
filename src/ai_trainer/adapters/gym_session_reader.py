@@ -61,7 +61,7 @@ class SqlAlchemyGymSessionReader:
         )
 
     async def _read(
-        self, user_id: UUID, spans: Select[UUID, date, datetime, datetime]
+        self, user_id: UUID, spans: Select[UUID, date, datetime, datetime, UUID | None]
     ) -> Sequence[StoredGymSession]:
         """The gym sessions `spans` selects, with their entries and sets."""
         gym_spans = spans.where(TrainingSessionOrm.sport_id == GYM_SPORT_ID)

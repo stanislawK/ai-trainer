@@ -30,14 +30,15 @@ from ai_trainer.domain.exercises import ExerciseLabel
 from ai_trainer.domain.sports.base import SportPlugin
 from ai_trainer.domain.sports.registry import SportRegistry, UnknownSportError
 from ai_trainer.domain.training import (
-    DRAFT_FAILED_TEMPLATE_ID,
     RIDES_IMPORTED_TEMPLATE_ID,
     SESSION_COPIED_TEMPLATE_ID,
     StoredDraft,
+    gym_fits,
     joins_day,
 )
 from ai_trainer.web.clarifications import ChoiceCard
 from ai_trainer.web.draft_form import form_changes
+from ai_trainer.web.draft_gym import DraftGymView
 from ai_trainer.web.draft_machines import DraftMachineView
 
 __all__ = [
@@ -45,7 +46,6 @@ __all__ = [
     "DraftMachineView",
     "answered_names",
     "band_questions",
-    "build_failed_draft_sport",
     "draft_card",
     "draft_cards",
     "form_changes",
@@ -84,6 +84,8 @@ class DraftCard:
     howtos: Mapping[str, CardHowto] = field(default_factory=dict)
     # Machine label and last-time summary per activity index on a pending gym draft (#687).
     machines: Mapping[int, DraftMachineView] = field(default_factory=dict)
+    # The venue bar and the logged row's gym, for a sport with a venue (B29, #970).
+    gym: DraftGymView | None = None
 
     @property
     def asks_name(self) -> bool:
@@ -100,9 +102,14 @@ class DraftCard:
     def adds_at(self) -> str | None:
         """When the session this draft adds to began, as `HH:MM` in the draft's own timezone
         (ADR-0014): "Add to the session at 11:10" (B16). `None` when it extends no session, or
-        no longer can, since the athlete edited it to another day."""
+        no longer can, since the athlete edited it to another day or the session took another
+        gym from a draft confirmed since. A confirmed draft was checked when it was saved."""
         extends = self.draft.extends
         if extends is None or not joins_day(self.draft.draft, extends.occurred_on):
+            return None
+        if self.draft.status == "pending" and not gym_fits(
+            self.draft.athlete_venue_id, self.draft.draft.outdoors, extends.athlete_venue_id
+        ):
             return None
         local = extends.first_logged_at.astimezone(ZoneInfo(self.draft.draft.timezone))
         return f"{local:%H:%M}"
@@ -205,6 +212,7 @@ def draft_cards(
     pictures: Mapping[str, CardSlot] | None = None,
     howtos: Mapping[str, CardHowto] | None = None,
     machines: Mapping[UUID, Mapping[int, DraftMachineView]] | None = None,
+    gyms: Mapping[UUID, DraftGymView] | None = None,
 ) -> Mapping[UUID, Sequence[DraftCard]]:
     """The cards to show under each assistant message, keyed by its ID. `log_id` is the
     athlete's message that `messages` answer, when the list starts with its reply. A draft
@@ -233,6 +241,7 @@ def draft_cards(
             named=(answers or {}).get(draft.id, ()),
             bands=band_questions(shown, draft),
             machines=(machines or {}).get(draft.id),
+            gym=(gyms or {}).get(draft.id),
         )
 
     for log, part_id, sport_id in _extraction_parts(messages, log_id, sports):
@@ -297,25 +306,6 @@ def _is_extraction(part: ChatMessage, sport_id: str, sports: SportRegistry) -> b
     )
 
 
-def build_failed_draft_sport(
-    sports: SportRegistry,
-) -> Callable[[ChatMessage], SportPlugin | None]:
-    """The sport of a reply part saved in place of a draft whose extraction failed, which the
-    chat shows as a row with Retry (ticket #161); `None` for any other part, or one whose sport
-    the registry no longer knows."""
-
-    def failed_draft_sport(message: ChatMessage) -> SportPlugin | None:
-        if message.template_id != DRAFT_FAILED_TEMPLATE_ID or len(message.sports) != 1:
-            return None
-        try:
-            return sports.get(message.sports[0])
-        except UnknownSportError:
-            logger.warning("failed draft %s has an unknown sport %r", message.id, message.sports[0])
-            return None
-
-    return failed_draft_sport
-
-
 def draft_card(
     draft: StoredDraft,
     *,
@@ -331,6 +321,7 @@ def draft_card(
     dropped: tuple[StoredClarification, ...] = (),
     bands: Sequence[StoredClarification] = (),
     machines: Mapping[int, DraftMachineView] | None = None,
+    gym: DraftGymView | None = None,
 ) -> DraftCard | None:
     """`None` when its sport is unknown, or when a pending draft's stored payload no longer
     reads: the page still renders, without that card. A pending card's chip offers
@@ -383,4 +374,5 @@ def draft_card(
         pictures=pictures or {},
         howtos=howtos or {},
         machines=machines or {},
+        gym=gym,
     )

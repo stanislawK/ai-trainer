@@ -59,6 +59,7 @@ from ai_trainer.domain.training import (
     DraftDiscardedError,
     SessionDraft,
     StoredDraft,
+    gym_fits,
     joins_day,
 )
 
@@ -85,7 +86,7 @@ async def _extended(
     session: AsyncSession, user_id: UUID, row: SessionDraftOrm, draft: SessionDraft
 ) -> TrainingSessionOrm | None:
     """The session the draft extends, locked, while it exists, is in the draft's sport and
-    the draft can still belong to its day (ADR-0014, ticket #165)."""
+    the draft can still belong to its day (ADR-0014, ticket #165) and to its gym (#970)."""
     if row.extends_session_id is None:
         return None
     training = await session.scalar(
@@ -100,6 +101,7 @@ async def _extended(
         training is None
         or training.sport_id != row.sport_id
         or not joins_day(draft, training.occurred_on)
+        or not gym_fits(row.athlete_venue_id, draft.outdoors, training.athlete_venue_id)
     ):
         return None
     return training
@@ -140,8 +142,8 @@ async def confirm(
     training = await _extended(session, user_id, row, draft)
     session_payload: dict[str, JsonValue] | None = None
     if training is None:
-        # The session is gone, or the draft now names another day: a session of its own. Its
-        # payload is the sport store's to set, below.
+        # The session is gone, or the draft now names another day or gym: a session of its own.
+        # Its payload is the sport store's to set, below.
         row.extends_session_id = None
         training = TrainingSessionOrm(
             user_id=user_id,
@@ -153,6 +155,7 @@ async def confirm(
             rpe=draft.rpe,
             feeling=draft.feeling,
             notes=draft.notes,
+            athlete_venue_id=row.athlete_venue_id,
             payload={},
             payload_version=row.payload_version,
             created_at=confirmed_at,
@@ -165,6 +168,9 @@ async def confirm(
         for name in _FILLED_FIELDS:
             if getattr(training, name) is None:
                 setattr(training, name, getattr(draft, name))
+        # Whichever of the two names the gym gives it to the other, so the row can show it.
+        gym = training.athlete_venue_id or row.athlete_venue_id
+        training.athlete_venue_id = row.athlete_venue_id = gym
         training.updated_at = confirmed_at
     await session.flush()
     source = TrainingSessionSourceOrm(
@@ -236,7 +242,8 @@ async def settle_session(
     """One transaction (ticket #166): the draft row is locked first, as in a confirm, then
     the question moves from `open` to `answered` with one conditional UPDATE, so two taps
     at once settle it once, and the draft extends the picked session while it is the
-    user's, in the draft's sport. The card's next question goes in with it (ticket #397)."""
+    user's, in the draft's sport and at a gym that fits the draft's (#970). The card's next
+    question goes in with it (ticket #397)."""
     row = await locked_pending(session, user_id, draft_id)
     await close_question(
         session, user_id, draft_id, clarification_id, option_id, closed_at=answered_at
@@ -244,13 +251,17 @@ async def settle_session(
     ask(session, row, asks, answered_at)
     extended = None
     if extends_session_id is not None:
-        extended = await session.scalar(
-            select(TrainingSessionOrm.id).where(
+        found = await session.execute(
+            select(TrainingSessionOrm.id, TrainingSessionOrm.athlete_venue_id).where(
                 TrainingSessionOrm.id == extends_session_id,
                 TrainingSessionOrm.user_id == user_id,
                 TrainingSessionOrm.sport_id == row.sport_id,
             )
         )
+        picked = found.one_or_none()
+        outdoors = SessionDraft.model_validate(row.draft).outdoors
+        if picked and gym_fits(row.athlete_venue_id, outdoors, picked.athlete_venue_id):
+            extended = picked.id
     row.extends_session_id = extended
     await session.flush()
     settled = await with_span(session, user_id, row)

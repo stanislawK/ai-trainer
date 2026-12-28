@@ -116,7 +116,13 @@ async def test_climbing_saves_font_and_french_grades_and_chat_shows_them(
     ages = {FROZEN_NOW.date() - s.occurred_on for s in sessions}
     assert all(timedelta(days=1) <= age <= timedelta(days=12) for age in ages)
 
-    conversations = await rows_of(db_session_factory, ConversationOrm, user.id)
+    drafts = await rows_of(db_session_factory, SessionDraftOrm, user.id)
+    pending = {draft.conversation_id for draft in drafts if draft.status == "pending"}
+    conversations = [
+        conversation
+        for conversation in await rows_of(db_session_factory, ConversationOrm, user.id)
+        if conversation.id not in pending
+    ]
     assert len(conversations) == len(sessions)
     rows = _confirmed_rows(app, conversations)
     assert any("6a" in row for row in rows)
@@ -131,6 +137,18 @@ async def test_climbing_saves_two_gyms_that_settings_lists(
     listed = " ".join(re.sub(r"<[^>]+>", " ", app.page("/settings")).split())
     assert "Murall Boulder: 1\u20139 · Lead: French" in listed
     assert "Avatar Boulder: Yellow → " in listed
+
+
+async def test_climbing_leaves_a_draft_whose_gym_is_still_to_pick(
+    db_session_factory: Factory, tmp_path: Path
+) -> None:
+    user, app = await seeded(db_session_factory, tmp_path, "climbing")
+
+    drafts = await rows_of(db_session_factory, SessionDraftOrm, user.id)
+    (pending,) = [draft for draft in drafts if draft.status == "pending"]
+    page = app.page(f"/c/{pending.conversation_id}")
+    assert "No gym set" in page
+    assert page.count("data-gym-option=") == 3
 
 
 async def test_cycling_saves_distance_elevation_zones_and_chat_shows_them(
@@ -207,5 +225,5 @@ async def test_each_scenario_repeats_identically_and_all_combine_with_gym(
     sports = {row[0] for row in first[3]}
     assert sports == {"gym", "climbing", "cycling"}
     # 8 gym, 4 climbing, 5 cycling and the session the draft-question asks about.
-    assert "18 sessions, 3 sports, 3 goals, 2 drafts, 3 chats" in first_output
+    assert "18 sessions, 3 sports, 3 goals, 3 drafts, 3 chats" in first_output
     assert "http://testserver/  http://testserver/history" in first_output

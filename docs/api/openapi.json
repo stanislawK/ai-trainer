@@ -2965,6 +2965,46 @@
         "summary": "Save Edit"
       }
     },
+    "/drafts/{draft_id}/gym": {
+      "post": {
+        "description": "The venue bar's pick (B29, ADR-0027, #970): `gym` is one of the athlete's gyms, by\nits ID, or `outdoors`. Answers with the card. A gym that isn't in their list, removed in\nanother tab or not theirs, is a 422 with the card as it was and a note. A confirmed or\ndiscarded draft is a 409; another user's, an unknown one, or one of a sport with no\nvenue, is a 404.",
+        "operationId": "set_gym_drafts__draft_id__gym_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "draft_id",
+            "required": true,
+            "schema": {
+              "title": "Draft Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Gym"
+      }
+    },
     "/drafts/{draft_id}/sport": {
       "post": {
         "description": "The draft card's sport chip (B23, F2, ticket #163): re-runs the picked sport's\nextraction on the draft's own log and answers with the new card, which replaces the\nold one; no session is written. A sport the chip never offered is a 422, a confirmed or\ndiscarded draft a 409, and another user's or an unknown one a 404, none of them calling\nthe model. A failed extraction answers with the card as it was and a note to pick\nagain.",

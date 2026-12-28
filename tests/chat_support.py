@@ -41,6 +41,7 @@ from ai_trainer.application.ports.llm_gateway import (
 from ai_trainer.application.ports.machine_reader import MachineReaderPort
 from ai_trainer.application.ports.past_session_copy import PastSessionCopierPort
 from ai_trainer.application.reply import ReplyServices
+from ai_trainer.application.venues import MyGyms
 from ai_trainer.domain.athlete_profile import AthleteProfile
 from ai_trainer.domain.chat import ChatMessage, ChatRole, Conversation
 from ai_trainer.domain.clarification import (
@@ -70,6 +71,7 @@ from ai_trainer.domain.training import (
     StoredDraft,
 )
 from ai_trainer.domain.users import User, UserStatus
+from ai_trainer.domain.venues import Venue, VenueDetails, VenueNotFoundError
 from ai_trainer.web.chat import build_chat_router
 
 FROZEN_NOW = datetime(2026, 10, 2, 9, 30, tzinfo=UTC)
@@ -321,6 +323,35 @@ class InMemoryTrainingSessions:
         return self.payloads.get((user_id, sport_id), [])[:limit]
 
 
+class InMemoryVenues:
+    """`VenuesPort` in memory (ADR-0027). `reads` counts the lists read."""
+
+    def __init__(self) -> None:
+        self.rows: list[tuple[UUID, Venue]] = []
+        self.reads = 0
+
+    def own(self, user_id: UUID) -> list[Venue]:
+        found = [venue for owner, venue in self.rows if owner == user_id]
+        return sorted(found, key=lambda venue: venue.name.lower())
+
+    async def list(self, user_id: UUID) -> Sequence[Venue]:
+        self.reads += 1
+        return self.own(user_id)
+
+    async def add(self, user_id: UUID, details: VenueDetails, *, when: datetime) -> Venue:
+        venue = Venue(id=uuid4(), **details.model_dump())
+        self.rows.append((user_id, venue))
+        return venue
+
+    async def edit(
+        self, user_id: UUID, venue_id: UUID, details: VenueDetails, *, when: datetime
+    ) -> Venue:
+        raise NotImplementedError
+
+    async def remove(self, user_id: UUID, venue_id: UUID) -> None:
+        self.rows = [row for row in self.rows if (row[0], row[1].id) != (user_id, venue_id)]
+
+
 class InMemoryDraftRepository:
     """`session_drafts` in memory. A draft's message must be its user's, as the foreign key and
     the reply's lookup guarantee in production."""
@@ -338,6 +369,8 @@ class InMemoryDraftRepository:
         self.questions: InMemoryClarificationRepository | None = None
         # The chat store paired with this fake for atomic `add_with_reply` (issue #819).
         self.chat: InMemoryChatRepository | None = None
+        # The athlete's gyms, which `set_gym` checks a pick against (#970).
+        self.venues = InMemoryVenues()
 
     def _awaiting(self, user_id: UUID, draft_id: UUID) -> bool:
         return self.questions is not None and any(
@@ -454,7 +487,9 @@ class InMemoryDraftRepository:
     async def get(self, user_id: UUID, draft_id: UUID) -> StoredDraft:
         for owner, draft in self.rows:
             if owner == user_id and draft.id == draft_id:
-                return draft
+                # The session's span is read live, as the repository's join does.
+                span = draft.extends and self.spans.get(draft.extends.id, draft.extends)
+                return draft.model_copy(update={"extends": span})
         raise DraftNotFoundError(draft_id)
 
     async def update(
@@ -471,6 +506,27 @@ class InMemoryDraftRepository:
             self.rows[index] = (owner, stored)
             return stored
         raise DraftNotFoundError(draft_id)
+
+    async def set_gym(
+        self, user_id: UUID, draft_id: UUID, venue_id: UUID | None, *, outdoors: bool
+    ) -> StoredDraft:
+        """A join ends only on Outdoors here: a span doesn't say its session's gym."""
+        stored = await self.get(user_id, draft_id)
+        if stored.status == "confirmed":
+            raise DraftConfirmedError(draft_id)
+        if stored.status == "discarded":
+            raise DraftDiscardedError(draft_id)
+        if venue_id is not None and venue_id not in {v.id for v in self.venues.own(user_id)}:
+            raise VenueNotFoundError
+        picked = stored.model_copy(
+            update={
+                "athlete_venue_id": venue_id,
+                "draft": stored.draft.model_copy(update={"outdoors": outdoors}),
+                "extends": None if outdoors else stored.extends,
+            }
+        )
+        self.rows = [(o, picked if d.id == draft_id else d) for o, d in self.rows]
+        return picked
 
     async def change_sport(
         self,
@@ -497,6 +553,7 @@ class InMemoryDraftRepository:
                 update={
                     "sport_id": sport_id,
                     "draft": draft,
+                    "athlete_venue_id": None,
                     "payload_version": payload_version,
                     "template_id": template_id,
                     "template_version": template_version,
@@ -1099,12 +1156,14 @@ def include_chat(
     pending_photos: PendingPhotoStore | None = None,
     machine_reader: MachineReaderPort | None = None,
     machine_resolver: MachineResolverPort | None = None,
+    gyms: MyGyms | None = None,
 ) -> InMemoryChatRepository:
     """Mounts the chat router on an in-memory repository and a scripted conversation, and
     returns the repository. Without `card_media` the exercise card is text only (#558),
     without `card_howtos` it shows no short how-to (#592), without `card_pictures` it draws no
     missing picture (#643), and without `card_picture_flag` a drawn picture has no "Looks
-    wrong" (#644), and without `machine_photos` the photo route is not found (#678)."""
+    wrong" (#644), without `machine_photos` the photo route is not found (#678), and without
+    `gyms` a climbing card has no venue bar (#970)."""
     repository = chat or InMemoryChatRepository()
     services = reply_services(
         repository,
@@ -1134,6 +1193,7 @@ def include_chat(
             card_pictures=card_pictures,
             card_picture_flag=card_picture_flag,
             machine_photos=machine_photos,
+            gyms=gyms,
         )
     )
     return repository

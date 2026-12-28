@@ -152,6 +152,9 @@ class SportPlugin(BaseModel):
     icon: str
     extraction: ExtractionSpec | None = None
     answers: AnswerSpec | None = None
+    # Whether a session of it happens at one of the athlete's gyms or outdoors (ADR-0027), so
+    # its draft card asks where.
+    has_venue: bool = False
 
 
 # Every sport payload carries its activities under this key (ADR-0006, ADR-0022).

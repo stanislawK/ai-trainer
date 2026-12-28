@@ -8,7 +8,7 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ai_trainer.adapters.orm import AthleteVenueOrm
+from ai_trainer.adapters.orm import AthleteVenueOrm, SessionDraftOrm, TrainingSessionOrm
 from ai_trainer.adapters.orm.venues import VENUE_NAME_KEY
 from ai_trainer.domain.venues import (
     DuplicateVenueNameError,
@@ -108,7 +108,16 @@ class SqlAlchemyVenueRepository:
             return _to_domain(row)
 
     async def remove(self, user_id: UUID, venue_id: UUID) -> None:
+        """The gym's drafts, then its sessions, are locked before it, in the order a confirm
+        takes them, so a removal and a confirm wait for each other instead of deadlocking."""
         async with self._session_factory() as session:
+            for linked in (SessionDraftOrm, TrainingSessionOrm):
+                await session.execute(
+                    select(linked.id)
+                    .where(linked.user_id == user_id, linked.athlete_venue_id == venue_id)
+                    .order_by(linked.id)
+                    .with_for_update()
+                )
             removed = await session.scalar(
                 delete(AthleteVenueOrm)
                 .where(AthleteVenueOrm.id == venue_id, AthleteVenueOrm.user_id == user_id)

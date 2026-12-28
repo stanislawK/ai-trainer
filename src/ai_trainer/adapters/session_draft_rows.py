@@ -45,6 +45,7 @@ def to_domain(row: SessionDraftOrm, spans: Mapping[UUID, SessionSpan]) -> Stored
             "extends": extends,
             "template_id": row.template_id,
             "template_version": row.template_version,
+            "athlete_venue_id": row.athlete_venue_id,
             "created_at": row.created_at,
         }
     )

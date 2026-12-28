@@ -90,6 +90,17 @@ class SessionDraftRepositoryPort(Protocol):
         pending; none of them changes anything."""
         ...
 
+    async def set_gym(
+        self, user_id: UUID, draft_id: UUID, venue_id: UUID | None, *, outdoors: bool
+    ) -> StoredDraft:
+        """Sets the user's pending draft `draft_id`'s gym to their own `venue_id`, or to none
+        with `outdoors` (ADR-0027, #970). In the same transaction the draft stops extending a
+        session (B16) when the pick is Outdoors, or a gym other than that session's (ADR-0014).
+        Raises `DraftNotFoundError` when the user has no such draft, `DraftConfirmedError` or
+        `DraftDiscardedError` when it is no longer pending, and `VenueNotFoundError` when the gym
+        isn't theirs or is gone; none of them changes anything."""
+        ...
+
     async def change_sport(
         self,
         user_id: UUID,
@@ -106,7 +117,8 @@ class SessionDraftRepositoryPort(Protocol):
     ) -> StoredDraft:
         """Replaces the user's pending draft `draft_id` with one in `sport_id`, extracted again
         from the same log (B23, ticket #163): its sport, document, payload version and the
-        session it extends (B16) all change, and it keeps its ID and stays `pending`. A
+        session it extends (B16) all change, its gym is cleared, and it keeps its ID and stays
+        `pending`. A
         same-session question still open on it no longer applies, so it is `abandoned` in the
         same transaction, and `asks`, the new sport's own when given, is stored `open` in it too,
         asked at `asked_at` (ticket #166). Raises
@@ -119,7 +131,8 @@ class SessionDraftRepositoryPort(Protocol):
     ) -> StoredDraft:
         """In one transaction, saves the user's draft `draft_id` as a training session with a
         source row holding its log's original text, and marks the draft `confirmed` (ADR-0022).
-        A draft that extends a session still there, on a day it can belong to, is added to it
+        A draft that extends a session still there, on a day and at a gym it can belong to, is
+        added to it
         instead: its activities are appended, the envelope fields the session lacks are filled,
         and the source row joins that session (B16); otherwise it no longer extends one.
         A confirmed draft is returned as it is, so confirming twice gives the same session.

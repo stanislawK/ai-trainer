@@ -34,6 +34,7 @@ from ai_trainer.application.reply import (
     asking_sports,
     open_exercise_question,
 )
+from ai_trainer.application.venues import MyGyms
 from ai_trainer.domain.chat import ChatMessage
 from ai_trainer.domain.clarification import (
     EXERCISE_PURPOSE,
@@ -49,6 +50,7 @@ from ai_trainer.domain.sports.registry import SportRegistry
 from ai_trainer.domain.training import StoredDraft
 from ai_trainer.domain.users import User
 from ai_trainer.web.conversations import conversation_rows
+from ai_trainer.web.draft_gym import DraftGymView, draft_gyms
 from ai_trainer.web.draft_machines import DraftMachineView, draft_machines
 from ai_trainer.web.drafts import (
     DraftCard,
@@ -115,6 +117,8 @@ class ChatContext:
     # Machine reads for draft card machine chips & last-time lines (B49, B50, #687).
     machines: MachineRepositoryPort | None = None
     machine_context: MachineContextPort | None = None
+    # The athlete's gyms, for a climbing draft's venue bar (B29, #970); without it no bar shows.
+    gyms: MyGyms | None = None
 
     @property
     def photo_max_bytes(self) -> int:
@@ -294,6 +298,11 @@ class ChatContext:
             user.id, drafts, machines=self.machines, machine_context=self.machine_context
         )
 
+    async def draft_gyms(
+        self, user: User, drafts: Iterable[StoredDraft]
+    ) -> Mapping[UUID, DraftGymView]:
+        return await draft_gyms(user.id, drafts, sports=self.sports, gyms=self.gyms)
+
     async def reply_cards(
         self, user: User, message_id: UUID, done: ReplyDone
     ) -> Mapping[UUID, Sequence[DraftCard]]:
@@ -310,6 +319,7 @@ class ChatContext:
             pictures=await self.exercise_pictures(done.clarifications),
             howtos=await self.exercise_howtos(done.clarifications),
             machines=await self.draft_machines(user, done.drafts),
+            gyms=await self.draft_gyms(user, done.drafts),
         )
 
     async def updated_cards(self, user: User, message_id: UUID, done: ReplyDone) -> list[DraftCard]:
@@ -336,6 +346,7 @@ class ChatContext:
         current = self.current_answers(draft, asked)
         question = open_questions(asked).get(draft.id)
         machines = await self.draft_machines(user, [draft])
+        gyms = await self.draft_gyms(user, [draft])
         card = draft_card(
             draft,
             sports=self.sports,
@@ -350,6 +361,7 @@ class ChatContext:
                 answer for answer in answered_names(asked, draft.id) if answer not in current
             ),
             machines=machines.get(draft.id),
+            gym=gyms.get(draft.id),
         )
         if card is None:
             raise HTTPException(status_code=NOT_FOUND)

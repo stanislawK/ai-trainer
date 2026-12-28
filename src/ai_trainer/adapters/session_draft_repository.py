@@ -9,6 +9,7 @@ from ai_trainer.adapters import session_draft_lifecycle as lifecycle
 from ai_trainer.adapters.activity_stores import ActivityStore
 from ai_trainer.adapters.chat_repository import message_to_domain, new_message_row
 from ai_trainer.adapters.orm import ClarificationOrm, FeedbackEventOrm, SessionDraftOrm
+from ai_trainer.adapters.session_draft_gym import set_gym
 from ai_trainer.adapters.session_draft_lifecycle import (
     CONFIRMED,
     DISCARDED,
@@ -195,6 +196,12 @@ class SqlAlchemySessionDraftRepository:
             await session.commit()
             return edited
 
+    async def set_gym(
+        self, user_id: UUID, draft_id: UUID, venue_id: UUID | None, *, outdoors: bool
+    ) -> StoredDraft:
+        async with self._session_factory() as session:
+            return await set_gym(session, user_id, draft_id, venue_id, outdoors=outdoors)
+
     async def change_sport(
         self,
         user_id: UUID,
@@ -231,6 +238,8 @@ class SqlAlchemySessionDraftRepository:
             row.template_id = template_id
             row.template_version = template_version
             row.extends_session_id = extends_session_id
+            # The new sport may have no gym; the new document says nothing of "Outdoors" either.
+            row.athlete_venue_id = None
             # A same-session question asked about the old sport's session no longer applies.
             await session.execute(
                 update(ClarificationOrm)

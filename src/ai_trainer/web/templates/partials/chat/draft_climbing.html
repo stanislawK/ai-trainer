@@ -1,5 +1,6 @@
-{#- A climbing draft's activities, one row per activity (owner-chosen at #154's plan gate; the mock shows only one route): the count and grade as typed, then the kind, style, attempts and route when given. -#}
+{#- A climbing draft's activities, one row per activity (owner-chosen at #154's plan gate; the mock shows only one route): the count and grade as typed, then the kind, style, attempts and route when given. Above them, where it was climbed (`venue_bar.html`, B29, #970). -#}
 {%- from "components/climbing_copy.html" import climbing_kinds as kinds, climbing_styles as styles -%}
+{%- if card.gym %}{% include "partials/chat/venue_bar.html" %}{% endif %}
 <ul class="flex flex-col gap-2" aria-label="Activities">
   {%- for activity in card.payload.activities %}
   <li class="flex items-baseline justify-between gap-4">

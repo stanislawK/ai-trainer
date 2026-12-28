@@ -1335,9 +1335,11 @@ def create_app(  # noqa: PLR0915 -- composition root: objects are built only her
         media=SqlAlchemyExerciseMediaRepository(session_factory),
         public_base_url=settings.media_public_base_url,
     )
+    gyms = MyGyms(SqlAlchemyVenueRepository(session_factory), clock)
     app.include_router(
         build_chat_router(
             templates,
+            gyms=gyms,
             chat=chat,
             replies=replies,
             sports=app.state.sport_registry,
@@ -1533,7 +1535,6 @@ def create_app(  # noqa: PLR0915 -- composition root: objects are built only her
         clock=clock,
         retention_days=settings.conversation_retention_days,
     )
-    gyms = MyGyms(SqlAlchemyVenueRepository(session_factory), clock)
     app.include_router(build_gyms_router(templates, gyms=gyms))
     app.include_router(
         build_settings_router(

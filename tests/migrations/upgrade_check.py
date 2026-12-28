@@ -63,6 +63,9 @@ BACKFILLED: Mapping[tuple[str, str], object] = {
     ("feedback_events", "draft_id"): None,
     # Nothing records which old drafts' sessions were deleted (ADR-0022, #931).
     ("session_drafts", "session_deleted_at"): None,
+    # No log said its gym before (ADR-0027, #970).
+    ("training_sessions", "athlete_venue_id"): None,
+    ("session_drafts", "athlete_venue_id"): None,
 }
 
 _VERSIONS = "migrations/versions"

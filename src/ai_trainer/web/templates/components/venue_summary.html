@@ -1,0 +1,16 @@
+{#- One line on a gym, its disciplines and grading: in Settings (#967) and on a climbing draft (#970). `venue` is a `Venue`. #}
+{%- set discipline_labels = {"boulder": "Boulder", "lead": "Lead", "top_rope": "Top rope"} %}
+{%- set scale_labels = {"font": "Font", "v": "V scale", "french": "French", "kurtyka": "Kurtyka", "uiaa": "UIAA", "yds": "YDS"} %}
+{%- macro grading_text(grading) -%}
+{% if grading is none %}not set{% elif grading.type == "numbers" %}{{ grading.min }}–{{ grading.max }}{% elif grading.type == "colours" %}{{ grading.colours | join(" → ") }}{% else %}{{ scale_labels[grading.scale] }}{% endif %}
+{%- endmacro %}
+{%- macro summary_line(venue) -%}
+{%- set names = discipline_labels.items() | selectattr(0, "in", venue.disciplines) | map(attribute=1) | list -%}
+{%- if not names %}No disciplines yet
+{%- elif venue.boulder_grading is none and venue.route_grading is none %}{{ names | join(", ") }} · Grading not set
+{%- else -%}
+{%- set routes = names | reject("equalto", "Boulder") | list -%}
+{%- if "Boulder" in names %}Boulder: {{ grading_text(venue.boulder_grading) }}{{ " · " if routes }}{% endif -%}
+{%- if routes %}{{ routes | join(", ") }}: {{ grading_text(venue.route_grading) }}{% endif -%}
+{%- endif -%}
+{%- endmacro %}
