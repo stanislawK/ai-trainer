@@ -68,7 +68,25 @@ On each path the task attempts added 2 actions, 34 characters and one wait for t
 
 For the fresh demo, run `make seed s="fresh" open=1` on a running checkout and start at `http://localhost:8000/onboarding/sport`. The [fresh scenario](../../scripts/seed/scenarios/accounts.py#L39) starts with an active account before onboarding. Compare the all-skipped Gym sequence below for a demo without reader calls. Use the local fixtures for answered cards and chat tasks.
 
-For the synthetic runs, use a fresh [test athlete](../../tests/unit/test_ai_onboarding_route.py#L98) and browser context per row. Mount the static directory and intercept browser requests into the same signed-in test client. Use [FakeReader](../../tests/onboarding_support.py#L150) with the mappings below. Use [include_chat](../../tests/chat_support.py#L1079) with an in-memory draft store, the selected sports in the profile, Gym as the question sport and scripted intents `request_plan`, `ask_training_question`, `log_session` for Gym. Supply the example answer above and [SQUAT_AND_PULL_UPS](../../tests/unit/test_chat_gym_draft.py#L39). The browser receives completed stream bodies from the local client.
+For the synthetic runs, use a fresh [test athlete](../../tests/unit/test_ai_onboarding_route.py#L98) and browser context per row. Mount the static directory and intercept browser requests into the same signed-in test client. Use [FakeReader](../../tests/onboarding_support.py#L150) with the mappings below. Replace the [default chat registration](../../tests/unit/test_ai_onboarding_route.py#L113) before creating the client. A second registration leaves the default routes first. Use [include_chat](../../tests/chat_support.py#L1079) with an in-memory draft store, the selected sports in the profile, Gym as the question sport and scripted intents `request_plan`, `ask_training_question`, `log_session` for Gym. Supply the example answer above and [SQUAT_AND_PULL_UPS](../../tests/unit/test_chat_gym_draft.py#L39). The browser receives completed stream bodies from the local client.
+
+In pytest, save the original function once before the case loop. For each row, create fresh services as described above, then install the wrapper before iterating the athlete fixture. Pytest restores the binding at teardown.
+
+```python
+from tests.unit import test_ai_onboarding_route as onboarding
+
+mount = onboarding.include_chat  # Save once, outside the loop.
+
+# Inside each case, after creating conversation, drafts and profile
+def include(app, templates):
+    return mount(
+        app, templates, conversation=conversation, drafts=drafts,
+        profile=profile, question_sport=ScriptedQuestionSport(sport="gym"),
+    )
+
+monkeypatch.setattr(onboarding, "include_chat", include)
+athletes = onboarding._athlete(reader=FakeReader(REPLIES.get))
+```
 
 1. Choose Gym. In order, answer About you, Goals, Level and exercises, and Schedule. Each answer uses a fill and Send. Use Skip for each empty step. Follow the [sport card order](../../tests/unit/test_ai_onboarding_sport_routes.py#L141).
 2. **All skipped** uses four Skips. **Two sports** starts with Climbing, skips all four, chooses Gym on Add another sport? and skips all three Gym cards. The [two-sport spec](../../tests/e2e/test_onboarding_to_chat.py#L23) checks this order.
