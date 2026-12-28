@@ -2,13 +2,16 @@ from collections.abc import Callable, Sequence
 from datetime import datetime
 from uuid import UUID
 
+import psycopg
 from sqlalchemy import select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ai_trainer.adapters import session_draft_lifecycle as lifecycle
 from ai_trainer.adapters.activity_stores import ActivityStore
 from ai_trainer.adapters.chat_repository import message_to_domain, new_message_row
 from ai_trainer.adapters.orm import ClarificationOrm, FeedbackEventOrm, SessionDraftOrm
+from ai_trainer.adapters.orm.training import DRAFT_VENUE_KEY
 from ai_trainer.adapters.session_draft_gym import set_gym
 from ai_trainer.adapters.session_draft_lifecycle import (
     CONFIRMED,
@@ -31,6 +34,22 @@ from ai_trainer.domain.training import (
     SessionDraft,
     StoredDraft,
 )
+
+
+async def _flush_with_venue_fallback(session: AsyncSession, row: SessionDraftOrm) -> None:
+    """Flushes `row`, clearing an inherited gym deleted concurrently before insert/update."""
+    if row.athlete_venue_id is None:
+        await session.flush()
+        return
+    try:
+        async with session.begin_nested():
+            await session.flush()
+    except IntegrityError as error:
+        cause = error.orig
+        if not (isinstance(cause, psycopg.Error) and cause.diag.constraint_name == DRAFT_VENUE_KEY):
+            raise
+        row.athlete_venue_id = None
+        await session.flush()
 
 
 class SqlAlchemySessionDraftRepository:
@@ -89,7 +108,7 @@ class SqlAlchemySessionDraftRepository:
             )
             session.add(row)
             # Flushed, not read after the commit: a committed row's attributes expire.
-            await session.flush()
+            await _flush_with_venue_fallback(session, row)
             lifecycle.ask(session, row, asks, created_at)
             stored = await with_span(session, user_id, row)
             await session.commit()
@@ -140,9 +159,10 @@ class SqlAlchemySessionDraftRepository:
                 created_at=created_at,
             )
             session.add(message_row)
+            await session.flush()
             session.add(draft_row)
             # Flushed, not read after the commit: a committed row's attributes expire.
-            await session.flush()
+            await _flush_with_venue_fallback(session, draft_row)
             lifecycle.ask(session, draft_row, asks, created_at)
             stored = await with_span(session, user_id, draft_row)
             line = message_to_domain(message_row)
@@ -261,7 +281,7 @@ class SqlAlchemySessionDraftRepository:
                 .where(FeedbackEventOrm.user_id == user_id, FeedbackEventOrm.draft_id == draft_id)
                 .values(draft_id=None)
             )
-            await session.flush()
+            await _flush_with_venue_fallback(session, row)
             lifecycle.ask(session, row, asks, asked_at or row.created_at)
             changed = await with_span(session, user_id, row)
             await session.commit()

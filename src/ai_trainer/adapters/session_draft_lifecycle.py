@@ -252,11 +252,13 @@ async def settle_session(
     extended = None
     if extends_session_id is not None:
         found = await session.execute(
-            select(TrainingSessionOrm.id, TrainingSessionOrm.athlete_venue_id).where(
+            select(TrainingSessionOrm.id, TrainingSessionOrm.athlete_venue_id)
+            .where(
                 TrainingSessionOrm.id == extends_session_id,
                 TrainingSessionOrm.user_id == user_id,
                 TrainingSessionOrm.sport_id == row.sport_id,
             )
+            .with_for_update()
         )
         picked = found.one_or_none()
         outdoors = SessionDraft.model_validate(row.draft).outdoors
