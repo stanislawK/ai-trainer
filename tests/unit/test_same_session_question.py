@@ -515,3 +515,42 @@ async def test_session_continuity_forwards_venue_id() -> None:
 
     assert kind_other == "new"
     assert kind_same == "join"
+
+
+async def test_store_draft_in_window_inherits_session_gym() -> None:
+    from ai_trainer.application.ports.conversation import TemplateRef
+    from ai_trainer.application.reply.store_draft import store_draft
+    from ai_trainer.domain.training import SessionDraft
+
+    murall = uuid4()
+    session = _MORNING.model_copy(
+        update={
+            "athlete_venue_id": murall,
+            "last_logged_at": FROZEN_NOW - timedelta(minutes=10),
+        }
+    )
+    athlete = _Athlete(session)
+    conversation_id = await athlete.chat.conversation_of(athlete.user_id)
+    message = await athlete.chat.add(
+        athlete.user_id, conversation_id, ChatRole.USER, _CLIMB, FROZEN_NOW
+    )
+    draft = SessionDraft(
+        occurred_on=date(2026, 10, 2),
+        date_source="assumed_today",
+        timezone="Europe/Warsaw",
+        payload=THREE_6A_TWO_6B.to_payload().model_dump(mode="json"),
+    )
+
+    stored, question = await store_draft(
+        athlete.user_id,
+        message,
+        sport_id="climbing",
+        draft=draft,
+        payload_version=1,
+        template=TemplateRef(id="climbing.extract", version=1),
+        services=athlete.services,
+    )
+
+    assert question is None
+    assert stored.extends == session
+    assert stored.athlete_venue_id == murall

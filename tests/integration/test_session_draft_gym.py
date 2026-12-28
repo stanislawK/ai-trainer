@@ -497,6 +497,36 @@ async def test_join_and_pick_same_session_inherit_session_gym(
     assert settled.athlete_venue_id == murall
 
 
+async def test_add_with_reply_persists_inherited_gym(db_session_factory: Factory) -> None:
+    from ai_trainer.application.ports.drafts import ReplyLine
+
+    ada = await _Climber.create(db_session_factory, "gym-add-with-reply")
+    murall = await ada.gym("Murall")
+    session_id = await ada.session(murall)
+
+    stored, _ = await ada.drafts.add_with_reply(
+        ada.user_id,
+        ada.conversation_id,
+        ada.message_id,
+        "climbing",
+        _DRAFT,
+        payload_version=1,
+        created_at=_START,
+        reply=ReplyLine(
+            text="Logged",
+            created_at=_START,
+            sports=("climbing",),
+            template_id="climbing.extract",
+            template_version=1,
+        ),
+        extends_session_id=session_id,
+        athlete_venue_id=murall,
+    )
+
+    assert stored.athlete_venue_id == murall
+    assert (await ada.stored(stored)).athlete_venue_id == murall
+
+
 async def test_changing_gym_or_outdoors_drops_the_offer(db_session_factory: Factory) -> None:
     ada = await _Climber.create(db_session_factory, "gym-drop-offer")
     murall, makak = await ada.gym("Murall"), await ada.gym("Makak")
