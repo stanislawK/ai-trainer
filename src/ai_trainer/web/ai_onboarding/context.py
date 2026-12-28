@@ -9,6 +9,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from starlette.templating import Jinja2Templates
 
 from ai_trainer.application.ai_onboarding import (
+    STEP_OF,
     OnboardingCard,
     Place,
     current_card,
@@ -105,7 +106,22 @@ class OnboardingContext:
             # due, and `/onboarding` comes back to the offer.
             return None
         if due.card is OnboardingCard.GYMS and places.index(place) > places.index(due):
-            # Skipping or continuing past My gyms stores no onboarding answer (#972).
+            # Skipping or continuing past My gyms stores no onboarding answer (#972), so advance
+            # only as far as the next unanswered card (and allow SUMMARY when that card is MORE).
+            stored = {
+                (answer.step, answer.sport_id)
+                for answer in await self.answers.list_answers(user.id)
+            }
+            next_due = next(
+                candidate
+                for candidate in places[places.index(due) + 1 :]
+                if (step := STEP_OF.get(candidate.card)) is None
+                or (step, candidate.sport_id) not in stored
+            )
+            if next_due.card is OnboardingCard.MORE and place.card is OnboardingCard.SUMMARY:
+                return None
+            if places.index(next_due) < places.index(place):
+                return go(request, path(next_due))
             return None
         if places.index(due) < places.index(place):
             return go(request, path(due))

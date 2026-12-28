@@ -162,6 +162,9 @@ async def test_add_gym_renders_saved_gym_and_continue(
     added = athlete.client.post("/onboarding/gyms", data=MURALL, headers=HX)
 
     assert added.status_code == 200
+    assert added.text.lstrip().startswith('<section id="my-gyms"')
+    assert "<main" not in added.text
+    assert 'id="onboarding-card"' not in added.text
     assert "Murall" in added.text
     assert "Continue" in added.text
     assert 'href="/onboarding/more"' in added.text
@@ -210,6 +213,8 @@ async def test_invalid_gym_returns_422_and_marks_field(
 
     blank = athlete.client.post("/onboarding/gyms", data={"name": "  "}, headers=HX)
     assert blank.status_code == 422
+    assert "<main" not in blank.text
+    assert 'id="onboarding-card"' not in blank.text
     assert 'aria-invalid="true"' in blank.text
     assert 'role="alert"' in blank.text
     assert "data-new-gym open" in blank.text
@@ -285,5 +290,25 @@ async def test_edit_and_remove_gym_and_missing_gym_404(
 
     removed = athlete.client.delete(f"/onboarding/gyms/{gym.id}", headers=HX)
     assert removed.status_code == 200
+    assert "<main" not in removed.text
     assert "Skip for now" in removed.text
     assert venues.own(athlete.user.id) == []
+
+
+async def test_cannot_skip_later_sport_steps_past_gyms(
+    env: tuple[Athlete, FullInMemoryVenues],
+) -> None:
+    athlete, _ = env
+    await _climber_at_gyms(athlete)
+    await athlete.answers.add_sport(athlete.user.id, "gym")
+
+    summary = athlete.client.get("/onboarding/summary", follow_redirects=False)
+    assert summary.status_code == 303
+    assert summary.headers["location"] == "/onboarding/gym/goals"
+
+    gym_goals = athlete.client.get("/onboarding/gym/goals", follow_redirects=False)
+    assert gym_goals.status_code == 200
+
+    for step in SPORT_STEPS:
+        await athlete.answers.skip_answer(athlete.user.id, step, "gym")
+    assert athlete.client.get("/onboarding/summary", follow_redirects=False).status_code == 200
