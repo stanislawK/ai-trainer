@@ -15,9 +15,13 @@ def _chats(anchor: datetime) -> SeedData:
                 at(anchor, 10, time(20)),
                 (
                     "How should I warm up before a hard bouldering session?",
-                    "Start with ten minutes of easy movement, then climb a few easy problems and "
-                    "add difficulty step by step. Keep the first hard tries for when your fingers "
-                    "feel warm.",
+                    "Start with **10 minutes** of easy movement so your shoulders and fingers "
+                    "warm up gradually, *before* touching anything limit-level.\n\n"
+                    "- 5 min off-the-wall mobility (`arm circles`, wrist rolls)\n"
+                    "- 2-3 easy traverses or `V0-V2` problems\n\n"
+                    "1. Climb one *easy* problem smoothly\n"
+                    "2. Step up difficulty gradually across 3-4 problems\n"
+                    "3. Rest **2-3 minutes** before your first hard try",
                 ),
             ),
             chat(

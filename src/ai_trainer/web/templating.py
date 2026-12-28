@@ -18,6 +18,7 @@ from ai_trainer.domain.sports.gym.pace import (
 )
 from ai_trainer.web.gym_blocks import circuit_blocks
 from ai_trainer.web.icons import render_icon
+from ai_trainer.web.markdown import render_markdown
 from ai_trainer.web.nav import visible_sections
 
 WEB_DIR = Path(__file__).parent
@@ -94,6 +95,7 @@ def build_templates() -> Jinja2Templates:
     env.filters["shortdate"] = _format_short_date
     env.filters["shortdatetime"] = _format_short_datetime
     env.filters["dayformat"] = _format_day
+    env.filters["markdown"] = render_markdown
     return Jinja2Templates(
         env=env, context_processors=[_csrf_context_processor, _nav_context_processor]
     )

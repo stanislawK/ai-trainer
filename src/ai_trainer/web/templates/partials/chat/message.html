@@ -3,6 +3,7 @@
 {%- from "components/icon.html" import icon -%}
 {%- from "components/reply_sources.html" import reply_sources -%}
 {%- if message.role == "assistant" -%}
+{%- set markdown_classes = "min-w-0 max-w-[65ch] text-[16px] leading-6 break-words flex flex-col gap-2 [&_p]:whitespace-pre-wrap [&_ul]:list-disc [&_ul]:pl-5 [&_ul]:flex [&_ul]:flex-col [&_ul]:gap-1 [&_ol]:list-decimal [&_ol]:pl-5 [&_ol]:flex [&_ol]:flex-col [&_ol]:gap-1 [&_code]:font-mono [&_code]:text-[0.9em] [&_code]:px-1.5 [&_code]:py-0.5 [&_code]:rounded [&_code]:bg-base-content/10" -%}
 {%- set cards = draft_cards.get(message.id, []) -%}
 {%- set choice = (choice_cards or {}).get(message.id) -%}
 {%- set failed_sport = failed_draft_sport(message) -%}
@@ -13,7 +14,7 @@
 {#- A part that introduces draft cards is laid out as the Chat mock's state 8: its line indented to the reply text, then the cards (ticket #154). -#}
 <div class="chat-message flex flex-col gap-4">
   {%- if cards | rejectattr("names_first") | list %}
-  <p class="text-[16px] leading-6 pl-9 whitespace-pre-wrap break-words">{{ message.text }}</p>
+  <div class="pl-9 {{ markdown_classes }}">{{ message.text | markdown }}</div>
   {%- endif %}
   {%- for card in cards %}
   {%- for answer in card.named %}
@@ -31,7 +32,7 @@
   {%- if message.sources %}
   <div class="flex flex-col gap-3 min-w-0 flex-1">
   {%- endif %}
-  <p class="min-w-0 max-w-[65ch] text-[16px] leading-6 whitespace-pre-wrap break-words">{{ message.text }}</p>
+  <div class="{{ markdown_classes }}">{{ message.text | markdown }}</div>
   {%- if message.sources %}
     {{ reply_sources(message.sources) }}
   </div>
