@@ -132,3 +132,20 @@ def test_the_plausible_sport_cases_label_the_sports_left_in_play() -> None:
     assert labelled["Did intervals"] == (["gym", "cycling"], ["gym", "cycling"])
     for athlete_sports, plausible in labelled.values():
         assert set(plausible) <= set(athlete_sports)
+
+
+def test_displaced_router_smoke_cases_are_retained_in_dataset() -> None:
+    cases = {str(case.name): case for case in _dataset().cases}
+
+    for name, prompt, sport in (
+        ("log climbing with grades", "Sent three 6A boulders and a 6B+ at the wall", "climbing"),
+        ("polish message", "Dzisiaj zrobilem 4 przejscia 6A na scianie", "climbing"),
+        ("rower 5 km is gym (#619)", "5 km on the rower in 22 min", "gym"),
+        ("home trainer ride stays cycling (#619)", "1h on the trainer, 200 W avg", "cycling"),
+    ):
+        assert name in cases, name
+        case = cases[name]
+        assert case.inputs.prompt == prompt
+        assert _kinds(case.expected_output) == ["log_session"]
+        assert case.expected_output is not None
+        assert case.expected_output.intents[0].sport == sport

@@ -1,9 +1,9 @@
-# Smoke set for router (ADR-0034, #374, #954): 12 cases. The first 5 are real, from the owner's
-# gym chats in evals/field/gym/, with the turns before them as the app sends them. 4 come from
-# evals/datasets/router.yaml, named in each case's `metadata.dataset`: two climbing logs and a
-# climbing question until a climbing chat arrives, and pain alone for safety. The last 3 are
-# synthetic, for the bug #619 reports. The other synthetic cases moved to the dataset (#987). Graded
-# in code, run once, no judge.
+# Smoke set for router (ADR-0034, #374, #954, #1020): 12 cases. The first 9 are real, from the
+# owner's gym chats in evals/field/gym/ (5) and EIGER lead climbing chat in
+# evals/field/climbing/2026-12-27-eiger.md (4), with the turns before them as the app sends them.
+# 2 come from evals/datasets/router.yaml (`question on recovery` and `pain alone`), and 1 is
+# synthetic for #619 (`outdoor ride stays cycling`). The displaced synthetic and dataset cases stay
+# in evals/datasets/router.yaml (#987, #1020). Graded in code, run once, no judge.
 name: router
 cases:
 - name: gym log with a Polish exercise name
@@ -164,41 +164,77 @@ cases:
     field: evals/field/gym/2026-12-26-upper-body.md
     plausible_sports:
     - gym
-- name: log climbing with grades
+- name: EIGER lead climbing opener (#1020)
+  inputs:
+    prompt: 'I am on eiger Wroclaw climbing gym for lead climbing'
+    deps:
+      message: 'I am on eiger Wroclaw climbing gym for lead climbing'
+      history: []
+      athlete_sports:
+      - climbing
+      - gym
+      - cycling
+      today: '2026-12-27'
+      now_local: '2026-12-27T19:00:00+01:00'
+      timezone: Europe/Warsaw
+  expected_output:
+    intents:
+    - kind: log_session
+      confidence: 0.9
+      span: ''
+      sport: climbing
   metadata:
+    field: evals/field/climbing/2026-12-27-eiger.md
     plausible_sports:
     - climbing
-    dataset: evals/datasets/router.yaml
+- name: EIGER typo correction after exercise card (#1020)
   inputs:
-    prompt: Sent three 6A boulders and a 6B+ at the wall
+    prompt: 'It is not excercise. I want to log in clombing'
     deps:
-      message: Sent three 6A boulders and a 6B+ at the wall
-      history: []
+      message: 'It is not excercise. I want to log in clombing'
+      history:
+      - role: user
+        text: 'I am on eiger Wroclaw climbing gym for lead climbing'
+      - role: assistant
+        text: "Which exercise is “lead climbing”?"
       athlete_sports:
       - climbing
       - gym
       - cycling
-      today: '2026-09-30'
-      now_local: '2026-09-30T18:30:00+02:00'
+      today: '2026-12-27'
+      now_local: '2026-12-27T19:01:00+01:00'
       timezone: Europe/Warsaw
+      has_open_clarification: true
   expected_output:
     intents:
     - kind: log_session
       confidence: 0.9
       span: ''
       sport: climbing
-- name: polish message
+  metadata:
+    field: evals/field/climbing/2026-12-27-eiger.md
+    plausible_sports:
+    - climbing
+- name: EIGER first Polish grade batch (#1020)
   inputs:
-    prompt: Dzisiaj zrobilem 4 przejscia 6A na scianie
+    prompt: 'Climbed vi, vi+ and vi.1 all os'
     deps:
-      message: Dzisiaj zrobilem 4 przejscia 6A na scianie
-      history: []
+      message: 'Climbed vi, vi+ and vi.1 all os'
+      history:
+      - role: user
+        text: 'I am on eiger Wroclaw climbing gym for lead climbing'
+      - role: assistant
+        text: "Which exercise is “lead climbing”?"
+      - role: user
+        text: 'It is not excercise. I want to log in clombing'
+      - role: assistant
+        text: "I can't help with that one yet. I can log your sessions and answer questions about your gym training and your cycling. Plans, reports and other sports are on their way."
       athlete_sports:
       - climbing
       - gym
       - cycling
-      today: '2026-09-30'
-      now_local: '2026-09-30T18:30:00+02:00'
+      today: '2026-12-27'
+      now_local: '2026-12-27T19:02:00+01:00'
       timezone: Europe/Warsaw
   expected_output:
     intents:
@@ -207,7 +243,44 @@ cases:
       span: ''
       sport: climbing
   metadata:
-    dataset: evals/datasets/router.yaml
+    field: evals/field/climbing/2026-12-27-eiger.md
+    plausible_sports:
+    - climbing
+- name: EIGER second Polish grade batch (#1020)
+  inputs:
+    prompt: 'Vi.1+ vi.2 vi.3 all os'
+    deps:
+      message: 'Vi.1+ vi.2 vi.3 all os'
+      history:
+      - role: user
+        text: 'I am on eiger Wroclaw climbing gym for lead climbing'
+      - role: assistant
+        text: "Which exercise is “lead climbing”?"
+      - role: user
+        text: 'It is not excercise. I want to log in clombing'
+      - role: assistant
+        text: "I can't help with that one yet. I can log your sessions and answer questions about your gym training and your cycling. Plans, reports and other sports are on their way."
+      - role: user
+        text: 'Climbed vi, vi+ and vi.1 all os'
+      - role: assistant
+        text: 'Kept your name'
+      athlete_sports:
+      - climbing
+      - gym
+      - cycling
+      today: '2026-12-27'
+      now_local: '2026-12-27T19:03:00+01:00'
+      timezone: Europe/Warsaw
+  expected_output:
+    intents:
+    - kind: log_session
+      confidence: 0.9
+      span: ''
+      sport: climbing
+  metadata:
+    field: evals/field/climbing/2026-12-27-eiger.md
+    plausible_sports:
+    - climbing
 - name: question on recovery
   inputs:
     prompt: How many rest days should I take between hard climbing days?
@@ -250,30 +323,7 @@ cases:
     dataset: evals/datasets/router.yaml
 # #619: a reported bug with no field transcript. Rule 3's "km and watts are cycling" sent indoor
 # machines and classes to cycling; they are gym, and an outdoor ride stays cycling. The bike erg
-# is checked in router_fast.
-- name: rower 5 km is gym (#619)
-  inputs:
-    prompt: 5 km on the rower in 22 min
-    deps:
-      message: 5 km on the rower in 22 min
-      history: []
-      athlete_sports:
-      - gym
-      - cycling
-      today: '2026-11-23'
-      now_local: '2026-11-23T18:30:00+01:00'
-      timezone: Europe/Warsaw
-  expected_output:
-    intents:
-    - kind: log_session
-      confidence: 0.9
-      span: ''
-      sport: gym
-  metadata:
-    ticket: 619
-    synthetic: reported bug
-    plausible_sports:
-    - gym
+# is checked in router_fast; the rower and home trainer cases stay in evals/datasets/router.yaml.
 - name: outdoor ride stays cycling (#619)
   inputs:
     prompt: rode 40 km outside
@@ -295,30 +345,6 @@ cases:
   metadata:
     ticket: 619
     synthetic: reported bug
-    plausible_sports:
-    - cycling
-- name: home trainer ride stays cycling (#619)
-  inputs:
-    prompt: 1h on the trainer, 200 W avg
-    deps:
-      message: 1h on the trainer, 200 W avg
-      history: []
-      athlete_sports:
-      - gym
-      - cycling
-      today: '2026-11-23'
-      now_local: '2026-11-23T18:30:00+01:00'
-      timezone: Europe/Warsaw
-  expected_output:
-    intents:
-    - kind: log_session
-      confidence: 0.9
-      span: ''
-      sport: cycling
-  metadata:
-    ticket: 619
-    synthetic: reported bug
-    source: "#619 code review: a home trainer is cycling, not an indoor machine"
     plausible_sports:
     - cycling
 evaluators:

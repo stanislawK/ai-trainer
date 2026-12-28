@@ -1,7 +1,8 @@
-# Smoke set for climbing.extract (ADR-0034, #374): 10 cases. No real chat yet: 5 come from
-# evals/datasets/climbing.extract.yaml, named in each case's `metadata.dataset`, until real chats
-# arrive in evals/field/. The 5 `session:` cases are synthetic, for the bug #964 reports: v3 dropped
-# the session's length and effort. Graded in code, run once, no judge.
+# Smoke set for climbing.extract (ADR-0034, #374, #1020): 12 cases. 2 are real, from the owner's
+# EIGER lead session in evals/field/climbing/2026-12-27-eiger.md. 5 come from
+# evals/datasets/climbing.extract.yaml, named in each case's `metadata.dataset`. The 5 `session:`
+# cases are synthetic, for the bug #964 reports: v3 dropped the session's length and effort.
+# Graded in code, run once, no judge.
 name: climbing.extract
 cases:
 - name: 'multi-activity: font boulders (AC)'
@@ -261,6 +262,84 @@ cases:
       count: 3
       grade: 6a+
       style: null
+      attempts: null
+      route: null
+- name: 'field EIGER: first Polish grade batch (#1020)'
+  inputs:
+    prompt: 'Climbed vi, vi+ and vi.1 all os'
+    deps:
+      message: 'Climbed vi, vi+ and vi.1 all os'
+      history:
+      - role: user
+        text: 'I am on eiger Wroclaw climbing gym for lead climbing'
+      - role: user
+        text: 'It is not excercise. I want to log in clombing'
+      today: '2026-12-27'
+      weekday: Sunday
+      now_local: '2026-12-27T19:02:00+01:00'
+      timezone: Europe/Warsaw
+  metadata:
+    field: evals/field/climbing/2026-12-27-eiger.md
+  expected_output:
+    occurred_on: '2026-12-27'
+    date_source: assumed_today
+    activities:
+    - kind: lead
+      count: 1
+      grade: vi
+      style: onsight
+      attempts: null
+      route: null
+    - kind: lead
+      count: 1
+      grade: vi+
+      style: onsight
+      attempts: null
+      route: null
+    - kind: lead
+      count: 1
+      grade: vi.1
+      style: onsight
+      attempts: null
+      route: null
+- name: 'field EIGER: second Polish grade batch (#1020)'
+  inputs:
+    prompt: 'Vi.1+ vi.2 vi.3 all os'
+    deps:
+      message: 'Vi.1+ vi.2 vi.3 all os'
+      history:
+      - role: user
+        text: 'I am on eiger Wroclaw climbing gym for lead climbing'
+      - role: user
+        text: 'It is not excercise. I want to log in clombing'
+      - role: user
+        text: 'Climbed vi, vi+ and vi.1 all os'
+      today: '2026-12-27'
+      weekday: Sunday
+      now_local: '2026-12-27T19:03:00+01:00'
+      timezone: Europe/Warsaw
+  metadata:
+    field: evals/field/climbing/2026-12-27-eiger.md
+  expected_output:
+    occurred_on: '2026-12-27'
+    date_source: assumed_today
+    activities:
+    - kind: lead
+      count: 1
+      grade: Vi.1+
+      style: onsight
+      attempts: null
+      route: null
+    - kind: lead
+      count: 1
+      grade: vi.2
+      style: onsight
+      attempts: null
+      route: null
+    - kind: lead
+      count: 1
+      grade: vi.3
+      style: onsight
       attempts: null
       route: null
 evaluators:
