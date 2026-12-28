@@ -576,7 +576,7 @@ async def test_the_name_field_is_only_for_an_exercise_question() -> None:
 
 
 async def test_the_draft_line_is_left_out_while_the_exercise_card_asks_and_after() -> None:
-    line = '<p class="text-[16px] leading-6 pl-9'
+    line = '<div class="pl-9'
     settled = _App("bench", matched={"bench": _BARBELL.id})
     assert line in _flat(await settled.reply())
 
