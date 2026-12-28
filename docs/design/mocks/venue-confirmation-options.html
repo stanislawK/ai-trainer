@@ -1,0 +1,396 @@
+<!doctype html>
+<html lang="en" data-theme="trainer-dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Venue confirmation · Design options · ai-trainer</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/studio.css">
+  <script src="/mocks/studio-shell.js" defer></script>
+</head>
+<body class="wallpaper min-h-screen py-6 text-base-content antialiased">
+  <header class="mb-10 px-4 sm:px-6">
+    <div class="mat-content rounded-3xl p-6 flex flex-col gap-4 max-w-[1440px] mx-auto">
+      <div class="flex flex-col gap-1">
+        <p class="text-[13px]/[20px] lbl-2">Design options · #1021 · PRD 0015 B17, B27, B29, B32 · ADR-0019, ADR-0027 · Liquid Glass v4</p>
+        <h1 class="text-[24px]/[30px] font-semibold tracking-tight lbl-1">Independent climbing venue confirmation before the first climb</h1>
+        <p class="text-[15px]/[22px] lbl-2 max-w-[85ch]">
+          Three distinct ways to render a standalone venue confirmation card in chat <em>before</em> the athlete logs any climb
+          (no ascent rows, no grade/count fields). Every option shows an editable gym name, <strong>Lead</strong> selected,
+          and grading <strong>unset</strong>. Interactive: edit the name, toggle disciplines, or expand disclosures.
+          All frames render at <strong>390×844</strong> (phone) and <strong>1440×900</strong> (desktop) in both themes via the floating toggle.
+        </p>
+      </div>
+      <nav class="flex flex-wrap gap-2" aria-label="Options">
+        <a href="#option-a" class="lg lg-clear">Option A · Compact form</a>
+        <a href="#option-b" class="lg lg-clear">Option B · Read-first + edit toggle</a>
+        <a href="#option-c" class="lg lg-clear">Option C · Split source &amp; setup</a>
+        <a href="#shared-context" class="lg lg-clear">Shared · Ambiguous &amp; outcomes</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="options" class="flex flex-col gap-20 sm:px-6 max-w-[1440px] mx-auto pb-24"></main>
+
+  <script>
+    const icon = (name, cls) => `<studio-icon name="${name}" class="${cls}"></studio-icon>`;
+
+    const userBubble = (text) => `
+      <div class="flex justify-end">
+        <div class="mat-bubble rounded-2xl rounded-tr-md px-4 py-2.5 max-w-[85%] text-[15px]/[22px]">
+          ${text}
+        </div>
+      </div>`;
+
+    const assistantIntro = (text) => `
+      <div class="flex items-start gap-2.5">
+        <span class="lg lg-clear lg-mark shrink-0 mt-0.5" style="--m: 28px" aria-hidden="true">
+          ${icon("mountain", "size-4")}
+        </span>
+        <p class="text-[15px]/[22px] lbl-1 max-w-[65ch]">${text}</p>
+      </div>`;
+
+    const osmNote = () => `
+      <p class="text-[12px]/[18px] lbl-2 flex flex-wrap items-center gap-x-1">
+        <span>Matched from</span>
+        <a href="https://www.openstreetmap.org/copyright" class="relative underline decoration-base-content/30 underline-offset-2 hover:decoration-base-content lbl-1" target="_blank" rel="noreferrer">
+          <span class="absolute -inset-x-1 -inset-y-[14px]" aria-hidden="true"></span>
+          © OpenStreetMap contributors
+        </a>
+        <span>(ODbL)</span>
+      </p>`;
+
+    const state = {
+      a: { name: "Murall Krakowska", disciplines: new Set(["lead"]) },
+      b: { name: "Murall Krakowska", editing: false, disciplines: new Set(["lead"]) },
+      c: { name: "Murall Krakowska", disciplines: new Set(["lead"]) },
+    };
+
+    const DISCIPLINES = [
+      { id: "boulder", label: "Boulder" },
+      { id: "lead", label: "Lead" },
+      { id: "top_rope", label: "Top rope" },
+    ];
+
+    const disciplineChips = (optKey, vp) => `
+      <div class="flex flex-wrap gap-2" role="group" aria-label="Disciplines offered">
+        ${DISCIPLINES.map((d) => {
+          const active = state[optKey].disciplines.has(d.id);
+          return `
+            <button
+              type="button"
+              class="lg ${active ? "lg-tinted" : "lg-clear"} lg-chip"
+              aria-pressed="${active}"
+              data-disc="${optKey}:${d.id}"
+              id="disc-${optKey}-${d.id}-${vp}"
+            >
+              <span class="absolute -inset-x-px -inset-y-[6px]" aria-hidden="true"></span>
+              ${active ? icon("check", "size-3.5 shrink-0") : ""}
+              <span>${d.label}</span>
+            </button>`;
+        }).join("")}
+      </div>`;
+
+    function renderOptionA(vp) {
+      const s = state.a;
+      return `
+        ${userBubble("Heading to Murall Krakowska to lead — save it as my gym?")}
+        ${assistantIntro("I didn't find that gym in your list yet. Confirm the name and disciplines to save it before your first climb.")}
+        <article class="mat-content rounded-box p-4 flex flex-col gap-4 w-full" aria-label="Confirm climbing venue">
+          <header class="flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2 text-[13px] font-medium lbl-2">
+              ${icon("mountain", "size-4 shrink-0")}
+              <span>Climbing gym · confirmation</span>
+            </div>
+            <span class="badge badge-soft badge-sm shrink-0">New</span>
+          </header>
+
+          <label class="flex flex-col gap-1.5 min-w-0">
+            <span class="text-[12px] font-medium lbl-2">Gym name</span>
+            <input
+              type="text"
+              class="lg-field"
+              value="${s.name}"
+              aria-label="Gym name"
+              data-name="a"
+              id="name-a-${vp}"
+              autocomplete="off"
+            >
+          </label>
+
+          <div class="flex flex-col gap-2">
+            <span class="text-[12px] font-medium lbl-2">Disciplines</span>
+            ${disciplineChips("a", vp)}
+          </div>
+
+          <div class="flex items-center justify-between gap-2 pt-2 border-t border-base-content/10 text-[13px]/[18px]">
+            <span class="lbl-2 flex items-center gap-1.5 min-w-0">
+              ${icon("scale", "size-4 shrink-0")}
+              <span class="truncate">Grading: not set yet</span>
+            </span>
+            <span class="lbl-3 shrink-0">Optional later</span>
+          </div>
+
+          <div class="flex gap-2">
+            <button type="button" class="lg lg-tinted flex-1">${icon("check", "size-4 shrink-0")}Confirm gym</button>
+            <button type="button" class="lg lg-quiet">Cancel</button>
+          </div>
+        </article>`;
+    }
+
+    function renderOptionB(vp) {
+      const s = state.b;
+      const activeNames = DISCIPLINES.filter((d) => s.disciplines.has(d.id)).map((d) => d.label).join(", ") || "None selected";
+      return `
+        ${userBubble("Heading to Murall Krakowska to lead — save it as my gym?")}
+        ${assistantIntro("Ready to save this gym to your list. Edit the details if anything looks off.")}
+        <article class="mat-content rounded-box p-4 flex flex-col gap-3 w-full" aria-label="Confirm climbing venue">
+          <header class="flex items-center gap-2 text-[13px] font-medium lbl-2">
+            ${icon("mountain", "size-4 shrink-0")}
+            <span>Climbing gym · draft</span>
+          </header>
+
+          ${s.editing ? `
+            <div class="flex flex-col gap-3 rounded-2xl bg-base-content/5 p-3">
+              <label class="flex flex-col gap-1.5 min-w-0">
+                <span class="text-[12px] font-medium lbl-2">Gym name</span>
+                <input
+                  type="text"
+                  class="lg-field"
+                  value="${s.name}"
+                  aria-label="Gym name"
+                  data-name="b"
+                  id="name-b-${vp}"
+                  autocomplete="off"
+                >
+              </label>
+              <div class="flex flex-col gap-2">
+                <span class="text-[12px] font-medium lbl-2">Disciplines</span>
+                ${disciplineChips("b", vp)}
+              </div>
+            </div>
+          ` : `
+            <div class="flex items-center justify-between gap-3 rounded-2xl bg-base-content/5 px-3.5 py-3">
+              <div class="flex flex-col gap-0.5 min-w-0">
+                <span class="text-[17px]/[22px] font-semibold lbl-1 truncate">${s.name}</span>
+                <span class="text-[13px]/[18px] lbl-2">${activeNames} · Grading not set</span>
+              </div>
+              <button
+                type="button"
+                class="lg lg-clear lg-icon shrink-0"
+                aria-label="Edit gym details"
+                data-toggle-edit="b"
+                id="edit-b-${vp}"
+              >
+                ${icon("pencil", "size-4")}
+              </button>
+            </div>
+            <div class="flex items-center gap-2 text-[13px] lbl-2 px-1">
+              ${icon("info", "size-4 shrink-0")}
+              <span>No climbs logged yet. You can set gym grading later in Settings.</span>
+            </div>
+          `}
+
+          <div class="flex gap-2 pt-1">
+            <button type="button" class="lg lg-tinted flex-1">${icon("check", "size-4 shrink-0")}Confirm gym</button>
+            <button type="button" class="lg lg-clear" data-toggle-edit="b">${s.editing ? "Done" : "Edit"}</button>
+            <button type="button" class="lg lg-quiet">Cancel</button>
+          </div>
+        </article>`;
+    }
+
+    function renderOptionC(vp) {
+      const s = state.c;
+      return `
+        ${userBubble("Heading to Murall Krakowska to lead — save it as my gym?")}
+        ${assistantIntro("I matched this venue in the gym directory. Review its name and disciplines before saving.")}
+        <article class="mat-content rounded-box p-4 flex flex-col gap-4 w-full" aria-label="Confirm climbing venue">
+          <div class="flex flex-col gap-3">
+            <header class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-2 text-[13px] font-medium lbl-2">
+                ${icon("mountain", "size-4 shrink-0")}
+                <span>Confirm venue</span>
+              </div>
+              <span class="badge badge-soft badge-primary badge-sm shrink-0">Directory match</span>
+            </header>
+
+            <label class="flex flex-col gap-1.5 min-w-0">
+              <span class="text-[12px] font-medium lbl-2">Gym name</span>
+              <input
+                type="text"
+                class="lg-field"
+                value="${s.name}"
+                aria-label="Gym name"
+                data-name="c"
+                id="name-c-${vp}"
+                autocomplete="off"
+              >
+            </label>
+
+            ${osmNote()}
+          </div>
+
+          <div class="border-t border-base-content/10 pt-3 flex flex-col gap-3">
+            <div class="flex flex-col gap-2">
+              <span class="text-[12px] font-medium lbl-2">Disciplines</span>
+              ${disciplineChips("c", vp)}
+            </div>
+
+            <details class="group rounded-2xl bg-base-content/5 px-3">
+              <summary class="min-h-11 flex items-center justify-between gap-2 cursor-pointer list-none text-[13px] font-medium lbl-2">
+                <span class="flex items-center gap-2 min-w-0">
+                  ${icon("scale", "size-4 shrink-0")}
+                  <span class="truncate">Grading · not set yet</span>
+                </span>
+                ${icon("chevron-down", "size-4 shrink-0 transition-transform group-open:rotate-180")}
+              </summary>
+              <p class="pb-3 text-[13px]/[18px] lbl-2">
+                Leaving grading unset keeps grades exactly as you type them. You can add numbers, colours, or a standard scale later in Settings → My gyms.
+              </p>
+            </details>
+          </div>
+
+          <div class="flex gap-2">
+            <button type="button" class="lg lg-tinted flex-1">${icon("check", "size-4 shrink-0")}Confirm gym</button>
+            <button type="button" class="lg lg-quiet">Cancel</button>
+          </div>
+        </article>`;
+    }
+
+    function renderSharedContext() {
+      const gyms = [
+        { name: "Murall Krakowska", detail: "Lead · grading not set" },
+        { name: "Murall Annopol", detail: "Boulder & lead · numbers 1–10" },
+        { name: "Makak", detail: "Lead & boulder · colours" },
+      ];
+      return `
+        <article class="mat-content rounded-box p-4 flex flex-col gap-3 w-full" aria-label="Choose gym">
+          <p class="text-[16px]/[24px] lbl-1">Which gym did you mean?</p>
+          <div class="flex flex-col gap-2">
+            ${gyms.map((g) => `
+              <button type="button" class="lg lg-clear lg-row justify-between">
+                <span class="flex flex-col min-w-0">
+                  <span class="text-[15px]/[20px] font-medium truncate">${g.name}</span>
+                  <span class="text-[12px] lbl-2 truncate">${g.detail}</span>
+                </span>
+                ${icon("chevron-right", "size-4 lbl-2 shrink-0")}
+              </button>`).join("")}
+            <button type="button" class="lg lg-clear lg-row justify-between">
+              <span class="flex flex-col min-w-0">
+                <span class="text-[15px]/[20px] font-medium">Outdoors</span>
+                <span class="text-[12px] lbl-2">Crag or boulders outside</span>
+              </span>
+              ${icon("chevron-right", "size-4 lbl-2 shrink-0")}
+            </button>
+            <button type="button" class="lg lg-clear lg-row justify-between">
+              <span class="flex flex-col min-w-0">
+                <span class="text-[15px]/[20px] font-medium">Another gym</span>
+                <span class="text-[12px] lbl-2">Enter a different name</span>
+              </span>
+              ${icon("chevron-right", "size-4 lbl-2 shrink-0")}
+            </button>
+          </div>
+          <button type="button" class="lg lg-ghost self-start">Let me type instead</button>
+        </article>
+
+        <div class="mat-content rounded-box px-4 py-3 flex items-center gap-3 w-full" role="status">
+          ${icon("circle-check", "size-5 text-success shrink-0")}
+          <span class="flex-1 text-[15px] lbl-1">Saved Murall Krakowska · Lead · grading not set</span>
+        </div>
+
+        <div class="rounded-box border border-dashed border-base-content/20 px-4 py-4 min-h-[62px] flex items-center gap-3 w-full lbl-2">
+          ${icon("circle-x", "size-5 shrink-0")}
+          <span class="text-[15px]">Venue confirmation cancelled</span>
+        </div>`;
+    }
+
+    const SECTIONS = [
+      {
+        id: "option-a",
+        title: "Option A · Compact confirmation form",
+        summary: "Single-step editable mat-content card: name field always visible, horizontal discipline chips (Lead selected), quiet 'Grading: not set yet' line, Confirm gym + Cancel. Smallest height and fewest taps to rename or toggle disciplines.",
+        render: renderOptionA,
+      },
+      {
+        id: "option-b",
+        title: "Option B · Read-first summary + inline edit toggle",
+        summary: "Matches draft_card.html muscle memory: calm summary well with gym name, 'Lead · Grading not set', and a pencil Edit button that expands the inline lg-field and discipline chips. Keeps the resting state very light when the detected gym is already right.",
+        render: renderOptionB,
+      },
+      {
+        id: "option-c",
+        title: "Option C · Split source identity & progressive setup",
+        summary: "Two-zone mat-content card: top zone shows match source (Directory match / Saved / New), editable gym name, and OpenStreetMap attribution; bottom zone holds discipline chips plus a collapsible 'Grading · not set yet' disclosure explaining what leaving grading unset means.",
+        render: renderOptionC,
+      },
+      {
+        id: "shared-context",
+        title: "Shared · Ambiguous match, confirmed & cancelled rows",
+        summary: "Reuses existing chat choice-card, confirmed-row, and dashed-cancelled patterns (ADR-0015, Liquid Glass v4). All three options pair with these outcome states.",
+        render: renderSharedContext,
+      },
+    ];
+
+    function mount() {
+      document.getElementById("options").innerHTML = SECTIONS.map((sec) => `
+        <section id="${sec.id}" class="flex flex-col gap-6">
+          <div class="flex flex-col gap-1 px-4 sm:px-0">
+            <h2 class="text-[20px]/[26px] font-semibold lbl-1">${sec.title}</h2>
+            <p class="text-[14px]/[20px] lbl-2 max-w-[80ch]">${sec.summary}</p>
+          </div>
+          <div class="flex flex-wrap items-start gap-8">
+            <section
+              data-screen-label="${sec.title} — Phone"
+              class="wallpaper relative w-[390px] max-w-full min-h-[844px] overflow-hidden sm:rounded-3xl p-4 flex flex-col gap-4 shrink-0"
+            >
+              <div class="flex items-center justify-between px-1">
+                <span class="text-[13px] font-medium lbl-2">Phone · 390×844</span>
+                <span class="text-[12px] lbl-3">Chat</span>
+              </div>
+              ${sec.render("phone")}
+            </section>
+            <section
+              data-screen-label="${sec.title} — Desktop"
+              class="wallpaper relative w-[1440px] max-w-full min-h-[900px] overflow-hidden sm:rounded-3xl p-6 flex flex-col gap-6"
+            >
+              <div class="flex items-center justify-between">
+                <span class="text-[13px] font-medium lbl-2">Desktop · 1440×900</span>
+                <span class="text-[12px] lbl-3">720 px chat column</span>
+              </div>
+              <div class="w-full max-w-[720px] mx-auto flex flex-col gap-4">
+                ${sec.render("desktop")}
+              </div>
+            </section>
+          </div>
+        </section>`).join("");
+    }
+
+    document.addEventListener("click", (ev) => {
+      const discBtn = ev.target.closest("[data-disc]");
+      if (discBtn) {
+        const [opt, id] = discBtn.dataset.disc.split(":");
+        const set = state[opt].disciplines;
+        if (set.has(id) && set.size > 1) set.delete(id);
+        else set.add(id);
+        mount();
+        return;
+      }
+      const editBtn = ev.target.closest("[data-toggle-edit]");
+      if (editBtn) {
+        const opt = editBtn.dataset.toggleEdit;
+        state[opt].editing = !state[opt].editing;
+        mount();
+      }
+    });
+
+    document.addEventListener("input", (ev) => {
+      const inp = ev.target.closest("[data-name]");
+      if (inp) {
+        state[inp.dataset.name].name = inp.value;
+      }
+    });
+
+    mount();
+  </script>
+</body>
+</html>

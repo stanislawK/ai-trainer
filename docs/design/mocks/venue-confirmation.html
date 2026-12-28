@@ -1,0 +1,395 @@
+<!doctype html>
+<html lang="en" data-theme="trainer-dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Venue confirmation · Final mock (Option A) · ai-trainer</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/studio.css">
+  <script src="/mocks/studio-shell.js" defer></script>
+</head>
+<body class="wallpaper min-h-screen py-6 text-base-content antialiased">
+  <header class="mb-10 px-4 sm:px-6">
+    <div class="mat-content rounded-3xl p-6 flex flex-col gap-4 max-w-[1440px] mx-auto">
+      <div class="flex flex-col gap-1">
+        <p class="text-[13px]/[20px] lbl-2">Final mock · Option A (Compact confirmation form) · #1021 · PRD 0015 B17, B27, B29, B32 · ADR-0019, ADR-0027 · Liquid Glass v4</p>
+        <h1 class="text-[24px]/[30px] font-semibold tracking-tight lbl-1">Independent climbing venue confirmation before the first climb</h1>
+        <p class="text-[15px]/[22px] lbl-2 max-w-[85ch]">
+          Standalone chat card for confirming a climbing gym <em>before</em> the first climb (no ascent rows, no grade/count fields).
+          Target templates: <code class="text-[13px] font-mono">partials/chat/venue_confirmation.html</code> and
+          <code class="text-[13px] font-mono">components/choice_card.html</code>. Every state below renders at
+          <strong>390×844</strong> (phone) and <strong>1440×900</strong> (desktop) in both themes via the floating toggle.
+        </p>
+      </div>
+      <nav class="flex flex-wrap gap-2" aria-label="States">
+        <a href="#state-missing" class="lg lg-clear">New / missing</a>
+        <a href="#state-saved" class="lg lg-clear">Saved match</a>
+        <a href="#state-directory" class="lg lg-clear">Directory (OSM)</a>
+        <a href="#state-ambiguous" class="lg lg-clear">Ambiguous</a>
+        <a href="#state-error" class="lg lg-clear">Invalid name</a>
+        <a href="#state-long-name" class="lg lg-clear">Long name</a>
+        <a href="#state-confirmed" class="lg lg-clear">Confirmed</a>
+        <a href="#state-cancelled" class="lg lg-clear">Cancelled</a>
+        <a href="#state-loading" class="lg lg-clear">Loading</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="states" class="flex flex-col gap-20 sm:px-6 max-w-[1440px] mx-auto pb-24"></main>
+
+  <script>
+    const icon = (name, cls) => `<studio-icon name="${name}" class="${cls}"></studio-icon>`;
+
+    const userBubble = (text) => `
+      <div class="flex justify-end">
+        <div class="mat-bubble rounded-2xl rounded-tr-md px-4 py-2.5 max-w-[85%] text-[15px]/[22px] break-words">
+          ${text}
+        </div>
+      </div>`;
+
+    const assistantIntro = (text) => `
+      <div class="flex items-start gap-2.5">
+        <span class="lg lg-clear lg-mark shrink-0 mt-0.5" style="--m: 28px" aria-hidden="true">
+          ${icon("mountain", "size-4")}
+        </span>
+        <p class="text-[15px]/[22px] lbl-1 max-w-[65ch]">${text}</p>
+      </div>`;
+
+    const osmAttribution = () => `
+      <p class="text-[12px]/[18px] lbl-2 flex flex-wrap items-center gap-x-1">
+        <span>Matched from</span>
+        <a href="https://www.openstreetmap.org/copyright" class="relative underline decoration-base-content/30 underline-offset-2 hover:decoration-base-content lbl-1" target="_blank" rel="noreferrer">
+          <span class="absolute -inset-x-1 -inset-y-[14px]" aria-hidden="true"></span>
+          © OpenStreetMap contributors
+        </a>
+        <span>(ODbL)</span>
+      </p>`;
+
+    const DISCIPLINES = [
+      { id: "boulder", label: "Boulder" },
+      { id: "lead", label: "Lead" },
+      { id: "top_rope", label: "Top rope" },
+    ];
+
+    const discState = {
+      missing: new Set(["lead"]),
+      saved: new Set(["lead"]),
+      directory: new Set(["lead"]),
+      error: new Set(["lead"]),
+      long: new Set(["lead"]),
+    };
+
+    const disciplineChips = (key, vp) => {
+      const selected = discState[key];
+      return `
+        <div class="flex flex-wrap gap-2" role="group" aria-label="Disciplines offered">
+          ${DISCIPLINES.map((d) => {
+            const active = selected.has(d.id);
+            return `
+              <button
+                type="button"
+                class="lg ${active ? "lg-tinted" : "lg-clear"} lg-chip"
+                aria-pressed="${active}"
+                data-disc="${key}:${d.id}"
+                id="disc-${key}-${d.id}-${vp}"
+              >
+                <span class="absolute -inset-x-px -inset-y-[6px]" aria-hidden="true"></span>
+                ${active ? icon("check", "size-3.5 shrink-0") : ""}
+                <span>${d.label}</span>
+              </button>`;
+          }).join("")}
+        </div>`;
+    };
+
+    const optionACard = ({
+      key,
+      vp,
+      badge,
+      badgeCls = "",
+      nameValue,
+      helperLine = "",
+      showOsm = false,
+      invalid = false,
+      primaryLabel = "Confirm gym",
+      ariaLabel = "Confirm climbing venue",
+    }) => {
+      const errId = `err-${key}-${vp}`;
+      return `
+        <article class="mat-content rounded-box p-4 flex flex-col gap-4 w-full" aria-label="${ariaLabel}">
+          <header class="flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2 text-[13px] font-medium lbl-2 min-w-0">
+              ${icon("mountain", "size-4 shrink-0")}
+              <span class="truncate">Climbing gym · confirmation</span>
+            </div>
+            ${badge ? `<span class="badge badge-soft ${badgeCls} badge-sm shrink-0">${badge}</span>` : ""}
+          </header>
+
+          ${invalid ? `
+            <p class="flex items-start gap-2 rounded-2xl bg-error/10 px-3 py-2.5 text-[13px]/[18px] text-error" role="alert">
+              ${icon("circle-alert", "size-4 shrink-0 mt-0.5")}
+              <span>Enter a unique gym name between 2 and 60 characters.</span>
+            </p>` : ""}
+
+          <label class="flex flex-col gap-1.5 min-w-0">
+            <span class="text-[12px] font-medium lbl-2">Gym name</span>
+            <input
+              type="text"
+              class="lg-field"
+              value="${nameValue}"
+              aria-label="Gym name"
+              autocomplete="off"
+              id="name-${key}-${vp}"
+              ${invalid ? `aria-invalid="true" aria-describedby="${errId}"` : ""}
+            >
+          </label>
+
+          ${invalid ? `<p class="text-[12px]/[18px] text-error -mt-2" id="${errId}">You already have a gym named “Murall Krakowska”. Pick it from your list or enter a different name.</p>` : ""}
+
+          ${showOsm ? osmAttribution() : ""}
+
+          <div class="flex flex-col gap-2">
+            <span class="text-[12px] font-medium lbl-2">Disciplines</span>
+            ${disciplineChips(key, vp)}
+          </div>
+
+          <div class="flex items-center justify-between gap-2 pt-2 border-t border-base-content/10 text-[13px]/[18px]">
+            <span class="lbl-2 flex items-center gap-1.5 min-w-0">
+              ${icon("scale", "size-4 shrink-0")}
+              <span class="truncate">Grading: not set yet</span>
+            </span>
+            <span class="lbl-3 shrink-0">Optional later</span>
+          </div>
+
+          ${helperLine ? `
+            <p class="flex items-start gap-2 text-[13px]/[18px] lbl-2 -mt-1">
+              ${icon("info", "size-4 shrink-0 mt-0.5")}
+              <span>${helperLine}</span>
+            </p>` : ""}
+
+          <div class="flex gap-2">
+            <button type="button" class="lg lg-tinted flex-1"${invalid ? ' aria-disabled="true"' : ""}>
+              ${icon("check", "size-4 shrink-0")}${primaryLabel}
+            </button>
+            <button type="button" class="lg lg-quiet">Cancel</button>
+          </div>
+        </article>`;
+    };
+
+    const STATES = [
+      {
+        id: "state-missing",
+        title: "New / missing gym (default)",
+        summary: "When the gym is not yet in the athlete's saved list or directory. Editable gym name, Lead selected, grading unset, and zero ascent rows.",
+        render: (vp) => `
+          ${userBubble("Heading to Murall Krakowska to lead — save it as my gym?")}
+          ${assistantIntro("I didn't find that gym in your list yet. Confirm the name and disciplines to save it before your first climb.")}
+          ${optionACard({
+            key: "missing",
+            vp,
+            badge: "New",
+            nameValue: "Murall Krakowska",
+          })}`,
+      },
+      {
+        id: "state-saved",
+        title: "Saved gym match",
+        summary: "Matches an existing gym in My gyms. Shows the Saved badge, keeps the name and disciplines editable, grading still unset, and lets the athlete confirm or cancel.",
+        render: (vp) => `
+          ${userBubble("I'm at Murall Krakowska for lead tonight.")}
+          ${assistantIntro("Found this gym in your list. Confirm to use it before you log your first climb.")}
+          ${optionACard({
+            key: "saved",
+            vp,
+            badge: "Saved",
+            badgeCls: "badge-success",
+            nameValue: "Murall Krakowska",
+            helperLine: "Already in My gyms. Leave grading unset or add it later in Settings.",
+            primaryLabel: "Use gym",
+          })}`,
+      },
+      {
+        id: "state-directory",
+        title: "Attributed directory match (OpenStreetMap, B32)",
+        summary: "Matches a shared gym imported from OpenStreetMap. Displays the required © OpenStreetMap contributors attribution with ODbL link (46 px effective tap target).",
+        render: (vp) => `
+          ${userBubble("Save Murall Krakowska for lead.")}
+          ${assistantIntro("I matched this venue in the gym directory. Review the name and disciplines before saving it to your list.")}
+          ${optionACard({
+            key: "directory",
+            vp,
+            badge: "Directory match",
+            badgeCls: "badge-primary",
+            nameValue: "Murall Krakowska",
+            showOsm: true,
+          })}`,
+      },
+      {
+        id: "state-ambiguous",
+        title: "Ambiguous match (choice card, B17 / B29)",
+        summary: "When several gyms stay plausible, a choice card lists them alongside Outdoors, Another gym, and Let me type instead.",
+        render: () => `
+          ${userBubble("Heading to Murall to lead.")}
+          ${assistantIntro("There are a few matches — which gym did you mean?")}
+          <article class="mat-content rounded-box p-4 flex flex-col gap-3 w-full" aria-label="Choose gym">
+            <p class="text-[16px]/[24px] lbl-1">Which gym did you mean?</p>
+            <div class="flex flex-col gap-2">
+              ${[
+                { name: "Murall Krakowska", detail: "Lead · grading not set" },
+                { name: "Murall Annopol", detail: "Boulder & lead · numbers 1–10" },
+                { name: "Makak", detail: "Lead & boulder · colours" },
+              ].map((g) => `
+                <button type="button" class="lg lg-clear lg-row justify-between">
+                  <span class="flex flex-col min-w-0">
+                    <span class="text-[15px]/[20px] font-medium truncate">${g.name}</span>
+                    <span class="text-[12px] lbl-2 truncate">${g.detail}</span>
+                  </span>
+                  ${icon("chevron-right", "size-4 lbl-2 shrink-0")}
+                </button>`).join("")}
+              <button type="button" class="lg lg-clear lg-row justify-between">
+                <span class="flex flex-col min-w-0">
+                  <span class="text-[15px]/[20px] font-medium">Outdoors</span>
+                  <span class="text-[12px] lbl-2">Crag or boulders outside</span>
+                </span>
+                ${icon("chevron-right", "size-4 lbl-2 shrink-0")}
+              </button>
+              <button type="button" class="lg lg-clear lg-row justify-between">
+                <span class="flex flex-col min-w-0">
+                  <span class="text-[15px]/[20px] font-medium">Another gym</span>
+                  <span class="text-[12px] lbl-2">Enter a different name</span>
+                </span>
+                ${icon("chevron-right", "size-4 lbl-2 shrink-0")}
+              </button>
+            </div>
+            <button type="button" class="lg lg-ghost self-start">Let me type instead</button>
+          </article>`,
+      },
+      {
+        id: "state-error",
+        title: "Invalid / duplicate gym name",
+        summary: "Inline validation error with role=\"alert\", aria-invalid=\"true\", aria-describedby, and Confirm gym disabled until fixed.",
+        render: (vp) => `
+          ${optionACard({
+            key: "error",
+            vp,
+            badge: "New",
+            nameValue: "Murall Krakowska",
+            invalid: true,
+          })}`,
+      },
+      {
+        id: "state-long-name",
+        title: "Edge case · long venue name",
+        summary: "Verifies zero overflow and clean wrapping/scrolling at 390 px width with a long European gym name.",
+        render: (vp) => `
+          ${optionACard({
+            key: "long",
+            vp,
+            badge: "Directory match",
+            badgeCls: "badge-primary",
+            nameValue: "Centrum Wspinaczkowe Murall Krakowska — Ścianka Główna",
+            showOsm: true,
+          })}`,
+      },
+      {
+        id: "state-confirmed",
+        title: "Confirmed outcome",
+        summary: "Collapsed mat-content status row confirming the venue was saved with Lead selected and grading unset — no climb logged.",
+        render: () => `
+          <div class="mat-content rounded-box px-4 py-3 flex items-center gap-3 w-full" role="status">
+            ${icon("circle-check", "size-5 text-success shrink-0")}
+            <span class="flex-1 text-[15px]/[22px] lbl-1 min-w-0 break-words">Saved Murall Krakowska · Lead · grading not set</span>
+          </div>`,
+      },
+      {
+        id: "state-cancelled",
+        title: "Cancelled outcome",
+        summary: "Dashed dismissal row matching the chat's discarded/skipped convention (62 px min height, muted circle-x, no action).",
+        render: () => `
+          <div class="rounded-box border border-dashed border-base-content/20 px-4 py-4 min-h-[62px] flex items-center gap-3 w-full lbl-2">
+            ${icon("circle-x", "size-5 shrink-0")}
+            <span class="text-[15px]/[22px]">Venue confirmation cancelled</span>
+          </div>`,
+      },
+      {
+        id: "state-loading",
+        title: "Loading skeleton",
+        summary: "Layout-matched skeleton preserving Option A's exact card height and structure while resolving venue matches.",
+        render: () => `
+          <article class="mat-content rounded-box p-4 flex flex-col gap-4 w-full" aria-label="Loading venue confirmation" aria-busy="true">
+            <span class="sr-only" role="status">Looking up climbing gym…</span>
+            <div class="flex items-center justify-between gap-2" aria-hidden="true">
+              <div class="skeleton h-4 w-44 rounded"></div>
+              <div class="skeleton h-5 w-14 rounded-full"></div>
+            </div>
+            <div class="flex flex-col gap-1.5" aria-hidden="true">
+              <div class="skeleton h-3 w-20 rounded"></div>
+              <div class="skeleton h-11 w-full rounded-xl"></div>
+            </div>
+            <div class="flex flex-col gap-2" aria-hidden="true">
+              <div class="skeleton h-3 w-20 rounded"></div>
+              <div class="flex gap-2">
+                <div class="skeleton h-8 w-20 rounded-full"></div>
+                <div class="skeleton h-8 w-20 rounded-full"></div>
+                <div class="skeleton h-8 w-24 rounded-full"></div>
+              </div>
+            </div>
+            <div class="pt-2 border-t border-base-content/10 flex items-center justify-between gap-2" aria-hidden="true">
+              <div class="skeleton h-4 w-36 rounded"></div>
+              <div class="skeleton h-3.5 w-20 rounded"></div>
+            </div>
+            <div class="flex gap-2" aria-hidden="true">
+              <div class="skeleton h-11 flex-1 rounded-full"></div>
+              <div class="skeleton h-11 w-24 rounded-full"></div>
+            </div>
+          </article>`,
+      },
+    ];
+
+    function mount() {
+      document.getElementById("states").innerHTML = STATES.map((sec) => `
+        <section id="${sec.id}" class="flex flex-col gap-6">
+          <div class="flex flex-col gap-1 px-4 sm:px-0">
+            <h2 class="text-[20px]/[26px] font-semibold lbl-1">${sec.title}</h2>
+            <p class="text-[14px]/[20px] lbl-2 max-w-[80ch]">${sec.summary}</p>
+          </div>
+          <div class="flex flex-wrap items-start gap-8">
+            <section
+              data-screen-label="${sec.title} — Phone"
+              class="wallpaper relative w-[390px] max-w-full min-h-[844px] overflow-hidden sm:rounded-3xl p-4 flex flex-col gap-4 shrink-0"
+            >
+              <div class="flex items-center justify-between px-1">
+                <span class="text-[13px] font-medium lbl-2">Phone · 390×844</span>
+                <span class="text-[12px] lbl-3">Chat</span>
+              </div>
+              ${sec.render("phone")}
+            </section>
+            <section
+              data-screen-label="${sec.title} — Desktop"
+              class="wallpaper relative w-[1440px] max-w-full min-h-[900px] overflow-hidden sm:rounded-3xl p-6 flex flex-col gap-6"
+            >
+              <div class="flex items-center justify-between">
+                <span class="text-[13px] font-medium lbl-2">Desktop · 1440×900</span>
+                <span class="text-[12px] lbl-3">720 px chat column</span>
+              </div>
+              <div class="w-full max-w-[720px] mx-auto flex flex-col gap-4">
+                ${sec.render("desktop")}
+              </div>
+            </section>
+          </div>
+        </section>`).join("");
+    }
+
+    document.addEventListener("click", (ev) => {
+      const discBtn = ev.target.closest("[data-disc]");
+      if (!discBtn) return;
+      const [key, id] = discBtn.dataset.disc.split(":");
+      const set = discState[key];
+      if (set.has(id) && set.size > 1) set.delete(id);
+      else set.add(id);
+      mount();
+    });
+
+    mount();
+  </script>
+</body>
+</html>
