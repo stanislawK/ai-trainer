@@ -665,26 +665,3 @@ async def test_inheriting_a_deleted_gym_falls_back_to_none(db_session_factory: F
         athlete_venue_id=murall,
     )
     assert draft.athlete_venue_id is None
-
-
-async def test_inheriting_with_unrelated_integrity_error_reraises(
-    db_session_factory: Factory, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    ada = await _Climber.create(db_session_factory, "gym-inherit-other-err")
-    murall = await ada.gym("Murall")
-
-    async def broken(*args: object, **kwargs: object) -> None:
-        raise IntegrityError("INSERT session_drafts", None, Exception("another constraint"))
-
-    monkeypatch.setattr(AsyncSession, "flush", broken)
-    with pytest.raises(IntegrityError):
-        await ada.drafts.add(
-            ada.user_id,
-            ada.conversation_id,
-            ada.message_id,
-            "climbing",
-            _DRAFT,
-            payload_version=1,
-            created_at=_START,
-            athlete_venue_id=murall,
-        )

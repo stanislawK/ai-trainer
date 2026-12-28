@@ -2,16 +2,18 @@ from collections.abc import Callable, Sequence
 from datetime import datetime
 from uuid import UUID
 
-import psycopg
 from sqlalchemy import select, update
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ai_trainer.adapters import session_draft_lifecycle as lifecycle
 from ai_trainer.adapters.activity_stores import ActivityStore
 from ai_trainer.adapters.chat_repository import message_to_domain, new_message_row
-from ai_trainer.adapters.orm import ClarificationOrm, FeedbackEventOrm, SessionDraftOrm
-from ai_trainer.adapters.orm.training import DRAFT_VENUE_KEY
+from ai_trainer.adapters.orm import (
+    AthleteVenueOrm,
+    ClarificationOrm,
+    FeedbackEventOrm,
+    SessionDraftOrm,
+)
 from ai_trainer.adapters.session_draft_gym import set_gym
 from ai_trainer.adapters.session_draft_lifecycle import (
     CONFIRMED,
@@ -37,19 +39,20 @@ from ai_trainer.domain.training import (
 
 
 async def _flush_with_venue_fallback(session: AsyncSession, row: SessionDraftOrm) -> None:
-    """Flushes `row`, clearing an inherited gym deleted concurrently before insert/update."""
-    if row.athlete_venue_id is None:
-        await session.flush()
-        return
-    try:
-        async with session.begin_nested():
-            await session.flush()
-    except IntegrityError as error:
-        cause = error.orig
-        if not (isinstance(cause, psycopg.Error) and cause.diag.constraint_name == DRAFT_VENUE_KEY):
-            raise
-        row.athlete_venue_id = None
-        await session.flush()
+    """Flushes `row`, holding a KEY SHARE lock on an inherited gym or clearing it if gone."""
+    if row.athlete_venue_id is not None:
+        with session.no_autoflush:
+            still_there = await session.scalar(
+                select(AthleteVenueOrm.id)
+                .where(
+                    AthleteVenueOrm.id == row.athlete_venue_id,
+                    AthleteVenueOrm.user_id == row.user_id,
+                )
+                .with_for_update(key_share=True)
+            )
+        if still_there is None:
+            row.athlete_venue_id = None
+    await session.flush()
 
 
 class SqlAlchemySessionDraftRepository:
