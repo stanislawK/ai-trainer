@@ -118,6 +118,11 @@ async def change_draft_sport(
             settled,
             payload_version=payload_version,
             extends_session_id=latest.id if kind == "join" and latest is not None else None,
+            athlete_venue_id=(
+                latest.athlete_venue_id
+                if kind == "join" and latest is not None and not draft.outdoors
+                else None
+            ),
             asks=asks,
             asked_at=services.clock.now(),
             template_id=answer.template.id,

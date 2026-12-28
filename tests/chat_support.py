@@ -541,6 +541,7 @@ class InMemoryDraftRepository:
         *,
         payload_version: int,
         extends_session_id: UUID | None,
+        athlete_venue_id: UUID | None = None,
         asks: Clarification | None = None,
         asked_at: datetime | None = None,
         template_id: str | None = None,
@@ -557,7 +558,7 @@ class InMemoryDraftRepository:
                 update={
                     "sport_id": sport_id,
                     "draft": draft,
-                    "athlete_venue_id": None,
+                    "athlete_venue_id": athlete_venue_id,
                     "payload_version": payload_version,
                     "template_id": template_id,
                     "template_version": template_version,

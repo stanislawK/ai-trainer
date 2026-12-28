@@ -215,6 +215,7 @@ class SqlAlchemySessionDraftRepository:
         *,
         payload_version: int,
         extends_session_id: UUID | None,
+        athlete_venue_id: UUID | None = None,
         asks: Clarification | None = None,
         asked_at: datetime | None = None,
         template_id: str | None = None,
@@ -243,7 +244,7 @@ class SqlAlchemySessionDraftRepository:
             row.template_version = template_version
             row.extends_session_id = extends_session_id
             # The new sport may have no gym; the new document says nothing of "Outdoors" either.
-            row.athlete_venue_id = None
+            row.athlete_venue_id = athlete_venue_id
             # A same-session question asked about the old sport's session no longer applies.
             await session.execute(
                 update(ClarificationOrm)

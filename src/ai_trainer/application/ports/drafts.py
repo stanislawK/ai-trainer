@@ -115,6 +115,7 @@ class SessionDraftRepositoryPort(Protocol):
         *,
         payload_version: int,
         extends_session_id: UUID | None,
+        athlete_venue_id: UUID | None = None,
         asks: Clarification | None = None,
         asked_at: datetime | None = None,
         template_id: str | None = None,
@@ -122,7 +123,8 @@ class SessionDraftRepositoryPort(Protocol):
     ) -> StoredDraft:
         """Replaces the user's pending draft `draft_id` with one in `sport_id`, extracted again
         from the same log (B23, ticket #163): its sport, document, payload version and the
-        session it extends (B16) all change, its gym is cleared, and it keeps its ID and stays
+        session it extends (B16) all change, its gym is set to `athlete_venue_id` (clearing the
+        old sport's when none is inherited), and it keeps its ID and stays
         `pending`. A
         same-session question still open on it no longer applies, so it is `abandoned` in the
         same transaction, and `asks`, the new sport's own when given, is stored `open` in it too,

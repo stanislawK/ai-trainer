@@ -451,3 +451,33 @@ async def test_join_in_window_inherits_session_gym() -> None:
     assert done.clarifications == ()
     assert athlete.drafts.extends_ids[draft.id] == session.id
     assert draft.athlete_venue_id == murall
+
+
+async def test_change_sport_in_window_inherits_session_gym() -> None:
+    murall = uuid4()
+    athlete = _Athlete()
+    lifted = SessionSpan(
+        id=uuid4(),
+        occurred_on=date(2026, 10, 2),
+        first_logged_at=FROZEN_NOW - timedelta(minutes=20),
+        last_logged_at=FROZEN_NOW - timedelta(minutes=10),
+        athlete_venue_id=murall,
+    )
+    athlete.sessions.latest[(athlete.user_id, "gym")] = lifted
+    athlete.drafts.spans[lifted.id] = lifted
+    athlete.conversation.sport_extractions = {
+        "gym": GymExtraction(
+            occurred_on=date(2026, 10, 2),
+            date_source="assumed_today",
+            activities=[ExtractedExercise(name="Deadlift", sets=3, reps=5)],
+        )
+    }
+    draft, _ = await athlete.asked()
+
+    changed = await change_draft_sport(
+        athlete.user_id, draft.id, "gym", timezone="Europe/Warsaw", services=athlete.services
+    )
+
+    assert isinstance(changed, StoredDraft)
+    assert changed.extends == lifted
+    assert changed.athlete_venue_id == murall
