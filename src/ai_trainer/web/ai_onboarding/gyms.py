@@ -18,19 +18,28 @@ class _OnboardingGymsRoutes:
         self._ctx = ctx
 
     async def _render(
-        self, request: Request, user: User, section: GymsSection, *, status_code: int = 200
+        self,
+        request: Request,
+        user: User,
+        section: GymsSection,
+        *,
+        status_code: int = 200,
+        section_only: bool = False,
     ) -> HTMLResponse:
         ctx = self._ctx
-        return ctx.render(
-            request,
-            "gyms",
-            {
-                "gyms": section,
-                "back_href": path(await ctx.beside(user, GYMS, -1)),
-                "next_href": path(await ctx.beside(user, GYMS, 1)),
-            },
-            status_code=status_code,
-        )
+        context = {
+            "gyms": section,
+            "back_href": path(await ctx.beside(user, GYMS, -1)),
+            "next_href": path(await ctx.beside(user, GYMS, 1)),
+        }
+        if section_only:
+            return ctx.templates.TemplateResponse(
+                request,
+                "partials/onboarding/gyms_section.html",
+                context,
+                status_code=status_code,
+            )
+        return ctx.render(request, "gyms", context, status_code=status_code)
 
     async def show(self, request: Request) -> Response:
         ctx = self._ctx
@@ -51,7 +60,7 @@ class _OnboardingGymsRoutes:
             return elsewhere
         user: User = request.state.user
         section, status = await remove_gym(ctx.gyms, user.id, parse_id(gym_id))
-        return await self._render(request, user, section, status_code=status)
+        return await self._render(request, user, section, status_code=status, section_only=True)
 
     async def _save(self, request: Request, venue_id: UUID | None) -> Response:
         ctx = self._ctx
@@ -59,7 +68,7 @@ class _OnboardingGymsRoutes:
             return elsewhere
         user: User = request.state.user
         section, status = await save_gym_form(request, ctx.gyms, user.id, venue_id)
-        return await self._render(request, user, section, status_code=status)
+        return await self._render(request, user, section, status_code=status, section_only=True)
 
 
 def build_gyms_router(ctx: OnboardingContext) -> APIRouter:

@@ -1,0 +1,72 @@
+{% from "components/icon.html" import icon %}
+{% from "components/venue_summary.html" import discipline_labels, scale_labels, summary_line %}
+{#- The `#my-gyms` section of onboarding's My gyms card (#972, mock `my-gyms.html` State 5),
+    rendered directly by add/edit/remove so htmx swaps `#my-gyms` without nesting `<main>`. -#}
+{%- set action_base = "/onboarding/gyms" -%}
+{%- set cancel_href = "/onboarding/gyms" -%}
+{%- set cancel_select = "#my-gyms" -%}
+{%- set swap %}hx-target="#my-gyms" hx-swap="outerHTML" hx-disable="#my-gyms button" hx-status:404="swap:outerHTML" hx-status:422="swap:outerHTML" hx-status:4xx="swap:none" hx-status:5xx="swap:none"{% endset %}
+<section id="my-gyms" class="group/gyms my-auto flex flex-col gap-3" aria-label="My gyms">
+  <div class="mat-content flex items-start gap-2.5 rounded-box p-3" role="alert" data-gyms-failed hidden>
+    {{ icon("circle-alert", "mt-0.5 size-4 shrink-0 text-error") }}
+    <p class="lbl-1 min-w-0 flex-1 text-[13px] leading-[19px]">That didn't work. Check your connection and try again.</p>
+  </div>
+  {%- if gyms.gone %}
+  <div class="mat-content flex items-start gap-2.5 rounded-box p-3" role="alert">
+    {{ icon("info", "mt-0.5 size-4 shrink-0 text-info") }}
+    <p class="lbl-1 min-w-0 flex-1 text-[13px] leading-[19px]">That gym is no longer in your list.</p>
+  </div>
+  {%- endif %}
+  <div class="mat-content flex flex-col gap-4 rounded-box p-5 lg:flex-row lg:items-center lg:justify-between group-has-[[data-new-gym][open]]/gyms:hidden">
+    <div class="flex items-start gap-3">
+      <span class="mt-0.5 grid size-6 shrink-0 place-items-center rounded-full bg-primary/20 text-[12px] font-semibold tabular-nums text-primary" aria-hidden="true">1</span>
+      <div class="min-w-0">
+        <h2 class="lbl-1 text-[16px] font-semibold outline-none" tabindex="-1">Where do you climb?</h2>
+        <p class="lbl-2 mt-1 text-[14px] leading-[20px]">Optional — add your regular gyms now, or skip and do it later in Settings.</p>
+      </div>
+    </div>
+    <div class="flex shrink-0 flex-col gap-2 lg:flex-row-reverse">
+      {%- if gyms.cards %}
+      <a href="{{ next_href }}" class="lg lg-tinted w-full lg:w-auto">Continue</a>
+      <button type="button" class="lg lg-clear w-full lg:w-auto" data-gym-add>{{ icon("plus", "size-4") }}Add gym</button>
+      {%- else %}
+      <button type="button" class="lg lg-tinted w-full lg:w-auto" data-gym-add>{{ icon("plus", "size-4") }}Add a gym</button>
+      <a href="{{ next_href }}" class="lg lg-ghost w-full lg:w-auto">Skip for now</a>
+      {%- endif %}
+    </div>
+  </div>
+  <details class="mat-content hidden overflow-hidden rounded-box open:block" data-new-gym{{ " open" if gyms.new.problems }}>
+    <summary class="flex min-h-11 list-none items-center px-4 pt-3 text-[16px] font-semibold lg:px-5">Add a gym</summary>
+    {%- with card = gyms.new %}{% include "partials/settings/gym_form.html" %}{% endwith %}
+  </details>
+  {%- if gyms.cards %}
+  <div class="mat-content divide-y divide-base-content/10 overflow-hidden rounded-box">
+    {%- for card in gyms.cards %}
+    <details class="group"{{ " open" if card.problems }}>
+      <summary class="flex min-h-[64px] cursor-pointer list-none items-center gap-3 px-4 py-3 lg:px-5">
+        <span class="grid size-10 shrink-0 place-items-center rounded-2xl bg-base-content/10 text-primary">{{ icon("mountain", "size-5") }}</span>
+        <span class="min-w-0 flex-1">
+          <span class="lbl-1 block text-[16px] font-medium leading-[22px] break-words">{{ card.venue.name }}</span>
+          <span class="lbl-2 block text-[13px] leading-[18px] break-words">{{ summary_line(card.venue) }}</span>
+        </span>
+        {{ icon("chevron-down", "size-4 shrink-0 lbl-2 transition-transform motion-reduce:transition-none group-open:rotate-180") }}
+      </summary>
+      <div class="border-t border-base-content/10">{% include "partials/settings/gym_form.html" %}</div>
+      <dialog id="gym-{{ card.key }}-remove" class="modal modal-bottom lg:modal-middle" aria-label="Remove {{ card.venue.name }}">
+        <div class="modal-box mat-content flex max-w-none flex-col gap-4 rounded-3xl p-6 pb-10 lg:max-w-md lg:pb-6">
+          <span class="grid size-12 place-items-center rounded-[22%] bg-error/20 text-error">{{ icon("triangle-alert", "size-6") }}</span>
+          <h3 class="text-[22px]/[28px] font-semibold tracking-tight break-words">Remove {{ card.venue.name }}?</h3>
+          <p class="lbl-2 text-[15px] leading-[22px] break-words">Your logged sessions stay intact. Their gym grades will keep showing as typed, without {{ card.venue.name }}’s name.</p>
+          <div class="flex flex-col-reverse gap-2 lg:flex-row lg:justify-end">
+            <form method="dialog"><button class="lg lg-ghost w-full lg:w-auto">Cancel</button></form>
+            <button type="button" class="lg lg-danger w-full lg:w-auto" hx-delete="{{ action_base }}/{{ card.venue.id }}" {{ swap }}>{{ icon("trash-2", "size-4") }}Remove gym</button>
+          </div>
+        </div>
+        <form method="dialog" class="modal-backdrop"><button>close</button></form>
+      </dialog>
+    </details>
+    {%- endfor %}
+  </div>
+  {%- endif %}
+  <p class="lbl-3 px-1 text-[12px] leading-[17px]">Bare numbers like “6” are never converted to Font or French.</p>
+</section>
