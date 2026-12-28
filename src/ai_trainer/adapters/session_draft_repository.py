@@ -42,7 +42,8 @@ from ai_trainer.domain.training import (
 
 async def _flush_with_venue_fallback(session: AsyncSession, row: SessionDraftOrm) -> None:
     """Flushes `row`, acquiring FK locks in `users` -> `training_sessions` -> `athlete_venues`
-    order (matching `users.delete` and `venues.remove`) before clearing a gone inherited gym."""
+    order (matching `users.delete` and `venues.remove`) before clearing a gone inherited gym.
+    Callers must not hold a `session_drafts` lock unless `users` is already locked."""
     if row.athlete_venue_id is not None:
         with session.no_autoflush:
             await session.scalar(
@@ -263,6 +264,10 @@ class SqlAlchemySessionDraftRepository:
         first, and the confirm saves the new sport, or finds the draft resolved and is
         refused. The draft's open same-session question is abandoned with it (ticket #166)."""
         async with self._session_factory() as session:
+            if athlete_venue_id is not None:
+                await session.scalar(
+                    select(UserOrm.id).where(UserOrm.id == user_id).with_for_update(key_share=True)
+                )
             row = await session.scalar(
                 select(SessionDraftOrm)
                 .where(SessionDraftOrm.id == draft_id, SessionDraftOrm.user_id == user_id)
@@ -283,22 +288,26 @@ class SqlAlchemySessionDraftRepository:
             row.extends_session_id = extends_session_id
             # The new sport may have no gym; the new document says nothing of "Outdoors" either.
             row.athlete_venue_id = athlete_venue_id
-            # A same-session question asked about the old sport's session no longer applies.
-            await session.execute(
-                update(ClarificationOrm)
-                .where(
-                    ClarificationOrm.user_id == user_id,
-                    ClarificationOrm.draft_id == draft_id,
-                    ClarificationOrm.status == OPEN,
+            with session.no_autoflush:
+                # A same-session question asked about the old sport's session no longer applies.
+                await session.execute(
+                    update(ClarificationOrm)
+                    .where(
+                        ClarificationOrm.user_id == user_id,
+                        ClarificationOrm.draft_id == draft_id,
+                        ClarificationOrm.status == OPEN,
+                    )
+                    .values(status="abandoned", answered_at=None)
                 )
-                .values(status="abandoned", answered_at=None)
-            )
-            # An edit made so far corrected the proposal this one replaces (#806).
-            await session.execute(
-                update(FeedbackEventOrm)
-                .where(FeedbackEventOrm.user_id == user_id, FeedbackEventOrm.draft_id == draft_id)
-                .values(draft_id=None)
-            )
+                # An edit made so far corrected the proposal this one replaces (#806).
+                await session.execute(
+                    update(FeedbackEventOrm)
+                    .where(
+                        FeedbackEventOrm.user_id == user_id,
+                        FeedbackEventOrm.draft_id == draft_id,
+                    )
+                    .values(draft_id=None)
+                )
             await _flush_with_venue_fallback(session, row)
             lifecycle.ask(session, row, asks, asked_at or row.created_at)
             changed = await with_span(session, user_id, row)
