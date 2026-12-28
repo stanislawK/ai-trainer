@@ -33,14 +33,14 @@
         <span class="text-[15px]/[20px] font-medium truncate">{{ venue.name }}</span>
         <span class="text-[12px] lbl-2 truncate">{{ summary_line(venue) }}</span>
       </span>
-      {{ icon("check", "size-4 shrink-0") if chosen else icon("chevron-right", "size-4 lbl-3 shrink-0") }}
+      {{ icon("check", "ml-auto size-4 shrink-0") if chosen else icon("chevron-right", "ml-auto size-4 lbl-3 shrink-0") }}
     </button>
     {%- else %}
     <p class="rounded-2xl border border-dashed border-base-content/20 px-3 py-2.5 text-[13px] lbl-2">You haven't saved any gyms yet. Pick Outdoors or add your gyms in <a class="link" href="/settings">Settings</a>.</p>
     {%- endfor %}
     <button type="button" class="lg {{ "lg-tinted" if gym.outdoors else "lg-clear" }} lg-row justify-between" {{ pick }} hx-vals='{"gym": "outdoors"}' data-gym-option="outdoors" aria-pressed="{{ "true" if gym.outdoors else "false" }}">
       <span class="flex items-center gap-2 text-[15px]/[20px] font-medium">{{ icon("route", "size-4 shrink-0") }}Outdoors</span>
-      {{ icon("check", "size-4 shrink-0") if gym.outdoors else icon("chevron-right", "size-4 lbl-3 shrink-0") }}
+      {{ icon("check", "ml-auto size-4 shrink-0") if gym.outdoors else icon("chevron-right", "ml-auto size-4 lbl-3 shrink-0") }}
     </button>
   </div>
 </details>
