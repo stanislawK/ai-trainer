@@ -438,3 +438,16 @@ async def test_answering_the_same_session_question_records_one_choice_answered()
         draft.template_version,
     )
     assert draft.template_id == "climbing.extract"
+
+
+async def test_join_in_window_inherits_session_gym() -> None:
+    murall = uuid4()
+    session = _MORNING.model_copy(update={"athlete_venue_id": murall})
+    athlete = _Athlete(session)
+
+    _, done = await athlete.log(at=session.last_logged_at + timedelta(minutes=10))
+
+    [draft] = done.drafts
+    assert done.clarifications == ()
+    assert athlete.drafts.extends_ids[draft.id] == session.id
+    assert draft.athlete_venue_id == murall

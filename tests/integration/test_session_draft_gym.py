@@ -326,7 +326,9 @@ async def test_the_same_session_answer_joins_only_at_a_gym_that_fits(
 ) -> None:
     ada = await _Climber.create(db_session_factory, f"gym-same-{fits}")
     murall, makak = await ada.gym("Murall"), await ada.gym("Makak")
-    session_id = await ada.session(murall)
+    # Start without a gym in the mismatch case so `pick` doesn't already abandon the question
+    # (#973), then move the session to Murall before the answer arrives.
+    session_id = await ada.session(murall if fits else None)
     asks = Clarification(
         question="Was this part of your earlier session?",
         options=(ChoiceOption(id=str(session_id), copy_key=SAME_SESSION_ADD_COPY_KEY),),
@@ -335,6 +337,13 @@ async def test_the_same_session_answer_joins_only_at_a_gym_that_fits(
     )
     draft = await ada.draft(asks=asks)
     await ada.pick(draft, murall if fits else makak)
+    if not fits:
+        async with db_session_factory() as db:
+            await db.execute(
+                text("UPDATE training_sessions SET athlete_venue_id = :gym WHERE id = :id"),
+                {"gym": murall, "id": session_id},
+            )
+            await db.commit()
     clarifications = SqlAlchemyClarificationRepository(db_session_factory)
     [question] = await clarifications.list_shown(ada.user_id, ada.conversation_id)
 
@@ -443,3 +452,145 @@ async def test_any_other_broken_constraint_is_not_read_as_a_missing_gym(
     monkeypatch.setattr(AsyncSession, "flush", broken)
     with pytest.raises(IntegrityError):
         await ada.pick(draft, None)
+
+
+async def test_join_and_pick_same_session_inherit_session_gym(
+    db_session_factory: Factory,
+) -> None:
+    ada = await _Climber.create(db_session_factory, "gym-inherit-both")
+    murall = await ada.gym("Murall")
+    session_id = await ada.session(murall)
+
+    offered = await ada.drafts.add(
+        ada.user_id,
+        ada.conversation_id,
+        ada.message_id,
+        "climbing",
+        _DRAFT,
+        payload_version=1,
+        created_at=_START,
+        extends_session_id=session_id,
+        athlete_venue_id=murall,
+    )
+    assert offered.athlete_venue_id == murall
+
+    asks = Clarification(
+        question="Was this part of your earlier session?",
+        options=(ChoiceOption(id=str(session_id), copy_key=SAME_SESSION_ADD_COPY_KEY),),
+        allow_free_text=True,
+        pending=LOG_KIND,
+    )
+    draft = await ada.draft(asks=asks)
+    clarifications = SqlAlchemyClarificationRepository(db_session_factory)
+    [question] = await clarifications.list_shown(ada.user_id, ada.conversation_id)
+
+    settled = await ada.drafts.settle_session(
+        ada.user_id,
+        draft.id,
+        question.id,
+        str(session_id),
+        extends_session_id=session_id,
+        answered_at=_START,
+    )
+
+    assert settled.extends is not None
+    assert settled.athlete_venue_id == murall
+
+
+async def test_changing_gym_or_outdoors_drops_the_offer(db_session_factory: Factory) -> None:
+    ada = await _Climber.create(db_session_factory, "gym-drop-offer")
+    murall, makak = await ada.gym("Murall"), await ada.gym("Makak")
+    morning = await ada.session(murall)
+    other_draft = await ada.draft(extends=morning)
+    outdoors_draft = await ada.draft(extends=morning)
+
+    assert (await ada.pick(other_draft, makak)).extends is None
+    assert (await ada.pick(outdoors_draft, None)).extends is None
+
+
+@pytest.mark.parametrize(
+    ("pick_kind", "expected_status"),
+    [("same", "open"), ("other", "abandoned"), ("outdoors", "abandoned")],
+    ids=["same-gym", "other-gym", "outdoors"],
+)
+async def test_setting_different_gym_or_outdoors_closes_same_session_question(
+    db_session_factory: Factory, pick_kind: str, expected_status: str
+) -> None:
+    ada = await _Climber.create(db_session_factory, f"gym-close-q-{pick_kind}")
+    murall, makak = await ada.gym("Murall"), await ada.gym("Makak")
+    morning = await ada.session(murall)
+    asks = Clarification(
+        question="Was this part of your earlier session?",
+        options=(
+            ChoiceOption(id=str(morning), copy_key=SAME_SESSION_ADD_COPY_KEY),
+            ChoiceOption(id="new", copy_key="same_session_new"),
+        ),
+        allow_free_text=False,
+        pending=LOG_KIND,
+    )
+    draft = await ada.draft(asks=asks)
+    target = {"same": murall, "other": makak, "outdoors": None}[pick_kind]
+
+    await ada.pick(draft, target)
+
+    clarifications = SqlAlchemyClarificationRepository(db_session_factory)
+    [question] = await clarifications.list_shown(ada.user_id, ada.conversation_id)
+    assert question.status == expected_status
+
+
+async def test_setting_gym_abandons_same_session_question_when_offered_session_is_gone(
+    db_session_factory: Factory,
+) -> None:
+    ada = await _Climber.create(db_session_factory, "gym-close-q-gone")
+    murall = await ada.gym("Murall")
+    asks = Clarification(
+        question="Was this part of your earlier session?",
+        options=(
+            ChoiceOption(id=str(uuid4()), copy_key=SAME_SESSION_ADD_COPY_KEY),
+            ChoiceOption(id="new", copy_key="same_session_new"),
+        ),
+        allow_free_text=False,
+        pending=LOG_KIND,
+    )
+    draft = await ada.draft(asks=asks)
+
+    await ada.pick(draft, murall)
+
+    clarifications = SqlAlchemyClarificationRepository(db_session_factory)
+    [question] = await clarifications.list_shown(ada.user_id, ada.conversation_id)
+    assert question.status == "abandoned"
+
+
+async def test_session_with_no_gym_takes_logs_gym_and_keeps_it_after_undo(
+    db_session_factory: Factory,
+) -> None:
+    ada = await _Climber.create(db_session_factory, "gym-ac4")
+    murall = await ada.gym("Murall")
+    session_id = await ada.session()
+    draft = await ada.draft(extends=session_id)
+
+    await ada.pick(draft, murall)
+    _, joined = await ada.confirm(draft)
+    assert joined == session_id
+    assert await ada.session_gym(session_id) == murall
+
+    await ada.drafts.undo(ada.user_id, draft.id, undone_at=_START + timedelta(minutes=1))
+    assert await ada.session_gym(session_id) == murall
+
+
+async def test_confirm_starts_new_session_when_extended_session_gym_changed(
+    db_session_factory: Factory,
+) -> None:
+    ada = await _Climber.create(db_session_factory, "gym-ac5")
+    murall, makak = await ada.gym("Murall"), await ada.gym("Makak")
+    morning = await ada.session(murall)
+    draft = await ada.draft()
+    await ada.pick(draft, makak)
+    await _extend(ada, draft, morning)
+
+    confirmed, session_id = await ada.confirm(draft)
+
+    assert session_id != morning
+    assert confirmed.extends is None
+    assert await ada.session_gym(session_id) == makak
+    assert await ada.session_gym(morning) == murall

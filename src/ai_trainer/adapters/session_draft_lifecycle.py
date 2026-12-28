@@ -262,6 +262,8 @@ async def settle_session(
         outdoors = SessionDraft.model_validate(row.draft).outdoors
         if picked and gym_fits(row.athlete_venue_id, outdoors, picked.athlete_venue_id):
             extended = picked.id
+            if row.athlete_venue_id is None and picked.athlete_venue_id is not None:
+                row.athlete_venue_id = picked.athlete_venue_id
     row.extends_session_id = extended
     await session.flush()
     settled = await with_span(session, user_id, row)

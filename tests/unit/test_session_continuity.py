@@ -193,3 +193,42 @@ def test_a_log_fits_a_session_unless_it_names_another_place(
     venue_id: UUID | None, outdoors: bool, session_venue_id: UUID | None, fits: bool
 ) -> None:
     assert gym_fits(venue_id, outdoors, session_venue_id) is fits
+
+
+def test_different_gym_gets_no_offer_or_question() -> None:
+    murall_session = _SESSION.model_copy(update={"athlete_venue_id": _MURALL})
+
+    assert not joins_session(
+        _draft(), _LAST_LOG + timedelta(minutes=5), murall_session, _WINDOW, venue_id=_MAKAK
+    )
+    assert (
+        continuity(
+            _draft(), _LAST_LOG + timedelta(minutes=5), murall_session, _WINDOW, venue_id=_MAKAK
+        )
+        == "new"
+    )
+    assert (
+        continuity(
+            _draft(), _LAST_LOG + timedelta(hours=3), murall_session, _WINDOW, venue_id=_MAKAK
+        )
+        == "new"
+    )
+    outdoor_draft = _draft().model_copy(update={"outdoors": True})
+    assert not joins_session(
+        outdoor_draft, _LAST_LOG + timedelta(minutes=5), murall_session, _WINDOW
+    )
+    assert continuity(outdoor_draft, _LAST_LOG + timedelta(hours=3), murall_session, _WINDOW) == (
+        "new"
+    )
+    assert (
+        continuity(
+            _draft(), _LAST_LOG + timedelta(minutes=5), murall_session, _WINDOW, venue_id=_MURALL
+        )
+        == "join"
+    )
+    assert (
+        continuity(
+            _draft(), _LAST_LOG + timedelta(hours=3), murall_session, _WINDOW, venue_id=_MURALL
+        )
+        == "ask"
+    )

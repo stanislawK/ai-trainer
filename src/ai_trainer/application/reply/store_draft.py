@@ -54,6 +54,12 @@ async def store_draft(
         settled, asks = await settle_draft(
             user_id, sport_id, draft, kind=kind, latest=latest, services=services
         )
+    extends_id = latest.id if kind == "join" and latest is not None else None
+    athlete_venue_id = (
+        latest.athlete_venue_id
+        if kind == "join" and latest is not None and not draft.outdoors
+        else None
+    )
     stored = await services.drafts.add(
         user_id,
         message.conversation_id,
@@ -62,7 +68,8 @@ async def store_draft(
         settled,
         payload_version=payload_version,
         created_at=services.clock.now(),
-        extends_session_id=latest.id if kind == "join" and latest is not None else None,
+        extends_session_id=extends_id,
+        athlete_venue_id=athlete_venue_id,
         asks=asks,
         template_id=template.id,
         template_version=template.version,
