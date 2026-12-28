@@ -5,15 +5,29 @@ import re
 from markupsafe import Markup, escape
 
 _CODE_SPAN_RE = re.compile(r"`([^`\n]+)`")
+_BOLD_ITALIC_RE = re.compile(r"\*\*\*(?=\S)(.+?)(?<=\S)\*\*\*")
 _BOLD_RE = re.compile(r"\*\*(?=\S)(.+?)(?<=\S)\*\*")
 _ITALIC_RE = re.compile(r"(?<!\*)\*(?=\S)([^*\n]+?)(?<=\S)\*(?!\*)")
 _BULLET_RE = re.compile(r"^(?:-|\*) (.+)$")
 _NUMBERED_RE = re.compile(r"^\d+\. (.+)$")
 
 
+def _format_bold_and_italic(text: str) -> str:
+    parts = _BOLD_RE.split(text)
+    return "".join(
+        f"<strong>{_ITALIC_RE.sub(r'<em>\1</em>', part)}</strong>"
+        if index % 2
+        else _ITALIC_RE.sub(r"<em>\1</em>", part)
+        for index, part in enumerate(parts)
+    )
+
+
 def _format_emphasis(text: str) -> str:
-    bolded = _BOLD_RE.sub(r"<strong>\1</strong>", text)
-    return _ITALIC_RE.sub(r"<em>\1</em>", bolded)
+    parts = _BOLD_ITALIC_RE.split(text)
+    return "".join(
+        f"<strong><em>{part}</em></strong>" if index % 2 else _format_bold_and_italic(part)
+        for index, part in enumerate(parts)
+    )
 
 
 def _format_inline(text: str) -> str:
