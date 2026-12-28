@@ -39,6 +39,7 @@
 
   <script>
     const icon = (name, cls) => `<studio-icon name="${name}" class="${cls}"></studio-icon>`;
+    const escapeHtml = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
     const userBubble = (text) => `
       <div class="flex justify-end">
@@ -70,6 +71,8 @@
       { id: "lead", label: "Lead" },
       { id: "top_rope", label: "Top rope" },
     ];
+
+    const nameState = {};
 
     const discState = {
       missing: new Set(["lead"]),
@@ -135,9 +138,10 @@
             <input
               type="text"
               class="lg-field"
-              value="${nameValue}"
+              value="${escapeHtml(nameState[key] ?? nameValue)}"
               aria-label="Gym name"
               autocomplete="off"
+              data-name="${key}"
               id="name-${key}-${vp}"
               ${invalid ? `aria-invalid="true" aria-describedby="${errId}"` : ""}
             >
@@ -378,6 +382,11 @@
           </div>
         </section>`).join("");
     }
+
+    document.addEventListener("input", (ev) => {
+      const inp = ev.target.closest("[data-name]");
+      if (inp) nameState[inp.dataset.name] = inp.value;
+    });
 
     document.addEventListener("click", (ev) => {
       const discBtn = ev.target.closest("[data-disc]");
