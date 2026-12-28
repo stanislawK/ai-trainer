@@ -15,6 +15,7 @@ from pydantic_ai.models import Model
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 from pydantic_evals.evaluators import Evaluator, EvaluatorContext
 
+from ai_trainer.domain.sports.climbing.extraction import ClimbingExtraction
 from ai_trainer.domain.sports.registry import default_sport_registry
 from ai_trainer.llm.evals import cli as cli_module
 from ai_trainer.llm.evals.cli import _build_parser, execute_smoke, main
@@ -26,6 +27,7 @@ from ai_trainer.llm.evals.smoke import (
     read_smoke_set,
     smoke_ids,
 )
+from ai_trainer.llm.extract import ActivitiesMatch
 from ai_trainer.llm.prompts.registry import PromptRegistry
 from ai_trainer.llm.prompts.template import PromptTemplate
 
@@ -571,6 +573,19 @@ _COVERED_SMOKE_IDS = ("gym.extract", "router", "climbing.extract", "cycling.extr
 _RDL_AND_SQUATS = "evals/field/gym/2026-12-15-rdl-and-squats.md"
 _YESTERDAYS_SESSION = "evals/field/gym/2026-12-22-yesterdays-session.md"
 _UPPER_BODY = "evals/field/gym/2026-12-26-upper-body.md"
+_EIGER = "evals/field/climbing/2026-12-27-eiger.md"
+_EIGER_TURNS = (
+    "I am on eiger Wroclaw climbing gym for lead climbing",
+    "It is not excercise. I want to log in clombing",
+    "Climbed vi, vi+ and vi.1 all os",
+    "Vi.1+ vi.2 vi.3 all os",
+)
+_EIGER_REPLIES = (
+    "Which exercise is \u201clead climbing\u201d?",
+    "I can't help with that one yet. I can log your sessions and answer questions about your "
+    "gym training and your cycling. Plans, reports and other sports are on their way.",
+    "Kept your name",
+)
 _FOUR_EXERCISES = (
     "Rdl 4 sets 10 reps 50kg; squats 4 sets 6 reps 50 kg; cossq squats 3 sets 8 reps 12 kg: "
     "wykroki 3 sets 8 reps 12 kg"
@@ -591,7 +606,29 @@ def _is_real(case: SmokeCase) -> bool:
     return "field" in (case.metadata or {})
 
 
-# AC (#987): every promoted case names its transcript in `metadata.field`.
+def _smoke_case_by_prompt(smoke_id: str, prompt: str) -> dict[str, Any]:
+    dataset = read_smoke_set(smoke_id, smoke_root=ROOT / "evals" / "smoke").dataset
+    cases: list[dict[str, Any]] = dataset["cases"]  # type: ignore[assignment]
+    return next(case for case in cases if case["inputs"]["prompt"] == prompt)
+
+
+def _extract_eval_ctx(
+    output: ClimbingExtraction, expected: ClimbingExtraction
+) -> EvaluatorContext[EvalCaseInputs, BaseModel]:
+    return EvaluatorContext(
+        name="eiger",
+        inputs=EvalCaseInputs(prompt="x"),
+        metadata=None,
+        expected_output=expected,
+        output=output,
+        duration=0.0,
+        _span_tree=None,  # type: ignore[arg-type]
+        attributes={},
+        metrics={},
+    )
+
+
+# AC (#987, #1020): every promoted case names its transcript in `metadata.field`.
 def test_the_december_chats_are_promoted_with_their_transcript() -> None:
     promoted = {
         smoke_id: {
@@ -599,7 +636,7 @@ def test_the_december_chats_are_promoted_with_their_transcript() -> None:
             for case in _covered_cases(smoke_id)
             if _is_real(case) and "/2026-12-" in str((case.metadata or {})["field"])
         }
-        for smoke_id in ("gym.extract", "router")
+        for smoke_id in ("gym.extract", "router", "climbing.extract")
     }
 
     assert promoted == {
@@ -614,6 +651,11 @@ def test_the_december_chats_are_promoted_with_their_transcript() -> None:
             _FOUR_EXERCISES: _YESTERDAYS_SESSION,
             "For yesterday I would like to log the same session like on 6.11": _UPPER_BODY,
             "Not those - upper body excercises from 6th of November!": _UPPER_BODY,
+            **dict.fromkeys(_EIGER_TURNS, _EIGER),
+        },
+        "climbing.extract": {
+            _EIGER_TURNS[2]: _EIGER,
+            _EIGER_TURNS[3]: _EIGER,
         },
     }
     for smoke_id, cases in promoted.items():
@@ -621,6 +663,136 @@ def test_the_december_chats_are_promoted_with_their_transcript() -> None:
             text = (ROOT / transcript).read_text()
             assert prompt in text, (smoke_id, prompt)
             assert "field-export" not in text, transcript
+
+
+def test_eiger_transcript_keeps_four_turns_verbatim_without_media() -> None:
+    transcript = ROOT / _EIGER
+    assert transcript.is_file(), _EIGER
+    text = transcript.read_text()
+
+    assert "field-export" not in text
+    assert not re.search(r"!\[|\.(?:png|jpe?g|webp|gif)\b", text, re.IGNORECASE)
+    you_turns = re.findall(r"^\*\*You:\*\* (.+)$", text, re.MULTILINE)
+    assert tuple(you_turns) == _EIGER_TURNS
+
+
+def test_eiger_router_cases_expect_climbing_with_recorded_history() -> None:
+    expected_histories: tuple[list[dict[str, str]], ...] = (
+        [],
+        [
+            {"role": "user", "text": _EIGER_TURNS[0]},
+            {"role": "assistant", "text": _EIGER_REPLIES[0]},
+        ],
+        [
+            {"role": "user", "text": _EIGER_TURNS[0]},
+            {"role": "assistant", "text": _EIGER_REPLIES[0]},
+            {"role": "user", "text": _EIGER_TURNS[1]},
+            {"role": "assistant", "text": _EIGER_REPLIES[1]},
+        ],
+        [
+            {"role": "user", "text": _EIGER_TURNS[0]},
+            {"role": "assistant", "text": _EIGER_REPLIES[0]},
+            {"role": "user", "text": _EIGER_TURNS[1]},
+            {"role": "assistant", "text": _EIGER_REPLIES[1]},
+            {"role": "user", "text": _EIGER_TURNS[2]},
+            {"role": "assistant", "text": _EIGER_REPLIES[2]},
+        ],
+    )
+
+    for index, (prompt, history) in enumerate(zip(_EIGER_TURNS, expected_histories, strict=True)):
+        case = _smoke_case_by_prompt("router", prompt)
+        deps = case["inputs"]["deps"]
+        assert case["metadata"]["field"] == _EIGER
+        assert deps["message"] == prompt
+        assert deps["athlete_sports"] == ["climbing", "gym", "cycling"]
+        assert deps["history"] == history
+        assert bool(deps.get("has_open_clarification")) is (index == 1)
+        assert case["expected_output"]["intents"] == [
+            {"kind": "log_session", "confidence": 0.9, "span": "", "sport": "climbing"}
+        ]
+
+
+def test_eiger_climbing_extract_cases_expect_three_lead_onsights() -> None:
+    expected_batches = (
+        (
+            _EIGER_TURNS[2],
+            [
+                {"role": "user", "text": _EIGER_TURNS[0]},
+                {"role": "user", "text": _EIGER_TURNS[1]},
+            ],
+            ["vi", "vi+", "vi.1"],
+        ),
+        (
+            _EIGER_TURNS[3],
+            [
+                {"role": "user", "text": _EIGER_TURNS[0]},
+                {"role": "user", "text": _EIGER_TURNS[1]},
+                {"role": "user", "text": _EIGER_TURNS[2]},
+            ],
+            ["Vi.1+", "vi.2", "vi.3"],
+        ),
+    )
+
+    for prompt, history, grades in expected_batches:
+        case = _smoke_case_by_prompt("climbing.extract", prompt)
+        deps = case["inputs"]["deps"]
+        expected = case["expected_output"]
+        assert case["metadata"]["field"] == _EIGER
+        assert deps["message"] == prompt
+        assert deps["history"] == history
+        assert expected["occurred_on"] == "2026-12-27"
+        assert expected["activities"] == [
+            {
+                "kind": "lead",
+                "count": 1,
+                "grade": grade,
+                "style": "onsight",
+                "attempts": None,
+                "route": None,
+            }
+            for grade in grades
+        ]
+
+
+def test_wrong_grades_fail_climbing_activity_matching() -> None:
+    evaluator = ActivitiesMatch()
+    batch_one = ClimbingExtraction.model_validate(
+        _smoke_case_by_prompt("climbing.extract", _EIGER_TURNS[2])["expected_output"]
+    )
+    batch_two = ClimbingExtraction.model_validate(
+        _smoke_case_by_prompt("climbing.extract", _EIGER_TURNS[3])["expected_output"]
+    )
+
+    assert evaluator.evaluate(_extract_eval_ctx(batch_one, batch_one)) is True
+    assert evaluator.evaluate(_extract_eval_ctx(batch_two, batch_two)) is True
+
+    rescaled = batch_one.model_copy(
+        update={
+            "activities": [
+                batch_one.activities[0],
+                batch_one.activities[1],
+                batch_one.activities[2].model_copy(update={"grade": "6a"}),
+            ]
+        }
+    )
+    wrong_case = batch_two.model_copy(
+        update={
+            "activities": [
+                batch_two.activities[0].model_copy(update={"grade": "vi.1+"}),
+                batch_two.activities[1],
+                batch_two.activities[2],
+            ]
+        }
+    )
+    carried_over = batch_two.model_copy(
+        update={"activities": [*batch_two.activities, batch_one.activities[2]]}
+    )
+    missing = batch_one.model_copy(update={"activities": batch_one.activities[:2]})
+
+    for bad in (rescaled, missing):
+        assert evaluator.evaluate(_extract_eval_ctx(bad, batch_one)) is False
+    for bad in (wrong_case, carried_over):
+        assert evaluator.evaluate(_extract_eval_ctx(bad, batch_two)) is False
 
 
 def test_the_december_gym_cases_expect_what_the_message_states() -> None:

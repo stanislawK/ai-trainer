@@ -21,6 +21,12 @@ SMOKE_ROOT = ROOT / "evals" / "smoke"
 THRESHOLDS = RouterFastThresholds(multi_request=0.3, intent=0.85, sport=0.9, plausible_floor=0.1)
 _LOG = {"intent": ("log_session", 0.99), "sport": ("gym", 0.99)}
 _GYM_LOG = [{"kind": "log_session", "sport": "gym"}]
+_CLIMBING_LOG = [{"kind": "log_session", "sport": "climbing"}]
+_EIGER_TRANSCRIPT = "evals/field/climbing/2026-12-27-eiger.md"
+_EIGER_FAILED_PROMPTS = (
+    "I am on eiger Wroclaw climbing gym for lead climbing",
+    "Climbed vi, vi+ and vi.1 all os",
+)
 _MIN_CASES = 5
 _MAX_CASES = 10
 
@@ -210,3 +216,33 @@ def test_committed_router_fast_smoke_set_reads() -> None:
     assert any((case.metadata or {}).get("field") for case in smoke_set.cases)
     # Europe first (G15).
     assert any("przysiady" in case.inputs.prompt for case in smoke_set.cases)
+
+
+def test_eiger_failed_messages_expect_climbing_on_router_fast() -> None:
+    cases = yaml.safe_load((SMOKE_ROOT / f"{ROUTER_FAST_ID}.yaml").read_text())["cases"]
+    by_prompt = {case["inputs"]["prompt"]: case for case in cases}
+
+    for prompt in _EIGER_FAILED_PROMPTS:
+        assert prompt in by_prompt, prompt
+        case = by_prompt[prompt]
+        assert case["inputs"]["deps"]["athlete_sports"] == ["climbing", "gym", "cycling"]
+        assert case["expected_output"]["intents"] == _CLIMBING_LOG
+        assert (case.get("metadata") or {}).get("field") == _EIGER_TRANSCRIPT
+
+
+def test_committed_router_fast_smoke_set_guards_field_provenance_and_limits() -> None:
+    smoke_set = read_smoke_set(
+        ROUTER_FAST_ID, smoke_root=SMOKE_ROOT, known_templates={ROUTER_FAST_ID: ROUTER_FAST_VERSION}
+    )
+
+    assert _MIN_CASES <= len(smoke_set.cases) <= _MAX_CASES
+    field_cases = [case for case in smoke_set.cases if "field" in (case.metadata or {})]
+    assert len(field_cases) >= 4
+    for case in field_cases:
+        metadata = case.metadata or {}
+        assert metadata.get("review") != "pending", case.name
+        transcript = ROOT / str(metadata["field"])
+        assert transcript.is_file(), metadata["field"]
+        text = transcript.read_text()
+        assert "field-export" not in text, metadata["field"]
+        assert case.inputs.prompt in text, case.name

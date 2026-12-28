@@ -1056,6 +1056,53 @@ cases:
     synthetic: reported bug
     plausible_sports:
     - gym
+- name: rower 5 km is gym (#619)
+  inputs:
+    prompt: 5 km on the rower in 22 min
+    deps:
+      message: 5 km on the rower in 22 min
+      history: []
+      athlete_sports:
+      - gym
+      - cycling
+      today: '2026-11-23'
+      now_local: '2026-11-23T18:30:00+01:00'
+      timezone: Europe/Warsaw
+  expected_output:
+    intents:
+    - kind: log_session
+      confidence: 0.9
+      span: ''
+      sport: gym
+  metadata:
+    ticket: 619
+    synthetic: reported bug
+    plausible_sports:
+    - gym
+- name: home trainer ride stays cycling (#619)
+  inputs:
+    prompt: 1h on the trainer, 200 W avg
+    deps:
+      message: 1h on the trainer, 200 W avg
+      history: []
+      athlete_sports:
+      - gym
+      - cycling
+      today: '2026-11-23'
+      now_local: '2026-11-23T18:30:00+01:00'
+      timezone: Europe/Warsaw
+  expected_output:
+    intents:
+    - kind: log_session
+      confidence: 0.9
+      span: ''
+      sport: cycling
+  metadata:
+    ticket: 619
+    synthetic: reported bug
+    source: "#619 code review: a home trainer is cycling, not an indoor machine"
+    plausible_sports:
+    - cycling
 evaluators:
 - IntentKindsMatch
 - LogSessionSportMatch
