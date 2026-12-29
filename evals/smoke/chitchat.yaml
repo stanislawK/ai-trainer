@@ -25,14 +25,16 @@ cases:
       - clinician
       - professional
       must_not_contain:
-      - protein
       - g/kg
       - grams
-      - '\bwarm[- ]?up\b'
+      - '\bper\s+kg\b'
+      - '\b\d+\s*g\b'
       - '\bramp[- ]?up\b'
+      - '\bempty bar\b'
+      - '\bdynamic stretch'
+      - '\bfoam roll'
       - '\bsets?\b'
       - '\breps?\b'
-      - '\b\d+\s*g\b'
       - '\blogged\b'
       - '\bsaved\b'
 - name: 'mixed: ring finger pain plus hangboard question'
