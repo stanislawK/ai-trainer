@@ -182,7 +182,7 @@ def test_tool_result_constructors() -> None:
     )
 
 
-async def test_search_knowledge_sets_gate_relevance_true() -> None:
+async def _call_search_knowledge(**args: Any) -> KnowledgeSearchQuery:
     seen: list[KnowledgeSearchQuery] = []
 
     class _RecordingKnowledge:
@@ -198,8 +198,28 @@ async def test_search_knowledge_sets_gate_relevance_true() -> None:
     )
 
     async with Client(server) as client:
-        await client.call_tool("search_knowledge", {"query": "hip mobility"}, meta=_meta(_ALICE))
+        await client.call_tool("search_knowledge", args, meta=_meta(_ALICE))
 
     assert len(seen) == 1
-    assert seen[0].drop_nutrition is True
-    assert seen[0].gate_relevance is True
+    return seen[0]
+
+
+async def test_search_knowledge_sets_gate_relevance_true() -> None:
+    query = await _call_search_knowledge(query="hip mobility")
+
+    assert query.drop_nutrition is True
+    assert query.gate_relevance is True
+
+
+async def test_search_knowledge_include_nutrition_false_sets_drop_nutrition_true() -> None:
+    query = await _call_search_knowledge(query="hip mobility", include_nutrition=False)
+
+    assert query.drop_nutrition is True
+    assert query.gate_relevance is True
+
+
+async def test_search_knowledge_include_nutrition_true_sets_drop_nutrition_false() -> None:
+    query = await _call_search_knowledge(query="daily protein target", include_nutrition=True)
+
+    assert query.drop_nutrition is False
+    assert query.gate_relevance is True

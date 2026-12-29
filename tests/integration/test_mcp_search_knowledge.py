@@ -84,9 +84,16 @@ async def test_no_match_returns_a_recovery_hint() -> None:
     assert result.recovery_hint
 
 
-async def test_search_knowledge_tool_sets_the_nutrition_guard() -> None:
-    # ADR-0036 #701: the answer specialists' tool trims nutrition; a nutrition-only passage is
-    # "no match", so the reply says it has no source (AC 4).
+@pytest.mark.parametrize(
+    "nutrition_arg",
+    [{}, {"include_nutrition": False}],
+    ids=["omitted", "false"],
+)
+async def test_search_knowledge_tool_sets_the_nutrition_guard(
+    nutrition_arg: dict[str, Any],
+) -> None:
+    # ADR-0036 #701 / #1007: omitted or False trims nutrition; a nutrition-only passage is
+    # "no match", so the reply says it has no source.
     mixed = _HIT.model_copy(
         update={"text": "Deload every fourth week, and keep a calorie deficit of 500 kcal."}
     )
@@ -94,14 +101,44 @@ async def test_search_knowledge_tool_sets_the_nutrition_guard() -> None:
         update={"chunk_id": uuid4(), "text": "Eat 1.6 g of protein per kg of body weight."}
     )
 
-    trimmed = await _call(_server(hits=(mixed,)), query="how often to deload")
-    emptied = await _call(_server(hits=(nutrition_only,)), query="how should I eat")
+    trimmed = await _call(_server(hits=(mixed,)), query="how often to deload", **nutrition_arg)
+    emptied = await _call(
+        _server(hits=(nutrition_only,)), query="how should I eat", **nutrition_arg
+    )
 
     assert trimmed.data == KnowledgeSearchPage(
         hits=(mixed.model_copy(update={"text": "Deload every fourth week."}),), truncated=False
     )
     assert emptied.success is False
     assert emptied.recovery_hint
+
+
+async def test_search_knowledge_include_nutrition_keeps_dosing_passages() -> None:
+    mixed = _HIT.model_copy(
+        update={"text": "Deload every fourth week, and keep a calorie deficit of 500 kcal."}
+    )
+    dosing = _HIT.model_copy(
+        update={"chunk_id": uuid4(), "text": "Eat 1.6 g/kg of protein per day."}
+    )
+
+    result = await _call(
+        _server(hits=(dosing, mixed)),
+        query="how much protein per day",
+        include_nutrition=True,
+    )
+
+    assert result.success is True
+    assert result.data == KnowledgeSearchPage(hits=(dosing, mixed), truncated=False)
+
+
+async def test_invalid_include_nutrition_is_refused_by_the_schema() -> None:
+    async with Client(_server()) as client:
+        with pytest.raises(ToolError):
+            await client.call_tool(
+                SEARCH_KNOWLEDGE_TOOL,
+                {"query": "protein", "include_nutrition": "not-a-bool"},
+                meta={USER_ID_META_KEY: str(_ATHLETE)},
+            )
 
 
 async def test_no_match_hint_does_not_ask_to_search_again() -> None:
