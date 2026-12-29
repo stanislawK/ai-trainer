@@ -107,6 +107,10 @@ type CopiedPayloadEdit = Callable[
     [Mapping[str, JsonValue], Mapping[str, str], frozenset[int]], BaseModel
 ]
 
+# Candidate display names per activity in a stored payload (ADR-0022, ticket #956), so core
+# draft filtering never reads raw payload keys.
+type ActivityNames = Callable[[Mapping[str, JsonValue]], tuple[tuple[str, ...], ...]]
+
 
 class ExtractionSpec(BaseModel):
     """The extraction template a plugin names (ADR-0006): its ID and version under
@@ -125,6 +129,7 @@ class ExtractionSpec(BaseModel):
     payload_version: int
     apply_edit: PayloadEdit
     apply_copied_edit: CopiedPayloadEdit | None = None
+    activity_names: ActivityNames | None = None
     question: QuestionSpec | None = None
     recent: RecentContext | None = None
 

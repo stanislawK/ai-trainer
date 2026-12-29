@@ -168,3 +168,12 @@ class ConversationModelPort(Protocol):
         """The fixed reply when copying a past session is requested for a sport without a copier
         (#953)."""
         ...
+
+    def open_card_clarify(self) -> FixedReply:
+        """The fixed reply when a typed reply does not uniquely match an open card or draft item
+        (#956)."""
+        ...
+
+    def draft_filtered(self) -> FixedReply:
+        """The fixed reply after a typed keep-only/exclude filter updates a pending draft (#956)."""
+        ...

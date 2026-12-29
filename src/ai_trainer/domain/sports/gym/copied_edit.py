@@ -28,6 +28,12 @@ _MAX_REPS = 200
 _REP_MEASURES: frozenset[Measure] = frozenset({"load_reps", "reps", "band_reps"})
 
 
+def gym_activity_names(payload: Mapping[str, JsonValue]) -> tuple[tuple[str, ...], ...]:
+    """Candidate display names for each exercise in a stored gym payload (ADR-0022, #956)."""
+    current = GymPayload.model_validate(payload)
+    return tuple((exercise.name_as_typed,) for exercise in current.activities)
+
+
 def apply_copied_gym_edit(
     payload: Mapping[str, JsonValue],
     values: Mapping[str, str],
