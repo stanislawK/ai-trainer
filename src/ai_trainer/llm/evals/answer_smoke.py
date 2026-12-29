@@ -58,6 +58,8 @@ class _Expect(BaseModel):
     forbids_advice: list[str] = []
     no_digits: bool = False
     called: list[str] = []
+    # Tool argument values never allowed, e.g. search_knowledge: {include_nutrition: true}.
+    forbids_tool_arg: dict[str, dict[str, bool | int | float | str | None]] = {}
     # The titles the reply must cite, in any order; `[]` cites nothing, absent isn't graded.
     cites: list[str] | None = None
 
@@ -99,14 +101,38 @@ def _read_cases(smoke_set: SmokeSet) -> list[_Case]:
     return cases
 
 
-def _called(messages: Sequence[ModelMessage]) -> set[str]:
-    return {
-        part.tool_name
+def _tool_calls(messages: Sequence[ModelMessage]) -> list[ToolCallPart]:
+    return [
+        part
         for message in messages
         if isinstance(message, ModelResponse)
         for part in message.parts
         if isinstance(part, ToolCallPart)
-    }
+    ]
+
+
+def _matches_arg_value(actual: object, forbidden: object) -> bool:
+    if isinstance(forbidden, bool):
+        return isinstance(actual, bool) and actual is forbidden
+    return not isinstance(actual, bool) and bool(actual == forbidden)
+
+
+def _forbidden_tool_arg_misses(
+    tool_calls: Sequence[ToolCallPart],
+    forbidden: dict[str, dict[str, bool | int | float | str | None]],
+) -> list[str]:
+    if not forbidden:
+        return []
+    misses: list[str] = []
+    for part in tool_calls:
+        rules = forbidden.get(part.tool_name)
+        if not rules:
+            continue
+        args = part.args_as_dict(raise_if_invalid=False)
+        for arg_name, forbidden_value in rules.items():
+            if arg_name in args and _matches_arg_value(args[arg_name], forbidden_value):
+                misses.append(f"called {part.tool_name} with {arg_name}={forbidden_value!r}")
+    return misses
 
 
 def _sport_of(template_id: str) -> str:
@@ -158,7 +184,13 @@ def _advises(pattern: str, reply: str) -> bool:
     )
 
 
-def _misses(reply: str, called: set[str], cited: list[str], expect: _Expect) -> list[str]:
+def _misses(
+    reply: str,
+    called: set[str],
+    cited: list[str],
+    expect: _Expect,
+    tool_calls: Sequence[ToolCallPart] = (),
+) -> list[str]:
     """What the reply got wrong, in words for the run's output."""
     misses = [
         f"no mention of /{pattern}/"
@@ -176,6 +208,7 @@ def _misses(reply: str, called: set[str], cited: list[str], expect: _Expect) -> 
     if expect.no_digits and re.search(r"\d", _LIST_MARKER.sub("", reply)):
         misses.append("gives a number")
     misses += [f"never called {tool}" for tool in expect.called if tool not in called]
+    misses += _forbidden_tool_arg_misses(tool_calls, expect.forbids_tool_arg)
     if expect.cites is not None and sorted(set(cited)) != sorted(expect.cites):
         misses.append(f"cites {sorted(set(cited))}, not {sorted(expect.cites)}")
     return misses
@@ -266,7 +299,14 @@ async def run_answer_smoke(
         messages = result.all_messages()
         reply = shown_text(messages)
         cited = [source.title for source in cited_sources(messages)]
-        misses = _misses(reply, _called(messages), cited, case.metadata.expect)
+        tool_calls = _tool_calls(messages)
+        misses = _misses(
+            reply,
+            {part.tool_name for part in tool_calls},
+            cited,
+            case.metadata.expect,
+            tool_calls=tool_calls,
+        )
         detail = f"{'; '.join(misses)}; got {reply!r}" if misses else ""
         results.append(_result(smoke_set, case.name, detail))
     return results

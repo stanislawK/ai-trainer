@@ -41,7 +41,7 @@ def _shared_prefix(first: str, second: str) -> str:
 
 def _render(deps: AnswerDeps) -> str:
     registry = build_prompt_registry(_PROMPTS_ROOT, default_sport_registry())
-    return registry.render_instructions("gym.answer", 5, deps)
+    return registry.render_instructions("gym.answer", 6, deps)
 
 
 def test_answer_deps_carry_the_sports_goals_with_kind() -> None:
@@ -158,9 +158,9 @@ def test_gym_answer_v4_leaves_the_latest_message_out_of_the_instructions() -> No
     assert "## Latest message" not in instructions
 
 
-@pytest.mark.parametrize("template", ["gym.answer/v5", "cycling.answer/v1"])
+@pytest.mark.parametrize("template", ["gym.answer/v6", "cycling.answer/v1"])
 def test_an_answer_template_keeps_to_eleven_rules(template: str) -> None:
-    """#707: no prompt rule is added to gym.answer v5; cycling.answer holds no more (#944)."""
+    """#707: no prompt rule is added to gym.answer v5/v6; cycling.answer holds no more (#944)."""
     body = (_PROMPTS_ROOT / f"{template}.en.md").read_text()
     rules_section = body.split("## Rules\n", maxsplit=1)[1].split("{{#if goals}}", maxsplit=1)[0]
     numbers = re.findall(r"^(\d+)\.\s", rules_section, re.MULTILINE)
