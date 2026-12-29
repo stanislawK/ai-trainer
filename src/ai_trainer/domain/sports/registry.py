@@ -17,7 +17,7 @@ from ai_trainer.domain.sports.cycling.extraction import (
     recent_units,
 )
 from ai_trainer.domain.sports.cycling.payload import CYCLING_PAYLOAD_VERSION, CyclingPayload
-from ai_trainer.domain.sports.gym.copied_edit import apply_copied_gym_edit
+from ai_trainer.domain.sports.gym.copied_edit import apply_copied_gym_edit, gym_activity_names
 from ai_trainer.domain.sports.gym.edit import apply_gym_edit
 from ai_trainer.domain.sports.gym.extraction import GymExtraction, GymQuestion
 from ai_trainer.domain.sports.gym.payload import GYM_PAYLOAD_VERSION, GymPayload
@@ -91,6 +91,7 @@ def default_sport_registry() -> SportRegistry:
                     payload_version=GYM_PAYLOAD_VERSION,
                     apply_edit=apply_gym_edit,
                     apply_copied_edit=apply_copied_gym_edit,
+                    activity_names=gym_activity_names,
                     question=QuestionSpec(type=GymQuestion, since_version=3),
                     recent=recent_exercises,
                 ),

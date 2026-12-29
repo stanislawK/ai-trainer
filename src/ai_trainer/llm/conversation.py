@@ -20,8 +20,10 @@ from ai_trainer.domain.clarification import (
     COPY_SESSION_GYM_ONLY_TEMPLATE_ID,
     COPY_SESSION_NOT_FOUND_TEMPLATE_ID,
     COPY_SESSION_QUESTION_TEMPLATE_ID,
+    DRAFT_FILTERED_TEMPLATE_ID,
     MACHINE_QUESTION_TEMPLATE_ID,
     NOT_A_MACHINE_QUESTION_TEMPLATE_ID,
+    OPEN_CARD_CLARIFY_TEMPLATE_ID,
     READING_QUESTION_TEMPLATE_ID,
     SPORT_QUESTION_TEMPLATE_ID,
 )
@@ -76,6 +78,11 @@ COPY_SESSION_NOT_FOUND_REPLY_ID = COPY_SESSION_NOT_FOUND_TEMPLATE_ID
 _COPY_SESSION_NOT_FOUND_VERSION = 1
 COPY_SESSION_GYM_ONLY_REPLY_ID = COPY_SESSION_GYM_ONLY_TEMPLATE_ID
 _COPY_SESSION_GYM_ONLY_VERSION = 1
+# Fixed replies for resolving open cards and filtering pending drafts from typed chat (#956).
+OPEN_CARD_CLARIFY_REPLY_ID = OPEN_CARD_CLARIFY_TEMPLATE_ID
+_OPEN_CARD_CLARIFY_VERSION = 1
+DRAFT_FILTERED_REPLY_ID = DRAFT_FILTERED_TEMPLATE_ID
+_DRAFT_FILTERED_VERSION = 1
 
 
 def build_prompt_registry(root: Path, sports: SportRegistry) -> PromptRegistry:
@@ -349,3 +356,9 @@ class LlmConversation:
         return _fixed_reply(
             self._registry, COPY_SESSION_GYM_ONLY_REPLY_ID, _COPY_SESSION_GYM_ONLY_VERSION
         )
+
+    def open_card_clarify(self) -> FixedReply:
+        return _fixed_reply(self._registry, OPEN_CARD_CLARIFY_REPLY_ID, _OPEN_CARD_CLARIFY_VERSION)
+
+    def draft_filtered(self) -> FixedReply:
+        return _fixed_reply(self._registry, DRAFT_FILTERED_REPLY_ID, _DRAFT_FILTERED_VERSION)

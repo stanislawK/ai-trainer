@@ -12,6 +12,10 @@ from uuid import UUID
 from ai_trainer.application.chat import is_photo_message
 from ai_trainer.application.machine_photos import AcceptedPhoto, CachedMachineReading
 from ai_trainer.application.ports.conversation import ReplyContext
+from ai_trainer.application.reply.chat_resolution import (
+    has_open_resolution_target,
+    resolve_open_turn,
+)
 from ai_trainer.application.reply.clarification import ask_sport
 from ai_trainer.application.reply.extract import draft_failed, extract, save
 from ai_trainer.application.reply.photo_turn import run_photo_turn
@@ -38,8 +42,9 @@ from ai_trainer.application.reply.shared import (
 )
 from ai_trainer.application.routing_decisions import TurnDecisions
 from ai_trainer.domain.chat import ChatMessage
-from ai_trainer.domain.conversation import LOG_KIND
+from ai_trainer.domain.conversation import LOG_KIND, Intent
 from ai_trainer.domain.llm_calls import LlmCallOutcome
+from ai_trainer.domain.open_card_reply import is_card_rejection
 from ai_trainer.domain.training import StoredDraft
 
 # What a part streams: its text, then its answer once it came through, or the failure.
@@ -148,10 +153,20 @@ async def _fresh_reply(
         yield ReplyFailed(outcome=LlmCallOutcome.ERROR, photo_lost=True)
         return
     context = await reply_context(user_id, message, timezone, services, tool_calls=decisions)
+    should_try_resolution = not is_card_rejection(
+        message.text
+    ) and await has_open_resolution_target(user_id, message.conversation_id, services)
     # Started before the router is awaited, so the screen adds no wait when the router is
     # slower; cancelled with the reply if the reader leaves while routing.
     screening = asyncio.ensure_future(screened_message(user_id, message.text, services, decisions))
     try:
+        if should_try_resolution:
+            resolved = await _try_open_resolution(
+                user_id, message, timezone=timezone, services=services, screening=screening
+            )
+            if resolved is not None:
+                yield resolved
+                return
         yield ReplyPhase("routing")
         routing = await routed_message(context, services, decisions)
         # Awaited even when routing failed, so the screen's call is recorded as it ended.
@@ -171,26 +186,30 @@ async def _fresh_reply(
 
     yield ReplyPhase("replying")
 
-    answers: list[Answer] = []
     intents = with_screened_safety(routing.intents, pain=pain)
+    async with aclosing(
+        _stream_planned_reply(user_id, message, context, intents, services=services, turn=turn)
+    ) as events:
+        async for event in events:
+            yield event
+
+
+async def _stream_planned_reply(
+    user_id: UUID,
+    message: ChatMessage,
+    context: ReplyContext,
+    intents: Sequence[Intent],
+    *,
+    services: ReplyServices,
+    turn: InFlightTurn,
+) -> AsyncGenerator[ReplyEvent]:
+    answers: list[Answer] = []
     loggable = extractable(services.sports)
     # Every extraction starts now, before a question's sport is read and so that a log of two
     # sports waits only as long as the slower one (G14); each part still streams in its place.
-    extractions = {
-        sport: asyncio.ensure_future(extract(context, sport, services))
-        for sport in dict.fromkeys(
-            intent.sport
-            for intent in intents
-            if intent.kind == LOG_KIND and intent.sport in loggable
-        )
-    }
+    extractions = _start_extractions(context, intents, loggable, services)
     try:
-        # Only a message with a question pays for this.
-        asked = (
-            await question_sport(context, services)
-            if any(intent.kind in _QUESTION_KINDS for intent in intents)
-            else None
-        )
+        asked = await _resolve_asked_sport(context, intents, services)
         plan = plan_reply(
             intents, loggable, answering=answerable(services.sports), asked_sport=asked
         )
@@ -208,6 +227,52 @@ async def _fresh_reply(
 
     # Saved in its own task: a reader who leaves now can't cut a reply off halfway through.
     yield await _shielded_save(user_id, message, answers, services, turn)
+
+
+async def _resolve_asked_sport(
+    context: ReplyContext, intents: Sequence[Intent], services: ReplyServices
+) -> str | None:
+    # Only a message with a question pays for this.
+    if any(intent.kind in _QUESTION_KINDS for intent in intents):
+        return await question_sport(context, services)
+    return None
+
+
+def _start_extractions(
+    context: ReplyContext,
+    intents: Sequence[Intent],
+    loggable: frozenset[str],
+    services: ReplyServices,
+) -> dict[str, asyncio.Future[Answer | ReplyFailed]]:
+    return {
+        sport: asyncio.ensure_future(extract(context, sport, services))
+        for sport in dict.fromkeys(
+            intent.sport
+            for intent in intents
+            if intent.kind == LOG_KIND and intent.sport in loggable
+        )
+    }
+
+
+async def _try_open_resolution(
+    user_id: UUID,
+    message: ChatMessage,
+    *,
+    timezone: str,
+    services: ReplyServices,
+    screening: asyncio.Future[bool | None],
+) -> ReplyDone | ReplyFailed | None:
+    # Safety screen always runs first so pain/injury bypasses open-card resolution (G3).
+    pain = await screening
+    if pain:
+        return None
+    return await resolve_open_turn(
+        user_id,
+        message,
+        timezone=timezone,
+        services=services,
+        safety_unknown=(pain is None),
+    )
 
 
 async def _shielded_save(

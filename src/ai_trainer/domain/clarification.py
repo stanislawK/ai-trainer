@@ -54,6 +54,9 @@ COPY_SESSION_QUESTION_TEMPLATE_ID = "copy_session_question"
 COPY_SESSION_OPTION_COPY_KEY = "copy_session_option"
 COPY_SESSION_NOT_FOUND_TEMPLATE_ID = "copy_session_not_found"
 COPY_SESSION_GYM_ONLY_TEMPLATE_ID = "copy_session_gym_only"
+# Fixed replies for resolving open cards and filtering pending drafts from typed chat (#956).
+OPEN_CARD_CLARIFY_TEMPLATE_ID = "open_card_clarify"
+DRAFT_FILTERED_TEMPLATE_ID = "draft_filtered"
 
 type ClarificationMode = Literal["single", "multi"]
 type ClarificationStatus = Literal["open", "answered", "abandoned"]

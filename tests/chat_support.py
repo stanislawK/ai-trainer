@@ -876,6 +876,11 @@ NOT_A_MACHINE_QUESTION_TEXT = (
 COPY_SESSION_QUESTION_TEXT = "Which of your sessions from that day should I copy?"
 COPY_SESSION_NOT_FOUND_TEXT = "I couldn't find a saved gym session on that date."
 COPY_SESSION_GYM_ONLY_TEXT = "Copying a past session is only available for gym workouts right now."
+OPEN_CARD_CLARIFY_TEXT = (
+    "I'm not sure which option or exercise you meant. Please tap an option on the card or name"
+    " the exact item."
+)
+DRAFT_FILTERED_TEXT = "Updated your draft — check it below before saving."
 CHITCHAT_TEMPLATE = TemplateRef(id="chitchat", version=1)
 NOT_YET_TEMPLATE = TemplateRef(id="not_yet", version=1)
 DRAFT_READY_TEMPLATE = TemplateRef(id="draft_ready", version=1)
@@ -889,6 +894,8 @@ NOT_A_MACHINE_QUESTION_TEMPLATE = TemplateRef(id="not_a_machine_question", versi
 COPY_SESSION_QUESTION_TEMPLATE = TemplateRef(id="copy_session_question", version=1)
 COPY_SESSION_NOT_FOUND_TEMPLATE = TemplateRef(id="copy_session_not_found", version=1)
 COPY_SESSION_GYM_ONLY_TEMPLATE = TemplateRef(id="copy_session_gym_only", version=1)
+OPEN_CARD_CLARIFY_TEMPLATE = TemplateRef(id="open_card_clarify", version=1)
+DRAFT_FILTERED_TEMPLATE = TemplateRef(id="draft_filtered", version=1)
 CLIMBING_EXTRACT_TEMPLATE = TemplateRef(id="climbing.extract", version=1)
 # "I climbed 3 6A and 2 6B boulders", sent at `FROZEN_NOW` with no date (Europe/Warsaw).
 THREE_6A_TWO_6B = ClimbingExtraction(
@@ -1069,6 +1076,12 @@ class ScriptedConversation:
 
     def copy_session_gym_only(self) -> FixedReply:
         return FixedReply(text=COPY_SESSION_GYM_ONLY_TEXT, template=COPY_SESSION_GYM_ONLY_TEMPLATE)
+
+    def open_card_clarify(self) -> FixedReply:
+        return FixedReply(text=OPEN_CARD_CLARIFY_TEXT, template=OPEN_CARD_CLARIFY_TEMPLATE)
+
+    def draft_filtered(self) -> FixedReply:
+        return FixedReply(text=DRAFT_FILTERED_TEXT, template=DRAFT_FILTERED_TEMPLATE)
 
 
 @dataclass

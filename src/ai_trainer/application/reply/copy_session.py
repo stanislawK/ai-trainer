@@ -12,6 +12,7 @@ from pydantic import JsonValue
 from ai_trainer.application.ports.conversation import ReplyContext, TemplateRef
 from ai_trainer.application.ports.past_session_copy import CopyableSession
 from ai_trainer.application.reply.shared import Answer, ReplyDone, ReplyServices, find_message
+from ai_trainer.domain.chat import ChatMessage
 from ai_trainer.domain.clarification import (
     COPY_SESSION_OPTION_COPY_KEY,
     COPY_SESSION_PURPOSE,
@@ -176,6 +177,7 @@ async def answer_copy_session(
     *,
     timezone: str,
     services: ReplyServices,
+    reply_to: ChatMessage | None = None,
 ) -> tuple[StoredClarification, ReplyDone]:
     """Resumes a `copy_session` choice card by building a pre-settled copied draft for the
     picked session ID (or returning the fixed not-found reply if deleted meanwhile)."""
@@ -214,5 +216,11 @@ async def answer_copy_session(
     from ai_trainer.application.reply.machine_question import save_resumed_answer
 
     return await save_resumed_answer(
-        user_id, question, message=message, picked=picked, answer=answer, services=services
+        user_id,
+        question,
+        message=message,
+        picked=picked,
+        answer=answer,
+        services=services,
+        reply_to=reply_to,
     )
