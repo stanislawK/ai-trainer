@@ -4,11 +4,11 @@
 |---|---|
 | Product | ai-trainer |
 | Version | 1.9 (onboarding revision) |
-| Status | Draft |
+| Status | Superseded by [PRD 0017](0017-general-nutrition-scope.md) |
 | Date | 2026-12-28 |
-| Related | #1012 · Would supersede [PRD 0015](0015-ai-training-companion.md) on approval. See [ADR 0028](../adr/0028-athlete-profile-and-ai-onboarding.md) and proposed [ADR 0041](../adr/0041-onboarding-completion.md). |
+| Related | #1012 · Supersedes [PRD 0015](0015-ai-training-companion.md). See [ADR 0028](../adr/0028-athlete-profile-and-ai-onboarding.md) and [ADR 0041](../adr/0041-onboarding-completion.md). |
 
-**Decision pending.** PRD 0015 and ADR 0028 still govern. A merge alone changes nothing. Dependent work requires explicit human approval of the requirements and human acceptance of each affected ADR. Keep rejected and undecided paths blocked. For partial approval, rescope the proposal and dependent tickets to the agreed paths before proceeding. Carry forward all unaffected requirements by reference.
+The owner approved all five decisions on 2026-12-29 and accepted ADR 0041. All unaffected requirements carry forward by reference.
 
 ## Problem
 
@@ -31,9 +31,9 @@ An athlete who wants to log a Gym session takes seven actions to reach chat even
 
 ### Decision table · 2026-12-28
 
-The baseline is PRD 0015, especially flow 1, the all-skipped acceptance criterion and the M1o delivery note. Current controls are linked below. Each row proposes a change for review.
+The baseline is PRD 0015, especially flow 1, the all-skipped acceptance criterion and the M1o delivery note. Current controls are linked below. Each row records an approved change.
 
-| Decision and IDs | Current rule or control | Proposal | Why and trade-off |
+| Decision and IDs | Current rule or control | Approved change | Why and trade-off |
 |---|---|---|---|
 | 1. Empty start · B35, B36, F6, F21 | Even after skipping everything, correct the browser timezone on the summary and confirm. | **Gym → Start without details → Gym chat**. Show the editable timezone at entry and make correction available from chat. After the last Skip with no answers, offer the same explicit finish without an empty summary. | Saves five actions at entry. The timezone must stay visible outside review. |
 | 2. Partial answers · B33–B36, F20, F21 | Skip advances one card. The summary shows every group in full. | **Skip remaining** skips only unanswered questions. Send all volunteered drafts to editable review. Collapse empty groups with an edit control and retain **Skipped** labels. | Fewer taps, but even a single submitted answer requires review. |

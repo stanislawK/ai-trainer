@@ -1,0 +1,332 @@
+<!doctype html>
+<html lang="en" data-theme="trainer-dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Onboarding entry options · ai-trainer</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/studio.css">
+  <script src="/mocks/studio-shell.js" defer></script>
+</head>
+<body class="wallpaper min-h-screen text-base-content">
+  <!-- Responsive screens: 390×844 and 1440×900, trainer-dark and trainer-light. -->
+  <header class="mx-auto flex max-w-4xl flex-wrap items-center justify-between gap-2 px-4 pt-4">
+    <div class="flex gap-2" role="group" aria-label="Design options">
+      <button class="lg lg-clear" data-option="A">A · Inline</button>
+      <button class="lg lg-clear" data-option="B">B · Sheet</button>
+    </div>
+    <div class="flex gap-2" role="group" aria-label="Preview scenario">
+      <button class="lg lg-clear" data-action="draft">Saved answers</button>
+      <button class="lg lg-ghost" data-action="reset">Restart preview</button>
+    </div>
+  </header>
+  <main class="mx-auto flex max-w-lg flex-col gap-4 px-4 pb-20 pt-6 sm:pt-14" aria-live="polite"></main>
+  <script>
+    const main = document.querySelector("main");
+    const params = new URLSearchParams(location.search);
+    const sports = {Gym: "dumbbell", Climbing: "mountain", Cycling: "bike"};
+    const questions = ["About you", "Goals", "Level", "Schedule"];
+    const prompts = [
+      "Tell me about yourself: age, height, weight, and any injuries I should plan around.",
+      "What would you like to achieve?",
+      "How much experience do you have?",
+      "When do you usually train?"
+    ];
+    const samples = ["31, 178 cm, 72 kg", "Deadlift 100 kg", "Two years of training", "Tuesday and Friday"];
+    let option = params.get("option") === "B" ? "B" : "A";
+    let sport, screen, previous, zone, step, answers, climbingOffersHandled;
+
+    function reset(draft = false) {
+      climbingOffersHandled = false;
+      sport = draft ? "Gym" : "";
+      step = draft ? 2 : 0;
+      answers = draft ? {Goals: "Deadlift 100 kg"} : {};
+      zone = "Europe/Warsaw";
+      screen = draft ? "draft" : "entry";
+      render();
+    }
+
+    function icon(name, size = "size-5") {
+      return `<studio-icon name="${name}" class="${size}" aria-hidden="true"></studio-icon>`;
+    }
+
+    function button(action, label, variant = "clear", glyph = "") {
+      return `<button class="lg lg-${variant}" data-action="${action}">
+        ${glyph ? icon(glyph) : ""}${label}
+      </button>`;
+    }
+
+    function title(label, glyph) {
+      return `<h1 class="lbl-1 flex items-center gap-3 text-2xl font-semibold tracking-tight">
+        ${icon(glyph, "size-7")}${label}
+      </h1>`;
+    }
+
+    function card(content) {
+      return `<section class="mat-content flex flex-col gap-4 rounded-3xl p-5 sm:p-6">${content}</section>`;
+    }
+
+    function timezone() {
+      return `<div class="flex flex-wrap items-center justify-between gap-2">
+        <span class="lbl-1 flex items-center gap-2 text-sm">${icon("clock")}${zone}</span>
+        ${button("zone", "Edit timezone", "ghost", "pencil")}
+      </div>`;
+    }
+
+    function actions() {
+      return `<div class="flex flex-col gap-3">
+        ${button("start", "Start without details", "tinted", "message-circle")}
+        ${button("personalize", "Personalize", "clear", "user")}
+      </div>`;
+    }
+
+    function entry() {
+      const tiles = option === "B";
+      const choices = Object.entries(sports).map(([name, glyph]) => `
+        <button data-sport="${name}" aria-pressed="${sport === name}"
+          class="lg ${sport === name ? "lg-tinted" : "lg-clear"} ${tiles ? "h-28 flex-col gap-3 rounded-2xl px-1" : "min-h-14 w-full justify-start gap-3 rounded-2xl px-4 text-left"}">
+          ${icon(glyph, "size-7")}<span class="font-semibold">${name}</span>
+          ${tiles ? "" : `<span class="ml-auto">${icon(sport === name ? "check" : "chevron-right")}</span>`}
+        </button>`).join("");
+      const picker = card(`
+        ${title("Choose a sport", "trending-up")}
+        <p class="lbl-2">Pick the sport you want to start with. Everything else is optional.</p>
+        <div class="grid gap-3 ${tiles ? "grid-cols-3" : ""}">${choices}</div>
+        ${timezone()}
+        ${sport && !tiles ? actions() : ""}
+      `);
+      if (!tiles || !sport) return picker;
+      return `${picker}
+        <dialog aria-label="${sport} options" class="mat-content fixed inset-x-0 bottom-0 top-auto mx-auto
+          w-full max-w-lg rounded-t-3xl p-5 backdrop:bg-base-100/60 sm:inset-y-0 sm:my-auto sm:rounded-3xl">
+          <div class="flex flex-col gap-4">
+            ${title(sport, sports[sport])}
+            <p class="lbl-2">Open chat now or answer four optional questions.</p>
+            ${actions()}
+            ${button("back", "Change sport", "ghost")}
+          </div>
+        </dialog>`;
+    }
+
+    function draft() {
+      return card(`
+        ${title("Resume " + sport + " setup", "history")}
+        ${Object.keys(answers).map(label => `
+          <div class="flex flex-col gap-1">
+            <span class="lbl-2 text-sm">${label}</span>
+            <p class="lbl-1 break-words font-medium" data-answer="${label}"></p>
+          </div>`).join("")}
+        ${timezone()}
+        ${button("resume", "Resume", "tinted", "chevron-right")}
+      `);
+    }
+
+    function question() {
+      const label = questions[step];
+      return card(`
+        <div class="lbl-2 flex items-center justify-between text-sm">
+          <span>${sport} · ${step + 1} of 4</span>
+          <span>Optional</span>
+        </div>
+        <div class="flex gap-2" aria-hidden="true">
+          ${questions.map((_, index) => `<span class="ob-seg ${index <= step ? "is-done" : ""}"></span>`).join("")}
+        </div>
+        ${title(label, ["user", "target", "gauge", "calendar"][step])}
+        <p class="lbl-1">${prompts[step]}</p>
+        <input class="lg-field" aria-label="${label}" placeholder="e.g. ${samples[step]}">
+        ${button("continue", "Continue", "tinted")}
+        <div class="flex flex-wrap justify-between">
+          ${button("back", "Back", "ghost")}
+          ${button("skip", "Skip", "ghost")}
+          ${button("finish", "Skip remaining", "clear")}
+        </div>
+      `);
+    }
+
+    function gyms() {
+      return card(`
+        ${title("Climbing gyms", "mountain")}
+        <p class="lbl-2">Add your gyms and their grading scales now or later in Settings.</p>
+        ${button("handoff", "My gyms", "tinted")}
+        ${button("location", "Skip gyms")}
+      `);
+    }
+
+    function handoff() {
+      // The gym manager belongs to #972. Only its entry and return are shown here.
+      return card(`
+        ${title("My gyms", "mountain")}
+        ${button("location", "Return to onboarding", "clear", "chevron-left")}
+      `);
+    }
+
+    function locationChoice() {
+      return card(`
+        ${title("Find my gym", "smartphone")}
+        <p class="lbl-1">Use your location to find your climbing gym when you send a log?</p>
+        <p class="lbl-2">We only check then, never in the background. Your position isn’t saved.
+          You can change this in Settings.</p>
+        ${button("yes", "Yes, use location", "tinted")}
+        ${button("complete", "Skip location")}
+      `);
+    }
+
+    function complete() {
+      return card(`
+        ${title(sport, sports[sport])}
+        ${timezone()}
+        ${Object.keys(answers).length
+          ? button("review", "Review", "tinted", "file-text")
+          : button("start", "Start without details", "tinted", "message-circle")}
+        ${button("back", "Back", "ghost")}
+      `);
+    }
+
+    function review() {
+      const fields = questions.map(label => Object.hasOwn(answers, label)
+        ? `<label class="lbl-1 flex flex-col gap-2">${label === "Goals" ? "Goal" : label}
+            <input class="lg-field" data-field="${label}">
+          </label>`
+        : `<p class="lbl-2 text-sm">${label} · Skipped</p>`).join("");
+      return card(`
+        ${title("Review", "file-text")}
+        <h2 class="lbl-1 font-semibold">${sport}</h2>
+        ${fields}
+        ${timezone()}
+        ${button("start", "Confirm and open chat", "tinted")}
+        ${button("back", "Back", "ghost")}
+      `);
+    }
+
+    function chat() {
+      const log = {Gym: "Log a gym session", Climbing: "Log a climb", Cycling: "Log a ride"};
+      const starters = [log[sport], "Log today's session", "Log yesterday's session"];
+      return card(`
+        ${title(sport + " chat", sports[sport])}
+        ${timezone()}
+        <div class="flex min-h-44 flex-col justify-end gap-2">
+          ${starters.map(label => button("fill", label)).join("")}
+        </div>
+        <input class="lg-field" aria-label="Message" placeholder="Message your coach">
+        ${button("settings", "Settings", "ghost", "settings")}
+      `);
+    }
+
+    function settings() {
+      return card(`
+        ${title("Settings", "settings")}
+        ${timezone()}
+        ${sport === "Climbing" ? `
+          <p class="lbl-1">My gyms</p>
+          <p class="lbl-1">Find my gym · Off</p>` : ""}
+        ${button("chat", "Back to chat", "ghost")}
+      `);
+    }
+
+    function zonePicker() {
+      return card(`
+        ${title("Edit timezone", "clock")}
+        ${["Europe/Warsaw", "Europe/London", "UTC"].map(value =>
+          button("set-zone", value, value === zone ? "tinted" : "clear")).join("")}
+        ${button("cancel", "Cancel", "ghost")}
+      `);
+    }
+
+    const screens = {
+      entry, draft, question, gyms, handoff, location: locationChoice, complete,
+      review, chat, settings, zone: zonePicker
+    };
+
+    function render() {
+      for (const control of document.querySelectorAll("[data-option]")) {
+        const selected = control.dataset.option === option;
+        control.setAttribute("aria-pressed", selected);
+        control.classList.toggle("lg-tinted", selected);
+        control.classList.toggle("lg-clear", !selected);
+      }
+      main.dataset.screenLabel = `Option ${option} · ${screen}`;
+      main.innerHTML = screens[screen]();
+      const dialog = main.querySelector("dialog");
+      if (dialog) {
+        dialog.showModal();
+        dialog.addEventListener("cancel", back);
+      }
+      if (screen === "question") main.querySelector("input").value = answers[questions[step]] || "";
+      for (const answer of main.querySelectorAll("[data-answer]")) {
+        answer.textContent = answers[answer.dataset.answer];
+      }
+      for (const field of main.querySelectorAll("[data-field]")) {
+        field.value = answers[field.dataset.field];
+      }
+    }
+
+    function back() {
+      if (screen === "entry") sport = "";
+      else if (screen === "review") screen = "complete";
+      else if (screen === "complete") {
+        if (climbingOffersHandled) step = questions.length - 1;
+        screen = "question";
+      }
+      else if (step > 0) step--;
+      else screen = Object.keys(answers).length ? "draft" : "entry";
+      render();
+    }
+
+    function advance(action) {
+      const input = main.querySelector("input");
+      if (action === "continue") {
+        if (!input.value.trim()) return input.focus();
+        answers[questions[step]] = input.value.trim();
+      }
+      if (action === "finish" || step === questions.length - 1) {
+        screen = sport === "Climbing" && !climbingOffersHandled ? "gyms" : "complete";
+      } else {
+        step++;
+      }
+      render();
+    }
+
+    document.addEventListener("click", event => {
+      const control = event.target.closest("button");
+      if (!control) return;
+      const {action, sport: choice, option: design} = control.dataset;
+      if (design) {
+        option = design;
+        return reset();
+      }
+      if (choice) sport = choice;
+      else if (action === "reset" || action === "draft") return reset(action === "draft");
+      else if (action === "back") return back();
+      else if (["continue", "skip", "finish"].includes(action)) return advance(action);
+      else if (action === "zone") {
+        previous = screen;
+        screen = "zone";
+      } else if (action === "set-zone" || action === "cancel") {
+        if (action === "set-zone") zone = control.textContent.trim();
+        screen = previous;
+      } else if (action === "fill") {
+        const input = main.querySelector("input");
+        input.value = control.textContent.trim();
+        input.focus();
+        return;
+      } else if (action === "personalize" || action === "resume") screen = "question";
+      else if (action === "start") screen = "chat";
+      else if (action === "yes" || action === "complete") {
+        // Both location choices finish the offer, without a device prompt in the preview.
+        climbingOffersHandled = true;
+        screen = "complete";
+      }
+      else if (screens[action]) screen = action;
+      else return;
+      render();
+    });
+
+    main.addEventListener("input", event => {
+      const field = event.target.dataset.field;
+      if (field) answers[field] = event.target.value;
+    });
+
+    reset();
+  </script>
+</body>
+</html>
