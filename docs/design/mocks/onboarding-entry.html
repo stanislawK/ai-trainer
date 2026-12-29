@@ -30,6 +30,7 @@
     const samples = ["31, 178 cm, 72 kg", "Deadlift 100 kg", "Two years of training", "Tuesday and Friday"];
     const preview = params.get("state");
     let message = "";
+    let chatScreen = "chat";
     let sport, screen, previous, zone, step, answers, climbingOffersHandled;
 
     function reset(draft = false, draw = true) {
@@ -38,6 +39,7 @@
       step = draft ? 2 : 0;
       answers = draft ? {Goals: "Deadlift 100 kg"} : {};
       message = "";
+      chatScreen = "chat";
       zone = "Europe/Warsaw";
       screen = draft ? "draft" : "entry";
       if (draw) render();
@@ -329,7 +331,11 @@
         input.dispatchEvent(new Event("input", {bubbles: true}));
         input.focus();
         return;
-      } else if (action === "personalize" || action === "resume") screen = "question";
+      } else if (action === "settings") {
+        chatScreen = screen;
+        screen = "settings";
+      } else if (action === "chat") screen = chatScreen;
+      else if (action === "personalize" || action === "resume") screen = "question";
       else if (action === "start") {
         answers = {};
         screen = "chat";
