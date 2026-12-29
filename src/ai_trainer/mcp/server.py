@@ -166,7 +166,7 @@ def _add_search_knowledge(server: FastMCP, knowledge: KnowledgeSearch) -> None:
         topics: list[str] | None = None,
         exercise_id: UUID | None = None,
         limit: Annotated[int, Field(ge=1, le=MAX_HITS)] = DEFAULT_HITS,
-        include_nutrition: bool = False,
+        include_nutrition: Annotated[bool, Field(strict=True)] = False,
     ) -> ToolResult[KnowledgeSearchPage]:
         """Find passages in the shared knowledge base (research papers, coaching books,
         articles and talks an admin added) that answer a training question, by meaning and by

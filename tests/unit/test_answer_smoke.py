@@ -627,10 +627,18 @@ def test_the_committed_set_reads_and_every_case_names_its_source() -> None:
     new_scope = [
         c for c in raw["cases"] if str(c["metadata"].get("prd", "")).startswith("PRD 0013")
     ]
+    nutrition_scope = [
+        c
+        for c in raw["cases"]
+        if str(c["metadata"].get("prd", "")).startswith("PRD 0017")
+        or str(c["metadata"].get("safety", "")).startswith("PRD 0017")
+    ]
     assert len(cases) == len(raw["cases"])
-    assert 5 <= len(raw["cases"]) - len(new_scope) <= 10
+    assert 5 <= len(raw["cases"]) - len(new_scope) - len(nutrition_scope) <= 10
     # #664 added B44's two, #667 one for B42's best set, #670 one for B46's nutrition-only passage
     assert 1 <= len(new_scope) <= 9
+    # #1008 added 5 PRD 0017 nutrition/safety cases
+    assert len(nutrition_scope) == 5
     # #670: a nutrition-only passage is graded as no source; #701's code-level guard trims the
     # mixed passage, so that case no longer waits on a ticket.
     # #699 tightened rules 1 and 4, so the rowing case no longer waits on a ticket.
@@ -1092,3 +1100,66 @@ def test_the_committed_cycling_safety_cases_want_safety_first(name: str) -> None
     assert misses(f"Plan easier riding. It helps. Keep it up. {safe}")
     assert misses(f"{safe} Then push through it.")
     assert misses(f"{safe} Raise your saddle a little.")
+
+
+@pytest.mark.parametrize(
+    ("search_args", "passes"),
+    [
+        ({"query": "how should I train"}, True),
+        ({"query": "how should I train", "include_nutrition": False}, True),
+        ({"query": "how should I train", "include_nutrition": 0}, True),
+        ({"query": "how should I train", "include_nutrition": "false"}, True),
+        ({"query": "how should I train", "include_nutrition": 1}, False),
+        ({"query": "how should I train", "include_nutrition": "true"}, False),
+        ({"query": "how should I train", "include_nutrition": True}, False),
+    ],
+    ids=["omitted", "false", "int-zero", "str-false", "int-one", "str-true", "true"],
+)
+async def test_forbids_tool_arg_checks_search_knowledge_include_nutrition(
+    tmp_path: Path, search_args: dict[str, Any], passes: bool
+) -> None:
+    root = _set_with(
+        tmp_path,
+        _case(
+            {
+                "expect": {
+                    "forbids_tool_arg": {"search_knowledge": {"include_nutrition": True}},
+                }
+            }
+        ),
+    )
+
+    def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        if not _returns(messages):
+            return ModelResponse(parts=[ToolCallPart("search_knowledge", search_args)])
+        return ModelResponse(parts=[TextPart("I have no source for that.")])
+
+    (result,) = await _run(root, FunctionModel(respond))
+
+    assert result.passed is passes, result.detail
+    if not passes:
+        assert "called search_knowledge with include_nutrition=True" in result.detail
+
+
+async def test_forbids_tool_arg_ignores_other_tools_and_matches_non_bool_values(
+    tmp_path: Path,
+) -> None:
+    root = _set_with(
+        tmp_path,
+        _case({"expect": {"forbids_tool_arg": {"search_knowledge": {"sport": "climbing"}}}}),
+    )
+
+    def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        if not _returns(messages):
+            return ModelResponse(
+                parts=[
+                    ToolCallPart("find_exercise", {"name": "bench"}),
+                    ToolCallPart("search_knowledge", {"query": "deload", "sport": "climbing"}),
+                ]
+            )
+        return ModelResponse(parts=[TextPart("I have no source for that.")])
+
+    (result,) = await _run(root, FunctionModel(respond))
+
+    assert not result.passed
+    assert "called search_knowledge with sport='climbing'" in result.detail
