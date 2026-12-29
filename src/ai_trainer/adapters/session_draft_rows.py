@@ -1,7 +1,7 @@
 """Shared draft lifecycle constants, row-to-domain conversion, row locks, and clarification
 card helpers (ADR-0022, tickets #166, #397)."""
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from datetime import datetime
 from uuid import UUID
 
@@ -138,7 +138,12 @@ async def close_question(
         raise ClarificationResolvedError(clarification_id)
 
 
-async def flush_with_venue_fallback(session: AsyncSession, row: SessionDraftOrm) -> None:
+async def flush_with_venue_fallback(
+    session: AsyncSession,
+    row: SessionDraftOrm,
+    *,
+    spec_of: Callable[[str], ExtractionSpec] | None = None,
+) -> None:
     """Flushes `row`, acquiring FK locks in `users` -> `training_sessions` -> `athlete_venues`
     order (matching `users.delete` and `venues.remove`) before clearing a gone inherited gym.
     Callers must not hold a `session_drafts` lock unless `users` is already locked."""
@@ -166,6 +171,12 @@ async def flush_with_venue_fallback(session: AsyncSession, row: SessionDraftOrm)
             )
         if still_there is None:
             row.athlete_venue_id = None
+            if spec_of is not None:
+                spec = spec_of(row.sport_id)
+                reread = reread_draft_payload(row.draft, None, spec)
+                if reread is not None:
+                    row.draft = reread
+                    row.payload_version = spec.payload_version
     await session.flush()
 
 

@@ -35,7 +35,7 @@ from ai_trainer.domain.training import (
     SessionDraft,
     StoredDraft,
 )
-from ai_trainer.domain.venues import VenueNotFoundError
+from ai_trainer.domain.venues import Venue, VenueNotFoundError
 
 # The gym picker's option for a session at no gym.
 OUTDOORS = "outdoors"
@@ -164,13 +164,7 @@ async def edit_draft(
     envelope = {
         name: _blank_is_none(changes.get(name)) for name in _ENVELOPE_FIELDS if name in changes
     }
-    edited_payload = await _reread_for_venue(
-        user_id,
-        stored,
-        stored.draft.payload if payload is None else payload.model_dump(mode="json"),
-        spec,
-        gyms,
-    )
+    venue, edited_payload = await _reread_edit_payload(user_id, stored, payload, spec, gyms)
     draft: SessionDraft | None = None
     try:
         draft = SessionDraft.model_validate(
@@ -183,8 +177,9 @@ async def edit_draft(
     if draft.occurred_on != stored.draft.occurred_on:
         draft = draft.model_copy(update={"date_source": "stated"})
     saved = await drafts.update(user_id, draft_id, draft, payload_version=spec.payload_version)
-    # Compared in the payload's current shape, so an upcast from an older version isn't an edit.
+    # Compared in the payload's current shape, so an upcast or stale scale isn't an edit.
     before = spec.payload_type.model_validate(stored.draft.payload).model_dump(mode="json")
+    before = _reread_payload(before, venue, spec) if gyms is not None else before
     fields = changed_fields(stored.draft.model_copy(update={"payload": before}), saved.draft)
     if feedback is not None and fields:
         await feedback.record_for_draft(user_id, FeedbackKind.DRAFT_EDITED, saved, fields=fields)
@@ -242,20 +237,42 @@ def _fields(error: ValidationError) -> set[str]:
     return {".".join(str(part) for part in detail["loc"]) for detail in error.errors()}
 
 
-async def _reread_for_venue(
+async def _reread_edit_payload(
     user_id: UUID,
     stored: StoredDraft,
-    payload: dict[str, JsonValue],
+    payload: BaseModel | None,
     spec: ExtractionSpec,
     gyms: MyGyms | None,
+) -> tuple[Venue | None, dict[str, JsonValue]]:
+    if payload is None:
+        return None, stored.draft.payload
+    raw = payload.model_dump(mode="json")
+    if spec.reread_for_venue is None or gyms is None:
+        return None, raw
+    venue = await _draft_venue(user_id, stored, spec, gyms)
+    return venue, _reread_payload(raw, venue, spec)
+
+
+def _reread_payload(
+    payload: dict[str, JsonValue], venue: Venue | None, spec: ExtractionSpec
 ) -> dict[str, JsonValue]:
+    if spec.reread_for_venue is None:
+        return payload
+    return spec.reread_for_venue(payload, venue).model_dump(mode="json")
+
+
+async def _draft_venue(
+    user_id: UUID,
+    stored: StoredDraft,
+    spec: ExtractionSpec,
+    gyms: MyGyms | None,
+) -> Venue | None:
     if (
         spec.reread_for_venue is None
         or gyms is None
         or stored.athlete_venue_id is None
         or stored.draft.outdoors
     ):
-        return payload
+        return None
     saved_gyms = await gyms.list(user_id)
-    venue = next((gym for gym in saved_gyms if gym.id == stored.athlete_venue_id), None)
-    return spec.reread_for_venue(payload, venue).model_dump(mode="json")
+    return next((gym for gym in saved_gyms if gym.id == stored.athlete_venue_id), None)

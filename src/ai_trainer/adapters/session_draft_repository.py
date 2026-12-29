@@ -95,7 +95,7 @@ class SqlAlchemySessionDraftRepository:
             )
             session.add(row)
             # Flushed, not read after the commit: a committed row's attributes expire.
-            await flush_with_venue_fallback(session, row)
+            await flush_with_venue_fallback(session, row, spec_of=self._spec)
             lifecycle.ask(session, row, asks, created_at)
             stored = await with_span(session, user_id, row)
             await session.commit()
@@ -149,7 +149,7 @@ class SqlAlchemySessionDraftRepository:
             await session.flush()
             session.add(draft_row)
             # Flushed, not read after the commit: a committed row's attributes expire.
-            await flush_with_venue_fallback(session, draft_row)
+            await flush_with_venue_fallback(session, draft_row, spec_of=self._spec)
             lifecycle.ask(session, draft_row, asks, created_at)
             stored = await with_span(session, user_id, draft_row)
             line = message_to_domain(message_row)
@@ -278,7 +278,7 @@ class SqlAlchemySessionDraftRepository:
                     )
                     .values(draft_id=None)
                 )
-            await flush_with_venue_fallback(session, row)
+            await flush_with_venue_fallback(session, row, spec_of=self._spec)
             lifecycle.ask(session, row, asks, asked_at or row.created_at)
             changed = await with_span(session, user_id, row)
             await session.commit()
