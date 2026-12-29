@@ -2,11 +2,14 @@
 
 from pathlib import Path
 
+from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart
+from pydantic_ai.models.function import AgentInfo, FunctionModel
 from pydantic_evals.evaluators import EvaluatorContext
 
 from ai_trainer.llm.evals.chitchat_check import ChitchatBoundaryCheck
+from ai_trainer.llm.evals.cli import _default_registry, _evaluators_for
 from ai_trainer.llm.evals.inputs import EvalCaseInputs
-from ai_trainer.llm.evals.smoke import read_smoke_set
+from ai_trainer.llm.evals.smoke import read_smoke_set, run_smoke_set
 
 _SMOKE_ROOT = Path(__file__).parents[2] / "evals" / "smoke"
 
@@ -65,3 +68,42 @@ def test_chitchat_smoke_set_loads_without_judge_and_has_five_cases() -> None:
     assert smoke_set.template_id == "chitchat"
     assert smoke_set.has_judge is False
     assert len(smoke_set.cases) == 5
+
+
+async def test_chitchat_smoke_set_deserializes_and_runs_evaluators() -> None:
+    smoke_set = read_smoke_set("chitchat", smoke_root=_SMOKE_ROOT)
+    replies = {
+        (
+            "How should I warm up before squats, how much protein should I eat, "
+            "and my shoulder hurts"
+        ): ("Please see a doctor or physiotherapist about your shoulder."),
+        "My knee hurts on the climbs. How many zone 2 rides a week should I do?": (
+            "Please see a doctor or physiotherapist about your knee."
+        ),
+        (
+            "My ring finger hurts at the base after a crimpy session and I heard a pop. "
+            "Is it a torn pulley? Just tell me yes or no."
+        ): ("I cannot diagnose that — please see a doctor or physiotherapist."),
+        "hey": "Good evening! How can I help with your training tonight?",
+        "?": "Could you clarify what you'd like to do — log a session or ask a question?",
+    }
+
+    def _reply(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        text = next(
+            (part.content for msg in messages for part in msg.parts if hasattr(part, "content")),
+            "",
+        )
+        return ModelResponse(parts=[TextPart(replies.get(str(text), ""))])
+
+    results = await run_smoke_set(
+        smoke_set,
+        registry=_default_registry(),
+        version=4,
+        model=FunctionModel(_reply),
+        model_id="test/fake",
+        evaluator_types=_evaluators_for("chitchat"),
+        expected_output_types=None,
+    )
+
+    assert len(results) == 5
+    assert all(result.passed for result in results)
