@@ -1,0 +1,35 @@
+{#- A saved climbing session (#977, mock `docs/design/mocks/history-climbs.html`): gym name beside the sport line when known, border-separated climb rows with `grade_text(activity.grade, open.venue)`, and the unreadable state when the payload cannot be read. Edit is hidden until climbing editing lands. -#}
+{% extends "partials/history/session.html" %}
+{% from "components/icon.html" import icon %}
+{% from "components/climbing_copy.html" import climbing_kinds as kinds, climbing_styles as styles, grade_text %}
+{% from "components/session_meta.html" import session_meta %}
+{% block summary %}
+      <span class="flex items-center gap-1 text-[14px] lbl-2 tabular-nums">{{ open.time.strftime("%H:%M") }} · {{ icon(sport_icons[open.sport_id], "size-4") }}<span>Climbing{% if open.venue %} · {{ open.venue.name }}{% endif %}</span></span>
+      {{ session_meta(open.duration_min, open.rpe) }}
+{% endblock %}
+{% block edit %}{% endblock %}
+{% block body %}
+  {%- if open.unreadable %}
+  <div role="status" class="flex items-start gap-3 rounded-2xl bg-base-content/5 p-3.5 border border-base-content/10">
+    {{ icon("file-warning", "size-5 shrink-0 lbl-2 mt-0.5") }}
+    <div class="flex flex-col gap-0.5 min-w-0">
+      <span class="text-[15px] font-medium">This session can't be read.</span>
+      <span class="text-[13px] lbl-2">You can still delete it from History.</span>
+    </div>
+  </div>
+  {%- else %}
+  <ul class="flex flex-col border-t border-base-content/10" aria-label="Climbs">
+    {%- for activity in open.climbs %}
+    {%- set meta = [] %}
+    {%- set _ = meta.append(kinds[activity.kind]) %}
+    {%- if activity.style %}{% set _ = meta.append(styles[activity.style]) %}{% endif %}
+    {%- if activity.attempts %}{% set _ = meta.append(activity.attempts ~ (" try" if activity.attempts == 1 else " tries")) %}{% endif %}
+    {%- if activity.route %}{% set _ = meta.append(activity.route.name) %}{% endif %}
+    <li class="flex items-baseline justify-between gap-3 py-2.5 border-b border-base-content/10">
+      <span class="text-[15px] font-medium tabular-nums">{{ activity.count }} × {{ grade_text(activity.grade, open.venue) if activity.grade else kinds[activity.kind] }}</span>
+      <span class="text-[12px] lbl-2 text-right">{{ meta | join(" · ") }}</span>
+    </li>
+    {%- endfor %}
+  </ul>
+  {%- endif %}
+{% endblock %}

@@ -41,6 +41,7 @@ from ai_trainer.adapters.catalogue_knowledge_repository import SqlAlchemyCatalog
 from ai_trainer.adapters.catalogue_match import SqlAlchemyCatalogueMatch
 from ai_trainer.adapters.chat_repository import SqlAlchemyChatRepository
 from ai_trainer.adapters.clarification_repository import SqlAlchemyClarificationRepository
+from ai_trainer.adapters.climbing_session_reader import SqlAlchemyClimbingSessionReader
 from ai_trainer.adapters.clock import UtcClock
 from ai_trainer.adapters.cloudflare_cache import CloudflareCdnCache
 from ai_trainer.adapters.conversation_repository import SqlAlchemyConversationRepository
@@ -1444,13 +1445,14 @@ def create_app(  # noqa: PLR0915 -- composition root: objects are built only her
         )
     )
     ride_sessions = SqlAlchemyRideSessionReader(session_factory)
+    climbing_sessions = SqlAlchemyClimbingSessionReader(session_factory)
     session_editor = SqlAlchemySessionEditor(session_factory, stores=activity_stores, clock=clock)
     session_history = GymSessionHistory(gym_sessions)
     app.include_router(
         build_history_router(
             templates,
             sports=sport_registry,
-            history=SessionHistory(session_history, ride_sessions),
+            history=SessionHistory(session_history, ride_sessions, climbing_sessions),
             editing=SessionEdit(
                 GymSessionEdit(gym_sessions, session_editor),
                 RideSessionEdit(ride_sessions, session_editor),

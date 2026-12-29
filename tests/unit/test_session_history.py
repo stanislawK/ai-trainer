@@ -27,6 +27,7 @@ from ai_trainer.domain.history import (
     SessionEditError,
     SessionLength,
     SessionNotEditableError,
+    StoredClimbingSession,
     StoredGymSession,
     StoredRideSession,
 )
@@ -167,6 +168,14 @@ class FakeRides:
         return next((s for s in self._sessions if s.span.id == session_id), None)
 
 
+class _NoClimbing:
+    async def list_sessions(self, user_id: UUID) -> Sequence[StoredClimbingSession]:
+        return ()
+
+    async def get_session(self, user_id: UUID, session_id: UUID) -> StoredClimbingSession | None:
+        return None
+
+
 async def test_lists_gym_and_rides_together_by_day_then_start() -> None:
     third, second = date(2026, 11, 3), date(2026, 11, 2)
     # Both were logged by one import on the 5th, so only their start says when they were ridden.
@@ -178,7 +187,7 @@ async def test_lists_gym_and_rides_together_by_day_then_start() -> None:
     # Trained on the 2nd but logged after midnight: its day still places it below the 3rd.
     late = _stored(second, datetime(2026, 11, 3, 23, 30, tzinfo=UTC))
     rides, user_id = FakeRides(before, morning, evening), uuid4()
-    history = SessionHistory(GymSessionHistory(FakeReader(late, noon)), rides)
+    history = SessionHistory(GymSessionHistory(FakeReader(late, noon)), rides, _NoClimbing())
 
     listed = await history.list(user_id, "Asia/Tokyo")
 
@@ -204,7 +213,10 @@ async def test_rides_with_the_same_start_keep_one_order_however_they_are_read() 
     gym = GymSessionHistory(FakeReader())
 
     one, other = [
-        [s.id for s in await SessionHistory(gym, FakeRides(*read)).list(uuid4(), "UTC")]
+        [
+            s.id
+            for s in await SessionHistory(gym, FakeRides(*read), _NoClimbing()).list(uuid4(), "UTC")
+        ]
         for read in (rides, rides[::-1])
     ]
 
@@ -223,7 +235,9 @@ async def test_a_session_logged_a_day_late_sorts_by_its_log_among_that_days_ride
     next_morning = _stored(day, datetime(2026, 11, 4, 7, 0, tzinfo=UTC))
     gym = GymSessionHistory(FakeReader(noon, next_morning))
 
-    listed = await SessionHistory(gym, FakeRides(evening)).list(uuid4(), "Europe/Warsaw")
+    listed = await SessionHistory(gym, FakeRides(evening), _NoClimbing()).list(
+        uuid4(), "Europe/Warsaw"
+    )
 
     assert [s.id for s in listed] == [s.span.id for s in (next_morning, evening, noon)]
     assert [s.time.isoformat() for s in listed] == ["08:00:00", "18:40:00", "12:00:00"]
@@ -245,7 +259,7 @@ async def test_a_rides_session_length_counts_only_when_it_differs_from_the_movin
 ) -> None:
     logged = datetime(2026, 11, 3, 17, 40, tzinfo=UTC)
     stored = _ride(date(2026, 11, 3), logged, moving=moving, duration_min=duration_min)
-    history = SessionHistory(GymSessionHistory(FakeReader()), FakeRides(stored))
+    history = SessionHistory(GymSessionHistory(FakeReader()), FakeRides(stored), _NoClimbing())
 
     [listed] = await history.list(uuid4(), "Europe/Warsaw")
 

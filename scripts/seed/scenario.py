@@ -48,6 +48,7 @@ class SeedSession:
     text: str
     logged_at: datetime
     draft: SessionDraft
+    gym: str | None = None
 
 
 @dataclass(frozen=True)

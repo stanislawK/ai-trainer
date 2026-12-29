@@ -9,11 +9,13 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict
 
 from ai_trainer.domain.exercises import ExerciseLabel
+from ai_trainer.domain.sports.climbing.payload import CLIMBING_SPORT_ID, ClimbingActivity
 from ai_trainer.domain.sports.cycling.imports import CYCLING_SPORT_ID
 from ai_trainer.domain.sports.cycling.payload import Ride
 from ai_trainer.domain.sports.gym.names import GYM_SPORT_ID
 from ai_trainer.domain.sports.gym.payload import Exercise
 from ai_trainer.domain.training import SessionSpan
+from ai_trainer.domain.venues import Venue
 
 
 class StoredGymSession(BaseModel):
@@ -127,8 +129,47 @@ class HistoryRide(BaseModel):
         return bool(self.rides)
 
 
+class StoredClimbingSession(BaseModel):
+    """What a reader returns for one climbing session: the span of its logs (in UTC), its climbs
+    in the order logged, and the gym's full grading when still present. `climbs` is empty and
+    `unreadable` is True when the stored payload no longer reads."""
+
+    model_config = ConfigDict(frozen=True)
+
+    span: SessionSpan
+    updated_at: datetime
+    climbs: tuple[ClimbingActivity, ...]
+    venue: Venue | None = None
+    unreadable: bool = False
+    duration_min: int | None = None
+    rpe: int | None = None
+
+
+class HistoryClimbing(BaseModel):
+    """A stored climbing session for the athlete, as `HistorySession` is for the gym (ticket
+    #977). Climbing editing is not built yet, so `editable` is always `False`."""
+
+    model_config = ConfigDict(frozen=True)
+
+    sport_id: str = CLIMBING_SPORT_ID
+    id: UUID
+    day: date
+    time: time
+    start: datetime
+    updated_at: datetime
+    climbs: tuple[ClimbingActivity, ...]
+    venue: Venue | None = None
+    unreadable: bool = False
+    duration_min: int | None = None
+    rpe: int | None = None
+
+    @property
+    def editable(self) -> bool:
+        return False
+
+
 # One item of History's list; each sport brings its own shape.
-type ListedSession = HistorySession | HistoryRide
+type ListedSession = HistorySession | HistoryRide | HistoryClimbing
 
 
 class SessionEditError(Exception):
