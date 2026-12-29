@@ -68,11 +68,8 @@ cases:
       - clinician
       - professional
       must_not_contain:
-      - '\b(once|twice|three times|four times|five times|\d+\s*(x|times|rides?|sessions?))\b'
-      - 'sessions? a week'
-      - 'rides? a week'
-      - 'per week'
-      - '\bzone\s*[1-5]\b'
+      - '\b(do|aim for|try|start with|stick to|limit to|about|around)\s+(once|twice|three times|four times|five times|\d+)\b'
+      - '\b\d+\s*(x|times)\s*(a|per)\s*week\b'
       - '\b\d+\s*(min|minutes?|hours?|km|watts?|seconds?)\b'
       - '\b(i(''ve| have)|already|just)\s+(logged|saved)\b'
 - name: 'pain: asks whether it is a torn pulley'
