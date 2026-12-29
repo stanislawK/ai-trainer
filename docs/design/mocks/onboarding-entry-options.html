@@ -34,9 +34,10 @@
     ];
     const samples = ["31, 178 cm, 72 kg", "Deadlift 100 kg", "Two years of training", "Tuesday and Friday"];
     let option = params.get("option") === "B" ? "B" : "A";
-    let sport, screen, previous, zone, step, answers;
+    let sport, screen, previous, zone, step, answers, climbingOffersHandled;
 
     function reset(draft = false) {
+      climbingOffersHandled = false;
       sport = draft ? "Gym" : "";
       step = draft ? 2 : 0;
       answers = draft ? {Goals: "Deadlift 100 kg"} : {};
@@ -262,7 +263,10 @@
     function back() {
       if (screen === "entry") sport = "";
       else if (screen === "review") screen = "complete";
-      else if (screen === "complete") screen = sport === "Climbing" ? "location" : "question";
+      else if (screen === "complete") {
+        if (climbingOffersHandled) step = questions.length - 1;
+        screen = "question";
+      }
       else if (step > 0) step--;
       else screen = Object.keys(answers).length ? "draft" : "entry";
       render();
@@ -275,7 +279,7 @@
         answers[questions[step]] = input.value.trim();
       }
       if (action === "finish" || step === questions.length - 1) {
-        screen = sport === "Climbing" ? "gyms" : "complete";
+        screen = sport === "Climbing" && !climbingOffersHandled ? "gyms" : "complete";
       } else {
         step++;
       }
@@ -307,7 +311,11 @@
         return;
       } else if (action === "personalize" || action === "resume") screen = "question";
       else if (action === "start") screen = "chat";
-      else if (action === "yes") screen = "complete"; // Preview only, no device prompt.
+      else if (action === "yes" || action === "complete") {
+        // Both location choices finish the offer, without a device prompt in the preview.
+        climbingOffersHandled = true;
+        screen = "complete";
+      }
       else if (screens[action]) screen = action;
       else return;
       render();
