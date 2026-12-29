@@ -41,31 +41,35 @@ async def resolve_new_gym(
 ) -> AthleteVenueOrm:
     """Returns the athlete's existing gym matching `name` (case-insensitive) or inserts a new
     one with empty grading inside a savepoint so a racing insert never aborts the confirm
-    transaction (#975, ADR-0027)."""
-    existing = await _find_by_name(session, user_id, name)
-    if existing is not None:
-        return existing
-    venue = AthleteVenueOrm(
-        user_id=user_id,
-        name=name,
-        disciplines=[],
-        boulder_grading=None,
-        route_grading=None,
-        created_at=created_at,
-        updated_at=created_at,
-    )
-    try:
-        async with session.begin_nested():
-            session.add(venue)
-            await session.flush()
-    except IntegrityError as error:
-        cause = error.orig
-        if isinstance(cause, psycopg.Error) and cause.diag.constraint_name == VENUE_NAME_KEY:
-            existing = await _find_by_name(session, user_id, name)
-            if existing is not None:
-                return existing
-        raise
-    return venue
+    transaction (#975, ADR-0027). Existing matches take `FOR KEY SHARE` so a concurrent
+    `venues.remove` waits instead of deleting the gym before confirm flushes."""
+    for _attempt in range(2):
+        existing = await _find_by_name(session, user_id, name, for_key_share=True)
+        if existing is not None:
+            return existing
+        venue = AthleteVenueOrm(
+            user_id=user_id,
+            name=name,
+            disciplines=[],
+            boulder_grading=None,
+            route_grading=None,
+            created_at=created_at,
+            updated_at=created_at,
+        )
+        try:
+            async with session.begin_nested():
+                session.add(venue)
+                await session.flush()
+        except IntegrityError as error:
+            cause = error.orig
+            if isinstance(cause, psycopg.Error) and cause.diag.constraint_name == VENUE_NAME_KEY:
+                existing = await _find_by_name(session, user_id, name, for_key_share=True)
+                if existing is not None:
+                    return existing
+                continue
+            raise
+        return venue
+    raise RuntimeError("Could not resolve gym")  # pragma: no cover -- race guard
 
 
 async def set_gym(
@@ -127,13 +131,16 @@ async def set_gym(
     return picked
 
 
-async def _find_by_name(session: AsyncSession, user_id: UUID, name: str) -> AthleteVenueOrm | None:
-    return await session.scalar(
-        select(AthleteVenueOrm).where(
-            AthleteVenueOrm.user_id == user_id,
-            func.lower(AthleteVenueOrm.name) == name.lower(),
-        )
+async def _find_by_name(
+    session: AsyncSession, user_id: UUID, name: str, *, for_key_share: bool = False
+) -> AthleteVenueOrm | None:
+    statement = select(AthleteVenueOrm).where(
+        AthleteVenueOrm.user_id == user_id,
+        func.lower(AthleteVenueOrm.name) == func.lower(name),
     )
+    if for_key_share:
+        statement = statement.with_for_update(key_share=True)
+    return await session.scalar(statement)
 
 
 async def _check_own(session: AsyncSession, user_id: UUID, venue_id: UUID) -> None:
