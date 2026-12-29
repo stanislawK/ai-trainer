@@ -263,9 +263,16 @@ async def _try_open_resolution(
     if not await has_open_resolution_target(user_id, message.conversation_id, services):
         return None
     # Safety screen always runs first so pain/injury bypasses open-card resolution (G3).
-    if await screening:
+    pain = await screening
+    if pain:
         return None
-    return await resolve_open_turn(user_id, message, timezone=timezone, services=services)
+    return await resolve_open_turn(
+        user_id,
+        message,
+        timezone=timezone,
+        services=services,
+        safety_unknown=(pain is None),
+    )
 
 
 async def _shielded_save(

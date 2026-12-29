@@ -81,18 +81,22 @@ _ORDINAL_MAP: dict[str, int] = {
 }
 _LAST_WORDS = frozenset({"last", "ostatni", "ostatnia", "ostatnie"})
 
-_PARAM_TEXT_KEYS = ("summary", "exercise", "movement", "grade")
+_PARAM_TEXT_KEYS = ("summary", "exercise", "movement", "grade", "label")
 _STOP_WORDS = frozenset(
     {
         "the",
         "a",
         "an",
+        "in",
+        "my",
         "one",
         "option",
         "session",
         "this",
         "that",
+        "it",
         "please",
+        "pls",
         "pick",
         "choose",
         "take",
@@ -105,6 +109,22 @@ _STOP_WORDS = frozenset(
         "sesja",
         "prosze",
     }
+)
+_UUID_RE = re.compile(
+    r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", re.IGNORECASE
+)
+_EXPLICIT_EXERCISE_RE = re.compile(
+    r"\b\d+(?:[.,]\d+)?\s*(?:kg|lbs?|lb|km|mi|min|mins|hr|hrs|hours?|h|watts?)\b"
+    r"|\b\d+(?:[.,]\d+)?w\b"
+    r"|\b\d+\s*[x\u00d7]\s*\d+\b"
+    r"|\b\d+\s*(?:sets?|reps?|resps?|series|seri[aei]|powtorzen|powt)\b"
+    r"|\b(?:[4-9][abc]\+?|[vV]\d{1,2}|5\.\d{1,2}[a-d])\b"
+)
+_EXPLICIT_WATTS_RE = re.compile(r"\b\d+(?:[.,]\d+)?\s*W\b")
+_CONVERSATIONAL_LEAD_RE = re.compile(
+    r"^(?:wanted|want|asking|ask|checking|check|wondering|wonder|trying|try|noting|note|"
+    r"a\s+question|one\s+question|say|saying|curious|chcialem|chcialabym|chce|zapytac|pytanie)\b",
+    re.IGNORECASE,
 )
 
 _EXCLUDE_RE = re.compile(
@@ -228,6 +248,22 @@ def _in_ranges(hour: int, ranges: tuple[tuple[int, int], ...]) -> bool:
     return any(start <= hour <= end for start, end in ranges)
 
 
+def has_explicit_exercise_spec(text: str) -> bool:
+    """Whether `text` contains explicit sets, reps, loads, durations, power, or grades."""
+    return (
+        _EXPLICIT_EXERCISE_RE.search(_fold(text)) is not None
+        or _EXPLICIT_WATTS_RE.search(text) is not None
+    )
+
+
+def _query_tokens(folded: str, *, extra_skip: frozenset[str] = frozenset()) -> list[str]:
+    return [
+        tok
+        for tok in _NON_ALNUM_RE.sub(" ", folded).split()
+        if tok not in _STOP_WORDS and tok not in extra_skip
+    ]
+
+
 def _match_time(folded: str, clarification: Clarification) -> ChoiceMatch | None:
     explicit = _TIME_RE.search(folded)
     if explicit is not None:
@@ -243,7 +279,18 @@ def _match_time(folded: str, clarification: Clarification) -> ChoiceMatch | None
                 if (hour := _hour_of(opt.params.get("time"))) is not None
                 and _in_ranges(hour, ranges)
             ]
-            return _unique(hits)
+            if len(hits) == 1:
+                return ChoiceMatched(hits[0])
+            if len(hits) > 1:
+                cue_tokens = frozenset(word for cue in cues for word in cue.split())
+                narrowed = _match_param_tokens(
+                    folded,
+                    clarification,
+                    allowed_ids=frozenset(hits),
+                    extra_skip=cue_tokens,
+                )
+                return narrowed if isinstance(narrowed, ChoiceMatched) else ChoiceAmbiguous()
+            return ChoiceNoMatch()
     return None
 
 
@@ -261,18 +308,42 @@ def _match_ordinal(folded: str, clarification: Clarification) -> ChoiceMatch | N
     return None
 
 
-def _match_param_tokens(folded: str, clarification: Clarification) -> ChoiceMatch:
-    query_tokens = [tok for tok in _NON_ALNUM_RE.sub(" ", folded).split() if tok not in _STOP_WORDS]
+def _option_candidate_texts(option_id: str, params: dict[str, str]) -> list[str]:
+    texts = [params[key] for key in _PARAM_TEXT_KEYS if key in params and params[key].strip()]
+    if not _UUID_RE.match(option_id):
+        texts.append(option_id)
+    return texts
+
+
+def _match_param_tokens(
+    folded: str,
+    clarification: Clarification,
+    *,
+    allowed_ids: frozenset[str] | None = None,
+    extra_skip: frozenset[str] = frozenset(),
+) -> ChoiceMatch:
+    query_tokens = _query_tokens(folded, extra_skip=extra_skip)
     if not query_tokens:
         return ChoiceNoMatch()
-    hits: list[str] = []
+    q_norm = " ".join(query_tokens)
+    q_set = frozenset(query_tokens)
+    exact_hits: list[str] = []
+    token_hits: list[str] = []
     for option in clarification.options:
-        haystack = _normalize(
-            " ".join(option.params.get(key, "") for key in _PARAM_TEXT_KEYS if key in option.params)
-        )
-        if haystack and all(token in haystack for token in query_tokens):
-            hits.append(option.id)
-    return _unique(hits)
+        if allowed_ids is not None and option.id not in allowed_ids:
+            continue
+        texts = [_normalize(t) for t in _option_candidate_texts(option.id, option.params)]
+        texts = [t for t in texts if t]
+        if any(t == q_norm for t in texts):
+            exact_hits.append(option.id)
+            continue
+        # Token/word-boundary match (also splits comma-separated summaries cleanly).
+        opt_tokens = frozenset(tok for t in texts for tok in t.split())
+        if opt_tokens and q_set <= opt_tokens:
+            token_hits.append(option.id)
+    if exact_hits:
+        return _unique(exact_hits)
+    return _unique(token_hits)
 
 
 def _split_items(raw: str) -> tuple[str, ...]:
@@ -284,7 +355,7 @@ def _split_items(raw: str) -> tuple[str, ...]:
 def parse_draft_filter(text: str) -> DraftFilterCommand | None:
     """Parse an EN/PL `keep_only` or `exclude` filter command for a pending draft."""
     folded = _fold(text)
-    if not folded:
+    if not folded or "?" in text or has_explicit_exercise_spec(text):
         return None
 
     exclude = _EXCLUDE_RE.match(folded)
@@ -299,7 +370,10 @@ def parse_draft_filter(text: str) -> DraftFilterCommand | None:
 
     lead = _KEEP_ONLY_LEAD_RE.match(folded)
     if lead is not None:
-        items = _split_items(lead.group(1))
+        rest = lead.group(1).strip()
+        if _CONVERSATIONAL_LEAD_RE.match(rest):
+            return None
+        items = _split_items(rest)
         return DraftFilterCommand(mode="keep_only", items=items) if items else None
 
     return None
@@ -309,20 +383,21 @@ def _match_activity(
     query: str, normalized_candidates: Sequence[tuple[str, ...]]
 ) -> int | Literal["none", "ambiguous"]:
     """Return unique activity index, `'none'`, or `'ambiguous'`."""
-    q_norm = _normalize(query)
-    if not q_norm:
+    q_tokens = _query_tokens(_fold(query))
+    if not q_tokens:
         return "none"
+    q_norm = " ".join(q_tokens)
+    q_set = frozenset(q_tokens)
     exact = [i for i, names in enumerate(normalized_candidates) if q_norm in names]
     if len(exact) == 1:
         return exact[0]
     if len(exact) > 1:
         return "ambiguous"
 
-    q_tokens = q_norm.split()
     partial = [
         i
         for i, names in enumerate(normalized_candidates)
-        if any(q_norm in name or all(tok in name for tok in q_tokens) for name in names)
+        if any(q_set <= frozenset(name.split()) for name in names)
     ]
     if len(partial) == 1:
         return partial[0]

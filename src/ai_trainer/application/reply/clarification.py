@@ -125,6 +125,7 @@ async def answer_clarification(
     *,
     timezone: str,
     services: ReplyServices,
+    reply_to: ChatMessage | None = None,
 ) -> ClarificationAnswered | SessionSettled | BandPlaced | ReplyFailed:
     """Resumes the extraction the question blocked with the tapped sport (B23, ADR-0015), or,
     for a reading question, in the sport that asked with the tapped reading, which can then only
@@ -163,7 +164,7 @@ async def answer_clarification(
     if question.purpose == COPY_SESSION_PURPOSE:
         picked = _chosen(question, option_ids)
         resolved, reply = await answer_copy_session(
-            user_id, question, picked, timezone=timezone, services=services
+            user_id, question, picked, timezone=timezone, services=services, reply_to=reply_to
         )
         return ClarificationAnswered(clarification=resolved, reply=reply)
     picked = _chosen(question, option_ids)
@@ -183,7 +184,13 @@ async def answer_clarification(
     if isinstance(answer, ReplyFailed):
         return answer
     resolved, reply = await save_resumed_answer(
-        user_id, question, message=message, picked=picked, answer=answer, services=services
+        user_id,
+        question,
+        message=message,
+        picked=picked,
+        answer=answer,
+        services=services,
+        reply_to=reply_to,
     )
     return ClarificationAnswered(clarification=resolved, reply=reply)
 

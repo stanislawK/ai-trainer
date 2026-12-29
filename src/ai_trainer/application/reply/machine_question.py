@@ -60,8 +60,11 @@ async def save_resumed_answer(
     picked: str,
     answer: Answer,
     services: ReplyServices,
+    reply_to: ChatMessage | None = None,
 ) -> tuple[StoredClarification, ReplyDone]:
-    """Resolves `question` and saves `answer` under `message`, reopening on failure."""
+    """Resolves `question` and saves `answer` under `reply_to` (defaulting to `message`),
+    reopening on failure."""
+    target = reply_to if reply_to is not None else message
 
     async def resume() -> tuple[StoredClarification, ReplyDone]:
         resolved = await services.clarifications.resolve(
@@ -71,11 +74,11 @@ async def save_resumed_answer(
             option_ids=[picked],
             resolved_at=services.clock.now(),
         )
-        asked = await services.chat.list_replies(user_id, message)
+        asked = await services.chat.list_replies(user_id, target)
         try:
             reply = await save(
                 user_id,
-                message,
+                target,
                 [answer],
                 services,
                 after=max((part.created_at for part in asked), default=None),

@@ -2,12 +2,13 @@
 chat replies (ticket #956, ADR-0015, ADR-0021, ADR-0022, G3, G14)."""
 
 from collections.abc import Sequence
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from uuid import UUID, uuid4
 
 import pytest
 
 from ai_trainer.application.gym_copy import GymPastSessionCopier
+from ai_trainer.application.reply.chat_resolution import resolve_open_turn
 from ai_trainer.application.reply.shared import ReplyDone, ReplyFailed
 from ai_trainer.application.reply.turn import start_reply
 from ai_trainer.domain.chat import ChatRole
@@ -381,10 +382,9 @@ async def test_pending_draft_without_removes_only_named_exercise() -> None:
     assert updated.status == "pending"
     parsed = GymPayload.model_validate(updated.draft.payload)
     assert len(parsed.activities) == 5
-    assert [ex.name_as_typed for ex in parsed.activities] == [
-        ex.name_as_typed for ex in original_payload.activities if ex.name_as_typed != "Face pull"
+    assert parsed.activities == [
+        ex for ex in original_payload.activities if ex.name_as_typed != "Face pull"
     ]
-    assert parsed.activities[0] == original_payload.activities[0]
 
 
 # AC4: Explicit rejection hands off to #954 copy routing rather than forcing a match.
@@ -447,7 +447,24 @@ async def test_unmatched_or_ambiguous_reply_keeps_card_and_draft_unchanged() -> 
     assert isinstance(draft_reply, ReplyDone)
     assert draft_reply.messages[0].template_id == OPEN_CARD_CLARIFY_TEMPLATE_ID
     unchanged = await drafts.get(user_id, stored.id)
-    assert len(GymPayload.model_validate(unchanged.draft.payload).activities) == 6
+    assert unchanged.draft.payload == stored.draft.payload
+
+    # Ambiguous spelling match through start_reply leaves draft unchanged and asks clearly.
+    ambig_payload = GymPayload(
+        activities=[
+            _six_exercise_payload().activities[0],
+            _six_exercise_payload()
+            .activities[0]
+            .model_copy(update={"name_as_typed": "Overhead press"}),
+        ]
+    )
+    ambig_draft = await _seed_pending_gym_draft(
+        user_id, conversation_id, chat, drafts, payload=ambig_payload
+    )
+    ambig_reply = await _run_turn(user_id, conversation_id, "without press", services=services)
+    assert isinstance(ambig_reply, ReplyDone)
+    assert ambig_reply.messages[0].template_id == OPEN_CARD_CLARIFY_TEMPLATE_ID
+    assert (await drafts.get(user_id, ambig_draft.id)).draft.payload == ambig_draft.draft.payload
 
 
 # ADR-0021: New conversation never sees another thread's open card or draft.
@@ -654,3 +671,127 @@ async def test_chat_resolution_direct_edge_cases() -> None:
     pick_msg = await chat.add(user_id, conversation_id, ChatRole.USER, "RDL", FROZEN_NOW)
     failed = await resolve_open_turn(user_id, pick_msg, timezone=_TZ, services=services)
     assert isinstance(failed, ReplyFailed)
+
+
+async def test_review_fix_matching_and_fallthrough_guards() -> None:
+    # AC1: two morning options narrowed by exercise token; exact-match priority; label & sport ID.
+    morning_rdl = ChoiceOption(
+        id=str(uuid4()), copy_key="copy_session_option", params={"time": "08:30", "summary": "RDL"}
+    )
+    morning_bench = ChoiceOption(
+        id=str(uuid4()),
+        copy_key="copy_session_option",
+        params={"time": "10:15", "summary": "Bench press"},
+    )
+    morning_card = Clarification(
+        question="Which session?",
+        options=(morning_rdl, morning_bench),
+        pending="log_session",
+        sport=GYM_SPORT_ID,
+    )
+    assert match_single_choice("morning RDL", morning_card) == ChoiceMatched(morning_rdl.id)
+
+    bench_card = Clarification(
+        question="Which?",
+        options=(
+            ChoiceOption(id="b1", copy_key="k", params={"summary": "Bench press"}),
+            ChoiceOption(id="b2", copy_key="k", params={"summary": "Incline bench press"}),
+        ),
+        pending="log_session",
+    )
+    assert match_single_choice("Bench press", bench_card) == ChoiceMatched("b1")
+
+    machine_card = Clarification(
+        question="Which machine?",
+        options=(
+            ChoiceOption(
+                id=str(uuid4()), copy_key="gym_machine_candidate", params={"label": "Leg press"}
+            ),
+            ChoiceOption(
+                id=str(uuid4()), copy_key="gym_machine_candidate", params={"label": "Hack squat"}
+            ),
+        ),
+        pending="log_session",
+    )
+    assert match_single_choice("leg press", machine_card) == ChoiceMatched(
+        machine_card.options[0].id
+    )
+
+    sport_card = Clarification(
+        question="Which sport?",
+        options=(
+            ChoiceOption(id="gym", copy_key="sport_gym"),
+            ChoiceOption(id="climbing", copy_key="sport_climbing"),
+        ),
+        pending="log_session",
+    )
+    assert match_single_choice("the gym one", sport_card) == ChoiceMatched("gym")
+
+    # Word-boundary & stop-word hygiene: no substring hits like "row" in "narrow"
+    # or "in" in "incline".
+    names = (("Narrow grip bench",), ("Barbell row",), ("Incline curl",))
+    row_cmd = parse_draft_filter("without row")
+    assert row_cmd is not None
+    assert match_draft_activities(row_cmd, names) == DraftFilterResolved(frozenset({1}))
+    stop_cmd = parse_draft_filter("without in")
+    assert stop_cmd is not None
+    assert match_draft_activities(stop_cmd, names) == DraftFilterUnmatched("in")
+    the_cmd = parse_draft_filter("without the barbell row please")
+    assert the_cmd is not None
+    assert match_draft_activities(the_cmd, names) == DraftFilterResolved(frozenset({1}))
+
+    # Conversational lead-in and explicit exercise specs never hijack routing.
+    assert parse_draft_filter("just wanted to ask how my bench is going") is None
+    assert parse_draft_filter("just squats 5x5 100kg") is None
+    assert parse_draft_filter("tylko 3 6A bouldery") is None
+    assert parse_draft_filter("only bench press?") is None
+
+
+async def test_resumed_copy_card_attaches_reply_and_draft_to_m2() -> None:
+    user_id = uuid4()
+    chat = InMemoryChatRepository()
+    conversation_id = await chat.start(user_id)
+    clarifications = InMemoryClarificationRepository()
+    drafts = InMemoryDraftRepository()
+    morning_id, evening_id = uuid4(), uuid4()
+    reader = _InMemoryGymReader(
+        sessions=[
+            (
+                user_id,
+                _stored_session(
+                    morning_id,
+                    datetime(2026, 11, 6, 8, 30, tzinfo=UTC),
+                    _six_exercise_payload(),
+                ),
+            ),
+            (
+                user_id,
+                _stored_session(
+                    evening_id,
+                    datetime(2026, 11, 6, 18, 30, tzinfo=UTC),
+                    _six_exercise_payload(),
+                ),
+            ),
+        ]
+    )
+    services = reply_services(
+        chat,
+        drafts=drafts,
+        clarifications=clarifications,
+        copiers={GYM_SPORT_ID: GymPastSessionCopier(reader)},
+    )
+    await _seed_copy_card(
+        user_id, conversation_id, chat, clarifications, morning_id=morning_id, evening_id=evening_id
+    )
+    m2 = await chat.add(
+        user_id,
+        conversation_id,
+        ChatRole.USER,
+        "the evening one",
+        FROZEN_NOW + timedelta(seconds=5),
+    )
+    result = await resolve_open_turn(user_id, m2, timezone="Europe/Warsaw", services=services)
+    assert isinstance(result, ReplyDone)
+    assert await chat.list_replies(user_id, m2)
+    assert result.drafts
+    assert result.drafts[0].message_id == m2.id
