@@ -55,5 +55,6 @@ ADRs own the *how*: stack, architecture, testing and agent workflow. The current
 | 0039 | [Per-message routing decisions](0039-per-message-routing-decisions.md) | Accepted | 2026-12-20 |
 | 0040 | [Cycling platform integration via Intervals.icu (for Auuki)](0040-cycling-intervals-icu-integration.md) | Accepted | 2026-12-21 |
 | 0041 | [Onboarding completion with or without answers](0041-onboarding-completion.md) | Proposed | 2026-12-28 |
+| 0042 | [Consent across onboarding answers](0042-onboarding-consent.md) | Proposed | 2026-12-29 |
 
 How to add an ADR: [docs/templates/README.md](../templates/README.md).
