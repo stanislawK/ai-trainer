@@ -1,0 +1,274 @@
+<!doctype html>
+<html lang="en" data-theme="trainer-dark" data-studio-chrome="hidden">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>First chat · AI Trainer</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/studio.css">
+  <script src="/mocks/studio-shell.js" defer></script>
+</head>
+<body class="wallpaper min-h-dvh text-base-content">
+  <main id="screen"></main>
+  <script>
+    // The gallery opens each option at the browser's real viewport: 390×844 or 1440×900.
+    const params = new URLSearchParams(location.search);
+    const option = params.get("option");
+    const centered = option === "A";
+    const main = document.querySelector("main");
+    const scenarios = {
+      empty: "First visit · Gym",
+      review: "Review → confirmed goal",
+      draft: "Goal still in draft",
+      confirmed: "Confirmed strength goal",
+      returning: "Gym sessions this week",
+      "other-sport": "Only cycling this week",
+      "other-period": "Gym sessions last week",
+      "no-profile": "Missing profile",
+      "no-history": "Missing history",
+      "no-sport": "Unknown sport",
+      cycling: "First visit · Cycling",
+      populated: "Existing conversation"
+    };
+    const state = Object.hasOwn(scenarios, params.get("state")) ? params.get("state") : "empty";
+    const sport = state === "no-sport" ? null : state === "cycling" ? "Cycling" : "Gym";
+    const sportIcon = {Gym: "dumbbell", Cycling: "bike"};
+    const icon = (name, size = "size-5") =>
+      `<studio-icon name="${name}" class="${size}" aria-hidden="true"></studio-icon>`;
+    let timezone = "Europe/Warsaw";
+    let confirmedKind = state === "confirmed" ? "Strength" : null;
+    let message = "";
+    const messages = state === "populated" ? ["Squats, 3 sets of 5 at 70 kg."] : [];
+    const historyFixtures = {
+      returning: [{sport: "Gym", period: "this-week"}],
+      "other-sport": [{sport: "Cycling", period: "this-week"}],
+      "other-period": [{sport: "Gym", period: "last-week"}]
+    };
+
+    function gallery() {
+      main.className = "mx-auto max-w-5xl px-5 py-10 sm:px-10 sm:py-16";
+      main.innerHTML = `
+        <h1 class="lbl-1 text-4xl font-semibold tracking-tight">First chat</h1>
+        <div class="my-7 flex flex-wrap gap-4">
+          <label class="lbl-2 grid gap-2 text-sm">Preview scenario
+            <select id="scenario" class="lg-field min-h-11">
+              ${Object.entries(scenarios).map(([id, name]) => `<option value="${id}">${name}</option>`).join("")}
+            </select>
+          </label>
+          <label class="lbl-2 grid gap-2 text-sm">Theme
+            <select id="theme" class="lg-field min-h-11">
+              <option value="trainer-dark">Dark</option><option value="trainer-light">Light</option>
+            </select>
+          </label>
+        </div>
+        <div class="grid gap-6 sm:grid-cols-2">
+          ${[["A", "Centered starters", "Choose a logging prompt from the center of the conversation."],
+            ["B", "Composer starters", "Choose a suggestion beside the field where you’ll edit it."]]
+            .map(([id, title, caption]) => `<article class="mat-content rounded-3xl p-4 sm:p-5">
+              <h2 class="lbl-1 text-xl font-semibold">${id} · ${title}</h2>
+              <p class="lbl-2 mb-4 mt-2 text-sm">${caption}</p>
+              <a data-open="${id}" class="lg lg-clear">Open option ${id} ${icon("arrow-up-right","size-4")}</a>
+              <iframe data-preview="${id}" title="Option ${id} phone preview" class="mx-auto mt-5 block h-[844px] w-full max-w-[390px] rounded-2xl border border-base-content/10"></iframe>
+            </article>`).join("")}
+        </div>`;
+      const theme = main.querySelector("#theme");
+      theme.value = params.get("theme") === "trainer-light" ? "trainer-light" : "trainer-dark";
+      const scenario = main.querySelector("#scenario");
+      scenario.value = state;
+      function update() {
+        document.documentElement.dataset.theme = theme.value;
+        document.documentElement.style.colorScheme = theme.value === "trainer-light" ? "light" : "dark";
+        for (const link of main.querySelectorAll("[data-open]")) {
+          const id = link.dataset.open;
+          const url = `?option=${id}&theme=${theme.value}&state=${scenario.value}`;
+          link.href = url;
+          main.querySelector(`[data-preview="${id}"]`).src = url;
+        }
+      }
+      main.addEventListener("change", update);
+      update();
+    }
+
+    function starterList() {
+      const prompts = [];
+      if (sport === "Gym") prompts.push(["Log a gym session", "dumbbell"]);
+      if (sport === "Cycling") prompts.push(["Log a ride", "bike"]);
+      if (sport === "Gym" && confirmedKind === "Strength") prompts.push(["Log a set", "layers"]);
+      const sessions = historyFixtures[state] || [];
+      if (sport && sessions.some(session => session.sport === sport && session.period === "this-week")) {
+        prompts.push(["How was my week?", "chart-no-axes-column"]);
+      }
+      prompts.push(["Log today's session", "calendar-check"], ["Log yesterday's session", "history"],
+        ["Log a past session", "calendar"]);
+      return prompts.slice(0, 3);
+    }
+
+    function starters() {
+      const layout = centered ? "flex-col sm:flex-row sm:justify-center sm:flex-wrap" : "flex-wrap";
+      return `<div role="group" aria-label="Starter suggestions" data-starters class="flex ${layout} gap-3">
+        ${starterList().map(([label, glyph]) => `
+          <button type="button" class="lg lg-clear min-h-11" data-chat-chip="${label}">
+            ${icon(glyph, "size-4")}${label}
+          </button>`).join("")}
+      </div>`;
+    }
+
+    function mark(glyph, large = false) {
+      return `<span aria-hidden="true" class="lg lg-clear lg-mark shrink-0 text-primary ${large ? "[--m:64px]" : "[--m:40px]"}">
+        ${icon(glyph, large ? "size-8" : "size-5")}
+      </span>`;
+    }
+
+    function zoneControl() {
+      return `<div class="flex flex-wrap items-center gap-x-1 sm:gap-x-3">
+        <span data-zone-label class="lbl-2 text-sm">${timezone}</span>
+        <button type="button" class="lg lg-ghost min-w-11 px-2" data-zone aria-label="Edit timezone" title="Edit timezone">
+          ${icon("pencil", "size-4")}<span class="hidden sm:inline">Edit timezone</span>
+        </button>
+      </div>`;
+    }
+
+    function zoneDialog() {
+      return `<dialog aria-labelledby="zone-title" class="mat-content fixed inset-0 m-auto w-[calc(100%-2rem)] max-w-sm rounded-3xl p-6 backdrop:bg-base-100/70">
+        <h2 id="zone-title" class="lbl-1 mb-4 text-xl font-semibold">Edit timezone</h2>
+        <div class="grid gap-3">
+          ${["Europe/Warsaw", "Europe/London", "UTC"].map(value =>
+            `<button data-set-zone="${value}" class="lg lg-clear">${value}
+              ${value === timezone ? icon("check", "size-4") : ""}</button>`).join("")}
+          <button data-close-zone class="lg lg-ghost">Cancel</button>
+        </div>
+      </dialog>`;
+    }
+
+    function review() {
+      main.dataset.screenLabel = "Onboarding · Review";
+      main.className = "mx-auto w-full max-w-lg px-4 py-10 sm:py-20";
+      main.innerHTML = `<section class="mat-content grid gap-5 rounded-3xl p-6">
+        <h1 class="lbl-1 flex items-center gap-3 text-2xl font-semibold">${icon("file-text")}Review</h1>
+        <h2 class="lbl-1 font-semibold">Gym</h2>
+        <label class="lbl-1 grid gap-2">Goal
+          <input class="lg-field min-h-11" value="Deadlift 100 kg by September">
+        </label>
+        <label class="lbl-1 grid gap-2">Goal kind
+          <select id="goal-kind" class="lg-field min-h-11"><option>Strength</option><option>Other</option></select>
+        </label>
+        ${zoneControl()}
+        <button type="button" class="lg lg-tinted" data-confirm>Confirm and open chat</button>
+      </section>${zoneDialog()}`;
+    }
+
+    function intro() {
+      if (centered) return `<section data-intro class="mat-content mx-auto grid w-full max-w-2xl justify-items-center gap-5 rounded-3xl px-5 py-8 text-center sm:px-10 sm:py-12">
+        ${mark(sportIcon[sport] || "message-circle", true)}
+        <h1 class="lbl-1 text-3xl font-semibold tracking-tight sm:text-4xl">What would you like to log?</h1>
+        <p class="lbl-2 max-w-sm text-base">Choose a starter, then add your session details.</p>
+        <div class="w-full pt-1">${starters()}</div>
+      </section>`;
+      return `<section data-intro class="mx-auto flex w-full max-w-3xl flex-col items-start gap-5">
+        ${mark(sportIcon[sport] || "message-circle", true)}
+        <h1 class="lbl-1 max-w-lg text-4xl font-semibold tracking-tight sm:text-6xl">What would you like to log?</h1>
+      </section>`;
+    }
+
+    function chat() {
+      main.className = "mx-auto flex min-h-dvh w-full max-w-6xl flex-col px-4 sm:px-10";
+      main.dataset.screenLabel = `First chat · Option ${option}`;
+      main.innerHTML = `<header class="flex flex-wrap items-center justify-between gap-2 border-b border-base-content/10 py-4 sm:py-6">
+        <div class="flex items-center gap-3">${mark("trending-up")}
+          <div><p class="lbl-2 text-xs font-medium">AI Trainer</p>
+            <p class="lbl-1 font-semibold">${sport ? sport + " chat" : "Training chat"}</p></div>
+        </div>
+        ${zoneControl()}
+      </header>
+      <div class="flex flex-1 flex-col justify-center py-8">
+        ${intro()}
+        <div role="log" aria-label="Chat messages" class="mx-auto flex w-full max-w-3xl flex-col gap-3" id="messages"></div>
+      </div>
+      <div class="mx-auto grid w-full max-w-3xl gap-3 pb-6 sm:gap-4 sm:pb-10">
+        ${centered ? "" : `<div data-tray class="grid gap-3"><h2 class="lbl-2 text-sm font-medium">Starter suggestions</h2>${starters()}</div>`}
+        <form class="lgs relative flex items-end gap-2 rounded-3xl p-2 pl-4">
+          <textarea data-chat-input aria-label="Message" rows="1" placeholder="Message your coach"
+            class="lbl-1 min-h-11 min-w-0 flex-1 resize-none rounded-xl bg-transparent px-1 py-3 placeholder:text-base-content/65 focus-visible:outline-2 focus-visible:outline-primary"></textarea>
+          <button type="submit" aria-label="Send message" title="Send message"
+            class="grid size-11 shrink-0 place-items-center rounded-full bg-base-content/10 text-primary enabled:cursor-pointer focus-visible:outline-2 focus-visible:outline-primary disabled:text-base-content/50">
+            ${icon("arrow-up")}
+          </button>
+        </form>
+      </div>${zoneDialog()}`;
+      for (const text of messages) appendMessage(text);
+      main.querySelector("textarea").value = message;
+      syncChat();
+    }
+
+    function appendMessage(text) {
+      const bubble = document.createElement("p");
+      bubble.dataset.message = "";
+      bubble.className = "mat-bubble lbl-1 max-w-full self-end whitespace-pre-wrap break-words rounded-2xl px-4 py-3";
+      bubble.textContent = text;
+      main.querySelector("#messages").append(bubble);
+    }
+
+    function syncChat() {
+      const occupied = !!message.length || !!messages.length;
+      main.querySelector("[data-intro]").hidden = occupied;
+      if (!centered) main.querySelector("[data-tray]").hidden = occupied;
+      main.querySelector("[type=submit]").disabled = !message.trim();
+    }
+
+    function send() {
+      if (!message.trim()) return;
+      messages.push(message.trim());
+      appendMessage(message.trim());
+      message = "";
+      const input = main.querySelector("textarea");
+      input.value = "";
+      syncChat();
+      input.focus();
+    }
+
+    main.addEventListener("input", event => {
+      if (!event.target.matches("[data-chat-input]")) return;
+      message = event.target.value;
+      syncChat();
+    });
+    main.addEventListener("submit", event => {
+      event.preventDefault();
+      send();
+    });
+    main.addEventListener("keydown", event => {
+      if (event.target.matches("textarea") && event.key === "Enter" && !event.shiftKey && !event.isComposing) {
+        event.preventDefault();
+        send();
+      }
+    });
+    main.addEventListener("click", event => {
+      const button = event.target.closest("button");
+      if (!button) return;
+      if (button.hasAttribute("data-confirm")) {
+        confirmedKind = document.querySelector("#goal-kind").value;
+        chat();
+        main.querySelector("[data-chat-chip]").focus();
+      } else if (button.hasAttribute("data-chat-chip")) {
+        const input = main.querySelector("textarea");
+        message = button.dataset.chatChip;
+        input.value = message;
+        syncChat();
+        input.focus();
+      } else if (button.hasAttribute("data-zone")) {
+        main.querySelector("dialog").showModal();
+      } else if (button.hasAttribute("data-close-zone") || button.hasAttribute("data-set-zone")) {
+        if (button.dataset.setZone) {
+          timezone = button.dataset.setZone;
+          main.querySelector("[data-zone-label]").textContent = timezone;
+        }
+        main.querySelector("dialog").close();
+        main.querySelector("dialog").outerHTML = zoneDialog();
+        main.querySelector("[data-zone]").focus();
+      }
+    });
+    if (option !== "A" && option !== "B") gallery();
+    else if (state === "review") review();
+    else chat();
+  </script>
+</body>
+</html>
