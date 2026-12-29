@@ -31,6 +31,7 @@ from ai_trainer.domain.sports.climbing.extraction import (
     ClimbingQuestion,
     recent_kinds,
 )
+from ai_trainer.domain.sports.climbing.normalize import reread_climbing_grades
 from ai_trainer.domain.sports.climbing.payload import (
     CLIMBING_PAYLOAD_VERSION,
     ClimbingPayload,
@@ -138,6 +139,7 @@ def test_the_climbing_plugin_names_its_extraction_template() -> None:
         payload_type=ClimbingPayload,
         payload_version=CLIMBING_PAYLOAD_VERSION,
         apply_edit=apply_climbing_edit,
+        reread_for_venue=reread_climbing_grades,
         question=QuestionSpec(type=ClimbingQuestion, since_version=3),
         recent=recent_kinds,
     )

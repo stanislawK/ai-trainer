@@ -9,12 +9,16 @@ from pydantic import JsonValue
 
 from ai_trainer.domain.sports.climbing.normalize import normalize_grade
 from ai_trainer.domain.sports.climbing.payload import ClimbingKind, ClimbingPayload
+from ai_trainer.domain.venues import Venue
 
 _EDITABLE = ("count", "grade", "style")
 
 
 def apply_climbing_edit(
-    payload: Mapping[str, JsonValue], changes: Mapping[str, JsonValue]
+    payload: Mapping[str, JsonValue],
+    changes: Mapping[str, JsonValue],
+    *,
+    venue: Venue | None = None,
 ) -> ClimbingPayload:
     """`payload` is the stored climbing payload and `changes` the athlete's form, with its
     `activities` as a list of `{count, grade, style}` strings. Raises `ValidationError`, located
@@ -25,14 +29,18 @@ def apply_climbing_edit(
     if isinstance(edits, list):
         for activity, edit, climb in zip(activities, edits, current.activities, strict=False):
             if isinstance(edit, dict):
-                _apply(activity, edit, climb.kind)
+                _apply(activity, edit, climb.kind, venue=venue)
     return ClimbingPayload.model_validate(
         {**current.model_dump(mode="json"), "activities": activities}
     )
 
 
 def _apply(
-    activity: dict[str, JsonValue], edit: Mapping[str, JsonValue], kind: ClimbingKind
+    activity: dict[str, JsonValue],
+    edit: Mapping[str, JsonValue],
+    kind: ClimbingKind,
+    *,
+    venue: Venue | None = None,
 ) -> None:
     for field in _EDITABLE:
         if field not in edit:
@@ -40,20 +48,22 @@ def _apply(
         value = edit[field]
         text = value.strip() if isinstance(value, str) else value
         if field == "grade":
-            activity["grade"] = _grade(activity.get("grade"), text, kind)
+            activity["grade"] = _grade(activity.get("grade"), text, kind, venue=venue)
         elif field == "style":
             activity["style"] = text or None
         else:
             activity[field] = text
 
 
-def _grade(stored: JsonValue, typed: JsonValue, kind: ClimbingKind) -> JsonValue:
+def _grade(
+    stored: JsonValue, typed: JsonValue, kind: ClimbingKind, *, venue: Venue | None = None
+) -> JsonValue:
     """The stored grade when the athlete kept its text, so its derived fields stay; none when
-    blank; else the typed text with its scale detected for the activity's kind."""
+    blank; else the typed text with its scale detected for the activity's kind and venue."""
     if not typed:
         return None
     if isinstance(stored, dict) and stored.get("original") == typed:
         return stored
     if not isinstance(typed, str):
         return typed
-    return normalize_grade(typed, kind).model_dump(mode="json")
+    return normalize_grade(typed, kind, venue=venue).model_dump(mode="json")

@@ -1,17 +1,17 @@
-"""Climbing payload v1 (ADR-0006, ADR-0022). Only this model reads or writes a climbing
-session's `payload`; a change bumps `CLIMBING_PAYLOAD_VERSION` and older versions are upcast
-on read (ADR-0022 invariant 4)."""
+"""Climbing payload v2 (ADR-0006, ADR-0022, ADR-0027). Only this model reads or writes a
+climbing session's `payload`; a change bumps `CLIMBING_PAYLOAD_VERSION` and older versions
+(including v1) stay readable on read (ADR-0022 invariant 4)."""
 
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
 CLIMBING_SPORT_ID = "climbing"
-CLIMBING_PAYLOAD_VERSION = 1
+CLIMBING_PAYLOAD_VERSION = 2
 
 type ClimbingKind = Literal["boulder", "lead", "top_rope"]
 type AscentStyle = Literal["onsight", "flash", "redpoint", "repeat", "attempt"]
-type GradeScale = Literal["font", "french", "v", "yds"]
+type GradeScale = Literal["font", "french", "gym", "kurtyka", "uiaa", "v", "yds"]
 
 
 class Grade(BaseModel):

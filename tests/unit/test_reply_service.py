@@ -813,7 +813,7 @@ async def test_a_climbing_log_goes_to_climbing_extract_and_saves_a_pending_draft
         "climbing",
         "pending",
     )
-    assert draft.payload_version == 1
+    assert draft.payload_version == 2
     assert (draft.draft.occurred_on, draft.draft.date_source, draft.draft.timezone) == (
         date(2026, 10, 2),
         "assumed_today",

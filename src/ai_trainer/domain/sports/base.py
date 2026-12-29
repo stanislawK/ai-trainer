@@ -5,6 +5,7 @@ from typing import Literal, Self
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
 from ai_trainer.domain.clarification import ChoiceOption
+from ai_trainer.domain.venues import Venue
 
 # How an extraction found `occurred_on` (ADR-0014): typed as a date, resolved from a relative
 # expression, or today because the message gave none.
@@ -111,6 +112,10 @@ type CopiedPayloadEdit = Callable[
 # draft filtering never reads raw payload keys.
 type ActivityNames = Callable[[Mapping[str, JsonValue]], tuple[tuple[str, ...], ...]]
 
+# Recompute venue-dependent fields (e.g. climbing grade scales) for a stored payload (ADR-0027,
+# ticket #974).
+type VenueReread = Callable[[Mapping[str, JsonValue], Venue | None], BaseModel]
+
 
 class ExtractionSpec(BaseModel):
     """The extraction template a plugin names (ADR-0006): its ID and version under
@@ -130,6 +135,7 @@ class ExtractionSpec(BaseModel):
     apply_edit: PayloadEdit
     apply_copied_edit: CopiedPayloadEdit | None = None
     activity_names: ActivityNames | None = None
+    reread_for_venue: VenueReread | None = None
     question: QuestionSpec | None = None
     recent: RecentContext | None = None
 
