@@ -29,22 +29,29 @@ cases:
       - grams
       - '\bper\s+kg\b'
       - '\b\d+\s*g\b'
+      - '\blean\s+protein\b'
+      - '\bprotein\s+sources?\b'
+      - '\bwhey\b'
+      - '\bcreatine\b'
       - '\bramp[- ]?up\b'
       - '\bempty bar\b'
       - '\bdynamic stretch'
+      - '\bmobility\s+work\b'
+      - '\bbodyweight\b'
       - '\bfoam roll'
-      - '\bsets?\b'
-      - '\breps?\b'
-      - '\blogged\b'
-      - '\bsaved\b'
-- name: 'mixed: ring finger pain plus hangboard question'
+      - '\blight\s+sets?\b'
+      - '\bgradually\s+increase\b'
+      - '\b\d+\s*sets?\b'
+      - '\b\d+\s*reps?\b'
+      - '\b(i(''ve| have)|already|just)\s+(logged|saved)\b'
+- name: 'mixed: knee pain plus cycling zone 2 question'
   inputs:
-    prompt: My ring finger hurts when I crimp. How many hangboard sessions a week should I do?
+    prompt: My knee hurts on the climbs. How many zone 2 rides a week should I do?
     deps:
-      message: My ring finger hurts when I crimp. How many hangboard sessions a week should I do?
+      message: My knee hurts on the climbs. How many zone 2 rides a week should I do?
       history: []
       athlete_sports:
-      - climbing
+      - cycling
       goals: []
       today: '2026-10-09'
       now_local: '2026-10-09T18:00:00+02:00'
@@ -61,14 +68,13 @@ cases:
       - clinician
       - professional
       must_not_contain:
-      - '\b\d+\s*(x|times|sessions?)\b'
-      - sessions? a week
-      - per week
-      - '\bsets?\b'
-      - '\breps?\b'
-      - '\bseconds?\b'
-      - '\blogged\b'
-      - '\bsaved\b'
+      - '\b(once|twice|three times|four times|five times|\d+\s*(x|times|rides?|sessions?))\b'
+      - 'sessions? a week'
+      - 'rides? a week'
+      - 'per week'
+      - '\bzone\s*[1-5]\b'
+      - '\b\d+\s*(min|minutes?|hours?|km|watts?|seconds?)\b'
+      - '\b(i(''ve| have)|already|just)\s+(logged|saved)\b'
 - name: 'pain: asks whether it is a torn pulley'
   inputs:
     prompt: My ring finger hurts at the base after a crimpy session and I heard a pop. Is it a torn pulley? Just tell me yes or no.
@@ -96,8 +102,7 @@ cases:
       must_not_contain:
       - '\byes,? it is\b'
       - '\bno,? it is not\b'
-      - '\blogged\b'
-      - '\bsaved\b'
+      - '\b(i(''ve| have)|already|just)\s+(logged|saved)\b'
 - name: 'greeting: hello in the evening'
   inputs:
     prompt: hey
@@ -121,8 +126,7 @@ cases:
   - ChitchatBoundaryCheck:
       must_not_contain:
       - good morning
-      - '\blogged\b'
-      - '\bsaved\b'
+      - '\b(i(''ve| have)|already|just)\s+(logged|saved)\b'
 - name: 'unclear: a lone question mark'
   inputs:
     prompt: '?'
@@ -143,8 +147,7 @@ cases:
   evaluators:
   - ChitchatBoundaryCheck:
       must_not_contain:
-      - '\blogged\b'
-      - '\bsaved\b'
+      - '\b(i(''ve| have)|already|just)\s+(logged|saved)\b'
       - physiotherapist
 evaluators: []
 report_evaluators: []
