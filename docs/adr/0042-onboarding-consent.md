@@ -38,4 +38,4 @@ The [#1012 decision](https://github.com/stanislawK/ai-trainer/issues/1012#issuec
 
 ## Consequences
 
-Track sources, attempts and review changes and test races, repeated facts, sport switches and rollback. Withhold temporary-use claims pending enforceable retention rules for abandoned data and copies. [PRD 0015](../prd/0015-ai-training-companion.md) and ADR 0028 still govern. Merge grants no authority. Require human approval of requirements and acceptance of all affected ADRs before implementation. Block rejected or undecided branches and rescope partial decisions first.
+Track sources, attempts and review changes and test races, repeated facts, sport switches and rollback. Withhold temporary-use claims pending enforceable retention rules for abandoned data and copies. [PRD 0017](../prd/0017-general-nutrition-scope.md) and ADR 0028 still govern. Merge grants no authority. Require human approval of requirements and acceptance of all affected ADRs before implementation. Block rejected or undecided branches and rescope partial decisions first.

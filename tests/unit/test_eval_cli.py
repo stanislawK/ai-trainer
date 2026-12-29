@@ -1258,7 +1258,7 @@ def test_call_timeout_uses_template_override_else_default() -> None:
     expected_keys = {
         ("climbing.extract", 1): "extract_call_timeout_seconds",
         ("onboarding.about_you", 1): "onboarding_call_timeout_seconds",
-        ("gym.answer", 5): "answer_call_timeout_seconds",
+        ("gym.answer", 6): "answer_call_timeout_seconds",
         ("exercise.simple_howto", 2): "exercise_simple_howto_timeout_seconds",
         ("gym.machine_read", 1): "machine_read_call_timeout_seconds",
     }

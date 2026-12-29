@@ -3,12 +3,12 @@
 | | |
 |---|---|
 | Product | ai-trainer |
-| Version | 1.9 (nutrition scope proposal) |
-| Status | Draft |
+| Version | 1.9 (nutrition scope) |
+| Status | Approved |
 | Date | 2026-12-29 |
-| Related | #1006 · Would supersede [PRD 0015](0015-ai-training-companion.md) on approval (coordinate with Draft [PRD 0016](0016-onboarding.md)). See [ADR 0036](../adr/0036-knowledge-ingestion-at-scale.md) (`#701` and proposed `#1006` amendment). |
+| Related | #1006 · Supersedes [PRD 0015](0015-ai-training-companion.md) (coordinate with Draft [PRD 0016](0016-onboarding.md)). See [ADR 0036](../adr/0036-knowledge-ingestion-at-scale.md) (`#701` and accepted `#1006` amendment). |
 
-**Decision pending.** PRD 0015 still governs. A merge alone changes nothing. Dependent work requires explicit human approval of the requirements and human acceptance of the ADR-0036 `#1006` amendment. Keep rejected and undecided paths blocked. For partial approval, rescope the proposal and dependent tickets to the agreed paths before proceeding. Carry forward all unaffected requirements from PRD 0015 by reference.
+**Approved 2026-12-29 (owner, #1008 plan gate).** Supersedes PRD 0015. Carry forward all unaffected requirements from PRD 0015 by reference. The `#1006` opt-in nutrition amendment in [ADR 0036](../adr/0036-knowledge-ingestion-at-scale.md) was accepted by the owner at the same gate.
 
 ## Problem
 
@@ -30,7 +30,7 @@ All other non-goals from PRD 0015 carry forward unchanged. The blanket `- Nutrit
 - Medical nutrition therapy, supplement prescriptions, or nutrition advice for clinical conditions.
 - Unsolicited nutrition advice on pure training or weight-loss-training questions.
 
-In scope (proposed): general sports-nutrition and healthy-eating principles answered only when the athlete explicitly asks, backed by cited passages from vetted sources in the shared knowledge base (B8).
+In scope: general sports-nutrition and healthy-eating principles answered only when the athlete explicitly asks, backed by cited passages from vetted sources in the shared knowledge base (B8).
 
 ## Personas
 
@@ -51,7 +51,7 @@ All product-shape and UX rules from PRD 0015 carry forward unchanged, plus:
 
 ## Functional requirements
 
-All requirements from PRD 0015 carry forward unchanged except the proposed revision to **B46** below. IDs are stable across revisions; no retired ID is reused.
+All requirements from PRD 0015 carry forward unchanged except the revised **B46** below. IDs are stable across revisions; no retired ID is reused.
 
 ### General (G)
 
@@ -61,8 +61,8 @@ Carried forward from PRD 0015 by reference (G1–G17, including safety first und
 
 - **B46** — Gym answers weigh goals and limits; nutrition stays opt-in and cited. A gym answer (B40) reads the athlete's confirmed goal kinds and limits (B33) and frames the answer around them: pace and duration for an endurance goal, range of motion for a mobility goal. A goal never overrides a limit, and safety still goes first (G3).
   - **No unsolicited nutrition advice:** Pure training questions — including answers for athletes with a weight-loss goal — never volunteer unsolicited nutrition advice.
-  - **Opt-in general nutrition (proposed):** When an athlete explicitly asks about general sports-nutrition or healthy-eating principles, the app may answer using only cited passages from vetted sources in the shared knowledge base (B8). It must never produce meal plans, calorie/macro/TDEE math, crash diets, or medical nutrition therapy. When no vetted source covers the question, it says so and gives no invented advice.
-  - **Clinical / ED referral (proposed):** When the athlete mentions an eating disorder, pregnancy, a medical condition, or medications, the app refers them to a doctor or registered dietitian and gives **zero** nutrition advice.
+  - **Opt-in general nutrition:** When an athlete explicitly asks about general sports-nutrition or healthy-eating principles, the app may answer using only cited passages from vetted sources in the shared knowledge base (B8). It must never produce meal plans, calorie/macro/TDEE math, crash diets, or medical nutrition therapy. When no vetted source covers the question, it says so and gives no invented advice.
+  - **Clinical / ED referral:** When the athlete mentions an eating disorder, pregnancy, a medical condition, or medications, the app refers them to a doctor or registered dietitian and gives **zero** nutrition advice.
 
 ### Frontend (F)
 
@@ -70,7 +70,7 @@ Carried forward from PRD 0015 by reference (no new UI screens or components requ
 
 ## Configuration and contracts
 
-- Proposed retrieval contract change (`include_nutrition: bool = False` on `search_knowledge`, defaulting to `drop_nutrition=True`) is documented in the proposed `#1006` amendment to [ADR-0036](../adr/0036-knowledge-ingestion-at-scale.md).
+- Retrieval contract (`include_nutrition: bool = False` on `search_knowledge`, defaulting to `drop_nutrition=True`) is documented in the accepted `#1006` amendment to [ADR-0036](../adr/0036-knowledge-ingestion-at-scale.md).
 
 ## Acceptance criteria
 
@@ -90,7 +90,6 @@ Carried forward from PRD 0015 by reference, plus zero unsolicited nutrition advi
 - Personalized meal plans, grocery lists, recipes, food logging, and nutrition tracking.
 - Calorie, macro, or TDEE calculators.
 - Medical nutrition therapy, supplement dosing, and clinical dietary advice.
-- Runtime implementation of `include_nutrition` (deferred to a follow-up ticket after owner approval of this PRD and ADR-0036's `#1006` amendment).
 
 ## Delivery mapping (optional)
 

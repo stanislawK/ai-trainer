@@ -10,7 +10,11 @@ import yaml
 from ai_trainer.domain.nutrition_guard import strip_nutrition
 
 _GYM_ANSWER_SMOKE = Path(__file__).parents[2] / "evals" / "smoke" / "gym.answer.yaml"
-_NUTRITION_TITLES = {"Training for Fat Loss", "Eating for Fat Loss"}
+_NUTRITION_TITLES = {
+    "Training for Fat Loss",
+    "Eating for Fat Loss",
+    "Nutrition for Strength Athletes",
+}
 
 
 def _smoke_passages() -> dict[str, str]:
