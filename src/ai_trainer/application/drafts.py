@@ -35,10 +35,12 @@ from ai_trainer.domain.training import (
     SessionDraft,
     StoredDraft,
 )
-from ai_trainer.domain.venues import Venue, VenueNotFoundError
+from ai_trainer.domain.venues import Venue, VenueNotFoundError, validate_venue_name
 
 # The gym picker's option for a session at no gym.
 OUTDOORS = "outdoors"
+# The gym picker's option for a new gym name saved on confirm (#975).
+NEW_GYM = "new"
 
 # The envelope fields the edit form carries (F2); the sport's own fields are its plugin's.
 _ENVELOPE_FIELDS = ("occurred_on", "duration_min", "rpe", "feeling")
@@ -197,11 +199,13 @@ async def set_draft_gym(
     *,
     drafts: SessionDraftRepositoryPort,
     sports: SportRegistry,
+    new_gym_name: str | None = None,
 ) -> StoredDraft:
-    """Sets where the athlete's pending draft was climbed (B29, #970): `choice` is the ID of one
-    of their gyms, or `OUTDOORS`. Anything else raises `VenueNotFoundError`, as another
-    athlete's gym does. A confirmed or discarded draft is refused; another user's, or one of a
-    sport with no venue, is not found."""
+    """Sets where the athlete's pending draft was climbed (B29, #970, #975): `choice` is the ID
+    of one of their gyms, `OUTDOORS`, or `NEW_GYM` with `new_gym_name`. Anything else raises
+    `VenueNotFoundError` (or `InvalidVenueNameError` for a bad new name). A confirmed or
+    discarded draft is refused; another user's, or one of a sport with no venue, is not
+    found."""
     stored = _pending(await drafts.get(user_id, draft_id))
     try:
         has_venue = sports.get(stored.sport_id).has_venue
@@ -209,6 +213,11 @@ async def set_draft_gym(
         has_venue = False
     if not has_venue:
         raise DraftNotFoundError(draft_id)
+    if choice == NEW_GYM:
+        normalized = validate_venue_name(new_gym_name or "")
+        return await drafts.set_gym(
+            user_id, draft_id, None, outdoors=False, new_gym_name=normalized
+        )
     if choice == OUTDOORS:
         return await drafts.set_gym(user_id, draft_id, None, outdoors=True)
     try:

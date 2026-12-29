@@ -31,7 +31,7 @@ from ai_trainer.domain.training import (
     SessionNotFoundError,
 )
 from ai_trainer.domain.users import User
-from ai_trainer.domain.venues import VenueNotFoundError
+from ai_trainer.domain.venues import InvalidVenueNameError, VenueNotFoundError
 from ai_trainer.web.chat.context import (
     CONFLICT,
     NOT_FOUND,
@@ -300,16 +300,20 @@ class _DraftRoutes:
         return ctx.templates.TemplateResponse(request, card.template, {"card": card})
 
     async def set_gym(self, request: Request, draft_id: str) -> HTMLResponse:
-        """The venue bar's pick (B29, ADR-0027, #970): `gym` is one of the athlete's gyms, by
-        its ID, or `outdoors`. Answers with the card. A gym that isn't in their list, removed in
-        another tab or not theirs, is a 422 with the card as it was and a note. A confirmed or
-        discarded draft is a 409; another user's, an unknown one, or one of a sport with no
-        venue, is a 404."""
+        """The venue bar's pick (B29, ADR-0027, #970, #975): `gym` is one of the athlete's gyms,
+        by its ID, `outdoors`, or `new` with `new_gym_name`. Answers with the card. A gym that
+        isn't in their list or an invalid new name is a 422 with the card as it was and a note.
+        A confirmed or discarded draft is a 409; another user's, an unknown one, or one of a
+        sport with no venue, is a 404."""
         ctx = self._ctx
         user: User = request.state.user
         parsed_id = parse_id(draft_id)
-        choice = (await request.form()).get("gym")
+        form = await request.form()
+        choice = form.get("gym")
+        raw_name = form.get("new_gym_name")
+        new_gym_name = raw_name if isinstance(raw_name, str) else None
         gone = False
+        new_gym_error = False
         try:
             draft = await set_draft_gym(
                 user.id,
@@ -317,6 +321,7 @@ class _DraftRoutes:
                 choice if isinstance(choice, str) else "",
                 drafts=ctx.replies.drafts,
                 sports=ctx.sports,
+                new_gym_name=new_gym_name,
             )
         except DraftNotFoundError:
             raise HTTPException(status_code=NOT_FOUND) from None
@@ -325,12 +330,21 @@ class _DraftRoutes:
         except VenueNotFoundError:
             gone = True
             draft = await find_draft(user.id, parsed_id, drafts=ctx.replies.drafts)
+        except InvalidVenueNameError:
+            new_gym_error = True
+            draft = await find_draft(user.id, parsed_id, drafts=ctx.replies.drafts)
         card = await ctx.shown_card(user, draft)
         return ctx.templates.TemplateResponse(
             request,
             card.template,
-            {"card": card, "draft": draft, "gym_gone": gone},
-            status_code=UNPROCESSABLE if gone else 200,
+            {
+                "card": card,
+                "draft": draft,
+                "gym_gone": gone,
+                "new_gym_error": new_gym_error,
+                "new_gym_value": new_gym_name or "",
+            },
+            status_code=UNPROCESSABLE if (gone or new_gym_error) else 200,
         )
 
 

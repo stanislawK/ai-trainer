@@ -16,6 +16,7 @@ class DraftGymView:
     gyms: Sequence[Venue]
     current: Venue | None
     outdoors: bool
+    new_gym_name: str | None = None
 
 
 async def draft_gyms(
@@ -37,6 +38,7 @@ async def draft_gyms(
             gyms=saved,
             current=None if draft.athlete_venue_id is None else by_id.get(draft.athlete_venue_id),
             outdoors=draft.draft.outdoors,
+            new_gym_name=draft.draft.new_gym_name,
         )
         for draft in shown
     }

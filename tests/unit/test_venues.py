@@ -6,12 +6,14 @@ from pydantic import TypeAdapter, ValidationError
 from ai_trainer.domain.venues import (
     ColoursGrading,
     Discipline,
+    InvalidVenueNameError,
     NumbersGrading,
     StandardGrading,
     StepEquivalent,
     VenueDetails,
     VenueGrading,
     carry_equivalents,
+    validate_venue_name,
 )
 
 _GRADING: TypeAdapter[VenueGrading] = TypeAdapter(VenueGrading)
@@ -106,3 +108,22 @@ def test_a_new_grading_keeps_the_equivalents_of_the_steps_it_shares(
 @pytest.mark.parametrize("new", [None, StandardGrading(scale="font")], ids=["unset", "standard"])
 def test_a_grading_without_its_own_steps_carries_nothing(new: VenueGrading | None) -> None:
     assert carry_equivalents(NUMBERS, new) == new
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [("Camp4", "Camp4"), ("  Skarpa\x00 \n Wola  ", "Skarpa Wola"), ("A" * 80, "A" * 80)],
+    ids=["plain", "normalized", "max-length"],
+)
+def test_validate_venue_name_accepts_and_normalizes(raw: str, expected: str) -> None:
+    assert validate_venue_name(raw) == expected
+
+
+@pytest.mark.parametrize(
+    "raw",
+    ["", "   ", "\x00", "A" * 81],
+    ids=["empty", "whitespace", "nul-only", "too-long"],
+)
+def test_validate_venue_name_rejects_empty_and_too_long(raw: str) -> None:
+    with pytest.raises(InvalidVenueNameError):
+        validate_venue_name(raw)

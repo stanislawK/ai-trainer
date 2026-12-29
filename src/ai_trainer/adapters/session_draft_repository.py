@@ -208,11 +208,23 @@ class SqlAlchemySessionDraftRepository:
             return edited
 
     async def set_gym(
-        self, user_id: UUID, draft_id: UUID, venue_id: UUID | None, *, outdoors: bool
+        self,
+        user_id: UUID,
+        draft_id: UUID,
+        venue_id: UUID | None,
+        *,
+        outdoors: bool,
+        new_gym_name: str | None = None,
     ) -> StoredDraft:
         async with self._session_factory() as session:
             return await set_gym(
-                session, user_id, draft_id, venue_id, outdoors=outdoors, spec_of=self._spec
+                session,
+                user_id,
+                draft_id,
+                venue_id,
+                outdoors=outdoors,
+                new_gym_name=new_gym_name,
+                spec_of=self._spec,
             )
 
     async def change_sport(

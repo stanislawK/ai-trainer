@@ -94,16 +94,23 @@ class SessionDraftRepositoryPort(Protocol):
         ...
 
     async def set_gym(
-        self, user_id: UUID, draft_id: UUID, venue_id: UUID | None, *, outdoors: bool
+        self,
+        user_id: UUID,
+        draft_id: UUID,
+        venue_id: UUID | None,
+        *,
+        outdoors: bool,
+        new_gym_name: str | None = None,
     ) -> StoredDraft:
-        """Sets the user's pending draft `draft_id`'s gym to their own `venue_id`, or to none
-        with `outdoors` (ADR-0027, #970). In the same transaction the draft stops extending a
-        session (B16) when the pick is Outdoors, or a gym other than that session's (ADR-0014),
-        and an open `same_session` question is abandoned when the pick no longer fits the
-        offered session (#973).
-        Raises `DraftNotFoundError` when the user has no such draft, `DraftConfirmedError` or
-        `DraftDiscardedError` when it is no longer pending, and `VenueNotFoundError` when the gym
-        isn't theirs or is gone; none of them changes anything."""
+        """Sets the user's pending draft `draft_id`'s gym to their own `venue_id`, to none
+        with `outdoors`, or to a pending `new_gym_name` saved on confirm (ADR-0027, #970, #975).
+        In the same transaction the draft stops extending a session (B16) when the pick is
+        Outdoors, a pending new gym, or a gym other than that session's (ADR-0014), and an open
+        `same_session` question is abandoned when the pick no longer fits the offered session
+        (#973). Raises `DraftNotFoundError` when the user has no such draft,
+        `DraftConfirmedError` or `DraftDiscardedError` when it is no longer pending, and
+        `VenueNotFoundError` when the gym isn't theirs or is gone; none of them changes
+        anything."""
         ...
 
     async def change_sport(

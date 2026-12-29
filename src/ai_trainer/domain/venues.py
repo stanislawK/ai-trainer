@@ -14,6 +14,7 @@ from pydantic import (
     ConfigDict,
     Field,
     StringConstraints,
+    ValidationError,
     model_validator,
 )
 from pydantic_core import PydanticCustomError
@@ -27,6 +28,10 @@ type StandardScale = Literal["french", "font", "kurtyka", "uiaa", "v", "yds"]
 
 class DuplicateVenueNameError(Exception):
     """The athlete already has a gym of that name, in any case."""
+
+
+class InvalidVenueNameError(Exception):
+    """A gym name that is empty or longer than `MAX_NAME_LENGTH` after tidying."""
 
 
 class VenueNotFoundError(Exception):
@@ -141,6 +146,15 @@ class VenueDetails(_Frozen):
 
 class Venue(VenueDetails):
     id: UUID
+
+
+def validate_venue_name(raw: str) -> str:
+    """Tidies and validates a gym name using `VenueDetails`'s rule (1..80 chars, single spaces,
+    no NUL)."""
+    try:
+        return VenueDetails(name=raw).name
+    except ValidationError:
+        raise InvalidVenueNameError from None
 
 
 def carry_equivalents(old: VenueGrading | None, new: VenueGrading | None) -> VenueGrading | None:
