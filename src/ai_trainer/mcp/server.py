@@ -166,6 +166,7 @@ def _add_search_knowledge(server: FastMCP, knowledge: KnowledgeSearch) -> None:
         topics: list[str] | None = None,
         exercise_id: UUID | None = None,
         limit: Annotated[int, Field(ge=1, le=MAX_HITS)] = DEFAULT_HITS,
+        include_nutrition: bool = False,
     ) -> ToolResult[KnowledgeSearchPage]:
         """Find passages in the shared knowledge base (research papers, coaching books,
         articles and talks an admin added) that answer a training question, by meaning and by
@@ -179,8 +180,11 @@ def _add_search_knowledge(server: FastMCP, knowledge: KnowledgeSearch) -> None:
         and leaves other sports' passages out; `topics` keeps passages tagged with any of them;
         `exercise_id` (from `find_exercise`) keeps only that exercise's catalogue text. `limit`
         is how many passages to return, 1 to 10, default 5; `truncated` is true when more
-        matched. Nothing found, or search being unavailable, comes back with `success` false
-        and a `recovery_hint`."""
+        matched. `include_nutrition` defaults to `False`, which trims nutrition clauses for pure
+        training queries; pass `True` only when the athlete explicitly asks about nutrition,
+        healthy eating, protein, creatine, or fueling — never for pure training, weight-loss
+        training, or clinical/ED referral turns. Nothing found, or search being unavailable,
+        comes back with `success` false and a `recovery_hint`."""
         outcome = await knowledge.search(
             current_user_id(ctx),
             KnowledgeSearchQuery(
@@ -189,7 +193,7 @@ def _add_search_knowledge(server: FastMCP, knowledge: KnowledgeSearch) -> None:
                 topics=tuple(topics or ()),
                 exercise_id=exercise_id,
                 limit=limit,
-                drop_nutrition=True,
+                drop_nutrition=not include_nutrition,
                 gate_relevance=True,
             ),
         )
