@@ -85,7 +85,9 @@ class ConversationModelPort(Protocol):
 
     async def route(self, context: ReplyContext) -> Routing: ...
 
-    def stream_chitchat(self, context: ReplyContext) -> AsyncGenerator[LlmStreamEvent]:
+    def stream_chitchat(
+        self, context: ReplyContext, *, answer_follows: bool = False
+    ) -> AsyncGenerator[LlmStreamEvent]:
         """The `chitchat` specialist's reply, streamed as the gateway streams it."""
         ...
 

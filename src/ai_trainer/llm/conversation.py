@@ -211,7 +211,9 @@ class LlmConversation:
         ]
         return Routing(intents=intents, outcome=result.outcome)
 
-    def stream_chitchat(self, context: ReplyContext) -> AsyncGenerator[LlmStreamEvent]:
+    def stream_chitchat(
+        self, context: ReplyContext, *, answer_follows: bool = False
+    ) -> AsyncGenerator[LlmStreamEvent]:
         deps = build_chitchat_deps(
             message=context.message,
             history=_turns(context.history),
@@ -220,6 +222,7 @@ class LlmConversation:
             now=context.now,
             timezone=context.timezone,
             history_turns=self._history_turns,
+            answer_follows=answer_follows,
         )
         return self._gateway.stream(
             user_id=context.user_id,

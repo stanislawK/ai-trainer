@@ -988,7 +988,9 @@ class ScriptedConversation:
             return Routing(intents=(), outcome=outcome)
         return Routing(intents=self.intents[min(call, len(self.intents) - 1)], outcome=outcome)
 
-    async def stream_chitchat(self, context: ReplyContext) -> AsyncGenerator[LlmStreamEvent]:
+    async def stream_chitchat(
+        self, context: ReplyContext, *, answer_follows: bool = False
+    ) -> AsyncGenerator[LlmStreamEvent]:
         call = len(self.chitchatted)
         self.chitchatted.append(context)
         outcome = self.chitchat_outcomes[min(call, len(self.chitchat_outcomes) - 1)]
