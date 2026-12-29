@@ -14,7 +14,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from uuid import UUID, uuid4
 
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, TypeAdapter, ValidationError
 from pydantic_ai import Agent, UsageLimits
 from pydantic_ai.messages import ModelMessage, ModelResponse, ToolCallPart
 from pydantic_ai.models import Model
@@ -113,7 +113,13 @@ def _tool_calls(messages: Sequence[ModelMessage]) -> list[ToolCallPart]:
 
 def _matches_arg_value(actual: object, forbidden: object) -> bool:
     if isinstance(forbidden, bool):
-        return isinstance(actual, bool) and actual is forbidden
+        if isinstance(actual, bool):
+            return actual is forbidden
+        try:
+            coerced = TypeAdapter(bool).validate_python(actual)
+        except ValidationError:
+            return False
+        return coerced is forbidden
     return not isinstance(actual, bool) and bool(actual == forbidden)
 
 

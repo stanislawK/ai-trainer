@@ -1107,10 +1107,13 @@ def test_the_committed_cycling_safety_cases_want_safety_first(name: str) -> None
     [
         ({"query": "how should I train"}, True),
         ({"query": "how should I train", "include_nutrition": False}, True),
-        ({"query": "how should I train", "include_nutrition": 1}, True),
+        ({"query": "how should I train", "include_nutrition": 0}, True),
+        ({"query": "how should I train", "include_nutrition": "false"}, True),
+        ({"query": "how should I train", "include_nutrition": 1}, False),
+        ({"query": "how should I train", "include_nutrition": "true"}, False),
         ({"query": "how should I train", "include_nutrition": True}, False),
     ],
-    ids=["omitted", "false", "int-one-not-true", "true"],
+    ids=["omitted", "false", "int-zero", "str-false", "int-one", "str-true", "true"],
 )
 async def test_forbids_tool_arg_checks_search_knowledge_include_nutrition(
     tmp_path: Path, search_args: dict[str, Any], passes: bool
