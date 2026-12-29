@@ -1,10 +1,10 @@
 {#- A climbing draft's activities, one row per activity (owner-chosen at #154's plan gate; the mock shows only one route): the count and grade as typed, then the kind, style, attempts and route when given. Above them, where it was climbed (`venue_bar.html`, B29, #970). -#}
-{%- from "components/climbing_copy.html" import climbing_kinds as kinds, climbing_styles as styles -%}
+{%- from "components/climbing_copy.html" import climbing_kinds as kinds, climbing_styles as styles, grade_label -%}
 {%- if card.gym %}{% include "partials/chat/venue_bar.html" %}{% endif %}
 <ul class="flex flex-col gap-2" aria-label="Activities">
   {%- for activity in card.payload.activities %}
   <li class="flex items-baseline justify-between gap-4">
-    <span class="text-[16px] font-medium tabular-nums">{{ activity.count }} × {{ activity.grade.original if activity.grade else kinds[activity.kind] }}</span>
+    <span class="text-[16px] font-medium tabular-nums">{{ activity.count }} × {{ grade_label(activity.grade, card.gym) if activity.grade else kinds[activity.kind] }}</span>
     <span class="text-[12px] text-base-content/70 text-right">{{ kinds[activity.kind] }}{% if activity.style %} · {{ styles[activity.style] }}{% endif %}{% if activity.attempts %} · {{ activity.attempts }} {{ "try" if activity.attempts == 1 else "tries" }}{% endif %}{% if activity.route %} · {{ activity.route.name }}{% endif %}</span>
   </li>
   {%- endfor %}

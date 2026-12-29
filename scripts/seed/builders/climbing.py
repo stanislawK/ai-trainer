@@ -10,13 +10,21 @@ from ai_trainer.domain.sports.climbing.payload import (
     ClimbingPayload,
 )
 from ai_trainer.domain.training import SessionDraft
+from ai_trainer.domain.venues import Venue
 
 
 def climb(
-    kind: ClimbingKind, grade: str, *, count: int = 1, style: AscentStyle | None = None
+    kind: ClimbingKind,
+    grade: str,
+    *,
+    count: int = 1,
+    style: AscentStyle | None = None,
+    venue: Venue | None = None,
 ) -> ClimbingActivity:
-    """`count` climbs at `grade`: Font on a boulder and French on a rope."""
-    return ClimbingActivity(kind=kind, count=count, grade=normalize_grade(grade, kind), style=style)
+    """`count` climbs at `grade`: Font on a boulder and French on a rope, or by `venue` grading."""
+    return ClimbingActivity(
+        kind=kind, count=count, grade=normalize_grade(grade, kind, venue=venue), style=style
+    )
 
 
 def climbing_session(

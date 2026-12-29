@@ -426,10 +426,15 @@ async def test_climbing_and_cycling_still_keep_their_activities_in_the_payload(
     after_undo = (await _session(db_session_factory, logged.session_id)).payload
     await athlete.drafts.undo(athlete.user_id, logged.id, undone_at=_LATER)
 
-    # As before #376: a new session keeps the draft's payload, an addition and its undo go
-    # through the sport's payload model (ticket #165).
+    # As before #376: an addition and its undo go through the sport's payload model (#165);
+    # climbing also rereads grades against the session's gym on confirm (#974).
     payload_type = _PAYLOAD_TYPES[sport_id]
-    assert alone == first
+    expected_first = (
+        payload_type.model_validate(first).model_dump(mode="json")
+        if sport_id == "climbing"
+        else first
+    )
+    assert alone == expected_first
     assert both == extend_payload(payload_type, first, second).model_dump(mode="json")
     assert after_undo == withdraw_payload(payload_type, both, second).model_dump(mode="json")
     assert await _session(db_session_factory, logged.session_id) is None

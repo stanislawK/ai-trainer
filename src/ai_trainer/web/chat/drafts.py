@@ -113,6 +113,7 @@ class _DraftRoutes:
                     settlers=ctx.replies.settlers,
                     clock=ctx.clock,
                 ),
+                gyms=ctx.gyms,
             )
         except DraftNotFoundError:
             raise HTTPException(status_code=NOT_FOUND) from None

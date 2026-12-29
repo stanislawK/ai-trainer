@@ -2,6 +2,7 @@
 #970). One transaction on the `AsyncSession` it is given, locked draft first as every draft
 change is (`session_draft_lifecycle`)."""
 
+from collections.abc import Callable
 from uuid import UUID
 
 import psycopg
@@ -16,12 +17,19 @@ from ai_trainer.adapters.orm import (
     TrainingSessionOrm,
 )
 from ai_trainer.adapters.orm.training import DRAFT_VENUE_KEY
-from ai_trainer.adapters.session_draft_rows import OPEN, locked_pending, with_span
+from ai_trainer.adapters.session_draft_rows import (
+    OPEN,
+    load_venue,
+    locked_pending,
+    reread_draft_payload,
+    with_span,
+)
 from ai_trainer.domain.clarification import (
     NEW_SESSION_OPTION,
     SAME_SESSION_PURPOSE,
     Clarification,
 )
+from ai_trainer.domain.sports.base import ExtractionSpec
 from ai_trainer.domain.training import StoredDraft, gym_fits
 from ai_trainer.domain.venues import VenueNotFoundError
 
@@ -33,15 +41,25 @@ async def set_gym(
     venue_id: UUID | None,
     *,
     outdoors: bool,
+    spec_of: Callable[[str], ExtractionSpec] | None = None,
 ) -> StoredDraft:
     """A join the pick made wrong ends in the same transaction, so the card never offers to add
     to a session its confirm wouldn't join, and an open same-session question whose offered
-    session no longer fits is abandoned too (#973)."""
+    session no longer fits is abandoned too (#973). When the sport rereads grades by venue
+    (#974), the draft's payload is reread against the picked gym (or `None` outdoors)."""
     row = await locked_pending(session, user_id, draft_id)
     if venue_id is not None:
         await _check_own(session, user_id, venue_id)
     row.athlete_venue_id = venue_id
     row.draft = {**row.draft, "outdoors": outdoors}
+    if spec_of is not None:
+        spec = spec_of(row.sport_id)
+        if spec.reread_for_venue is not None:
+            venue = None if outdoors else await load_venue(session, user_id, venue_id)
+            updated = reread_draft_payload(row.draft, venue, spec)
+            if updated is not None:
+                row.draft = updated
+                row.payload_version = spec.payload_version
     if outdoors or await _is_elsewhere(session, user_id, row):
         row.extends_session_id = None
     await _abandon_unfitting_same_session(session, user_id, draft_id, venue_id, outdoors=outdoors)

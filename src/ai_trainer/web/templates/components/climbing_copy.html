@@ -7,3 +7,6 @@
   "climbing_reading_top_rope": {"label": "Top rope", "hint": "French {grade}"},
 } %}
 {% set climbing_styles = {"onsight": "Onsight", "flash": "Flash", "redpoint": "Redpoint", "repeat": "Repeat", "attempt": "Attempt"} %}
+{% macro grade_label(grade, gym) -%}
+{%- if grade.scale == "gym" and gym and gym.current -%}{{ grade.original }} ({{ gym.current.name }}){%- else -%}{{ grade.original }}{%- endif -%}
+{%- endmacro %}

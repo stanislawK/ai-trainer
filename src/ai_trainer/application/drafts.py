@@ -19,7 +19,9 @@ from ai_trainer.application.ports.clarifications import ClarificationRepositoryP
 from ai_trainer.application.ports.clock import ClockPort
 from ai_trainer.application.ports.drafts import SessionDraftRepositoryPort
 from ai_trainer.application.ports.machines import MachineRepositoryPort
+from ai_trainer.application.venues import MyGyms
 from ai_trainer.domain.feedback import FeedbackKind
+from ai_trainer.domain.sports.base import ExtractionSpec
 from ai_trainer.domain.sports.gym.machines import (
     DuplicateMachineLabelError,
     MachineLabelError,
@@ -136,6 +138,7 @@ async def edit_draft(
     sports: SportRegistry,
     feedback: FeedbackRecorder | None = None,
     questions: CardQuestions | None = None,
+    gyms: MyGyms | None = None,
 ) -> StoredDraft:
     """Replaces the athlete's pending draft with their edit (F2): the date, duration, RPE and
     feeling from `changes`, validated by `SessionDraft`, and the sport's fields through its
@@ -161,7 +164,13 @@ async def edit_draft(
     envelope = {
         name: _blank_is_none(changes.get(name)) for name in _ENVELOPE_FIELDS if name in changes
     }
-    edited_payload = stored.draft.payload if payload is None else payload.model_dump(mode="json")
+    edited_payload = await _reread_for_venue(
+        user_id,
+        stored,
+        stored.draft.payload if payload is None else payload.model_dump(mode="json"),
+        spec,
+        gyms,
+    )
     draft: SessionDraft | None = None
     try:
         draft = SessionDraft.model_validate(
@@ -231,3 +240,22 @@ def _blank_is_none(value: JsonValue) -> JsonValue:
 def _fields(error: ValidationError) -> set[str]:
     """Each rejected field as the edit form names it, e.g. `activities.0.count`."""
     return {".".join(str(part) for part in detail["loc"]) for detail in error.errors()}
+
+
+async def _reread_for_venue(
+    user_id: UUID,
+    stored: StoredDraft,
+    payload: dict[str, JsonValue],
+    spec: ExtractionSpec,
+    gyms: MyGyms | None,
+) -> dict[str, JsonValue]:
+    if (
+        spec.reread_for_venue is None
+        or gyms is None
+        or stored.athlete_venue_id is None
+        or stored.draft.outdoors
+    ):
+        return payload
+    saved_gyms = await gyms.list(user_id)
+    venue = next((gym for gym in saved_gyms if gym.id == stored.athlete_venue_id), None)
+    return spec.reread_for_venue(payload, venue).model_dump(mode="json")

@@ -34,6 +34,7 @@ from ai_trainer.application.ports.training import TrainingSessionRepositoryPort
 from ai_trainer.application.reply.locks import InFlightTurn as InFlightTurn
 from ai_trainer.application.reply.locks import ReplyTurnLocks as ReplyTurnLocks
 from ai_trainer.application.routing_decisions import RoutingDecisionLog
+from ai_trainer.application.venues import MyGyms
 from ai_trainer.domain.chat import ChatMessage, ChatRole
 from ai_trainer.domain.clarification import (
     COPY_SESSION_PURPOSE,
@@ -149,6 +150,8 @@ class ReplyServices:
     turn_locks: ReplyTurnLocks = field(default_factory=ReplyTurnLocks)
     # Stores what each attempt decided, for allow-listed accounts only (ADR-0039).
     decisions: RoutingDecisionLog | None = None
+    # The athlete's gyms, for rereading venue-dependent grade scales on join (ADR-0027, #974).
+    gyms: MyGyms | None = None
 
 
 @dataclass(frozen=True, slots=True)

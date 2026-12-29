@@ -5,12 +5,21 @@ from collections.abc import Mapping
 from datetime import datetime
 from uuid import UUID
 
+from pydantic import JsonValue
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ai_trainer.adapters.orm import ClarificationOrm, SessionDraftOrm
+from ai_trainer.adapters.orm import (
+    AthleteVenueOrm,
+    ClarificationOrm,
+    SessionDraftOrm,
+    TrainingSessionOrm,
+    UserOrm,
+)
 from ai_trainer.adapters.training_session_repository import spans_of
+from ai_trainer.adapters.venue_repository import _to_domain as venue_to_domain
 from ai_trainer.domain.clarification import Clarification, ClarificationResolvedError
+from ai_trainer.domain.sports.base import ExtractionSpec
 from ai_trainer.domain.training import (
     DraftConfirmedError,
     DraftDiscardedError,
@@ -20,6 +29,7 @@ from ai_trainer.domain.training import (
     SessionSpan,
     StoredDraft,
 )
+from ai_trainer.domain.venues import Venue
 
 PENDING: DraftStatus = "pending"
 CONFIRMED: DraftStatus = "confirmed"
@@ -126,3 +136,61 @@ async def close_question(
     )
     if closed is None:
         raise ClarificationResolvedError(clarification_id)
+
+
+async def flush_with_venue_fallback(session: AsyncSession, row: SessionDraftOrm) -> None:
+    """Flushes `row`, acquiring FK locks in `users` -> `training_sessions` -> `athlete_venues`
+    order (matching `users.delete` and `venues.remove`) before clearing a gone inherited gym.
+    Callers must not hold a `session_drafts` lock unless `users` is already locked."""
+    if row.athlete_venue_id is not None:
+        with session.no_autoflush:
+            await session.scalar(
+                select(UserOrm.id).where(UserOrm.id == row.user_id).with_for_update(key_share=True)
+            )
+            if row.extends_session_id is not None:
+                await session.scalar(
+                    select(TrainingSessionOrm.id)
+                    .where(
+                        TrainingSessionOrm.id == row.extends_session_id,
+                        TrainingSessionOrm.user_id == row.user_id,
+                    )
+                    .with_for_update(key_share=True)
+                )
+            still_there = await session.scalar(
+                select(AthleteVenueOrm.id)
+                .where(
+                    AthleteVenueOrm.id == row.athlete_venue_id,
+                    AthleteVenueOrm.user_id == row.user_id,
+                )
+                .with_for_update(key_share=True)
+            )
+        if still_there is None:
+            row.athlete_venue_id = None
+    await session.flush()
+
+
+async def load_venue(session: AsyncSession, user_id: UUID, venue_id: UUID | None) -> Venue | None:
+    """Reads `user_id`'s venue with a plain SELECT (no row lock), or `None` if absent."""
+    if venue_id is None:
+        return None
+    with session.no_autoflush:
+        row = await session.scalar(
+            select(AthleteVenueOrm).where(
+                AthleteVenueOrm.id == venue_id,
+                AthleteVenueOrm.user_id == user_id,
+            )
+        )
+    return None if row is None else venue_to_domain(row)
+
+
+def reread_draft_payload(
+    draft_json: Mapping[str, JsonValue], venue: Venue | None, spec: ExtractionSpec
+) -> dict[str, JsonValue] | None:
+    """Returns a copy of `draft_json` with venue-dependent fields reread, when the sport has one."""
+    if spec.reread_for_venue is None:
+        return None
+    raw_payload = draft_json.get("payload")
+    if not isinstance(raw_payload, Mapping):
+        return None
+    reread = spec.reread_for_venue(raw_payload, venue)
+    return {**draft_json, "payload": reread.model_dump(mode="json")}
