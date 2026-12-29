@@ -1283,6 +1283,7 @@ def create_app(  # noqa: PLR0915 -- composition root: objects are built only her
         budget=budget,
     )
     gym_sessions = SqlAlchemyGymSessionReader(session_factory)
+    gyms = MyGyms(SqlAlchemyVenueRepository(session_factory), clock)
     replies = ReplyServices(
         chat=chat,
         conversations=SqlAlchemyConversationRepository(
@@ -1330,12 +1331,12 @@ def create_app(  # noqa: PLR0915 -- composition root: objects are built only her
             settings, session_factory, conversation, decisions, gym_exercises
         ),
         turn_locks=ReplyTurnLocks(),
+        gyms=gyms,
     )
     card_media = ExerciseCardMedia(
         media=SqlAlchemyExerciseMediaRepository(session_factory),
         public_base_url=settings.media_public_base_url,
     )
-    gyms = MyGyms(SqlAlchemyVenueRepository(session_factory), clock)
     app.include_router(
         build_chat_router(
             templates,

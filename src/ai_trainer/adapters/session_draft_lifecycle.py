@@ -40,8 +40,10 @@ from ai_trainer.adapters.session_draft_rows import (
 )
 from ai_trainer.adapters.session_draft_rows import (
     close_question,
+    load_venue,
     locked_draft,
     locked_pending,
+    reread_draft_payload,
 )
 from ai_trainer.adapters.session_draft_rows import (
     to_domain as to_domain,
@@ -140,6 +142,19 @@ async def confirm(
     ).one()
     draft = SessionDraft.model_validate(row.draft)
     training = await _extended(session, user_id, row, draft)
+    spec = spec_of(row.sport_id)
+    if spec.reread_for_venue is not None:
+        effective_venue_id = (
+            row.athlete_venue_id
+            if training is None
+            else (training.athlete_venue_id or row.athlete_venue_id)
+        )
+        venue = None if draft.outdoors else await load_venue(session, user_id, effective_venue_id)
+        updated = reread_draft_payload(row.draft, venue, spec)
+        if updated is not None:
+            row.draft = updated
+            row.payload_version = spec.payload_version
+            draft = SessionDraft.model_validate(updated)
     session_payload: dict[str, JsonValue] | None = None
     if training is None:
         # The session is gone, or the draft now names another day or gym: a session of its own.
@@ -238,6 +253,7 @@ async def settle_session(
     extends_session_id: UUID | None,
     answered_at: datetime,
     asks: Clarification | None = None,
+    spec_of: Callable[[str], ExtractionSpec] | None = None,
 ) -> StoredDraft:
     """One transaction (ticket #166): the draft row is locked first, as in a confirm, then
     the question moves from `open` to `answered` with one conditional UPDATE, so two taps
@@ -266,6 +282,14 @@ async def settle_session(
             extended = picked.id
             if row.athlete_venue_id is None and picked.athlete_venue_id is not None:
                 row.athlete_venue_id = picked.athlete_venue_id
+                if spec_of is not None:
+                    spec = spec_of(row.sport_id)
+                    if spec.reread_for_venue is not None and not outdoors:
+                        venue = await load_venue(session, user_id, row.athlete_venue_id)
+                        updated = reread_draft_payload(row.draft, venue, spec)
+                        if updated is not None:
+                            row.draft = updated
+                            row.payload_version = spec.payload_version
     row.extends_session_id = extended
     await session.flush()
     settled = await with_span(session, user_id, row)

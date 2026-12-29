@@ -9,6 +9,7 @@ from ai_trainer.domain.sports.climbing.extraction import (
     ClimbingQuestion,
     recent_kinds,
 )
+from ai_trainer.domain.sports.climbing.normalize import reread_climbing_grades
 from ai_trainer.domain.sports.climbing.payload import CLIMBING_PAYLOAD_VERSION, ClimbingPayload
 from ai_trainer.domain.sports.cycling.edit import apply_cycling_edit
 from ai_trainer.domain.sports.cycling.extraction import (
@@ -74,6 +75,7 @@ def default_sport_registry() -> SportRegistry:
                     payload_type=ClimbingPayload,
                     payload_version=CLIMBING_PAYLOAD_VERSION,
                     apply_edit=apply_climbing_edit,
+                    reread_for_venue=reread_climbing_grades,
                     question=QuestionSpec(type=ClimbingQuestion, since_version=3),
                     recent=recent_kinds,
                 ),

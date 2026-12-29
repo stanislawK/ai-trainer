@@ -23,6 +23,7 @@ from ai_trainer.application.ports.drafts import ReplyLine
 from ai_trainer.application.retention import purge_expired_conversations
 from ai_trainer.domain.chat import ChatRole
 from ai_trainer.domain.clarification import KEEP_NAME_OPTION, ChoiceOption, Clarification
+from ai_trainer.domain.sports.climbing.payload import CLIMBING_PAYLOAD_VERSION
 from ai_trainer.domain.sports.cycling.extraction import CyclingExtraction
 from ai_trainer.domain.sports.cycling.payload import CYCLING_PAYLOAD_VERSION
 from ai_trainer.domain.sports.gym.extraction import GymExtraction
@@ -408,7 +409,7 @@ async def test_confirm_writes_one_session_and_its_source_and_marks_the_draft_con
         _DRAFT.occurred_on,
         "Europe/Warsaw",
         _DRAFT.payload,
-        1,
+        CLIMBING_PAYLOAD_VERSION,
         confirmed_at,
         confirmed_at,
     )

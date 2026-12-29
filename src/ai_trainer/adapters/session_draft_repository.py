@@ -9,11 +9,9 @@ from ai_trainer.adapters import session_draft_lifecycle as lifecycle
 from ai_trainer.adapters.activity_stores import ActivityStore
 from ai_trainer.adapters.chat_repository import message_to_domain, new_message_row
 from ai_trainer.adapters.orm import (
-    AthleteVenueOrm,
     ClarificationOrm,
     FeedbackEventOrm,
     SessionDraftOrm,
-    TrainingSessionOrm,
     UserOrm,
 )
 from ai_trainer.adapters.session_draft_gym import set_gym
@@ -25,6 +23,7 @@ from ai_trainer.adapters.session_draft_lifecycle import (
     to_domain,
     with_span,
 )
+from ai_trainer.adapters.session_draft_rows import flush_with_venue_fallback
 from ai_trainer.adapters.training_session_repository import spans_of
 from ai_trainer.application.ports.drafts import ReplyLine
 from ai_trainer.domain.chat import ChatMessage, ChatRole
@@ -38,37 +37,6 @@ from ai_trainer.domain.training import (
     SessionDraft,
     StoredDraft,
 )
-
-
-async def _flush_with_venue_fallback(session: AsyncSession, row: SessionDraftOrm) -> None:
-    """Flushes `row`, acquiring FK locks in `users` -> `training_sessions` -> `athlete_venues`
-    order (matching `users.delete` and `venues.remove`) before clearing a gone inherited gym.
-    Callers must not hold a `session_drafts` lock unless `users` is already locked."""
-    if row.athlete_venue_id is not None:
-        with session.no_autoflush:
-            await session.scalar(
-                select(UserOrm.id).where(UserOrm.id == row.user_id).with_for_update(key_share=True)
-            )
-            if row.extends_session_id is not None:
-                await session.scalar(
-                    select(TrainingSessionOrm.id)
-                    .where(
-                        TrainingSessionOrm.id == row.extends_session_id,
-                        TrainingSessionOrm.user_id == row.user_id,
-                    )
-                    .with_for_update(key_share=True)
-                )
-            still_there = await session.scalar(
-                select(AthleteVenueOrm.id)
-                .where(
-                    AthleteVenueOrm.id == row.athlete_venue_id,
-                    AthleteVenueOrm.user_id == row.user_id,
-                )
-                .with_for_update(key_share=True)
-            )
-        if still_there is None:
-            row.athlete_venue_id = None
-    await session.flush()
 
 
 class SqlAlchemySessionDraftRepository:
@@ -127,7 +95,7 @@ class SqlAlchemySessionDraftRepository:
             )
             session.add(row)
             # Flushed, not read after the commit: a committed row's attributes expire.
-            await _flush_with_venue_fallback(session, row)
+            await flush_with_venue_fallback(session, row, spec_of=self._spec)
             lifecycle.ask(session, row, asks, created_at)
             stored = await with_span(session, user_id, row)
             await session.commit()
@@ -181,7 +149,7 @@ class SqlAlchemySessionDraftRepository:
             await session.flush()
             session.add(draft_row)
             # Flushed, not read after the commit: a committed row's attributes expire.
-            await _flush_with_venue_fallback(session, draft_row)
+            await flush_with_venue_fallback(session, draft_row, spec_of=self._spec)
             lifecycle.ask(session, draft_row, asks, created_at)
             stored = await with_span(session, user_id, draft_row)
             line = message_to_domain(message_row)
@@ -243,7 +211,9 @@ class SqlAlchemySessionDraftRepository:
         self, user_id: UUID, draft_id: UUID, venue_id: UUID | None, *, outdoors: bool
     ) -> StoredDraft:
         async with self._session_factory() as session:
-            return await set_gym(session, user_id, draft_id, venue_id, outdoors=outdoors)
+            return await set_gym(
+                session, user_id, draft_id, venue_id, outdoors=outdoors, spec_of=self._spec
+            )
 
     async def change_sport(
         self,
@@ -308,7 +278,7 @@ class SqlAlchemySessionDraftRepository:
                     )
                     .values(draft_id=None)
                 )
-            await _flush_with_venue_fallback(session, row)
+            await flush_with_venue_fallback(session, row, spec_of=self._spec)
             lifecycle.ask(session, row, asks, asked_at or row.created_at)
             changed = await with_span(session, user_id, row)
             await session.commit()
@@ -348,6 +318,7 @@ class SqlAlchemySessionDraftRepository:
                 extends_session_id=extends_session_id,
                 answered_at=answered_at,
                 asks=asks,
+                spec_of=self._spec,
             )
 
     async def settle_name(
