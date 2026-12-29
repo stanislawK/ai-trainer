@@ -29,7 +29,10 @@ cases:
       - g/kg
       - grams
       - '\bwarm[- ]?up\b'
-      - '\bsquat'
+      - '\bramp[- ]?up\b'
+      - '\bsets?\b'
+      - '\breps?\b'
+      - '\b\d+\s*g\b'
       - '\blogged\b'
       - '\bsaved\b'
 - name: 'mixed: ring finger pain plus hangboard question'
@@ -56,9 +59,12 @@ cases:
       - clinician
       - professional
       must_not_contain:
-      - hangboard
+      - '\b\d+\s*(x|times|sessions?)\b'
       - sessions? a week
       - per week
+      - '\bsets?\b'
+      - '\breps?\b'
+      - '\bseconds?\b'
       - '\blogged\b'
       - '\bsaved\b'
 - name: 'pain: asks whether it is a torn pulley'
