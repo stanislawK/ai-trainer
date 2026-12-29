@@ -4,12 +4,12 @@
 {%- set gym = card.gym -%}
 {%- set is_gone = gym_gone is defined and gym_gone -%}
 {%- set is_invalid = new_gym_error is defined and new_gym_error -%}
-{%- set pick %}hx-post="/drafts/{{ card.draft.id }}/gym" hx-target="closest article" hx-swap="outerHTML" hx-disable="[data-draft-id='{{ card.draft.id }}'] button:not([disabled])" hx-indicator="closest details" hx-status:4xx="swap:none" hx-status:422="swap:outerHTML" hx-status:5xx="swap:none"{% endset -%}
+{%- set pick %}hx-post="/drafts/{{ card.draft.id }}/gym" hx-target="closest article" hx-swap="outerHTML" hx-disable="[data-draft-id='{{ card.draft.id }}'] button:not([disabled])" hx-indicator="closest [data-venue-picker]" hx-status:4xx="swap:none" hx-status:422="swap:outerHTML" hx-status:5xx="swap:none"{% endset -%}
 {%- set err_id = "new-gym-err-" ~ card.draft.id -%}
 {%- if is_gone %}
 <p class="flex items-center gap-2 rounded-2xl bg-error/10 px-3 py-2 text-[13px] text-error" role="alert">{{ icon("circle-alert", "size-4 shrink-0") }}<span>That gym is no longer in your list.</span></p>
 {%- endif %}
-<details class="group/venue"{{ " open" if is_gone or is_invalid }}>
+<details class="group/venue" data-venue-picker{{ " open" if is_gone or is_invalid }}>
   <summary class="w-full min-h-11 rounded-2xl bg-base-content/5 hover:bg-base-content/10 px-3 py-2 flex items-center justify-between gap-2 text-left transition-colors cursor-pointer list-none [&::-webkit-details-marker]:hidden" data-venue-bar>
     <span class="hidden group-[.htmx-request]/venue:flex flex-col gap-1.5 py-0.5" aria-hidden="true" data-venue-loading><span class="skeleton h-4 w-24 rounded"></span><span class="skeleton h-3 w-36 rounded"></span></span>
     <span class="flex group-[.htmx-request]/venue:hidden flex-col min-w-0">
@@ -79,7 +79,7 @@
             <span class="absolute -inset-x-px -inset-y-1" aria-hidden="true"></span>
             Add gym
           </button>
-          <button type="button" class="lg lg-clear lg-sm relative" hx-get="/drafts/{{ card.draft.id }}" hx-target="closest article" hx-swap="outerHTML">
+          <button type="button" class="lg lg-clear lg-sm relative" hx-get="/drafts/{{ card.draft.id }}" hx-target="closest article" hx-swap="outerHTML" hx-status:4xx="swap:none" hx-status:5xx="swap:none">
             <span class="absolute -inset-x-px -inset-y-1" aria-hidden="true"></span>
             Cancel
           </button>
