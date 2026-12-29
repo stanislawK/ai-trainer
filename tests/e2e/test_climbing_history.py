@@ -9,8 +9,11 @@ from tests.e2e.conftest import BASE_URL, seed_cookie
 
 
 @pytest.fixture
-def climbing_history_page(context: BrowserContext) -> Iterator[Page]:
-    context.add_cookies([seed_cookie("climbing", "--as", "e2e-climbing-history")])
+def climbing_history_page(
+    context: BrowserContext, request: pytest.FixtureRequest
+) -> Iterator[Page]:
+    slug = request.node.name.replace("[", "-").replace("]", "").replace("_", "-")
+    context.add_cookies([seed_cookie("climbing", "--as", f"e2e-climb-{slug[:24]}")])
     page = context.new_page()
     yield page
     page.close()
