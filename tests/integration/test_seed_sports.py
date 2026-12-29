@@ -112,7 +112,7 @@ async def test_climbing_saves_font_and_french_grades_and_chat_shows_them(
     assert {s.sport_id for s in sessions} == {"climbing"}
     climbs = [a for s in sessions for a in ClimbingPayload.model_validate(s.payload).activities]
     scales = {(a.kind == "boulder", a.grade.scale) for a in climbs if a.grade is not None}
-    assert scales == {(True, "font"), (False, "french")}
+    assert scales == {(True, "font"), (False, "french"), (True, "gym")}
     ages = {FROZEN_NOW.date() - s.occurred_on for s in sessions}
     assert all(timedelta(days=1) <= age <= timedelta(days=12) for age in ages)
 
@@ -125,8 +125,8 @@ async def test_climbing_saves_font_and_french_grades_and_chat_shows_them(
     ]
     assert len(conversations) == len(sessions)
     rows = _confirmed_rows(app, conversations)
-    assert any("6a" in row for row in rows)
-    assert any("6B" in row for row in rows)
+    assert any("6a+" in row for row in rows)
+    assert any("climbs" in row for row in rows)
 
 
 async def test_climbing_saves_two_gyms_that_settings_lists(
@@ -224,6 +224,6 @@ async def test_each_scenario_repeats_identically_and_all_combine_with_gym(
     assert capsys.readouterr().out == first_output
     sports = {row[0] for row in first[3]}
     assert sports == {"gym", "climbing", "cycling"}
-    # 8 gym, 4 climbing, 5 cycling and the session the draft-question asks about.
-    assert "18 sessions, 3 sports, 3 goals, 3 drafts, 3 chats" in first_output
+    # 8 gym, 5 climbing, 5 cycling and the session the draft-question asks about.
+    assert "19 sessions, 3 sports, 3 goals, 3 drafts, 3 chats" in first_output
     assert "http://testserver/  http://testserver/history" in first_output
