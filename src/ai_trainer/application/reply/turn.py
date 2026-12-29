@@ -153,16 +153,20 @@ async def _fresh_reply(
         yield ReplyFailed(outcome=LlmCallOutcome.ERROR, photo_lost=True)
         return
     context = await reply_context(user_id, message, timezone, services, tool_calls=decisions)
+    should_try_resolution = not is_card_rejection(
+        message.text
+    ) and await has_open_resolution_target(user_id, message.conversation_id, services)
     # Started before the router is awaited, so the screen adds no wait when the router is
     # slower; cancelled with the reply if the reader leaves while routing.
     screening = asyncio.ensure_future(screened_message(user_id, message.text, services, decisions))
     try:
-        resolved = await _try_open_resolution(
-            user_id, message, timezone=timezone, services=services, screening=screening
-        )
-        if resolved is not None:
-            yield resolved
-            return
+        if should_try_resolution:
+            resolved = await _try_open_resolution(
+                user_id, message, timezone=timezone, services=services, screening=screening
+            )
+            if resolved is not None:
+                yield resolved
+                return
         yield ReplyPhase("routing")
         routing = await routed_message(context, services, decisions)
         # Awaited even when routing failed, so the screen's call is recorded as it ended.
@@ -258,10 +262,6 @@ async def _try_open_resolution(
     services: ReplyServices,
     screening: asyncio.Future[bool | None],
 ) -> ReplyDone | ReplyFailed | None:
-    if is_card_rejection(message.text):
-        return None
-    if not await has_open_resolution_target(user_id, message.conversation_id, services):
-        return None
     # Safety screen always runs first so pain/injury bypasses open-card resolution (G3).
     pain = await screening
     if pain:
