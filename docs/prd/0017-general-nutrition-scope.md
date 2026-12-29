@@ -4,11 +4,11 @@
 |---|---|
 | Product | ai-trainer |
 | Version | 1.9 (nutrition scope proposal) |
-| Status | Draft |
+| Status | Approved |
 | Date | 2026-12-29 |
-| Related | #1006 · Would supersede [PRD 0015](0015-ai-training-companion.md) on approval (coordinate with Draft [PRD 0016](0016-onboarding.md)). See [ADR 0036](../adr/0036-knowledge-ingestion-at-scale.md) (`#701` and proposed `#1006` amendment). |
+| Related | #1006 · Supersedes [PRD 0015](0015-ai-training-companion.md) (coordinate with Draft [PRD 0016](0016-onboarding.md)). See [ADR 0036](../adr/0036-knowledge-ingestion-at-scale.md) (`#701` and accepted `#1006` amendment). |
 
-**Decision pending.** PRD 0015 still governs. A merge alone changes nothing. Dependent work requires explicit human approval of the requirements and human acceptance of the ADR-0036 `#1006` amendment. Keep rejected and undecided paths blocked. For partial approval, rescope the proposal and dependent tickets to the agreed paths before proceeding. Carry forward all unaffected requirements from PRD 0015 by reference.
+**Approved 2026-12-29 (owner, #1008 plan gate).** Supersedes PRD 0015. Carry forward all unaffected requirements from PRD 0015 by reference. The `#1006` opt-in nutrition amendment in [ADR 0036](../adr/0036-knowledge-ingestion-at-scale.md) was accepted by the owner at the same gate.
 
 ## Problem
 
