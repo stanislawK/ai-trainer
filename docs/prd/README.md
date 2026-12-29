@@ -22,5 +22,6 @@ Only one PRD may be Approved at a time. Older PRDs stay in this folder as histor
 | 0014 | [AI training companion v1.5](0014-ai-training-companion.md) | Superseded by 0015 | 0013 |
 | 0015 | [AI training companion v1.8](0015-ai-training-companion.md) | Approved | 0014 |
 | 0016 | [From sport to first chat](0016-onboarding.md) | Draft | 0015 (proposed) |
+| 0017 | [Source-cited general nutrition scope](0017-general-nutrition-scope.md) | Draft | 0015 (proposed) |
 
 How to add a revision: [docs/templates/README.md](../templates/README.md).

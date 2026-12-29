@@ -2,6 +2,8 @@
 
 ADRs own the *how*: stack, architecture, testing and agent workflow. The current PRD owns the *what and why* ([docs/prd/README.md](../prd/README.md)).
 
+**Proposed nutrition opt-in amendment (2026-12-29, #1006)** — Pending owner confirmation: [ADR-0036 `include_nutrition` amendment](0036-knowledge-ingestion-at-scale.md#consequences) (existing ADR-0036 status stays `Accepted`).
+
 **Codex repair evidence (2026-12-21)** — [Repeat review verification](0035-parallel-agent-delivery.md#codex-repair-evidence-2026-12-21).
 
 **Codex delivery (2026-12-20)** — [Review limits and writable worktrees](0035-parallel-agent-delivery.md#codex-review-limits-and-writable-worktrees-2026-12-20).
