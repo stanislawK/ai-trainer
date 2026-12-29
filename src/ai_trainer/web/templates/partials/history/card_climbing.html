@@ -8,7 +8,7 @@
     {%- else %}
     {%- for activity in session.climbs %}
     {%- set extra = activity.route.name if activity.route else kinds[activity.kind] %}
-    <span class="text-[13px] leading-[18px] tabular-nums"><span class="font-medium">{{ activity.count }} × {{ activity.grade.original if activity.grade else kinds[activity.kind] }}</span>{% if activity.grade %}<span class="lbl-2"> · {{ extra }}</span>{% endif %}</span>
+    <span class="text-[13px] leading-[18px] tabular-nums"><span class="font-medium">{{ activity.count }} × {{ activity.grade.original if activity.grade else kinds[activity.kind] }}</span>{% if activity.grade or activity.route %}<span class="lbl-2"> · {{ extra }}</span>{% endif %}</span>
     {%- endfor %}
     {%- endif %}
 {% endblock %}
