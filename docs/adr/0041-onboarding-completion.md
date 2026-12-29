@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Status | Proposed |
+| Status | Accepted |
 | Date | 2026-12-28 |
-| Related | #1012 · [PRD 0016](../prd/0016-onboarding.md) B33–B36, F6, F18–F21 · Would supersede [ADR 0028](0028-athlete-profile-and-ai-onboarding.md) on acceptance, carrying forward all unaffected decisions and invariants. |
+| Related | #1012 · [PRD 0016](../prd/0016-onboarding.md) B33–B36, F6, F18–F21 · Supersedes [ADR 0028](0028-athlete-profile-and-ai-onboarding.md), carrying forward all unaffected decisions and invariants. |
 
 ## Context
 
@@ -33,4 +33,4 @@ Check both the unique answer row identity and its revision when applying a backg
 
 ## Consequences
 
-PRD 0015 and ADR 0028 remain binding until human approval of the revision and acceptance of the affected ADRs. Merge alone grants no authority. Before implementation, rescope any partial decision and keep rejected or undecided branches blocked. Future tests must cover sport changes during a read or review, concurrent edits, retries, rollback, cleanup and isolation across athletes.
+The owner accepted this decision and approved PRD 0016 on 2026-12-29. Future tests must cover sport changes during a read or review, concurrent edits, retries, rollback, cleanup and isolation across athletes.

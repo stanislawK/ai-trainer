@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Accepted |
+| Status | Superseded by [ADR 0041](0041-onboarding-completion.md) |
 | Date | 2026-10-24 |
 | Related | PRD-0007, superseded by [PRD 0008](../prd/0008-ai-training-companion.md) (B9, B10, B15, B24, B33–B36, F6, F18–F21, G1, G7, G15), PRD-0013 (B45, B46), ADR-0004, ADR-0006, ADR-0008, ADR-0012, ADR-0014, ADR-0018, ADR-0019, ADR-0020, ADR-0024, ADR-0026, ADR-0027 |
 

@@ -41,7 +41,7 @@ ADRs own the *how*: stack, architecture, testing and agent workflow. The current
 | 0025 | [LLM token and latency baseline](0025-llm-token-and-latency-baseline.md) | Accepted (options picked in ADR-0026) | 2026-10-18 |
 | 0026 | [LLM latency plan](0026-llm-latency-plan.md) | Accepted | 2026-10-19 |
 | 0027 | [Venues, gym grading and device location](0027-venues-gym-grading-and-device-location.md) | Accepted | 2026-10-22 |
-| 0028 | [Athlete profile and AI onboarding](0028-athlete-profile-and-ai-onboarding.md) | Accepted | 2026-10-24 |
+| 0028 | [Athlete profile and AI onboarding](0028-athlete-profile-and-ai-onboarding.md) | Superseded by 0041 | 2026-10-24 |
 | 0029 | [Request and model-call limits](0029-request-and-model-call-limits.md) | Accepted | 2026-10-25 |
 | 0030 | [Production observability on Grafana Cloud](0030-production-observability-on-grafana-cloud.md) | Accepted | 2026-10-25 |
 | 0031 | [Exercise catalogue, name resolution and media links](0031-exercise-catalogue-and-name-resolution.md) | Accepted | 2026-10-30 |
@@ -54,7 +54,7 @@ ADRs own the *how*: stack, architecture, testing and agent workflow. The current
 | 0038 | [Agent production read access](0038-agent-production-read-access.md) | Accepted | 2026-12-20 |
 | 0039 | [Per-message routing decisions](0039-per-message-routing-decisions.md) | Accepted | 2026-12-20 |
 | 0040 | [Cycling platform integration via Intervals.icu (for Auuki)](0040-cycling-intervals-icu-integration.md) | Accepted | 2026-12-21 |
-| 0041 | [Onboarding completion with or without answers](0041-onboarding-completion.md) | Proposed | 2026-12-28 |
+| 0041 | [Onboarding completion with or without answers](0041-onboarding-completion.md) | Accepted | 2026-12-28 |
 | 0042 | [Consent across onboarding answers](0042-onboarding-consent.md) | Proposed | 2026-12-29 |
 
 How to add an ADR: [docs/templates/README.md](../templates/README.md).

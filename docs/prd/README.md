@@ -1,6 +1,6 @@
 # Product requirements (PRD)
 
-**Current:** [PRD 0017 — Source-cited general nutrition scope v1.9](0017-general-nutrition-scope.md) — *Approved* 2026-12-29 (owner, #1008 plan gate). Narrows the blanket `- Nutrition.` non-goal to permit opt-in, source-cited general sports-nutrition and healthy-eating principles while keeping meal plans, calorie/macro/TDEE math, crash diets, supplement prescriptions/dosing, and clinical/ED advice out of scope (B46). Carries forward all unaffected requirements from [PRD 0015 (v1.8)](0015-ai-training-companion.md), which added boards and wall angles (B55), climbing drills (B56), gym mapped grades (B28), climbing History (M2h), cycling answers (B54, M2r), Intervals.icu/Auuki integration (B51–B53, F26), machine photos (B47–B50, F25), gym extensions (B41–B46), and superseded PRD 0014 through PRD 0001.
+**Current:** [PRD 0017 — Source-cited general nutrition scope v1.9](0017-general-nutrition-scope.md) — *Approved* 2026-12-29 (owner, #1008 plan gate). Carries forward the [owner-approved onboarding decisions](0016-onboarding.md) from PRD 0016. Narrows the blanket `- Nutrition.` non-goal to permit opt-in, source-cited general sports-nutrition and healthy-eating principles while keeping meal plans, calorie/macro/TDEE math, crash diets, supplement prescriptions/dosing, and clinical/ED advice out of scope (B46). Carries forward all unaffected requirements from [PRD 0015 (v1.8)](0015-ai-training-companion.md), which added boards and wall angles (B55), climbing drills (B56), gym mapped grades (B28), climbing History (M2h), cycling answers (B54, M2r), Intervals.icu/Auuki integration (B51–B53, F26), machine photos (B47–B50, F25), gym extensions (B41–B46), and superseded PRD 0014 through PRD 0001.
 
 Only one PRD may be Approved at a time. Older PRDs stay in this folder as history (Deprecated / Superseded).
 
@@ -21,8 +21,8 @@ Only one PRD may be Approved at a time. Older PRDs stay in this folder as histor
 | 0013 | [AI training companion v1.4](0013-ai-training-companion.md) | Superseded by 0014 | 0012 |
 | 0014 | [AI training companion v1.5](0014-ai-training-companion.md) | Superseded by 0015 | 0013 |
 | 0015 | [AI training companion v1.8](0015-ai-training-companion.md) | Superseded by 0017 | 0014 |
-| 0016 | [From sport to first chat](0016-onboarding.md) | Draft | 0015 (proposed) |
-| 0017 | [Source-cited general nutrition scope](0017-general-nutrition-scope.md) | Approved | 0015 |
+| 0016 | [From sport to first chat](0016-onboarding.md) | Superseded by 0017 | 0015 |
+| 0017 | [Source-cited general nutrition scope](0017-general-nutrition-scope.md) | Approved | 0015 and 0016 |
 | 0018 | [Consent for onboarding suggestions](0018-onboarding-consent.md) | Draft | 0017 and 0016 (proposed) |
 
 How to add a revision: [docs/templates/README.md](../templates/README.md).
