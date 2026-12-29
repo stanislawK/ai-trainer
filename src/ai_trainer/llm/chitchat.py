@@ -24,6 +24,7 @@ class ChitchatDeps(BaseModel):
     today: date
     now_local: datetime
     timezone: str
+    answer_follows: bool = False
 
 
 def build_chitchat_deps(
@@ -35,6 +36,7 @@ def build_chitchat_deps(
     now: datetime,
     timezone: str,
     history_turns: int,
+    answer_follows: bool = False,
 ) -> ChitchatDeps:
     """`now` comes from the `Clock` port; `today` and `now_local` are resolved in the
     athlete's timezone (ADR-0014)."""
@@ -47,13 +49,14 @@ def build_chitchat_deps(
         today=now_local.date(),
         now_local=now_local,
         timezone=timezone,
+        answer_follows=answer_follows,
     )
 
 
 def chitchat_template() -> PromptTemplate[ChitchatDeps, str]:
     return PromptTemplate(
         id=CHITCHAT_TEMPLATE_ID,
-        version=3,
+        version=4,
         locale="en",
         deps_type=ChitchatDeps,
         output_type=str,

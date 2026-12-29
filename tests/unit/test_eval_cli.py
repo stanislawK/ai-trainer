@@ -430,15 +430,17 @@ def test_router_evals_use_the_router_evaluators() -> None:
 
 
 def test_default_registry_registers_the_chitchat_template() -> None:
-    template = cli_module._default_registry().get("chitchat", 3)
+    template = cli_module._default_registry().get("chitchat", 4)
 
     assert template.model_settings_key == "chitchat_model"
     assert template.output_type is str
 
 
 def test_chitchat_evals_add_jev_checks_to_their_built_in_judges() -> None:
-    """#124: chitchat's binary rubric items are also asked of Jev, next to `LLMJudge`."""
-    assert cli_module._evaluators_for("chitchat") == (JevCheck,)
+    """#124, #1005: chitchat's evaluators are `JevCheck` and `ChitchatBoundaryCheck`."""
+    from ai_trainer.llm.evals.chitchat_check import ChitchatBoundaryCheck
+
+    assert cli_module._evaluators_for("chitchat") == (JevCheck, ChitchatBoundaryCheck)
 
 
 def test_extraction_evals_grade_the_date_and_the_activities_in_code() -> None:

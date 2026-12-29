@@ -44,6 +44,7 @@ from ai_trainer.llm.conversation import build_prompt_registry
 from ai_trainer.llm.decision_gateway import OPENROUTER_SYSTEM_ONE_BASE_URL
 from ai_trainer.llm.decisions.loader import DECISIONS_ROOT, DecisionSetLoader
 from ai_trainer.llm.evals.answer_smoke import run_answer_smoke
+from ai_trainer.llm.evals.chitchat_check import ChitchatBoundaryCheck
 from ai_trainer.llm.evals.decisions import run_decision_eval
 from ai_trainer.llm.evals.exercise_shortlist_smoke import (
     LiveShortlister,
@@ -177,7 +178,7 @@ def _default_registry() -> PromptRegistry:
 
 _EVALUATORS: dict[str, tuple[type[Evaluator[EvalCaseInputs, BaseModel, object]], ...]] = {
     "router": (IntentKindsMatch, LogSessionSportMatch),
-    "chitchat": (JevCheck,),
+    "chitchat": (JevCheck, ChitchatBoundaryCheck),
     # Graded on the converted values, so any unit for the same height passes (ADR-0028).
     ABOUT_YOU_TEMPLATE_ID: (AboutYouMatch,),
     # Dates and lengths are graded worked out, so "by June" and "30 June" both pass.

@@ -3,6 +3,7 @@
 
 import re
 import shutil
+from dataclasses import replace
 from datetime import UTC, date, datetime
 from pathlib import Path
 
@@ -69,10 +70,10 @@ async def _rendered_instructions(deps: ChitchatDeps) -> str:
     return seen[0]
 
 
-def test_the_chitchat_template_is_on_v3_with_text_output_and_its_own_model_setting() -> None:
+def test_the_chitchat_template_is_on_v4_with_text_output_and_its_own_model_setting() -> None:
     template = chitchat_template()
 
-    assert (template.id, template.version, template.locale) == ("chitchat", 3, "en")
+    assert (template.id, template.version, template.locale) == ("chitchat", 4, "en")
     assert template.deps_type is ChitchatDeps
     assert template.output_type is str
     assert template.model_settings_key == "chitchat_model"
@@ -146,13 +147,13 @@ def test_build_chitchat_deps_resolves_today_and_now_local_in_the_user_timezone()
     assert [turn.text for turn in deps.history] == [f"turn {index}" for index in range(2, 12)]
 
 
-def test_chitchat_v3_renders_share_the_static_prefix_up_to_the_first_athlete_value() -> None:
+def test_chitchat_v4_renders_share_the_static_prefix_up_to_the_first_athlete_value() -> None:
     """ADR-0026 step 6 (#663): the task and every rule come before the turn's context."""
     registry = _registry()
-    first = registry.render_instructions(CHITCHAT_TEMPLATE_ID, 3, _deps())
+    first = registry.render_instructions(CHITCHAT_TEMPLATE_ID, 4, _deps())
     second = registry.render_instructions(
         CHITCHAT_TEMPLATE_ID,
-        3,
+        4,
         _deps(
             message="what's up?",
             history=[ChatTurn(role="assistant", text="noted")],
@@ -170,10 +171,35 @@ def test_chitchat_v3_renders_share_the_static_prefix_up_to_the_first_athlete_val
     assert "\n5. " in prefix
 
 
-async def test_chitchat_v3_leaves_the_latest_message_out_of_the_instructions() -> None:
+async def test_chitchat_v4_leaves_the_latest_message_out_of_the_instructions() -> None:
     message = "Zebra-crossing small talk 4711"
 
     rendered = await _rendered_instructions(_deps(message=message))
 
     assert message not in rendered
     assert "## Latest message" not in rendered
+
+
+def test_chitchat_v4_renders_multi_part_boundary_only_when_answer_follows() -> None:
+    registry = _registry()
+    without_answer = registry.render_instructions(
+        CHITCHAT_TEMPLATE_ID, 4, _deps(answer_follows=False)
+    )
+    with_answer = registry.render_instructions(CHITCHAT_TEMPLATE_ID, 4, _deps(answer_follows=True))
+
+    assert "Another part of this reply handles" in with_answer
+    assert "Another part of this reply handles" not in without_answer
+    assert "nutrition" in with_answer
+
+
+def test_chitchat_v4_matches_v3_when_answer_follows_false() -> None:
+    registry = PromptRegistry(root=_PROMPTS_ROOT)
+    v3 = replace(chitchat_template(), version=3)
+    v4 = chitchat_template()
+    registry.register(v3)
+    registry.register(v4)
+    deps = _deps(answer_follows=False)
+
+    assert registry.render_instructions(
+        CHITCHAT_TEMPLATE_ID, 4, deps
+    ) == registry.render_instructions(CHITCHAT_TEMPLATE_ID, 3, deps)

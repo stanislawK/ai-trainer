@@ -1,7 +1,6 @@
 """What every part of the reply service shares: the events a reply streams, the services it
 runs on, the athlete's own message it answers and the context its model calls read."""
 
-import asyncio
 from collections.abc import AsyncGenerator, Mapping, Sequence
 from contextlib import aclosing
 from dataclasses import dataclass, field
@@ -32,6 +31,8 @@ from ai_trainer.application.ports.past_session_copy import PastSessionCopierPort
 from ai_trainer.application.ports.question_sport import NO_QUESTION_SPORT, QuestionSportPort
 from ai_trainer.application.ports.safety_screen import SafetyScreenPort
 from ai_trainer.application.ports.training import TrainingSessionRepositoryPort
+from ai_trainer.application.reply.locks import InFlightTurn as InFlightTurn
+from ai_trainer.application.reply.locks import ReplyTurnLocks as ReplyTurnLocks
 from ai_trainer.application.routing_decisions import RoutingDecisionLog
 from ai_trainer.domain.chat import ChatMessage, ChatRole
 from ai_trainer.domain.clarification import (
@@ -104,62 +105,6 @@ class ReplyFailed:
 type ReplyEvent = ReplyPhase | ReplyChunk | ReplyDone | ReplyFailed
 
 
-@dataclass(slots=True)
-class InFlightTurn:
-    """In-process coordination state for one message's active reply turn (ADR-0029, #825)."""
-
-    done: asyncio.Event = field(default_factory=asyncio.Event)
-    failure: ReplyFailed | None = None
-    pending_save: asyncio.Future[ReplyDone] | None = None
-    released: bool = False
-
-
-class ReplyTurnLocks:
-    """Holds one active reply turn per `(user_id, message_id)` inside the single web process
-    (ADR-0029 invariant 1, #825). Waiters observe the leader's outcome or re-check saved replies."""
-
-    def __init__(self) -> None:
-        self._active: dict[tuple[UUID, UUID], InFlightTurn] = {}
-
-    def acquire(self, user_id: UUID, message_id: UUID) -> tuple[InFlightTurn, bool]:
-        key = (user_id, message_id)
-        existing = self._active.get(key)
-        if existing is not None:
-            return existing, False
-        turn = InFlightTurn()
-        self._active[key] = turn
-        return turn, True
-
-    def finish(
-        self,
-        user_id: UUID,
-        message_id: UUID,
-        turn: InFlightTurn,
-        *,
-        failure: ReplyFailed | None = None,
-    ) -> None:
-        if failure is not None:
-            turn.failure = failure
-        key = (user_id, message_id)
-        pending = turn.pending_save
-        if pending is not None and not pending.done():
-
-            def _on_saved(done_task: asyncio.Future[ReplyDone]) -> None:
-                if not done_task.cancelled() and done_task.exception() is not None:
-                    turn.failure = ReplyFailed(outcome=LlmCallOutcome.ERROR)
-                self._release(key, turn)
-
-            pending.add_done_callback(_on_saved)
-            return
-        self._release(key, turn)
-
-    def _release(self, key: tuple[UUID, UUID], turn: InFlightTurn) -> None:
-        turn.released = True
-        if self._active.get(key) is turn:
-            del self._active[key]
-        turn.done.set()
-
-
 @dataclass(frozen=True, slots=True)
 class ReplyServices:
     chat: ChatRepositoryPort
@@ -230,6 +175,7 @@ class Answer:
 class ReplyPart:
     specialist: Specialist
     sports: tuple[str, ...] = ()
+    answer_follows: bool = False
 
 
 def with_screened_safety(intents: Sequence[Intent], *, pain: bool | None) -> list[Intent]:
@@ -267,8 +213,13 @@ def plan_reply(
                 not_yet_sports.append(sport)
         if key not in keys:
             keys.append(key)
+    has_answer = any(specialist == "answer" for specialist, _ in keys)
     return [
-        ReplyPart(specialist, (sport,) if sport is not None else ())
+        ReplyPart(
+            specialist,
+            (sport,) if sport is not None else (),
+            answer_follows=has_answer and specialist == "chitchat",
+        )
         if specialist != "not_yet"
         else ReplyPart(specialist, tuple(not_yet_sports))
         for specialist, sport in keys
@@ -285,7 +236,10 @@ def _stream_of(
             services.conversation.stream_answer(context, sport),
             services.conversation.answer_template(sport),
         )
-    return services.conversation.stream_chitchat(context), services.conversation.chitchat_template
+    return (
+        services.conversation.stream_chitchat(context, answer_follows=part.answer_follows),
+        services.conversation.chitchat_template,
+    )
 
 
 async def stream_reply_part(

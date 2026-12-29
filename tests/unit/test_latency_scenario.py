@@ -126,8 +126,10 @@ class AccountedConversation(ScriptedConversation):
         self._row(f"{sport_id}.extract", extraction.outcome)
         return extraction
 
-    async def stream_chitchat(self, context: ReplyContext) -> AsyncGenerator[LlmStreamEvent]:
-        async for event in super().stream_chitchat(context):
+    async def stream_chitchat(
+        self, context: ReplyContext, *, answer_follows: bool = False
+    ) -> AsyncGenerator[LlmStreamEvent]:
+        async for event in super().stream_chitchat(context, answer_follows=answer_follows):
             yield event
         self._row("chitchat", LlmCallOutcome.SUCCESS)
 
