@@ -95,7 +95,7 @@ async def _prepare_draft(
     message: ChatMessage,
     answer: Answer,
     services: ReplyServices,
-) -> tuple[StoredDraft | None, tuple[SessionDraft, Clarification | None, UUID | None]]:
+) -> tuple[StoredDraft | None, tuple[SessionDraft, Clarification | None, UUID | None, UUID | None]]:
     """Fills an empty photo draft in place or settles a new draft before any row is written."""
     assert answer.draft is not None
     sport_id, draft, payload_version = answer.draft
@@ -105,7 +105,7 @@ async def _prepare_draft(
             user_id, message, draft, payload_version=payload_version, services=services
         )
         if filled is not None:
-            return filled, (draft, None, None)
+            return filled, (draft, None, None, None)
     kind, latest = await session_continuity(user_id, message, sport_id, draft, services)
     if is_pre_settled:
         settled = draft
@@ -119,7 +119,12 @@ async def _prepare_draft(
             user_id, sport_id, draft, kind=kind, latest=latest, services=services
         )
     extends_id = latest.id if kind == "join" and latest is not None else None
-    return None, (settled, asks, extends_id)
+    athlete_venue_id = (
+        latest.athlete_venue_id
+        if kind == "join" and latest is not None and not draft.outdoors
+        else None
+    )
+    return None, (settled, asks, extends_id, athlete_venue_id)
 
 
 async def _store_draft_part(
@@ -131,7 +136,9 @@ async def _store_draft_part(
 ) -> tuple[ChatMessage, StoredDraft, bool]:
     assert answer.draft is not None
     sport_id, _, payload_version = answer.draft
-    filled, (settled, asks, extends_id) = await _prepare_draft(user_id, message, answer, services)
+    filled, (settled, asks, extends_id, athlete_venue_id) = await _prepare_draft(
+        user_id, message, answer, services
+    )
     if filled is not None:
         line, _ = await _save_plain_part(user_id, message, answer, stamp, services)
         return line, filled, False
@@ -152,6 +159,7 @@ async def _store_draft_part(
             sources=tuple(answer.sources),
         ),
         extends_session_id=extends_id,
+        athlete_venue_id=athlete_venue_id,
         asks=asks,
         template_id=answer.template.id,
         template_version=answer.template.version,

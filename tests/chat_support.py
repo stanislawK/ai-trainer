@@ -45,6 +45,8 @@ from ai_trainer.application.venues import MyGyms
 from ai_trainer.domain.athlete_profile import AthleteProfile
 from ai_trainer.domain.chat import ChatMessage, ChatRole, Conversation
 from ai_trainer.domain.clarification import (
+    NEW_SESSION_OPTION,
+    SAME_SESSION_PURPOSE,
     Clarification,
     ClarificationNotFoundError,
     ClarificationResolvedError,
@@ -69,6 +71,7 @@ from ai_trainer.domain.training import (
     SessionNotFoundError,
     SessionSpan,
     StoredDraft,
+    gym_fits,
 )
 from ai_trainer.domain.users import User, UserStatus
 from ai_trainer.domain.venues import Venue, VenueDetails, VenueNotFoundError
@@ -389,6 +392,7 @@ class InMemoryDraftRepository:
         payload_version: int,
         created_at: datetime,
         extends_session_id: UUID | None = None,
+        athlete_venue_id: UUID | None = None,
         asks: Clarification | None = None,
         template_id: str | None = None,
         template_version: int | None = None,
@@ -402,6 +406,7 @@ class InMemoryDraftRepository:
             payload_version=payload_version,
             status="pending",
             extends=None if extends_session_id is None else self.spans.get(extends_session_id),
+            athlete_venue_id=athlete_venue_id,
             template_id=template_id,
             template_version=template_version,
             created_at=created_at,
@@ -423,6 +428,7 @@ class InMemoryDraftRepository:
         created_at: datetime,
         reply: ReplyLine,
         extends_session_id: UUID | None = None,
+        athlete_venue_id: UUID | None = None,
         asks: Clarification | None = None,
         template_id: str | None = None,
         template_version: int | None = None,
@@ -437,6 +443,7 @@ class InMemoryDraftRepository:
             payload_version=payload_version,
             created_at=created_at,
             extends_session_id=extends_session_id,
+            athlete_venue_id=athlete_venue_id,
             asks=asks,
             template_id=template_id,
             template_version=template_version,
@@ -510,7 +517,8 @@ class InMemoryDraftRepository:
     async def set_gym(
         self, user_id: UUID, draft_id: UUID, venue_id: UUID | None, *, outdoors: bool
     ) -> StoredDraft:
-        """A join ends only on Outdoors here: a span doesn't say its session's gym."""
+        """Mirrors the SQL adapter: drops `extends` and abandons open `same_session` questions
+        when the pick is Outdoors or no longer fits the offered session (#973)."""
         stored = await self.get(user_id, draft_id)
         if stored.status == "confirmed":
             raise DraftConfirmedError(draft_id)
@@ -518,14 +526,45 @@ class InMemoryDraftRepository:
             raise DraftDiscardedError(draft_id)
         if venue_id is not None and venue_id not in {v.id for v in self.venues.own(user_id)}:
             raise VenueNotFoundError
+        drop_extends = outdoors or (
+            stored.extends is not None
+            and not gym_fits(venue_id, outdoors, stored.extends.athlete_venue_id)
+        )
         picked = stored.model_copy(
             update={
                 "athlete_venue_id": venue_id,
                 "draft": stored.draft.model_copy(update={"outdoors": outdoors}),
-                "extends": None if outdoors else stored.extends,
+                "extends": None if drop_extends else stored.extends,
             }
         )
         self.rows = [(o, picked if d.id == draft_id else d) for o, d in self.rows]
+        if self.questions is not None:
+            for index, (owner, question) in enumerate(self.questions.rows):
+                if (
+                    owner != user_id
+                    or question.draft_id != draft_id
+                    or question.purpose != SAME_SESSION_PURPOSE
+                    or question.status != "open"
+                ):
+                    continue
+                offered = next(
+                    (
+                        UUID(option.id)
+                        for option in question.clarification.options
+                        if option.id != NEW_SESSION_OPTION
+                    ),
+                    None,
+                )
+                span = None if offered is None else self.spans.get(offered)
+                if (
+                    outdoors
+                    or span is None
+                    or not gym_fits(venue_id, outdoors, span.athlete_venue_id)
+                ):
+                    self.questions.rows[index] = (
+                        owner,
+                        question.model_copy(update={"status": "abandoned"}),
+                    )
         return picked
 
     async def change_sport(
@@ -537,6 +576,7 @@ class InMemoryDraftRepository:
         *,
         payload_version: int,
         extends_session_id: UUID | None,
+        athlete_venue_id: UUID | None = None,
         asks: Clarification | None = None,
         asked_at: datetime | None = None,
         template_id: str | None = None,
@@ -553,7 +593,7 @@ class InMemoryDraftRepository:
                 update={
                     "sport_id": sport_id,
                     "draft": draft,
-                    "athlete_venue_id": None,
+                    "athlete_venue_id": athlete_venue_id,
                     "payload_version": payload_version,
                     "template_id": template_id,
                     "template_version": template_version,
@@ -600,7 +640,20 @@ class InMemoryDraftRepository:
                 resolved_at=answered_at,
             )
             span = None if extends_session_id is None else self.spans.get(extends_session_id)
-            stored = stored.model_copy(update={"extends": span})
+            if span is not None and not gym_fits(
+                stored.athlete_venue_id, stored.draft.outdoors, span.athlete_venue_id
+            ):
+                span = None
+            athlete_venue_id = (
+                span.athlete_venue_id
+                if span is not None
+                and stored.athlete_venue_id is None
+                and span.athlete_venue_id is not None
+                else stored.athlete_venue_id
+            )
+            stored = stored.model_copy(
+                update={"extends": span, "athlete_venue_id": athlete_venue_id}
+            )
             self.rows[index] = (owner, stored)
             self.extends_ids[draft_id] = None if span is None else extends_session_id
             self._ask(user_id, stored, asks, answered_at)

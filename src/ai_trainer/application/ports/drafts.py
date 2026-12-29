@@ -39,13 +39,15 @@ class SessionDraftRepositoryPort(Protocol):
         payload_version: int,
         created_at: datetime,
         extends_session_id: UUID | None = None,
+        athlete_venue_id: UUID | None = None,
         asks: Clarification | None = None,
         template_id: str | None = None,
         template_version: int | None = None,
     ) -> StoredDraft:
         """Stores a pending draft made from the user's message `message_id`, in its
         conversation `conversation_id`, offered as an addition to the user's session
-        `extends_session_id` when given (B16). `asks` is the same-session question on its card,
+        `extends_session_id` when given (B16), with `athlete_venue_id` when known or
+        inherited from that session (B29, #973). `asks` is the same-session question on its card,
         stored `open` in the same transaction, so the draft never exists without it (ticket
         #166). `template_id` and `template_version` name the extraction template it came from
         (ADR-0034)."""
@@ -63,6 +65,7 @@ class SessionDraftRepositoryPort(Protocol):
         created_at: datetime,
         reply: ReplyLine,
         extends_session_id: UUID | None = None,
+        athlete_venue_id: UUID | None = None,
         asks: Clarification | None = None,
         template_id: str | None = None,
         template_version: int | None = None,
@@ -95,7 +98,9 @@ class SessionDraftRepositoryPort(Protocol):
     ) -> StoredDraft:
         """Sets the user's pending draft `draft_id`'s gym to their own `venue_id`, or to none
         with `outdoors` (ADR-0027, #970). In the same transaction the draft stops extending a
-        session (B16) when the pick is Outdoors, or a gym other than that session's (ADR-0014).
+        session (B16) when the pick is Outdoors, or a gym other than that session's (ADR-0014),
+        and an open `same_session` question is abandoned when the pick no longer fits the
+        offered session (#973).
         Raises `DraftNotFoundError` when the user has no such draft, `DraftConfirmedError` or
         `DraftDiscardedError` when it is no longer pending, and `VenueNotFoundError` when the gym
         isn't theirs or is gone; none of them changes anything."""
@@ -110,6 +115,7 @@ class SessionDraftRepositoryPort(Protocol):
         *,
         payload_version: int,
         extends_session_id: UUID | None,
+        athlete_venue_id: UUID | None = None,
         asks: Clarification | None = None,
         asked_at: datetime | None = None,
         template_id: str | None = None,
@@ -117,7 +123,8 @@ class SessionDraftRepositoryPort(Protocol):
     ) -> StoredDraft:
         """Replaces the user's pending draft `draft_id` with one in `sport_id`, extracted again
         from the same log (B23, ticket #163): its sport, document, payload version and the
-        session it extends (B16) all change, its gym is cleared, and it keeps its ID and stays
+        session it extends (B16) all change, its gym is set to `athlete_venue_id` (clearing the
+        old sport's when none is inherited), and it keeps its ID and stays
         `pending`. A
         same-session question still open on it no longer applies, so it is `abandoned` in the
         same transaction, and `asks`, the new sport's own when given, is stored `open` in it too,

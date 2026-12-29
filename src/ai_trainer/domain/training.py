@@ -97,13 +97,20 @@ def gym_fits(venue_id: UUID | None, outdoors: bool, session_venue_id: UUID | Non
 
 
 def joins_session(
-    draft: SessionDraft, logged_at: datetime, session: SessionSpan, window: timedelta
+    draft: SessionDraft,
+    logged_at: datetime,
+    session: SessionSpan,
+    window: timedelta,
+    *,
+    venue_id: UUID | None = None,
 ) -> bool:
     """Whether a log sent at `logged_at` is offered as an addition to `session` (B16,
     ADR-0014): sent within `window` of the session's latest log, the boundary included, and on
-    a day it can belong to."""
-    return abs(logged_at - session.last_logged_at) <= window and joins_day(
-        draft, session.occurred_on
+    a day and at a gym it can belong to."""
+    return (
+        abs(logged_at - session.last_logged_at) <= window
+        and joins_day(draft, session.occurred_on)
+        and gym_fits(venue_id, draft.outdoors, session.athlete_venue_id)
     )
 
 
@@ -113,13 +120,21 @@ type Continuity = Literal["join", "ask", "new"]
 
 
 def continuity(
-    draft: SessionDraft, logged_at: datetime, session: SessionSpan, window: timedelta
+    draft: SessionDraft,
+    logged_at: datetime,
+    session: SessionSpan,
+    window: timedelta,
+    *,
+    venue_id: UUID | None = None,
 ) -> Continuity:
     """Within the window a log joins (B16); beyond it, a log of the session's own day is asked
-    about (ticket #166). Beyond the window the day is the draft's resolved `occurred_on`, with
-    no allowance for an assumed date, so a log sent at 00:10 about the evening before counts as
-    that evening's day, and an unstated one as the new day."""
-    if joins_session(draft, logged_at, session, window):
+    about (ticket #166). A log at another gym or outdoors against a gym session is always a
+    new session (ADR-0014, #973). Beyond the window the day is the draft's resolved
+    `occurred_on`, with no allowance for an assumed date, so a log sent at 00:10 about the
+    evening before counts as that evening's day, and an unstated one as the new day."""
+    if not gym_fits(venue_id, draft.outdoors, session.athlete_venue_id):
+        return "new"
+    if joins_session(draft, logged_at, session, window, venue_id=venue_id):
         return "join"
     if (
         abs(logged_at - session.last_logged_at) > window

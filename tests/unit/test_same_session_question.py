@@ -438,3 +438,119 @@ async def test_answering_the_same_session_question_records_one_choice_answered()
         draft.template_version,
     )
     assert draft.template_id == "climbing.extract"
+
+
+async def test_join_in_window_inherits_session_gym() -> None:
+    murall = uuid4()
+    session = _MORNING.model_copy(update={"athlete_venue_id": murall})
+    athlete = _Athlete(session)
+
+    _, done = await athlete.log(at=session.last_logged_at + timedelta(minutes=10))
+
+    [draft] = done.drafts
+    assert done.clarifications == ()
+    assert athlete.drafts.extends_ids[draft.id] == session.id
+    assert draft.athlete_venue_id == murall
+
+
+async def test_change_sport_in_window_inherits_session_gym() -> None:
+    murall = uuid4()
+    athlete = _Athlete()
+    lifted = SessionSpan(
+        id=uuid4(),
+        occurred_on=date(2026, 10, 2),
+        first_logged_at=FROZEN_NOW - timedelta(minutes=20),
+        last_logged_at=FROZEN_NOW - timedelta(minutes=10),
+        athlete_venue_id=murall,
+    )
+    athlete.sessions.latest[(athlete.user_id, "gym")] = lifted
+    athlete.drafts.spans[lifted.id] = lifted
+    athlete.conversation.sport_extractions = {
+        "gym": GymExtraction(
+            occurred_on=date(2026, 10, 2),
+            date_source="assumed_today",
+            activities=[ExtractedExercise(name="Deadlift", sets=3, reps=5)],
+        )
+    }
+    draft, _ = await athlete.asked()
+
+    changed = await change_draft_sport(
+        athlete.user_id, draft.id, "gym", timezone="Europe/Warsaw", services=athlete.services
+    )
+
+    assert isinstance(changed, StoredDraft)
+    assert changed.extends == lifted
+    assert changed.athlete_venue_id == murall
+
+
+async def test_session_continuity_forwards_venue_id() -> None:
+    from ai_trainer.application.reply.settle import session_continuity
+    from ai_trainer.domain.training import SessionDraft
+
+    murall, makak = uuid4(), uuid4()
+    session = _MORNING.model_copy(
+        update={
+            "athlete_venue_id": murall,
+            "last_logged_at": FROZEN_NOW - timedelta(minutes=10),
+        }
+    )
+    athlete = _Athlete(session)
+    conversation_id = await athlete.chat.conversation_of(athlete.user_id)
+    message = await athlete.chat.add(
+        athlete.user_id, conversation_id, ChatRole.USER, _CLIMB, FROZEN_NOW
+    )
+    draft = SessionDraft(
+        occurred_on=date(2026, 10, 2),
+        date_source="assumed_today",
+        timezone="Europe/Warsaw",
+        payload=THREE_6A_TWO_6B.to_payload().model_dump(mode="json"),
+    )
+
+    kind_other, _ = await session_continuity(
+        athlete.user_id, message, "climbing", draft, athlete.services, venue_id=makak
+    )
+    kind_same, _ = await session_continuity(
+        athlete.user_id, message, "climbing", draft, athlete.services, venue_id=murall
+    )
+
+    assert kind_other == "new"
+    assert kind_same == "join"
+
+
+async def test_store_draft_in_window_inherits_session_gym() -> None:
+    from ai_trainer.application.ports.conversation import TemplateRef
+    from ai_trainer.application.reply.store_draft import store_draft
+    from ai_trainer.domain.training import SessionDraft
+
+    murall = uuid4()
+    session = _MORNING.model_copy(
+        update={
+            "athlete_venue_id": murall,
+            "last_logged_at": FROZEN_NOW - timedelta(minutes=10),
+        }
+    )
+    athlete = _Athlete(session)
+    conversation_id = await athlete.chat.conversation_of(athlete.user_id)
+    message = await athlete.chat.add(
+        athlete.user_id, conversation_id, ChatRole.USER, _CLIMB, FROZEN_NOW
+    )
+    draft = SessionDraft(
+        occurred_on=date(2026, 10, 2),
+        date_source="assumed_today",
+        timezone="Europe/Warsaw",
+        payload=THREE_6A_TWO_6B.to_payload().model_dump(mode="json"),
+    )
+
+    stored, question = await store_draft(
+        athlete.user_id,
+        message,
+        sport_id="climbing",
+        draft=draft,
+        payload_version=1,
+        template=TemplateRef(id="climbing.extract", version=1),
+        services=athlete.services,
+    )
+
+    assert question is None
+    assert stored.extends == session
+    assert stored.athlete_venue_id == murall
