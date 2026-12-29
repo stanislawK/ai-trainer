@@ -6,7 +6,7 @@ name returns 422 and keeps the draft intact."""
 from collections.abc import Callable
 from datetime import UTC, date, datetime
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pytest
 from fastapi import FastAPI
@@ -277,7 +277,25 @@ async def test_invalid_new_gym_name_returns_422_and_preserves_draft_edits(
     assert 'aria-invalid="true"' in response.text
     assert f'aria-describedby="new-gym-err-{draft.id}"' in response.text
     assert "1 and 80" in response.text
+    assert 'class="group/venue" data-venue-picker open' in response.text
+    assert 'class="group/new-gym" open' in response.text
+    assert f'value="{bad_name}"' in response.text
     assert await drafts.get(user.id, draft.id) == before
+
+
+async def test_new_gym_name_is_scoped_per_user(db_session_factory: Factory) -> None:
+    ada = await _Climber.create(db_session_factory, "new-gym-tenancy-ada")
+    ben = await _Climber.create(db_session_factory, "new-gym-tenancy-ben")
+    ada_gym = await ada.gym("Murall")
+    ben_draft = await ben.draft()
+
+    await ben.drafts.set_gym(ben.user_id, ben_draft.id, None, outdoors=False, new_gym_name="murall")
+    confirmed = await ben.drafts.confirm(ben.user_id, ben_draft.id, confirmed_at=_START)
+
+    assert confirmed.athlete_venue_id is not None
+    assert confirmed.athlete_venue_id != ada_gym
+    ben_gyms = await ben.venues.list(ben.user_id)
+    assert [gym.id for gym in ben_gyms] == [confirmed.athlete_venue_id]
 
 
 async def test_confirm_new_gym_drops_unfitting_extended_session(
@@ -308,7 +326,7 @@ async def test_resolve_new_gym_savepoint_handles_unique_race_and_reraises_other(
     setup = async_sessionmaker(engine, expire_on_commit=False)
     ada: _Climber | None = None
     try:
-        ada = await _Climber.create(setup, "new-gym-savepoint-race")
+        ada = await _Climber.create(setup, f"new-gym-savepoint-race-{uuid4()}")
         user_id = ada.user_id
         other_venues = ada.venues
         first_lookup = True
@@ -326,6 +344,34 @@ async def test_resolve_new_gym_savepoint_handles_unique_race_and_reraises_other(
             resolved = await resolve_new_gym(racing, user_id, "camp4", created_at=_START)
             assert resolved.name == "Camp4"
             await racing.rollback()
+
+        from types import SimpleNamespace
+
+        import psycopg
+
+        from ai_trainer.adapters.orm.venues import VENUE_NAME_KEY
+
+        class _UniqueNameError(psycopg.Error):
+            diag: Any = SimpleNamespace(constraint_name=VENUE_NAME_KEY)
+
+        conflict_once = True
+
+        class _DeleteAfterConflictSession(AsyncSession):
+            async def scalar(self, *args: Any, **kwargs: Any) -> Any:
+                return None
+
+            async def flush(self, *args: Any, **kwargs: Any) -> None:
+                nonlocal conflict_once
+                if conflict_once:
+                    conflict_once = False
+                    raise IntegrityError("INSERT athlete_venues", None, _UniqueNameError())
+                await super().flush(*args, **kwargs)
+
+        async with _DeleteAfterConflictSession(bind=engine, expire_on_commit=False) as retried:
+            # First insert hits VENUE_NAME_KEY, re-read finds None (deleted), retry inserts cleanly.
+            created = await resolve_new_gym(retried, user_id, "RetryGym", created_at=_START)
+            assert created.name == "RetryGym"
+            await retried.rollback()
 
         class _OtherErrorSession(AsyncSession):
             async def flush(self, *args: Any, **kwargs: Any) -> None:
