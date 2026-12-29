@@ -515,25 +515,48 @@ class InMemoryDraftRepository:
         raise DraftNotFoundError(draft_id)
 
     async def set_gym(
-        self, user_id: UUID, draft_id: UUID, venue_id: UUID | None, *, outdoors: bool
+        self,
+        user_id: UUID,
+        draft_id: UUID,
+        venue_id: UUID | None,
+        *,
+        outdoors: bool,
+        new_gym_name: str | None = None,
     ) -> StoredDraft:
         """Mirrors the SQL adapter: drops `extends` and abandons open `same_session` questions
-        when the pick is Outdoors or no longer fits the offered session (#973)."""
+        when the pick is Outdoors, a pending new gym, or no longer fits the offered session
+        (#973, #975)."""
         stored = await self.get(user_id, draft_id)
         if stored.status == "confirmed":
             raise DraftConfirmedError(draft_id)
         if stored.status == "discarded":
             raise DraftDiscardedError(draft_id)
-        if venue_id is not None and venue_id not in {v.id for v in self.venues.own(user_id)}:
+        pending_name: str | None = None
+        if new_gym_name is not None:
+            match = next(
+                (v for v in self.venues.own(user_id) if v.name.lower() == new_gym_name.lower()),
+                None,
+            )
+            if match is not None:
+                venue_id, outdoors = match.id, False
+            else:
+                venue_id, outdoors, pending_name = None, False, new_gym_name
+        elif venue_id is not None and venue_id not in {v.id for v in self.venues.own(user_id)}:
             raise VenueNotFoundError
-        drop_extends = outdoors or (
-            stored.extends is not None
-            and not gym_fits(venue_id, outdoors, stored.extends.athlete_venue_id)
+        drop_extends = (
+            outdoors
+            or pending_name is not None
+            or (
+                stored.extends is not None
+                and not gym_fits(venue_id, outdoors, stored.extends.athlete_venue_id)
+            )
         )
         picked = stored.model_copy(
             update={
                 "athlete_venue_id": venue_id,
-                "draft": stored.draft.model_copy(update={"outdoors": outdoors}),
+                "draft": stored.draft.model_copy(
+                    update={"outdoors": outdoors, "new_gym_name": pending_name}
+                ),
                 "extends": None if drop_extends else stored.extends,
             }
         )

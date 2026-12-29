@@ -158,14 +158,29 @@ async def test_a_server_error_on_a_pick_leaves_the_card() -> None:
     assert all('hx-status:5xx="swap:none"' in option for option in options)
 
 
-async def test_an_athlete_with_no_gyms_is_sent_to_settings() -> None:
+async def test_an_athlete_with_no_gyms_can_add_one_from_the_card() -> None:
     app = _App()
 
     card = app.card(await app.draft())
 
-    assert "Add one in Settings or pick Outdoors" in _bar(card)
+    assert "Tap to add a gym or pick Outdoors" in _bar(card)
     assert _options(card) == [("outdoors", False)]
-    assert 'href="/settings"' in card
+    assert "add your first gym below" in _text(card)
+    assert 'name="new_gym_name"' in card
+
+
+async def test_a_pending_new_gym_shows_saved_on_confirm_in_the_bar() -> None:
+    app = _App()
+    draft = await app.draft()
+
+    response = app.client.post(
+        f"/drafts/{draft.id}/gym",
+        data={"gym": "new", "new_gym_name": "Camp4"},
+        headers=_HTMX,
+    )
+
+    assert response.status_code == 200
+    assert _bar(response.text) == "Camp4 New gym · saved on confirm Change Hide"
 
 
 async def test_logged_row_names_the_gym() -> None:

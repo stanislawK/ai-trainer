@@ -1,23 +1,29 @@
-{#- Where a climbing draft was climbed (PRD 0015 B29, ADR-0027, #970, mock `draft-gym.html`): the bar names the gym, "Outdoors" or neither, and opens the picker in place, a native `<details>`, so no script. A pick swaps in the settled card; the bar's text is a skeleton of the same size while it runs. A gym that is no longer in the athlete's list (`gym_gone`, a 422) brings the card back as it was with a note and the picker open. "New gym" comes with #975. `card.gym` is a `DraftGymView`. -#}
+{#- Where a climbing draft was climbed (PRD 0015 B29, ADR-0027, #970, #975, mock `draft-gym.html`): the bar names the gym, a pending new gym, "Outdoors" or neither, and opens the picker in place, a native `<details>`, so no script. A pick swaps in the settled card; the bar's text is a skeleton of the same size while it runs. A gym that is no longer in the athlete's list (`gym_gone`, a 422) or an invalid new gym name (`new_gym_error`, a 422) brings the card back as it was with a note and the picker open. `card.gym` is a `DraftGymView`. -#}
 {%- from "components/icon.html" import icon -%}
 {%- from "components/venue_summary.html" import summary_line -%}
 {%- set gym = card.gym -%}
+{%- set is_gone = gym_gone is defined and gym_gone -%}
+{%- set is_invalid = new_gym_error is defined and new_gym_error -%}
 {%- set pick %}hx-post="/drafts/{{ card.draft.id }}/gym" hx-target="closest article" hx-swap="outerHTML" hx-disable="[data-draft-id='{{ card.draft.id }}'] button:not([disabled])" hx-indicator="closest details" hx-status:4xx="swap:none" hx-status:422="swap:outerHTML" hx-status:5xx="swap:none"{% endset -%}
-{%- if gym_gone is defined and gym_gone %}
+{%- set err_id = "new-gym-err-" ~ card.draft.id -%}
+{%- if is_gone %}
 <p class="flex items-center gap-2 rounded-2xl bg-error/10 px-3 py-2 text-[13px] text-error" role="alert">{{ icon("circle-alert", "size-4 shrink-0") }}<span>That gym is no longer in your list.</span></p>
 {%- endif %}
-<details class="group/venue"{{ " open" if gym_gone is defined and gym_gone }}>
+<details class="group/venue"{{ " open" if is_gone or is_invalid }}>
   <summary class="w-full min-h-11 rounded-2xl bg-base-content/5 hover:bg-base-content/10 px-3 py-2 flex items-center justify-between gap-2 text-left transition-colors cursor-pointer list-none [&::-webkit-details-marker]:hidden" data-venue-bar>
     <span class="hidden group-[.htmx-request]/venue:flex flex-col gap-1.5 py-0.5" aria-hidden="true" data-venue-loading><span class="skeleton h-4 w-24 rounded"></span><span class="skeleton h-3 w-36 rounded"></span></span>
     <span class="flex group-[.htmx-request]/venue:hidden flex-col min-w-0">
       {%- if gym.current %}
       <span class="text-[14px]/[20px] font-medium lbl-1 truncate">{{ gym.current.name }}</span>
       <span class="text-[12px] lbl-2 truncate">{{ summary_line(gym.current) }}</span>
+      {%- elif gym.new_gym_name %}
+      <span class="text-[14px]/[20px] font-medium lbl-1 truncate">{{ gym.new_gym_name }}</span>
+      <span class="text-[12px] lbl-2 truncate">New gym · saved on confirm</span>
       {%- elif gym.outdoors %}
       <span class="text-[14px]/[20px] font-medium lbl-1 truncate">Outdoors</span>
       {%- else %}
       <span class="text-[14px]/[20px] font-medium lbl-1 truncate">No gym set</span>
-      <span class="text-[12px] lbl-2 truncate">{% if gym.gyms %}Tap to choose a gym or outdoors{% else %}Add one in Settings or pick Outdoors{% endif %}</span>
+      <span class="text-[12px] lbl-2 truncate">{% if gym.gyms %}Tap to choose a gym or outdoors{% else %}Tap to add a gym or pick Outdoors{% endif %}</span>
       {%- endif %}
     </span>
     <span class="flex items-center gap-1 text-[12px] lbl-2 shrink-0">
@@ -36,11 +42,49 @@
       {{ icon("check", "ml-auto size-4 shrink-0") if chosen else icon("chevron-right", "ml-auto size-4 lbl-3 shrink-0") }}
     </button>
     {%- else %}
-    <p class="rounded-2xl border border-dashed border-base-content/20 px-3 py-2.5 text-[13px] lbl-2">You haven't saved any gyms yet. Pick Outdoors or add your gyms in <a class="link" href="/settings">Settings</a>.</p>
+    <p class="rounded-2xl border border-dashed border-base-content/20 px-3 py-2.5 text-[13px] lbl-2">You haven't saved any gyms yet. Pick Outdoors or add your first gym below.</p>
     {%- endfor %}
     <button type="button" class="lg {{ "lg-tinted" if gym.outdoors else "lg-clear" }} lg-row" {{ pick }} hx-vals='{"gym": "outdoors"}' data-gym-option="outdoors" aria-pressed="{{ "true" if gym.outdoors else "false" }}">
       <span class="flex items-center gap-2 text-[15px]/[20px] font-medium">{{ icon("route", "size-4 shrink-0") }}Outdoors</span>
       {{ icon("check", "ml-auto size-4 shrink-0") if gym.outdoors else icon("chevron-right", "ml-auto size-4 lbl-3 shrink-0") }}
     </button>
+    <details class="group/new-gym"{{ " open" if is_invalid }}>
+      <summary class="lg {{ "lg-clear" if is_invalid else "lg-ghost" }} lg-row justify-between cursor-pointer list-none [&::-webkit-details-marker]:hidden" data-gym-new-toggle>
+        <span class="flex items-center gap-2 text-[15px]/[20px] font-medium text-primary">{{ icon("plus", "size-4 shrink-0") }}New gym</span>
+        {{ icon("chevron-right", "ml-auto size-4 lbl-3 shrink-0 transition-transform motion-reduce:transition-none group-open/new-gym:rotate-90") }}
+      </summary>
+      <form class="flex flex-col gap-2 pt-2 border-t border-base-content/10 mt-2" {{ pick }} data-new-gym-form>
+        <input type="hidden" name="gym" value="new">
+        {%- if is_invalid %}
+        <p class="flex items-center gap-2 rounded-2xl bg-error/10 px-3 py-2 text-[13px] text-error" role="alert">{{ icon("circle-alert", "size-4 shrink-0") }}<span>Enter a gym name between 1 and 80 characters.</span></p>
+        {%- endif %}
+        <label class="flex flex-col gap-1 min-w-0">
+          <span class="text-[12px] font-medium lbl-2">New gym name</span>
+          <input
+            type="text"
+            name="new_gym_name"
+            class="lg-field"
+            placeholder="e.g. Camp4"
+            value="{{ new_gym_value if is_invalid else (gym.new_gym_name or '') }}"
+            autocomplete="off"
+            aria-label="New gym name"
+            {%- if is_invalid %} aria-invalid="true" aria-describedby="{{ err_id }}"{% endif %}
+          >
+        </label>
+        {%- if is_invalid %}
+        <p class="text-[12px] text-error" id="{{ err_id }}">Gym names must be between 1 and 80 characters.</p>
+        {%- endif %}
+        <div class="flex gap-2">
+          <button type="submit" class="lg lg-tinted lg-sm flex-1 relative">
+            <span class="absolute -inset-x-px -inset-y-1" aria-hidden="true"></span>
+            Add gym
+          </button>
+          <button type="button" class="lg lg-clear lg-sm relative" hx-get="/drafts/{{ card.draft.id }}" hx-target="closest article" hx-swap="outerHTML">
+            <span class="absolute -inset-x-px -inset-y-1" aria-hidden="true"></span>
+            Cancel
+          </button>
+        </div>
+      </form>
+    </details>
   </div>
 </details>

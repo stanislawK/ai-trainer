@@ -3,10 +3,11 @@
 change is (`session_draft_lifecycle`)."""
 
 from collections.abc import Callable
+from datetime import datetime
 from uuid import UUID
 
 import psycopg
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -17,6 +18,7 @@ from ai_trainer.adapters.orm import (
     TrainingSessionOrm,
 )
 from ai_trainer.adapters.orm.training import DRAFT_VENUE_KEY
+from ai_trainer.adapters.orm.venues import VENUE_NAME_KEY
 from ai_trainer.adapters.session_draft_rows import (
     OPEN,
     load_venue,
@@ -34,6 +36,38 @@ from ai_trainer.domain.training import StoredDraft, gym_fits
 from ai_trainer.domain.venues import VenueNotFoundError
 
 
+async def resolve_new_gym(
+    session: AsyncSession, user_id: UUID, name: str, *, created_at: datetime
+) -> AthleteVenueOrm:
+    """Returns the athlete's existing gym matching `name` (case-insensitive) or inserts a new
+    one with empty grading inside a savepoint so a racing insert never aborts the confirm
+    transaction (#975, ADR-0027)."""
+    existing = await _find_by_name(session, user_id, name)
+    if existing is not None:
+        return existing
+    venue = AthleteVenueOrm(
+        user_id=user_id,
+        name=name,
+        disciplines=[],
+        boulder_grading=None,
+        route_grading=None,
+        created_at=created_at,
+        updated_at=created_at,
+    )
+    try:
+        async with session.begin_nested():
+            session.add(venue)
+            await session.flush()
+    except IntegrityError as error:
+        cause = error.orig
+        if isinstance(cause, psycopg.Error) and cause.diag.constraint_name == VENUE_NAME_KEY:
+            existing = await _find_by_name(session, user_id, name)
+            if existing is not None:
+                return existing
+        raise
+    return venue
+
+
 async def set_gym(
     session: AsyncSession,
     user_id: UUID,
@@ -41,28 +75,44 @@ async def set_gym(
     venue_id: UUID | None,
     *,
     outdoors: bool,
+    new_gym_name: str | None = None,
     spec_of: Callable[[str], ExtractionSpec] | None = None,
 ) -> StoredDraft:
     """A join the pick made wrong ends in the same transaction, so the card never offers to add
     to a session its confirm wouldn't join, and an open same-session question whose offered
     session no longer fits is abandoned too (#973). When the sport rereads grades by venue
-    (#974), the draft's payload is reread against the picked gym (or `None` outdoors)."""
+    (#974), the draft's payload is reread against the picked gym (or `None` outdoors / pending
+    new gym). A `new_gym_name` matching a saved gym (ignoring case) reuses it immediately
+    (#975)."""
     row = await locked_pending(session, user_id, draft_id)
-    if venue_id is not None:
+    pending_name: str | None = None
+    if new_gym_name is not None:
+        existing = await _find_by_name(session, user_id, new_gym_name)
+        if existing is not None:
+            venue_id, outdoors = existing.id, False
+        else:
+            venue_id, outdoors, pending_name = None, False, new_gym_name
+    elif venue_id is not None:
         await _check_own(session, user_id, venue_id)
     row.athlete_venue_id = venue_id
-    row.draft = {**row.draft, "outdoors": outdoors}
+    row.draft = {**row.draft, "outdoors": outdoors, "new_gym_name": pending_name}
     if spec_of is not None:
         spec = spec_of(row.sport_id)
         if spec.reread_for_venue is not None:
-            venue = None if outdoors else await load_venue(session, user_id, venue_id)
+            venue = (
+                None
+                if outdoors or pending_name is not None
+                else await load_venue(session, user_id, venue_id)
+            )
             updated = reread_draft_payload(row.draft, venue, spec)
             if updated is not None:
                 row.draft = updated
                 row.payload_version = spec.payload_version
-    if outdoors or await _is_elsewhere(session, user_id, row):
+    if outdoors or pending_name is not None or await _is_elsewhere(session, user_id, row):
         row.extends_session_id = None
-    await _abandon_unfitting_same_session(session, user_id, draft_id, venue_id, outdoors=outdoors)
+    await _abandon_unfitting_same_session(
+        session, user_id, draft_id, venue_id, outdoors=outdoors, drop_all=pending_name is not None
+    )
     try:
         await session.flush()
     except IntegrityError as error:
@@ -75,6 +125,15 @@ async def set_gym(
     picked = await with_span(session, user_id, row)
     await session.commit()
     return picked
+
+
+async def _find_by_name(session: AsyncSession, user_id: UUID, name: str) -> AthleteVenueOrm | None:
+    return await session.scalar(
+        select(AthleteVenueOrm).where(
+            AthleteVenueOrm.user_id == user_id,
+            func.lower(AthleteVenueOrm.name) == name.lower(),
+        )
+    )
 
 
 async def _check_own(session: AsyncSession, user_id: UUID, venue_id: UUID) -> None:
@@ -108,9 +167,11 @@ async def _abandon_unfitting_same_session(
     venue_id: UUID | None,
     *,
     outdoors: bool,
+    drop_all: bool = False,
 ) -> None:
     """Abandons any open same-session question on `draft_id` whose offered session is gone or
-    no longer fits the picked gym (ADR-0014, #973)."""
+    no longer fits the picked gym (ADR-0014, #973), or all of them for a pending new gym
+    (#975)."""
     with session.no_autoflush:
         questions = (
             await session.scalars(
@@ -123,6 +184,10 @@ async def _abandon_unfitting_same_session(
             )
         ).all()
         for question in questions:
+            if drop_all or outdoors:
+                question.status = "abandoned"
+                question.answered_at = None
+                continue
             doc = Clarification.model_validate(question.clarification)
             offered = next(
                 (UUID(option.id) for option in doc.options if option.id != NEW_SESSION_OPTION),
@@ -140,6 +205,6 @@ async def _abandon_unfitting_same_session(
                     )
                 ).one_or_none()
             )
-            if outdoors or found is None or not gym_fits(venue_id, outdoors, found[0]):
+            if found is None or not gym_fits(venue_id, outdoors, found[0]):
                 question.status = "abandoned"
                 question.answered_at = None

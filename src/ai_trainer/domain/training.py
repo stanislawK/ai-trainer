@@ -8,6 +8,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
 from ai_trainer.domain.sports.base import DateSource
+from ai_trainer.domain.venues import MAX_NAME_LENGTH
 
 type DraftStatus = Literal["pending", "confirmed", "discarded"]
 
@@ -48,6 +49,9 @@ class SessionDraft(BaseModel):
     # The athlete picked "Outdoors" on the card, which a missing gym alone can't say (#970). The
     # saved session keeps only that it has no gym (ADR-0027).
     outdoors: bool = False
+    # A new gym name typed on the draft card, waiting until confirm creates or reuses the
+    # `athlete_venues` row in the same transaction (#975, ADR-0022, ADR-0027).
+    new_gym_name: str | None = Field(default=None, max_length=MAX_NAME_LENGTH)
     payload: dict[str, JsonValue]
 
 

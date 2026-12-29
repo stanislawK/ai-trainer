@@ -19,7 +19,9 @@ from ai_trainer.adapters.orm import (
     SessionDraftOrm,
     TrainingSessionOrm,
     TrainingSessionSourceOrm,
+    UserOrm,
 )
+from ai_trainer.adapters.session_draft_gym import resolve_new_gym
 from ai_trainer.adapters.session_draft_rows import (
     CONFIRMED as CONFIRMED,
 )
@@ -109,6 +111,27 @@ async def _extended(
     return training
 
 
+async def _resolve_pending_new_gym(
+    session: AsyncSession,
+    user_id: UUID,
+    row: SessionDraftOrm,
+    draft: SessionDraft,
+    training: TrainingSessionOrm | None,
+    *,
+    confirmed_at: datetime,
+) -> tuple[SessionDraft, TrainingSessionOrm | None]:
+    """Resolves `draft.new_gym_name` inside confirm and drops an unfitting extended session."""
+    if draft.new_gym_name is None:
+        return draft, training
+    venue_row = await resolve_new_gym(session, user_id, draft.new_gym_name, created_at=confirmed_at)
+    row.athlete_venue_id = venue_row.id
+    row.draft = {**row.draft, "new_gym_name": None, "outdoors": False}
+    updated = SessionDraft.model_validate(row.draft)
+    if training is not None and not gym_fits(venue_row.id, False, training.athlete_venue_id):
+        training = None
+    return updated, training
+
+
 async def confirm(
     session: AsyncSession,
     user_id: UUID,
@@ -120,12 +143,12 @@ async def confirm(
 ) -> StoredDraft:
     """One transaction (ADR-0022): the session, or the addition to the one the draft
     extends (B16), its source row with the log's original text (B2), the activities in the
-    sport's `ActivityStore` (ADR-0032), and the draft's move to `confirmed`. The draft row is
-    locked first, so a second confirm waits for the first and then finds it done: one session
-    either way. The extended session is locked next, as in
-    an undo, so two additions to it land one after the other. A draft whose card still asks
-    whether it is the same session is refused (ticket #166); the answer locks the draft row
-    too, so a confirm racing it sees the session it settled."""
+    sport's `ActivityStore` (ADR-0032), and the draft's move to `confirmed`. Lock order:
+    `users` (`FOR KEY SHARE`), `session_drafts` (`FOR UPDATE`), `training_sessions`
+    (`FOR UPDATE`), then `athlete_venues` (savepoint insert for a pending new gym, #975)."""
+    await session.scalar(
+        select(UserOrm.id).where(UserOrm.id == user_id).with_for_update(key_share=True)
+    )
     row = await locked_draft(session, user_id, draft_id)
     if row.status == DISCARDED:
         raise DraftDiscardedError(draft_id)
@@ -142,6 +165,9 @@ async def confirm(
     ).one()
     draft = SessionDraft.model_validate(row.draft)
     training = await _extended(session, user_id, row, draft)
+    draft, training = await _resolve_pending_new_gym(
+        session, user_id, row, draft, training, confirmed_at=confirmed_at
+    )
     spec = spec_of(row.sport_id)
     if spec.reread_for_venue is not None:
         effective_venue_id = (
