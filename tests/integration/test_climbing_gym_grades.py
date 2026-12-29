@@ -20,6 +20,7 @@ from ai_trainer.application.drafts import edit_draft
 from ai_trainer.application.ports.conversation import TemplateRef
 from ai_trainer.application.reply.save import save
 from ai_trainer.application.reply.shared import Answer, ReplyServices
+from ai_trainer.application.reply.store_draft import store_draft
 from ai_trainer.application.venues import MyGyms
 from ai_trainer.domain.chat import ChatRole
 from ai_trainer.domain.clarification import (
@@ -203,6 +204,9 @@ async def test_draft_and_logged_rows_show_grade_with_gym_name(
     logged_html = templates.env.get_template("partials/chat/logged_climbing.html").render(
         card=gym_card, draft=gym_draft
     )
+    confirmed_html = templates.env.get_template("partials/chat/draft_confirmed.html").render(
+        card=gym_card, draft=gym_draft
+    )
     font_draft_html = templates.env.get_template("partials/chat/draft_climbing.html").render(
         card=font_card, draft=font_draft
     )
@@ -218,6 +222,8 @@ async def test_draft_and_logged_rows_show_grade_with_gym_name(
 
     assert "6 (Murall)" in draft_html
     assert "6 (Murall)" in logged_html
+    assert "Logged 1 \u00d7 6 (Murall) to " in confirmed_html
+    assert "at Murall" not in confirmed_html
     assert "6A" in font_draft_html
     assert "(Murall)" not in font_draft_html
     assert "6A" in font_logged_html
@@ -405,5 +411,63 @@ async def test_edit_draft_rereads_grades_for_draft_gym(db_session_factory: Facto
     )
 
     grade = ClimbingPayload.model_validate(edited.draft.payload).activities[0].grade
+    assert grade is not None
+    assert (grade.original, grade.scale, grade.french, grade.ordinal) == ("6", "gym", None, None)
+
+
+async def test_store_draft_joining_murall_session_reads_bare_number_as_gym_grade(
+    db_session_factory: Factory,
+) -> None:
+    ada = await _GymClimber.create(db_session_factory, "grade-store-draft-join")
+    murall = await ada.add_gym(_MURALL_DETAILS)
+    morning_draft = await ada.draft(
+        _boulder_payload("6A", venue=murall), athlete_venue_id=murall.id
+    )
+    await ada.drafts.confirm(ada.user_id, morning_draft.id, confirmed_at=_START)
+
+    follow_up = await ada.chat.add(
+        ada.user_id,
+        ada.conversation_id,
+        ChatRole.USER,
+        "and one 6",
+        _START + timedelta(minutes=10),
+    )
+    services = ReplyServices(
+        chat=ada.chat,
+        conversations=ada.conversations,
+        drafts=ada.drafts,
+        clarifications=ada.clarifications,
+        sessions=ada.sessions,
+        sports=ada.sports,
+        profile=InMemoryProfile(),
+        conversation=ScriptedConversation(),
+        fast_router=ScriptedFastRouter(),
+        safety_screen=ScriptedSafetyScreen(),
+        clock=ada.clock,
+        history_turns=10,
+        merge_window=timedelta(minutes=30),
+        max_clarification_options=4,
+        recent_sessions=5,
+        gyms=ada.gyms,
+    )
+    draft = SessionDraft(
+        occurred_on=date(2026, 10, 2),
+        date_source="assumed_today",
+        timezone="Europe/Warsaw",
+        payload=_boulder_payload("6").model_dump(mode="json"),
+    )
+
+    stored, _ = await store_draft(
+        ada.user_id,
+        follow_up,
+        sport_id="climbing",
+        draft=draft,
+        payload_version=CLIMBING_PAYLOAD_VERSION,
+        template=TemplateRef(id="climbing.extract", version=1),
+        services=services,
+    )
+
+    assert stored.athlete_venue_id == murall.id
+    grade = ClimbingPayload.model_validate(stored.draft.payload).activities[0].grade
     assert grade is not None
     assert (grade.original, grade.scale, grade.french, grade.ordinal) == ("6", "gym", None, None)

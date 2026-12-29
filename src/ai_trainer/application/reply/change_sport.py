@@ -12,6 +12,7 @@ from ai_trainer.application.reply.extract import (
     session_continuity,
     settle_draft,
 )
+from ai_trainer.application.reply.settle import reread_for_inherited_venue
 from ai_trainer.application.reply.shared import (
     ReplyFailed,
     ReplyServices,
@@ -111,6 +112,14 @@ async def change_draft_sport(
         settled, asks = await settle_draft(
             user_id, sport_id, draft, kind=kind, latest=latest, services=services
         )
+        athlete_venue_id = (
+            latest.athlete_venue_id
+            if kind == "join" and latest is not None and not draft.outdoors
+            else None
+        )
+        settled = await reread_for_inherited_venue(
+            user_id, sport_id, settled, athlete_venue_id, services
+        )
         return await services.drafts.change_sport(
             user_id,
             draft_id,
@@ -118,11 +127,7 @@ async def change_draft_sport(
             settled,
             payload_version=payload_version,
             extends_session_id=latest.id if kind == "join" and latest is not None else None,
-            athlete_venue_id=(
-                latest.athlete_venue_id
-                if kind == "join" and latest is not None and not draft.outdoors
-                else None
-            ),
+            athlete_venue_id=athlete_venue_id,
             asks=asks,
             asked_at=services.clock.now(),
             template_id=answer.template.id,

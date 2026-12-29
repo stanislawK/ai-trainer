@@ -14,6 +14,7 @@ from ai_trainer.application.chat import is_photo_message
 from ai_trainer.application.ports.drafts import ReplyLine
 from ai_trainer.application.reply.photo_fill import try_fill_photo_draft
 from ai_trainer.application.reply.settle import (
+    reread_for_inherited_venue,
     same_session_question,
     session_continuity,
     settle_draft,
@@ -124,13 +125,9 @@ async def _prepare_draft(
         if kind == "join" and latest is not None and not draft.outdoors
         else None
     )
-    if athlete_venue_id is not None and services.gyms is not None:
-        spec = services.sports.get(sport_id).extraction
-        if spec is not None and spec.reread_for_venue is not None:
-            saved_gyms = await services.gyms.list(user_id)
-            venue = next((g for g in saved_gyms if g.id == athlete_venue_id), None)
-            reread = spec.reread_for_venue(settled.payload, venue)
-            settled = settled.model_copy(update={"payload": reread.model_dump(mode="json")})
+    settled = await reread_for_inherited_venue(
+        user_id, sport_id, settled, athlete_venue_id, services
+    )
     return None, (settled, asks, extends_id, athlete_venue_id)
 
 

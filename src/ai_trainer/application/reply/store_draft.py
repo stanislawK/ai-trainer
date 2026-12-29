@@ -7,6 +7,7 @@ from ai_trainer.application.chat import is_photo_message
 from ai_trainer.application.ports.conversation import TemplateRef
 from ai_trainer.application.reply.photo_fill import try_fill_photo_draft
 from ai_trainer.application.reply.settle import (
+    reread_for_inherited_venue,
     same_session_question,
     session_continuity,
     settle_draft,
@@ -59,6 +60,9 @@ async def store_draft(
         latest.athlete_venue_id
         if kind == "join" and latest is not None and not draft.outdoors
         else None
+    )
+    settled = await reread_for_inherited_venue(
+        user_id, sport_id, settled, athlete_venue_id, services
     )
     stored = await services.drafts.add(
         user_id,

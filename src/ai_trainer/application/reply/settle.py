@@ -92,3 +92,22 @@ def same_session_question(
         allow_free_text=False,
         pending=LOG_KIND,
     )
+
+
+async def reread_for_inherited_venue(
+    user_id: UUID,
+    sport_id: str,
+    draft: SessionDraft,
+    athlete_venue_id: UUID | None,
+    services: ReplyServices,
+) -> SessionDraft:
+    """Rereads venue-dependent payload fields when a draft inherits a session's gym (#974)."""
+    if athlete_venue_id is None or services.gyms is None:
+        return draft
+    spec = services.sports.get(sport_id).extraction
+    if spec is None or spec.reread_for_venue is None:
+        return draft
+    saved_gyms = await services.gyms.list(user_id)
+    venue = next((gym for gym in saved_gyms if gym.id == athlete_venue_id), None)
+    reread = spec.reread_for_venue(draft.payload, venue)
+    return draft.model_copy(update={"payload": reread.model_dump(mode="json")})
