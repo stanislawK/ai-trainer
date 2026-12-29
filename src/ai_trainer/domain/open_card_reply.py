@@ -11,74 +11,28 @@ from ai_trainer.domain.clarification import Clarification
 _PL_ASCII = str.maketrans("ąćęłńóśźż", "acelnoszz")
 
 _REJECTION_PATTERNS = (
-    re.compile(r"\bnot\s+(?:those|these|that)\b"),
-    re.compile(r"\bneither\b"),
-    re.compile(r"\bnone\s+of\s+(?:those|these)\b"),
-    re.compile(r"\bwrong\s+ones?\b"),
-    re.compile(r"\bdifferent\s+(?:one|session)\b"),
-    re.compile(r"\bnie\s+(?:te|ta|ten|to)\b"),
-    re.compile(r"\bzaden\b"),
-    re.compile(r"\bzadne\b"),
-    re.compile(r"\bzadna\b"),
-    re.compile(r"\bzadnego\b"),
-    re.compile(r"\binna\b"),
-    re.compile(r"\binny\b"),
-    re.compile(r"\binne\b"),
+    re.compile(r"\bnot\s+(?:those|these|that)\b|\bneither\b|\bnone\s+of\s+(?:those|these)\b"),
+    re.compile(r"\bwrong\s+ones?\b|\bdifferent\s+(?:one|session)\b"),
+    re.compile(r"\bnie\s+(?:te|ta|ten|to)\b|\bzad(?:en|ne|na|nego)\b|\binn(?:a|y|e)\b"),
 )
 
 _TIME_RE = re.compile(r"\b([01]?\d|2[0-3]):([0-5]\d)\b")
 
 _TIME_BUCKETS: tuple[tuple[tuple[str, ...], tuple[tuple[int, int], ...]], ...] = (
-    (
-        ("morning", "rano", "ranny", "ranna", "poranny", "poranna"),
-        ((4, 11),),
-    ),
-    (
-        ("afternoon", "popoludnie", "popoludniowy", "popoludniowa", "po poludniu"),
-        ((12, 16),),
-    ),
-    (
-        ("evening", "wieczor", "wieczorny", "wieczorna", "wieczorem"),
-        ((17, 21),),
-    ),
-    (
-        ("night", "noc", "nocny", "nocna", "w nocy"),
-        ((22, 23), (0, 3)),
-    ),
+    (("morning", "rano", "ranny", "ranna", "poranny", "poranna"), ((4, 11),)),
+    (("afternoon", "popoludnie", "popoludniowy", "popoludniowa", "po poludniu"), ((12, 16),)),
+    (("evening", "wieczor", "wieczorny", "wieczorna", "wieczorem"), ((17, 21),)),
+    (("night", "noc", "nocny", "nocna", "w nocy"), ((22, 23), (0, 3))),
 )
 
-_ORDINAL_MAP: dict[str, int] = {
-    "1": 1,
-    "1st": 1,
-    "first": 1,
-    "pierwszy": 1,
-    "pierwsza": 1,
-    "pierwsze": 1,
-    "2": 2,
-    "2nd": 2,
-    "second": 2,
-    "drugi": 2,
-    "druga": 2,
-    "drugie": 2,
-    "3": 3,
-    "3rd": 3,
-    "third": 3,
-    "trzeci": 3,
-    "trzecia": 3,
-    "trzecie": 3,
-    "4": 4,
-    "4th": 4,
-    "fourth": 4,
-    "czwarty": 4,
-    "czwarta": 4,
-    "czwarte": 4,
-    "5": 5,
-    "5th": 5,
-    "fifth": 5,
-    "piaty": 5,
-    "piata": 5,
-    "piate": 5,
-}
+_ORDINAL_GROUPS: tuple[tuple[int, tuple[str, ...]], ...] = (
+    (1, ("1", "1st", "first", "pierwszy", "pierwsza", "pierwsze")),
+    (2, ("2", "2nd", "second", "drugi", "druga", "drugie")),
+    (3, ("3", "3rd", "third", "trzeci", "trzecia", "trzecie")),
+    (4, ("4", "4th", "fourth", "czwarty", "czwarta", "czwarte")),
+    (5, ("5", "5th", "fifth", "piaty", "piata", "piate")),
+)
+_ORDINAL_MAP: dict[str, int] = {w: idx for idx, words in _ORDINAL_GROUPS for w in words}
 _LAST_WORDS = frozenset({"last", "ostatni", "ostatnia", "ostatnie"})
 
 _PARAM_TEXT_KEYS = ("summary", "exercise", "movement", "grade", "label")
