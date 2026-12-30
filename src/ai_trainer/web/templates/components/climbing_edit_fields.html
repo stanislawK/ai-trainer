@@ -1,10 +1,12 @@
-{#- A climbing payload's climbs as edit fields (tickets #158, #978 and #982, mock `docs/design/mocks/history-climbs.html`, states `edit` and `draft-edit`), shared by the chat's draft edit and History's: one row per climb, captioned with its kind and route, with its count, grade and style, then its training board and wall angle. The angle is a text field, since a browser posts a number field's bad text as blank, which would clear it unseen. A grade is typed as the athlete writes it; its scale comes from code, and one left as shown keeps its own. `values` is what was typed, `errors` the rejected field names, `prefix` the draft's or session's ID, which starts each hint's ID. -#}
+{#- A climbing payload's climbs as edit fields (tickets #158, #978 and #982, mock `docs/design/mocks/history-climbs.html`, states `edit` and `draft-edit`), shared by the chat's draft edit and History's: one row per climb, named by its place among all the activities and captioned with its kind and route, with its count, grade and style, then its training board and wall angle. A drill has no fields yet and keeps what it holds (B56, #983). The angle is a text field, since a browser posts a number field's bad text as blank, which would clear it unseen. A grade is typed as the athlete writes it; its scale comes from code, and one left as shown keeps its own. `values` is what was typed, `errors` the rejected field names, `prefix` the draft's or session's ID, which starts each hint's ID. -#}
 {%- from "components/climbing_copy.html" import climbing_kinds as kinds, climbing_styles as styles -%}
 {%- from "components/draft_field.html" import field_value, field_error, error_hint -%}
-{% macro climbing_edit_fields(climbs, values, errors, prefix) -%}
+{% macro climbing_edit_fields(activities, values, errors, prefix) -%}
+{%- if activities | selectattr("type", "equalto", "climb") | list %}
 <fieldset class="flex flex-col gap-3">
   <legend class="sr-only">Climbs</legend>
-  {%- for climb in climbs %}
+  {%- for climb in activities %}
+  {%- if climb.type == "climb" %}
   {%- set row = "activities." ~ loop.index0 ~ "." %}
   {%- set typed_style = field_value(row ~ "style", values, climb.style) %}
   <div class="flex flex-col gap-2" role="group" aria-label="{{ kinds[climb.kind] }} {{ loop.index }}">
@@ -43,6 +45,8 @@
     </div>
     {% call error_hint(row ~ "angle", errors, prefix) %}Enter an angle between 0 and 90°.{% endcall %}
   </div>
+  {%- endif %}
   {%- endfor %}
 </fieldset>
+{%- endif %}
 {%- endmacro %}

@@ -154,6 +154,7 @@ async def test_tapping_boulders_collapses_the_card_and_shows_a_boulder_draft() -
     assert (draft.sport_id, draft.status) == ("climbing", "pending")
     assert draft.draft.payload["activities"] == [
         {
+            "type": "climb",
             "kind": "boulder",
             "count": 3,
             "grade": {"original": "7a", "scale": "font", "french": None, "ordinal": None},

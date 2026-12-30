@@ -289,7 +289,7 @@ async def test_reply_joining_murall_session_reads_bare_number_as_gym_grade(
     assert len(done.drafts) == 1
     saved_draft = done.drafts[0]
     assert saved_draft.athlete_venue_id == murall.id
-    grade = ClimbingPayload.model_validate(saved_draft.draft.payload).activities[0].grade
+    grade = ClimbingPayload.model_validate(saved_draft.draft.payload).climbs[0].grade
     assert grade is not None
     assert (grade.original, grade.scale, grade.french, grade.ordinal) == ("6", "gym", None, None)
 
@@ -324,7 +324,7 @@ async def test_settle_same_session_inherits_gym_and_rereads_grades(
     )
 
     assert settled.athlete_venue_id == murall.id
-    grade = ClimbingPayload.model_validate(settled.draft.payload).activities[0].grade
+    grade = ClimbingPayload.model_validate(settled.draft.payload).climbs[0].grade
     assert grade is not None
     assert (grade.original, grade.scale, grade.french, grade.ordinal) == ("6", "gym", None, None)
 
@@ -339,7 +339,7 @@ async def test_set_gym_rereads_draft_grades_and_outdoors_clears_gym_scale(
 
     at_murall = await ada.drafts.set_gym(ada.user_id, draft.id, murall.id, outdoors=False)
     murall_grades = [
-        a.grade for a in ClimbingPayload.model_validate(at_murall.draft.payload).activities
+        a.grade for a in ClimbingPayload.model_validate(at_murall.draft.payload).climbs
     ]
     assert murall_grades[0] is not None
     assert murall_grades[0].scale == "gym"
@@ -350,9 +350,7 @@ async def test_set_gym_rereads_draft_grades_and_outdoors_clears_gym_scale(
     assert at_murall.payload_version == CLIMBING_PAYLOAD_VERSION
 
     at_makak = await ada.drafts.set_gym(ada.user_id, draft.id, makak.id, outdoors=False)
-    makak_grades = [
-        a.grade for a in ClimbingPayload.model_validate(at_makak.draft.payload).activities
-    ]
+    makak_grades = [a.grade for a in ClimbingPayload.model_validate(at_makak.draft.payload).climbs]
     assert makak_grades[0] is not None
     assert makak_grades[0].scale is None
     assert makak_grades[1] is not None
@@ -361,7 +359,7 @@ async def test_set_gym_rereads_draft_grades_and_outdoors_clears_gym_scale(
     await ada.drafts.set_gym(ada.user_id, draft.id, murall.id, outdoors=False)
     outdoors = await ada.drafts.set_gym(ada.user_id, draft.id, None, outdoors=True)
     outdoors_grades = [
-        a.grade for a in ClimbingPayload.model_validate(outdoors.draft.payload).activities
+        a.grade for a in ClimbingPayload.model_validate(outdoors.draft.payload).climbs
     ]
     assert outdoors_grades[0] is not None
     assert outdoors_grades[0].scale is None
@@ -388,8 +386,8 @@ async def test_confirm_after_gym_removed_saves_without_scale_while_saved_climbs_
     )
     assert confirmed.session_id is not None
 
-    saved_grade = (await ada.session_payload(saved_confirmed.session_id)).activities[0].grade
-    pending_grade = (await ada.session_payload(confirmed.session_id)).activities[0].grade
+    saved_grade = (await ada.session_payload(saved_confirmed.session_id)).climbs[0].grade
+    pending_grade = (await ada.session_payload(confirmed.session_id)).climbs[0].grade
     assert saved_grade is not None
     assert saved_grade.scale == "gym"
     assert pending_grade is not None
@@ -410,7 +408,7 @@ async def test_edit_draft_rereads_grades_for_draft_gym(db_session_factory: Facto
         gyms=ada.gyms,
     )
 
-    grade = ClimbingPayload.model_validate(edited.draft.payload).activities[0].grade
+    grade = ClimbingPayload.model_validate(edited.draft.payload).climbs[0].grade
     assert grade is not None
     assert (grade.original, grade.scale, grade.french, grade.ordinal) == ("6", "gym", None, None)
 
@@ -468,7 +466,7 @@ async def test_store_draft_joining_murall_session_reads_bare_number_as_gym_grade
     )
 
     assert stored.athlete_venue_id == murall.id
-    grade = ClimbingPayload.model_validate(stored.draft.payload).activities[0].grade
+    grade = ClimbingPayload.model_validate(stored.draft.payload).climbs[0].grade
     assert grade is not None
     assert (grade.original, grade.scale, grade.french, grade.ordinal) == ("6", "gym", None, None)
 
@@ -510,7 +508,7 @@ async def test_settle_session_new_session_sets_venue_and_rereads_grade(
 
     assert settled.extends is None
     assert settled.athlete_venue_id == murall.id
-    grade = ClimbingPayload.model_validate(settled.draft.payload).activities[0].grade
+    grade = ClimbingPayload.model_validate(settled.draft.payload).climbs[0].grade
     assert grade is not None
     assert (grade.original, grade.scale, grade.french, grade.ordinal) == ("6", "gym", None, None)
 
@@ -549,7 +547,7 @@ async def test_settle_session_ignores_other_users_venue(
     )
 
     assert settled.athlete_venue_id is None
-    grade = ClimbingPayload.model_validate(settled.draft.payload).activities[0].grade
+    grade = ClimbingPayload.model_validate(settled.draft.payload).climbs[0].grade
     assert grade is not None
     assert grade.scale is None
 

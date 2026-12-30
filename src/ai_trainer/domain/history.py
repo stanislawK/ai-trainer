@@ -9,7 +9,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict
 
 from ai_trainer.domain.exercises import ExerciseLabel
-from ai_trainer.domain.sports.climbing.payload import CLIMBING_SPORT_ID, ClimbingActivity
+from ai_trainer.domain.sports.climbing.payload import CLIMBING_SPORT_ID, LoggedActivity, climbs_of
 from ai_trainer.domain.sports.cycling.imports import CYCLING_SPORT_ID
 from ai_trainer.domain.sports.cycling.payload import Ride
 from ai_trainer.domain.sports.gym.names import GYM_SPORT_ID
@@ -131,14 +131,14 @@ class HistoryRide(BaseModel):
 
 class StoredClimbingSession(BaseModel):
     """What a reader returns for one climbing session: the span of its logs (in UTC), its climbs
-    in the order logged, and the gym's full grading when still present. `climbs` is empty and
-    `unreadable` is True when the stored payload no longer reads."""
+    and drills in the order logged, and the gym's full grading when still present. `activities` is
+    empty and `unreadable` is True when the stored payload no longer reads."""
 
     model_config = ConfigDict(frozen=True)
 
     span: SessionSpan
     updated_at: datetime
-    climbs: tuple[ClimbingActivity, ...]
+    activities: tuple[LoggedActivity, ...]
     venue: Venue | None = None
     unreadable: bool = False
     duration_min: int | None = None
@@ -157,7 +157,7 @@ class HistoryClimbing(BaseModel):
     time: time
     start: datetime
     updated_at: datetime
-    climbs: tuple[ClimbingActivity, ...]
+    activities: tuple[LoggedActivity, ...]
     venue: Venue | None = None
     unreadable: bool = False
     duration_min: int | None = None
@@ -165,8 +165,9 @@ class HistoryClimbing(BaseModel):
 
     @property
     def editable(self) -> bool:
-        """A session whose payload no longer reads has nothing to edit (ticket #978)."""
-        return bool(self.climbs)
+        """A session whose payload no longer reads has nothing to edit (ticket #978), and a
+        drill has no edit fields yet (#983)."""
+        return bool(climbs_of(self.activities))
 
 
 # One item of History's list; each sport brings its own shape.

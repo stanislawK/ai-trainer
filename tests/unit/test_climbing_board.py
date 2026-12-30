@@ -46,7 +46,7 @@ def _extraction(*climbs: dict[str, Any]) -> ClimbingExtraction:
 def test_a_board_log_drafts_its_board_and_angle() -> None:
     extraction = _extraction({**_MOONBOARD, "angle": 40})
 
-    [climb] = extraction.to_payload().activities
+    [climb] = extraction.to_payload().climbs
 
     assert (climb.kind, climb.count, climb.board, climb.angle) == ("boulder", 3, "MoonBoard", 40)
     assert climb.grade == Grade(original="6B+", scale="font")
@@ -75,14 +75,14 @@ async def test_the_draft_card_shows_the_board_and_angle(climb: dict[str, Any], m
 
 # AC 2
 def test_a_board_without_an_angle_has_none() -> None:
-    [climb] = _extraction(_MOONBOARD).to_payload().activities
+    [climb] = _extraction(_MOONBOARD).to_payload().climbs
 
     assert (climb.board, climb.angle) == ("MoonBoard", None)
 
 
 @pytest.mark.parametrize("angle", [-5, 110, 42.5, "steep"])
 def test_an_unusable_extracted_angle_is_dropped(angle: object) -> None:
-    [climb] = _extraction({**_MOONBOARD, "angle": angle}).to_payload().activities
+    [climb] = _extraction({**_MOONBOARD, "angle": angle}).to_payload().climbs
 
     assert (climb.board, climb.angle) == ("MoonBoard", None)
 
@@ -115,7 +115,7 @@ def test_a_board_draft_reads_back_as_its_extraction() -> None:
     )
 
     assert read == extraction
-    assert read.activities[0].board == "MoonBoard"
+    assert read.to_payload().climbs[0].board == "MoonBoard"
 
 
 # AC 3
@@ -129,7 +129,7 @@ def test_a_bare_number_on_a_board_gets_no_scale_at_a_numbers_gym() -> None:
 
     reread = reread_climbing_grades(payload.model_dump(mode="json"), _MURALL)
 
-    scales = [climb.grade.scale for climb in reread.activities if climb.grade is not None]
+    scales = [climb.grade.scale for climb in reread.climbs if climb.grade is not None]
     assert scales == [None, "font", "gym", None]
 
 
@@ -150,8 +150,8 @@ def test_an_older_log_is_still_withdrawn_from_a_session() -> None:
     )
 
     assert isinstance(left, ClimbingPayload)
-    assert CLIMBING_PAYLOAD_VERSION == 3
-    assert [climb.board for climb in left.activities] == ["MoonBoard"]
+    assert CLIMBING_PAYLOAD_VERSION == 4
+    assert [climb.board for climb in left.climbs] == ["MoonBoard"]
 
 
 # /code-review on #982: the answered grade is matched in any case, which could reach a board climb.
@@ -162,7 +162,7 @@ def test_answering_routes_leaves_a_board_climb_a_boulder() -> None:
     )
     [routes] = [option for option in question.options() if option.id == "lead"]
 
-    climbs = log.answered(routes).activities
+    climbs = log.answered(routes).to_payload().climbs
 
     assert [(climb.kind, climb.board) for climb in climbs] == [
         ("boulder", "MoonBoard"),

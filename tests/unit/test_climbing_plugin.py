@@ -125,7 +125,7 @@ def test_extraction_to_payload_keeps_counts_and_font_scale() -> None:
     payload = _extraction().to_payload()
 
     assert payload.sport == "climbing"
-    assert [(a.kind, a.count, a.grade) for a in payload.activities] == [
+    assert [(a.kind, a.count, a.grade) for a in payload.climbs] == [
         ("boulder", 3, Grade(original="6A", scale="font")),
         ("boulder", 2, Grade(original="6B", scale="font")),
     ]
@@ -134,7 +134,7 @@ def test_extraction_to_payload_keeps_counts_and_font_scale() -> None:
 def test_extraction_to_payload_reads_a_lowercase_boulder_grade_as_font() -> None:
     payload = _extraction(activities=[{"kind": "boulder", "count": 3, "grade": "7a"}]).to_payload()
 
-    assert payload.activities[0].grade == Grade(original="7a", scale="font")
+    assert payload.climbs[0].grade == Grade(original="7a", scale="font")
 
 
 def test_extraction_to_payload_keeps_an_unrecognised_grade_without_a_scale() -> None:
@@ -142,20 +142,20 @@ def test_extraction_to_payload_keeps_an_unrecognised_grade_without_a_scale() -> 
 
     payload = extraction.to_payload()
 
-    assert payload.activities[0].grade == Grade(original="blue", scale=None)
+    assert payload.climbs[0].grade == Grade(original="blue", scale=None)
 
 
 def test_extraction_to_payload_leaves_a_missing_grade_missing() -> None:
     payload = _extraction(activities=[{"kind": "lead", "count": 4, "grade": None}]).to_payload()
 
-    assert payload.activities[0].grade is None
+    assert payload.climbs[0].grade is None
 
 
 @pytest.mark.parametrize("blank", ["", "  "])
 def test_extraction_treats_a_blank_grade_as_no_grade(blank: str) -> None:
     payload = _extraction(activities=[{"kind": "boulder", "count": 1, "grade": blank}]).to_payload()
 
-    assert payload.activities[0].grade is None
+    assert payload.climbs[0].grade is None
 
 
 def test_extraction_to_payload_keeps_style_attempts_and_route() -> None:
@@ -172,7 +172,7 @@ def test_extraction_to_payload_keeps_style_attempts_and_route() -> None:
         ]
     ).to_payload()
 
-    activity = payload.activities[0]
+    activity = payload.climbs[0]
     assert (activity.style, activity.attempts) == ("redpoint", 4)
     assert activity.route is not None
     assert (activity.route.name, activity.route.crag) == ("Pruebas", "Rodellar")
@@ -190,8 +190,8 @@ def test_extraction_rejects_an_unknown_date_source() -> None:
         _extraction(date_source="yesterday")
 
 
-def test_payload_is_version_three_and_tagged_climbing() -> None:
-    assert CLIMBING_PAYLOAD_VERSION == 3
+def test_payload_is_version_four_and_tagged_climbing() -> None:
+    assert CLIMBING_PAYLOAD_VERSION == 4
     payload = ClimbingPayload.model_validate(
         {"activities": [{"kind": "top_rope", "count": 5, "grade": None}]}
     )
@@ -200,6 +200,7 @@ def test_payload_is_version_three_and_tagged_climbing() -> None:
         "sport": "climbing",
         "activities": [
             {
+                "type": "climb",
                 "kind": "top_rope",
                 "count": 5,
                 "grade": None,

@@ -4,12 +4,14 @@ ADR-0021, ADR-0027, ADR-0030, ticket #977)."""
 import logging
 import re
 from collections.abc import Callable
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
+from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from pydantic import JsonValue
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -37,6 +39,7 @@ from ai_trainer.domain.sports.climbing.payload import (
     CLIMBING_SPORT_ID,
 )
 from ai_trainer.domain.sports.registry import default_sport_registry
+from ai_trainer.domain.training import SessionDraft
 from ai_trainer.domain.users import NewUser, User, UserStatus
 from ai_trainer.domain.venues import (
     Discipline,
@@ -49,6 +52,7 @@ from ai_trainer.web.history import build_history_router
 from ai_trainer.web.templating import build_templates
 from tests.activity_support import STORES
 from tests.chat_support import FixedClock, sign_in_as
+from tests.integration.test_session_draft_gym import _Climber
 
 
 async def _user(factory: Callable[[], AsyncSession]) -> User:
@@ -273,6 +277,88 @@ async def test_board_climbs_show_in_the_list_and_the_session(
         "1 \u00d7 Lead 15° · Lead",
     ):
         assert row in opened
+
+
+_HANGBOARD: dict[str, JsonValue] = {
+    "type": "drill",
+    "name": "Hangboard",
+    "sets": 5,
+    "work_s": 10,
+    "edge_mm": 20,
+}
+
+
+# AC 6 (#983)
+async def test_a_drill_shows_on_the_history_card_and_session(
+    db_session_factory: Callable[[], AsyncSession],
+) -> None:
+    user = await _user(db_session_factory)
+    climb = {"kind": "boulder", "count": 1, "grade": {"original": "6B", "scale": "font"}}
+    at = datetime(2026, 12, 23, 18, 0, tzinfo=UTC)
+    mixed, drills = [
+        await _climbing_session(
+            db_session_factory,
+            user,
+            day,
+            at,
+            {"sport": "climbing", "activities": activities},
+        )
+        for day, activities in (
+            (date(2026, 12, 23), [{**_HANGBOARD, "rest_s": 180}, climb]),
+            (date(2026, 12, 21), [{"type": "drill", "name": "Campus board"}, _HANGBOARD]),
+        )
+    ]
+    client = _client(db_session_factory, user)
+
+    listing = _rows(client.get("/history", headers={"HX-Request": "true"}).text)
+    with_climb = client.get(f"/history/{mixed}", headers={"HX-Request": "true"}).text
+    alone = client.get(f"/history/{drills}", headers={"HX-Request": "true"}).text
+
+    line = "Hangboard · 5 sets · 10 s on · 3 min rest · 20 mm edge"
+    assert f"1 \u00d7 6B · Boulder {line}" in listing
+    assert "Campus board Hangboard · 5 sets · 10 s on · 20 mm edge" in listing
+    opened = _rows(with_climb.split('id="history-session"')[1])
+    assert "1 \u00d7 6B Boulder Drills Hangboard 5 sets · 10 s on · 3 min rest" in opened
+    assert f"/history/{mixed}/edit" in with_climb
+    # A drill-only session has no climbs to list, and nothing to edit yet.
+    assert 'aria-label="Drills"' in alone
+    assert 'aria-label="Climbs"' not in alone
+    assert f"/history/{drills}/edit" not in alone
+    assert "Delete" in alone
+    assert client.get(f"/history/{drills}/edit").status_code == 404
+
+
+# AC 2 (#983)
+async def test_undo_of_an_added_drill_restores_the_session(
+    db_session_factory: Callable[[], AsyncSession],
+) -> None:
+    ada = await _Climber.create(db_session_factory, f"drill-undo-{uuid4()}")
+    session_id = await ada.session()
+    before = await _payload_of(db_session_factory, session_id)
+    drill = await ada.draft(
+        extends=session_id,
+        draft=SessionDraft(
+            occurred_on=date(2026, 10, 2),
+            date_source="assumed_today",
+            timezone="Europe/Warsaw",
+            payload={"sport": "climbing", "activities": [_HANGBOARD]},
+        ),
+    )
+
+    added, joined = await ada.confirm(drill)
+    both = await _payload_of(db_session_factory, session_id)
+    await ada.drafts.undo(ada.user_id, added.id, undone_at=added.created_at + timedelta(minutes=1))
+
+    assert joined == session_id
+    assert [entry.get("type") for entry in both["activities"]] == ["climb", "climb", "drill"]
+    assert await _payload_of(db_session_factory, session_id) == before
+
+
+async def _payload_of(factory: Callable[[], AsyncSession], session_id: UUID) -> Any:
+    async with factory() as db:
+        return await db.scalar(
+            select(TrainingSessionOrm.payload).where(TrainingSessionOrm.id == session_id)
+        )
 
 
 def _rows(markup: str) -> str:

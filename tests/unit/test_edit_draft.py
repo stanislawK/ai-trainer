@@ -87,11 +87,11 @@ async def test_the_envelope_and_the_sport_fields_are_replaced() -> None:
         "strong",
     )
     payload = ClimbingPayload.model_validate(edited.draft.payload)
-    assert [(a.kind, a.count, a.grade, a.style) for a in payload.activities] == [
+    assert [(a.kind, a.count, a.grade, a.style) for a in payload.climbs] == [
         ("boulder", 4, Grade(original="6A", scale="font"), "flash"),
         ("boulder", 2, Grade(original="6C", scale="font"), None),
     ]
-    assert edited.payload_version == 3
+    assert edited.payload_version == 4
     assert drafts.all_of(user_id) == [edited]
 
 

@@ -186,7 +186,7 @@ async def test_a_lead_only_athletes_log_drafts_a_lead_with_no_question() -> None
 
     assert done.clarifications == ()
     [draft] = done.drafts
-    [activity] = ClimbingPayload.model_validate(draft.draft.payload).activities
+    [activity] = ClimbingPayload.model_validate(draft.draft.payload).climbs
     assert (activity.kind, activity.grade) == ("lead", Grade(original="7a", scale="french"))
     assert setup.conversation.extract_options == [(("lead",), (), True)]
 

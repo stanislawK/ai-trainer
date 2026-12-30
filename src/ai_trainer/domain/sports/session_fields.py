@@ -17,6 +17,7 @@ SECONDS_PER_HOUR = 3600
 # A set or a session past a day is a typo.
 MAX_DURATION_S = 86_400
 MAX_RPE = 10
+KG_PER_LB = 0.45359237
 
 type DurationUnit = Literal["s", "min", "h"]
 

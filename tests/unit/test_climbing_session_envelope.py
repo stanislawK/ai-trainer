@@ -89,7 +89,7 @@ def test_an_answered_reading_keeps_length_and_effort() -> None:
         ChoiceOption(id="lead", copy_key="climbing_reading_lead", params={"grade": "6a"})
     )
 
-    assert [climb.kind for climb in answered.activities] == ["lead"]
+    assert [climb.kind for climb in answered.to_payload().climbs] == ["lead"]
     assert answered.envelope() == SessionEnvelope(duration_min=120, rpe=7)
 
 

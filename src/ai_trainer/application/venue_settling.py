@@ -55,7 +55,7 @@ def _gym_graded(activity: ClimbingActivity) -> str | None:
 
 
 def _fits_indoor_grading(venue: Venue, payload: ClimbingPayload) -> bool:
-    for activity in payload.activities:
+    for activity in payload.climbs:
         grade = _gym_graded(activity)
         if grade is None:
             continue
@@ -71,12 +71,12 @@ def _gyms_offering(
     payload: ClimbingPayload, draft: SessionDraft, venues: Sequence[Venue]
 ) -> list[Venue]:
     """The venues with every discipline in a draft whose gym is open and whose grades include one
-    only a gym could read; none for any other draft."""
+    only a gym could read; none for any other draft, so none for one with only drills."""
     if draft.outdoors or draft.new_gym_name is not None:
         return []
-    if all(_gym_graded(activity) is None for activity in payload.activities):
+    if all(_gym_graded(activity) is None for activity in payload.climbs):
         return []
-    required = {Discipline(activity.kind) for activity in payload.activities}
+    required = {Discipline(activity.kind) for activity in payload.climbs}
     return [gym for gym in venues if required <= set(gym.disciplines)]
 
 
