@@ -44,11 +44,12 @@ area["ISO3166-1"="PL"]["admin_level"="2"]->.pl;
   nwr["climbing:sport"="yes"]["sport"!="climbing"](area.pl);
   nwr["climbing:toprope"="yes"]["sport"!="climbing"](area.pl);
   nwr["sport"~"climbing",i]["sport"!="climbing"](area.pl);
+  nwr["sport"~"bouldering",i]["sport"!="bouldering"]["sport"!~"climbing",i](area.pl);
 );
 out center tags;
 ```
 
-Result: **223 elements**, dominated by `sport=climbing_adventure` (147, high ropes courses / trampoline parks) and `<none>` (30). However, it uncovered **24** semicolon-delimited `climbing` entries on `sports_centre` / `sports_hall` / `pitch`, including major real climbing gyms missed by exact `sport=climbing`: **AVATAR Centrala Ruchu** (`sport=climbing;gymnastics`), **Cube Baldy & kawa** (`sport=climbing;bouldering`), **Skarpa Bytom** (`sport=climbing;fitness`), **K2 arena** (`sport=climbing; fitness; gym`), and a second **Triblok** node (`sport=bouldering;climbing`).
+Result: **223 elements**, dominated by `sport=climbing_adventure` (147, high ropes courses / trampoline parks) and `<none>` (30). A follow-up check `nwr["sport"~"bouldering",i]["sport"!="bouldering"]["sport"!~"climbing",i](area.pl);` returned **0** elements on `2026-12-30`. However, the supplementary query uncovered **24** semicolon-delimited `climbing` entries on `sports_centre` / `sports_hall` / `pitch`, including major real climbing gyms missed by exact `sport=climbing`: **AVATAR Centrala Ruchu** (`sport=climbing;gymnastics`), **Cube Baldy & kawa** (`sport=climbing;bouldering`), **Skarpa Bytom** (`sport=climbing;fitness`), **K2 arena** (`sport=climbing; fitness; gym`), and a second **Triblok** node (`sport=bouldering;climbing`).
 
 #### Filter variant comparison
 
@@ -70,9 +71,9 @@ Key observations:
 - In V6 (`n=116`), only **73 (62.9%)** carry `addr:city`, only **10 (8.6%)** carry `climbing:boulder`, and only **7 (6.0%)** carry `climbing:sport`.
 - Multi-sport token matching avoids `sport=climbing_adventure` (147 high-ropes/trampoline venues). It still includes a few multi-sport municipal halls (e.g. `OSiR Ochota`, `Hala Sportowo - Widowiskowa` in Mielec, `Hala Lodowa` in Zakopane) that list `climbing` among other sports; these legitimately contain climbing walls.
 
-#### Named benchmark (34 active Polish climbing gyms across 11 cities)
+#### Named benchmark (34 active Polish climbing gyms across 14 cities)
 
-*Excluded from denominator:* Katowice **Transformator** (historical/closed facility; [4outdoor.pl](https://4outdoor.pl/)).
+*Excluded from denominator:* Katowice **Transformator** (reported closed/historical; excluded pending no active venue — see Open questions).
 
 | # | City | Gym | OSM element | `sport` | `leisure` | `indoor` | `addr:city` | V2 | V6 |
 |---|---|---|---|---|---|---|---|---|---|
@@ -120,7 +121,7 @@ Key observations:
 - **Additional untagged real-gym edge cases observed in Poland (outside the 34-gym list):** `node/1253893539` (`Centrum Wspinaczkowe "Totem"`, `sport=climbing`, missing `leisure`), `node/1749732976` (`Trango Towers`, `sport=climbing`, `leisure=yes`).
 - **Duplicate OSM entries:** **Triblok** (Gdynia, Partyzantów 34) has two separate nodes ~15 m apart (`node/14350036998` with `sport=climbing` and `node/8202303813` with `sport=bouldering;climbing`).
 - **False-positive avoidance:** `way/133475399` (`Park linowy`), `node/5352341966` (`GoJump`), and 145 other high-ropes/adventure parks use `sport=climbing_adventure`, so using a token-delimited regex rather than substring matching excludes them cleanly.
-- What this benchmark does not settle: it measures 34 well-known commercial gyms in 11 cities; coverage of smaller regional or university walls is likely lower.
+- What this benchmark does not settle: it measures 34 well-known commercial gyms in 14 cities; coverage of smaller regional or university walls is likely lower.
 
 ### 2. Verification of Eiger (Wrocław, ul. Fabryczna 10)
 
@@ -159,13 +160,13 @@ Recommended Overpass QL filter (V6):
 [out:json][timeout:90];
 area["ISO3166-1"="PL"]["admin_level"="2"]->.pl;
 (
-  nwr["leisure"~"^(sports_centre|sports_hall)$"]["sport"~"(^|;)\\s*(climbing|bouldering)\\s*(;|$)"]["name"](area.pl);
+  nwr["leisure"~"^(sports_centre|sports_hall)$"]["sport"~"(^|;)\\s*(climbing|bouldering)\\s*(;|$)"]["indoor"!="no"]["name"](area.pl);
 );
 out center tags;
 ```
 
 Handling of missing or noisy tags:
-- **Missing `indoor` tag:** **Do not require `indoor=yes`.** It is absent on **107 of 116** (92.2%) named Polish climbing gyms in V6, including Eiger. Treat `indoor=no` as an exclusion only if explicitly set.
+- **Missing `indoor` tag:** **Do not require `indoor=yes`.** It is absent on **107 of 116** (92.2%) named Polish climbing gyms in V6, including Eiger. The sole `indoor=no` element in Poland (`way/1460780134`, `Ninja Park`, `leisure=playground`) is already excluded by `leisure`, and `["indoor"!="no"]` enforces exclusion of explicit outdoor walls directly in the query (so **0 of 116** V6 rows carry `indoor=no`).
 - **Missing `climbing:boulder` / `climbing:sport`:** Present on only **10/116** and **7/116** gyms respectively. Store them as nullable/optional booleans (`None` when absent), never defaulting missing tags to `false`.
 - **Missing `addr:city`:** Absent on **43/116** (37.1%) named gyms (including Murall Górczewska, Mood, Cube Baldy & kawa, Tarnogaj, Big Wall, Skarpa Bytom). Allow `city` to be `NULL` in `venues` (or derive from reverse-geocoding offline later, never per request).
 - **Duplicate nodes (e.g. Triblok):** Upsert keyed on `(osm_type, osm_id)` as required by ADR-0027, and handle multiple nearby matches at query time via ADR-0027's existing choice card (within `venue_match_radius_m`).
@@ -188,25 +189,26 @@ Per the [OSM Wiki: Climbing](https://wiki.openstreetmap.org/wiki/Climbing), clim
 
 ### 5. Attribution and provenance (ODbL, PRD 0015 G10 & B32)
 
-Per [OpenStreetMap Copyright and License](https://www.openstreetmap.org/copyright) (ODbL):
-- Every displayed directory venue (and any UI listing/confirmation badge backed by `venues`) must show **`© OpenStreetMap contributors`** linking to `https://www.openstreetmap.org/copyright` (already reflected in the approved design mock `docs/design/mocks/venue-confirmation.html`).
+Per [OpenStreetMap Copyright and License](https://www.openstreetmap.org/copyright) (ODbL), PRD 0015 G10, and ADR-0016 invariant 1:
+- Every displayed directory venue (and any UI listing/confirmation badge backed by `venues`) must show **`© OpenStreetMap contributors`** linking to `https://www.openstreetmap.org/copyright` **together with the `fetched_at` date** (G10: "shown with that source and the date it was fetched"; ADR-0016 invariant 1). The existing design mock `docs/design/mocks/venue-confirmation.html` includes the ODbL link and needs the fetch date added when M2b implements the UI.
 - Each stored row in `venues` carries:
   - `source = "openstreetmap"`
   - `osm_type` (`node` | `way` | `relation`), `osm_id` (bigint)
   - `source_url = "https://www.openstreetmap.org/<osm_type>/<osm_id>"`
-  - `fetched_at` (UTC timestamp of the import, satisfying G10's "date it was fetched" requirement alongside ADR-0016 invariant 1).
+  - `fetched_at` (UTC timestamp of the import, stored and formatted as the displayed fetch date in the UI).
 - The `venues` table holds only public directory data (zero user data, ADR-0016 invariant 2).
 
 ## Recommendations for this project
 
-1. **Use the token-safe V6 Overpass QL filter** (`leisure~"^(sports_centre|sports_hall)$"` + `sport~"(^|;)\\s*(climbing|bouldering)\\s*(;|$)"` + `name` present, `out center tags`) in `import-venues --country PL` instead of exact `sport=climbing` or `indoor=yes`. It raises active benchmark coverage from **27/34 (79.4%)** to **30/34 (88.2%)**, avoids the **147** `climbing_adventure` false positives, and drops the **10** unnamed `leisure=pitch` rows. (Points to Findings 1 & 3; updates ADR-0027 *Consequences*.)
-2. **Never require `indoor=yes`, `addr:city`, or `climbing:*` flags** during import; reject only explicit `indoor=no`. Store `climbing:boulder` and `climbing:sport` as nullable booleans and fall back from `website` to `contact:website`. (Points to Findings 1, 2 & 3; Eiger itself lacks `indoor` and `climbing:*`.)
+1. **Use the token-safe V6 Overpass QL filter** (`leisure~"^(sports_centre|sports_hall)$"` + `sport~"(^|;)\\s*(climbing|bouldering)\\s*(;|$)"` + `indoor!="no"` + `name` present, `out center tags`) in `import-venues --country PL` instead of exact `sport=climbing` or `indoor=yes`. It raises active benchmark coverage from **27/34 (79.4%)** to **30/34 (88.2%)**, avoids the **147** `climbing_adventure` false positives, and drops the **10** unnamed `leisure=pitch` rows. (Points to Findings 1 & 3; updates ADR-0027 *Consequences*.)
+2. **Never require `indoor=yes`, `addr:city`, or `climbing:*` flags** during import; keep `["indoor"!="no"]` in the query to exclude explicit outdoor walls. Store `climbing:boulder` and `climbing:sport` as nullable booleans and fall back from `website` to `contact:website`. (Points to Findings 1, 2 & 3; Eiger itself lacks `indoor` and `climbing:*`.)
 3. **Keep public Overpass API as the initial `VenueDirectorySource` adapter** (non-commercial G17, monthly admin CLI, polite `User-Agent`, retry/backoff on 429/504), with Geofabrik `poland-latest.osm.pbf` (~2.0 GiB, updated daily) as the documented fallback if Overpass policies or reliability change or if G17 no longer holds. (Points to Finding 4.)
-4. **Preserve `© OpenStreetMap contributors` + ODbL link + `fetched_at` + `source_url`** wherever directory venues are stored or shown, matching G10, B32, ADR-0016 invariant 1, and ADR-0027. (Points to Finding 5.)
+4. **Display `© OpenStreetMap contributors` + ODbL link + `fetched_at` date** (and store `source_url`) wherever directory venues are stored or shown, matching G10, B32, ADR-0016 invariant 1, and ADR-0027. Note that `docs/design/mocks/venue-confirmation.html` needs the fetch date added for M2b. (Points to Finding 5.)
 5. **Deduplication / missing gyms:** Expect duplicate OSM nodes (like Triblok) and occasional missing gyms (like Blok Haus, Fabryka Wspinania, Kotłownia, and untagged BLOKatowice). Athletes can always create missing gyms directly in `athlete_venues` (ADR-0027). No change to ADR-0027 *Decision* or *Invariants* is needed.
 
 ## Open questions
 
+- Katowice **Transformator** was excluded from the active benchmark denominator because it is reported as a former/closed facility; no primary closure notice URL was verified during this spike.
 - Should a future enhancement consider an explicit allowlist or manual OSM contribution to add `leisure=sports_centre` on `BLOKatowice` (`way/202031458`) and map `Blok Haus`, `Fabryka Wspinania`, and `Kotłownia` upstream in OpenStreetMap? (Upstream OSM edits would immediately benefit V6 without complicating the filter.)
 - When `addr:city` is missing (43 of 116 Polish gyms in V6), is `city = NULL` acceptable for M2b v1, or should an admin import run a one-time offline boundary lookup against Poland's `admin_level=6/8` polygons?
 
