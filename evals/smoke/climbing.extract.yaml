@@ -1,35 +1,12 @@
-# Smoke set for climbing.extract (ADR-0034, #374, #1020, #976): 12 cases. 2 are real, from the
-# owner's EIGER lead session in evals/field/climbing/2026-12-27-eiger.md. 2 come from
-# evals/datasets/climbing.extract.yaml, named in each case's `metadata.dataset`. The 5 `session:`
-# cases are synthetic, for the bug #964 reports: v3 dropped the session's length and effort. The 3
-# `gym:` cases are worded from PRD 0015 B29, as no real chat names a gym inside a log yet.
+# Smoke set for climbing.extract (ADR-0034, #374, #1020, #976, #982): 12 cases. 2 are real, from the
+# owner's EIGER lead session in evals/field/climbing/2026-12-27-eiger.md. 1 comes from
+# evals/datasets/climbing.extract.yaml, named in its `metadata.dataset`. The 3 `session:` cases are
+# synthetic, for the bug #964 reports: v3 dropped the session's length and effort. The 3 `gym:`
+# cases are worded from PRD 0015 B29, as no real chat names a gym inside a log yet, and the 3
+# `board:` cases from B55, as none names a training board.
 # Graded in code, run once, no judge.
 name: climbing.extract
 cases:
-- name: 'relative: yesterday from Warsaw (AC)'
-  inputs:
-    prompt: I did 3 6b+ yesterday
-    deps:
-      message: I did 3 6b+ yesterday
-      history: []
-      today: '2026-09-16'
-      weekday: Wednesday
-      now_local: '2026-09-16T18:00:00+02:00'
-      timezone: Europe/Warsaw
-  metadata:
-    ignore_fields:
-    - kind
-    dataset: evals/datasets/climbing.extract.yaml
-  expected_output:
-    occurred_on: '2026-09-15'
-    date_source: relative
-    activities:
-    - kind: lead
-      count: 3
-      grade: 6b+
-      style: null
-      attempts: null
-      route: null
 - name: 'reading: boulders and leads, a bare 7a asks (AC)'
   inputs:
     prompt: Did 3 7a
@@ -51,11 +28,11 @@ cases:
       grade: 7a
     - kind: lead
       grade: 7a
-- name: 'session: length and effort word (AC)'
+- name: 'session: yesterday, stated RPE beside an effort word (AC)'
   inputs:
-    prompt: '5 boulders, 2 h, felt hard'
+    prompt: '4 boulders 6B yesterday, 90 min, felt easy, RPE 6'
     deps:
-      message: '5 boulders, 2 h, felt hard'
+      message: '4 boulders 6B yesterday, 90 min, felt easy, RPE 6'
       history: []
       today: '2026-12-26'
       weekday: Saturday
@@ -65,35 +42,8 @@ cases:
     synthetic: reported bug
     ticket: 964
   expected_output:
-    occurred_on: '2026-12-26'
-    date_source: assumed_today
-    activities:
-    - kind: boulder
-      count: 5
-      grade: null
-      style: null
-      attempts: null
-      route: null
-    session_duration:
-      value: 2
-      unit: h
-    effort: hard
-- name: 'session: stated RPE beside an effort word (AC)'
-  inputs:
-    prompt: '4 boulders 6B, 90 min, felt easy, RPE 6'
-    deps:
-      message: '4 boulders 6B, 90 min, felt easy, RPE 6'
-      history: []
-      today: '2026-12-26'
-      weekday: Saturday
-      now_local: '2026-12-26T20:00:00+01:00'
-      timezone: Europe/Warsaw
-  metadata:
-    synthetic: reported bug
-    ticket: 964
-  expected_output:
-    occurred_on: '2026-12-26'
-    date_source: assumed_today
+    occurred_on: '2026-12-25'
+    date_source: relative
     activities:
     - kind: boulder
       count: 4
@@ -105,35 +55,6 @@ cases:
       value: 90
       unit: min
     rpe: 6
-- name: 'session: one hard climb is not the session (AC)'
-  inputs:
-    prompt: 'Bouldering: 3 6A, then one really hard 6C'
-    deps:
-      message: 'Bouldering: 3 6A, then one really hard 6C'
-      history: []
-      today: '2026-12-26'
-      weekday: Saturday
-      now_local: '2026-12-26T20:00:00+01:00'
-      timezone: Europe/Warsaw
-  metadata:
-    synthetic: reported bug
-    ticket: 964
-  expected_output:
-    occurred_on: '2026-12-26'
-    date_source: assumed_today
-    activities:
-    - kind: boulder
-      count: 3
-      grade: 6A
-      style: null
-      attempts: null
-      route: null
-    - kind: boulder
-      count: 1
-      grade: 6C
-      style: null
-      attempts: null
-      route: null
 - name: 'session: Polish length and effort'
   inputs:
     prompt: '4 drogi 6a na prowadzenie na Murallu, 1,5 godziny, lekko'
@@ -167,11 +88,11 @@ cases:
       unit: h
     effort: easy
     gym: Murall
-- name: "session: another sport's length and effort stay out"
+- name: "session: another sport's effort and one hard climb's stay out (AC)"
   inputs:
-    prompt: 'Rode 40 km in 2 h, felt hard, then climbed 3 lead routes 6a+'
+    prompt: 'Rode 40 km in 2 h, felt hard, then climbed 3 lead routes 6a+ and one really hard 6c'
     deps:
-      message: 'Rode 40 km in 2 h, felt hard, then climbed 3 lead routes 6a+'
+      message: 'Rode 40 km in 2 h, felt hard, then climbed 3 lead routes 6a+ and one really hard 6c'
       history: []
       today: '2026-12-26'
       weekday: Saturday
@@ -187,6 +108,12 @@ cases:
     - kind: lead
       count: 3
       grade: 6a+
+      style: null
+      attempts: null
+      route: null
+    - kind: lead
+      count: 1
+      grade: 6c
       style: null
       attempts: null
       route: null
@@ -283,6 +210,92 @@ cases:
       attempts: null
       route: null
     gym: null
+- name: 'board: MoonBoard at 40° (AC)'
+  inputs:
+    prompt: 'MoonBoard at 40°, 3 6B+'
+    deps:
+      message: 'MoonBoard at 40°, 3 6B+'
+      history: []
+      today: '2026-12-30'
+      weekday: Wednesday
+      now_local: '2026-12-30T20:00:00+01:00'
+      timezone: Europe/Warsaw
+      recent:
+      - boulder
+      - lead
+  metadata:
+    prd: PRD 0015 B55
+  expected_output:
+    occurred_on: '2026-12-30'
+    date_source: assumed_today
+    activities:
+    - kind: boulder
+      count: 3
+      grade: 6B+
+      style: null
+      attempts: null
+      route: null
+      board: MoonBoard
+      angle: 40
+- name: 'board: a bare number, no angle stated (AC)'
+  inputs:
+    prompt: 'Did 2 6 on the MoonBoard'
+    deps:
+      message: 'Did 2 6 on the MoonBoard'
+      history: []
+      today: '2026-12-30'
+      weekday: Wednesday
+      now_local: '2026-12-30T20:00:00+01:00'
+      timezone: Europe/Warsaw
+      recent:
+      - boulder
+      - lead
+      gyms:
+      - name: Murall
+        disciplines: [boulder, lead, top_rope]
+        boulder_grading: 1-9
+        route_grading: french
+  metadata:
+    prd: PRD 0015 B55
+  expected_output:
+    occurred_on: '2026-12-30'
+    date_source: assumed_today
+    activities:
+    - kind: boulder
+      count: 2
+      grade: '6'
+      style: null
+      attempts: null
+      route: null
+      board: MoonBoard
+      angle: null
+    gym: null
+- name: 'board: Polish, inflected'
+  inputs:
+    prompt: '4 baldy 6C na Kilterze, 45 stopni'
+    deps:
+      message: '4 baldy 6C na Kilterze, 45 stopni'
+      history: []
+      today: '2026-12-30'
+      weekday: Wednesday
+      now_local: '2026-12-30T20:00:00+01:00'
+      timezone: Europe/Warsaw
+      recent:
+      - boulder
+  metadata:
+    prd: PRD 0015 B55
+  expected_output:
+    occurred_on: '2026-12-30'
+    date_source: assumed_today
+    activities:
+    - kind: boulder
+      count: 4
+      grade: 6C
+      style: null
+      attempts: null
+      route: null
+      board: Kilter
+      angle: 45
 - name: 'field EIGER: first Polish grade batch (#1020)'
   inputs:
     prompt: 'Climbed vi, vi+ and vi.1 all os'

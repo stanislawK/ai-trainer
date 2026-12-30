@@ -437,6 +437,8 @@ async def test_mapping_a_gym_grade_shows_equivalent_on_saved_climbs_and_drafts(
                     style=None,
                     attempts=None,
                     route=None,
+                    board=None,
+                    angle=None,
                 )
             ]
         ),

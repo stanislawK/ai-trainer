@@ -142,7 +142,7 @@ def test_the_climbing_plugin_names_its_extraction_template() -> None:
 
     assert climbing.extraction == ExtractionSpec(
         template_id=_CLIMBING_EXTRACT,
-        version=5,
+        version=6,
         output_type=ClimbingExtraction,
         payload_type=ClimbingPayload,
         payload_version=CLIMBING_PAYLOAD_VERSION,
@@ -188,6 +188,7 @@ def test_extract_templates_skip_a_sport_without_an_extraction() -> None:
         (_CLIMBING_EXTRACT, 3),
         (_CLIMBING_EXTRACT, 4),
         (_CLIMBING_EXTRACT, 5),
+        (_CLIMBING_EXTRACT, 6),
         ("gym.extract", 1),
         ("gym.extract", 2),
         ("gym.extract", 3),
@@ -513,10 +514,10 @@ def test_every_sport_runs_its_active_extraction_version() -> None:
     stretching, classes, indoor cardio and the session's length and effort (#622), to v7 for a
     machine's incline, level and watts (#631), to v8 for rounds and circuits (#633), to v9 for
     typed machine phrases (#684), and to v10 to read "10x3" as 3 sets of 10 (#991);
-    climbing to v4 for the session's length and effort (#964) and to v5 for the gym a log
-    names (#976)."""
+    climbing to v4 for the session's length and effort (#964) to v5 for the gym a log names
+    (#976), and to v6 for a climb's board and wall angle (#982)."""
     assert {(template.id, template.version) for template in _ACTIVE_EXTRACT_TEMPLATES} == {
-        ("climbing.extract", 5),
+        ("climbing.extract", 6),
         ("gym.extract", 10),
         ("cycling.extract", 4),
     }
@@ -553,7 +554,7 @@ def test_the_climbing_prompt_lists_the_athletes_gyms_as_they_are_named() -> None
         Venue(id=uuid4(), name="Bloc"),
     ]
 
-    rendered = _render_active("climbing.extract", 5, _deps(gyms=gyms))
+    rendered = _render_active("climbing.extract", 6, _deps(gyms=gyms))
 
     listed = rendered.partition("climbing gyms:")[2].partition("##")[0]
     assert [line for line in listed.splitlines() if line] == [
@@ -561,7 +562,7 @@ def test_the_climbing_prompt_lists_the_athletes_gyms_as_they_are_named() -> None
         "- Avatar; boulders graded red, blue",
         "- Bloc",
     ]
-    assert "climbing gyms: none saved." in _render_active("climbing.extract", 5, _deps())
+    assert "climbing gyms: none saved." in _render_active("climbing.extract", 6, _deps())
 
 
 # AC (#991): "10x3" is 3 sets of 10, while "3x8" keeps its order and words and units win.

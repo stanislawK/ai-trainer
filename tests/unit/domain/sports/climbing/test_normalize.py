@@ -1,4 +1,4 @@
-"""Venue-aware climbing grade scale detection and payload v2 compatibility
+"""Venue-aware climbing grade scale detection and older payload compatibility
 (ADR-0027, ADR-0022, B20, B28, G15, ticket #974)."""
 
 from uuid import uuid4
@@ -67,7 +67,7 @@ def test_murall_bare_number_is_gym_grade_and_letter_stays_font() -> None:
     letter = normalize_grade("6A", "boulder", venue=murall)
     lower = normalize_grade("6a", "boulder", venue=murall)
 
-    assert CLIMBING_PAYLOAD_VERSION == 2
+    assert CLIMBING_PAYLOAD_VERSION == 3
     assert bare == Grade(original="6", scale="gym", french=None, ordinal=None)
     assert bare.french is None
     assert bare.ordinal is None
@@ -75,8 +75,8 @@ def test_murall_bare_number_is_gym_grade_and_letter_stays_font() -> None:
     assert lower == Grade(original="6a", scale="font", french=None, ordinal=None)
 
 
-def test_payload_v1_still_reads_under_v2() -> None:
-    """AC1 / ADR-0022 invariant 4: v1 payloads stay readable under payload v2."""
+def test_payload_v1_still_reads_under_v3() -> None:
+    """AC1 / ADR-0022 invariant 4: v1 payloads stay readable under payload v3."""
     v1_payload: dict[str, JsonValue] = {
         "sport": "climbing",
         "activities": [
@@ -110,7 +110,7 @@ def test_payload_v1_still_reads_under_v2() -> None:
 
     parsed = ClimbingPayload.model_validate(v1_payload)
 
-    assert CLIMBING_PAYLOAD_VERSION == 2
+    assert CLIMBING_PAYLOAD_VERSION == 3
     assert [a.grade.scale if a.grade else None for a in parsed.activities] == [
         "font",
         "french",

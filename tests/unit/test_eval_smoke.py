@@ -768,12 +768,33 @@ def test_the_climbing_smoke_set_grades_the_gym_a_log_names() -> None:
     }
 
     assert named == {
+        "board: a bare number, no angle stated (AC)": (["Murall"], None),
         "gym: a saved gym is named (AC)": (["Murall"], "Murall"),
         "gym: an unsaved gym, as typed (AC)": (["Murall"], "Bloc"),
         'gym: only "at the gym" names none (AC)': (["Murall"], None),
         "session: Polish length and effort": (["Murall"], "Murall"),
     }
     assert "SessionMatch" in dataset["evaluators"]  # type: ignore[operator]
+
+
+# PRD 0015 B55 (#982): a board with an angle, one without at a numbers gym, and a Polish log.
+def test_the_climbing_smoke_set_grades_boards_and_angles() -> None:
+    dataset = read_smoke_set("climbing.extract", smoke_root=ROOT / "evals" / "smoke").dataset
+    cases: list[dict[str, Any]] = dataset["cases"]  # type: ignore[assignment]
+    on_boards = {
+        case["name"]: [
+            (climb["kind"], climb["count"], climb["grade"], climb["board"], climb["angle"])
+            for climb in case["expected_output"]["activities"]
+        ]
+        for case in cases
+        if case["name"].startswith("board:")
+    }
+
+    assert on_boards == {
+        "board: MoonBoard at 40° (AC)": [("boulder", 3, "6B+", "MoonBoard", 40)],
+        "board: a bare number, no angle stated (AC)": [("boulder", 2, "6", "MoonBoard", None)],
+        "board: Polish, inflected": [("boulder", 4, "6C", "Kilter", 45)],
+    }
 
 
 def test_wrong_grades_fail_climbing_activity_matching() -> None:

@@ -150,6 +150,33 @@ async def test_one_activity_is_named_as_on_the_mock(climb: ExtractedClimb, summa
     assert f"Logged {summary} to Fri 2 Oct" in response.text
 
 
+# AC 6 (#982)
+@pytest.mark.parametrize(
+    ("angle", "route", "summary"),
+    [
+        (40, None, f"3 {_TIMES} 6B+ · MoonBoard 40°"),
+        (None, None, f"3 {_TIMES} 6B+ · MoonBoard"),
+        (40, RouteRef(name="Benchmark"), "Benchmark 6B+ · MoonBoard 40°"),
+    ],
+    ids=["both", "no-angle", "named-problem"],
+)
+async def test_a_board_climb_is_logged_with_its_board(
+    angle: int | None, route: RouteRef | None, summary: str
+) -> None:
+    client, user_id, chat, drafts = _client()
+    climb = ExtractedClimb(
+        kind="boulder", count=3, grade="6B+", board="MoonBoard", angle=angle, route=route
+    )
+    extraction = ClimbingExtraction(
+        occurred_on=THREE_6A_TWO_6B.occurred_on, date_source="stated", activities=[climb]
+    )
+    draft = await _draft(chat, drafts, user_id, extraction)
+
+    response = client.post(f"/drafts/{draft.id}/confirm", headers=_HTMX)
+
+    assert f"Logged {summary} to Fri 2 Oct" in response.text
+
+
 async def test_confirming_twice_shows_the_same_row_and_saves_once() -> None:
     client, user_id, chat, drafts = _client()
     draft = await _draft(chat, drafts, user_id)

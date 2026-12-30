@@ -13,7 +13,7 @@ from ai_trainer.domain.sports.climbing.normalize import (
     normalize_grade,
     venue_grading_for,
 )
-from ai_trainer.domain.sports.climbing.payload import ClimbingPayload
+from ai_trainer.domain.sports.climbing.payload import ClimbingActivity, ClimbingPayload
 from ai_trainer.domain.training import SessionDraft
 from ai_trainer.domain.venues import ColoursGrading, Discipline, NumbersGrading, Venue
 
@@ -45,14 +45,24 @@ class VenueSettlerPort(Protocol):
         ...
 
 
+def _gym_graded(activity: ClimbingActivity) -> str | None:
+    """The activity's grade when only a gym's grading could read it: it has no scale of its own,
+    and the climb wasn't on a training board, whose grades are never the gym's (B55, #982)."""
+    if activity.grade is None or activity.board is not None:
+        return None
+    original = activity.grade.original
+    return original if detect_scale(original) is None else None
+
+
 def _fits_indoor_grading(venue: Venue, payload: ClimbingPayload) -> bool:
     for activity in payload.activities:
-        if activity.grade is None or detect_scale(activity.grade.original) is not None:
+        grade = _gym_graded(activity)
+        if grade is None:
             continue
         grading = venue_grading_for(venue, activity.kind)
         if not isinstance(grading, (NumbersGrading, ColoursGrading)):
             return False
-        if normalize_grade(activity.grade.original, activity.kind, venue=venue).scale != "gym":
+        if normalize_grade(grade, activity.kind, venue=venue).scale != "gym":
             return False
     return True
 
@@ -61,13 +71,10 @@ def _gyms_offering(
     payload: ClimbingPayload, draft: SessionDraft, venues: Sequence[Venue]
 ) -> list[Venue]:
     """The venues with every discipline in a draft whose gym is open and whose grades include one
-    with no scale of its own; none for any other draft."""
+    only a gym could read; none for any other draft."""
     if draft.outdoors or draft.new_gym_name is not None:
         return []
-    if not any(
-        activity.grade is not None and detect_scale(activity.grade.original) is None
-        for activity in payload.activities
-    ):
+    if all(_gym_graded(activity) is None for activity in payload.activities):
         return []
     required = {Discipline(activity.kind) for activity in payload.activities}
     return [gym for gym in venues if required <= set(gym.disciplines)]

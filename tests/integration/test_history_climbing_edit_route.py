@@ -1,8 +1,8 @@
 """`GET` and `POST /history/{id}/edit` for a saved climbing session on PostgreSQL (PRD 0015 B4,
-B28, F3, ADR-0022, ADR-0027, ticket #978): the athlete's edit changes each climb's count, grade
-and style, a changed grade is read with the session's gym, and an unchanged one keeps the scale
-it was saved with. A rejected value is marked, a stale form comes back with the conflict banner,
-and neither, nor another athlete's edit, writes anything."""
+B28, F3, ADR-0022, ADR-0027, ticket #978): the athlete's edit changes each climb's count, grade,
+style, board and angle (#982), a changed grade is read with the session's gym, and an
+unchanged one keeps the scale it was saved with. A rejected value is marked, a stale form comes back
+with the conflict banner, and neither, nor another athlete's edit, writes anything."""
 
 import html
 import re
@@ -310,14 +310,18 @@ async def test_edit_form_shows_the_mocks_fields_and_the_gym_as_text(
         "activities.0.count": "2",
         "activities.0.grade": "6",
         "activities.0.style": "flash",
+        "activities.0.board": "",
+        "activities.0.angle": "",
         "activities.1.count": "1",
         "activities.1.grade": "5",
         "activities.1.style": "",
+        "activities.1.board": "",
+        "activities.1.angle": "",
     }
     words = _words(form)
     assert words.startswith("Edit Fri 25 Dec Climbing · Murall")
     assert "Boulder · Blue arete" in words
-    for label in ("Count", "Grade", "Style"):
+    for label in ("Count", "Grade", "Style", "Board", r"Angle \(°\)"):
         assert len(re.findall(rf"<label[^>]*>\s*<span[^>]*>{label}</span>", form)) == 2
     assert str(murall.id) not in form
     assert 'role="alert"' not in form
@@ -364,18 +368,69 @@ async def test_an_unreadable_climbing_session_offers_no_edit(db_session_factory:
     assert await _stored(db_session_factory, broken) == before
 
 
-async def test_a_version_1_session_is_saved_as_version_2(db_session_factory: Factory) -> None:
-    """Version 1 had no gym scale, so a payload that gains one says it is version 2."""
+# AC 5 (#982)
+@pytest.mark.parametrize("version", [1, 2])
+async def test_an_older_session_opens_and_is_saved_as_version_3(
+    db_session_factory: Factory, version: int
+) -> None:
+    """Versions 1 and 2 had no board or angle, so their fields open blank."""
     user = await _user(db_session_factory)
     murall = await _venue(db_session_factory, user)
-    old = await _save(db_session_factory, user, _climb(1, "6A", "font"), venue=murall, version=1)
-    client = _client(db_session_factory, user)
-
-    response = client.post(
-        f"/history/{old}/edit", data=_form(client, old) | {"activities.0.grade": "7"}
+    old = await _save(
+        db_session_factory, user, _climb(1, "6A", "font"), venue=murall, version=version
     )
+    client = _client(db_session_factory, user)
+    form = _form(client, old)
+    assert (form["activities.0.board"], form["activities.0.angle"]) == ("", "")
+
+    response = client.post(f"/history/{old}/edit", data=form | {"activities.0.grade": "7"})
 
     assert response.status_code == 200
     stored = await _stored(db_session_factory, old)
-    assert stored.payload["activities"][0]["grade"]["scale"] == "gym"
-    assert stored.payload_version == 2
+    [climb] = stored.payload["activities"]
+    assert climb["grade"]["scale"] == "gym"
+    assert (climb["board"], climb["angle"]) == (None, None)
+    assert stored.payload_version == 3
+
+
+# --- The board and wall angle (#982) -----------------------------------------------------------
+
+
+# AC 4 (#982)
+@pytest.mark.parametrize("typed", ["steep", "110"])
+async def test_rejected_angle_is_marked_and_nothing_saved(
+    db_session_factory: Factory, typed: str
+) -> None:
+    user, _, session_id = await _at_murall(db_session_factory)
+    before = await _stored(db_session_factory, session_id)
+    client = _client(db_session_factory, user)
+    form = _form(client, session_id) | {
+        "activities.0.board": "MoonBoard",
+        "activities.0.angle": typed,
+    }
+
+    response = client.post(f"/history/{session_id}/edit", data=form, headers=_HTMX)
+
+    assert response.status_code == 422
+    assert _fields(response.text) == form
+    marked = re.findall(r'<(?:input|select) [^>]*aria-invalid="true"[^>]*>', response.text)
+    assert len(marked) == 1
+    assert 'name="activities.0.angle"' in marked[0]
+    described = re.search(r'aria-describedby="([^"]+)"', marked[0])
+    assert described is not None
+    assert f'id="{described[1]}">Enter an angle between 0 and 90°.<' in response.text
+    assert await _stored(db_session_factory, session_id) == before
+
+
+async def test_a_climb_moved_to_a_board_loses_its_gym_scale(db_session_factory: Factory) -> None:
+    user, _, session_id = await _at_murall(db_session_factory)
+    client = _client(db_session_factory, user)
+    typed = {"activities.0.board": "MoonBoard", "activities.0.angle": "40"}
+
+    response = client.post(f"/history/{session_id}/edit", data=_form(client, session_id) | typed)
+
+    assert response.status_code == 200
+    [on_board, on_wall] = (await _stored(db_session_factory, session_id)).payload["activities"]
+    assert (on_board["board"], on_board["angle"]) == ("MoonBoard", 40)
+    assert (on_board["grade"]["original"], on_board["grade"]["scale"]) == ("6", None)
+    assert on_wall["grade"]["scale"] == "gym"
