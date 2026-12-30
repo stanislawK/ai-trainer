@@ -49,7 +49,7 @@ questions:
   drill:
     kind: probability
     question: >-
-      Does the athlete report doing climbing-specific training drills: hangs on a hangboard or
-      fingerboard, campus board work, or intervals on a climbing wall or climbing training board,
-      such as 4x4s on the board? Pull-ups, weights and other gym exercises, cardio intervals, and
-      plain climbs or boulders are not such drills.
+      Does the athlete report doing climbing drills: hangs on a hangboard or fingerboard, campus
+      board work, or interval sets on a climbing wall or board, such as 4x4s on the board or 4x4
+      boulders? Answer no for pull-ups, weights and other gym exercises, for intervals that name
+      no wall or board, and for climbs or boulders simply listed by grade.
