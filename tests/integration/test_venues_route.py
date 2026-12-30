@@ -27,6 +27,9 @@ from ai_trainer.domain.sport_profile import SportProfile
 from ai_trainer.domain.sports.climbing.payload import (
     CLIMBING_PAYLOAD_VERSION,
     CLIMBING_SPORT_ID,
+    ClimbingActivity,
+    ClimbingPayload,
+    Grade,
 )
 from ai_trainer.domain.users import NewUser, UserStatus
 from ai_trainer.settings import Settings
@@ -428,18 +431,9 @@ async def test_mapping_a_gym_grade_shows_equivalent_on_saved_climbs_and_drafts(
         gym=SimpleNamespace(
             current=mapped_murall, gyms=(mapped_murall,), outdoors=False, new_gym_name=""
         ),
-        payload=SimpleNamespace(
+        payload=ClimbingPayload(
             activities=[
-                SimpleNamespace(
-                    kind="boulder",
-                    count=2,
-                    grade=SimpleNamespace(original="6", scale="gym"),
-                    style=None,
-                    attempts=None,
-                    route=None,
-                    board=None,
-                    angle=None,
-                )
+                ClimbingActivity(kind="boulder", count=2, grade=Grade(original="6", scale="gym"))
             ]
         ),
     )

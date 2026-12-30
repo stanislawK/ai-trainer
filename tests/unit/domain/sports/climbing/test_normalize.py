@@ -67,7 +67,7 @@ def test_murall_bare_number_is_gym_grade_and_letter_stays_font() -> None:
     letter = normalize_grade("6A", "boulder", venue=murall)
     lower = normalize_grade("6a", "boulder", venue=murall)
 
-    assert CLIMBING_PAYLOAD_VERSION == 3
+    assert CLIMBING_PAYLOAD_VERSION == 4
     assert bare == Grade(original="6", scale="gym", french=None, ordinal=None)
     assert bare.french is None
     assert bare.ordinal is None
@@ -75,7 +75,7 @@ def test_murall_bare_number_is_gym_grade_and_letter_stays_font() -> None:
     assert lower == Grade(original="6a", scale="font", french=None, ordinal=None)
 
 
-def test_payload_v1_still_reads_under_v3() -> None:
+def test_payload_v1_still_reads_under_v4() -> None:
     """AC1 / ADR-0022 invariant 4: v1 payloads stay readable under payload v3."""
     v1_payload: dict[str, JsonValue] = {
         "sport": "climbing",
@@ -110,8 +110,8 @@ def test_payload_v1_still_reads_under_v3() -> None:
 
     parsed = ClimbingPayload.model_validate(v1_payload)
 
-    assert CLIMBING_PAYLOAD_VERSION == 3
-    assert [a.grade.scale if a.grade else None for a in parsed.activities] == [
+    assert CLIMBING_PAYLOAD_VERSION == 4
+    assert [a.grade.scale if a.grade else None for a in parsed.climbs] == [
         "font",
         "french",
         None,
@@ -225,14 +225,14 @@ def test_reread_climbing_grades_recomputes_every_non_null_grade() -> None:
 
     reread = reread_climbing_grades(payload, murall)
 
-    assert [a.grade for a in reread.activities] == [
+    assert [a.grade for a in reread.climbs] == [
         Grade(original="6", scale="gym", french=None, ordinal=None),
         Grade(original="6A", scale="font", french=None, ordinal=None),
         None,
     ]
 
     cleared = reread_climbing_grades(reread.model_dump(mode="json"), None)
-    assert [a.grade for a in cleared.activities] == [
+    assert [a.grade for a in cleared.climbs] == [
         Grade(original="6", scale=None, french=None, ordinal=None),
         Grade(original="6A", scale="font", french=None, ordinal=None),
         None,
@@ -255,12 +255,12 @@ def test_apply_climbing_edit_uses_venue_for_changed_grade() -> None:
     edited = apply_climbing_edit(
         payload, {"activities": [{"count": "1", "grade": "6", "style": ""}]}, venue=murall
     )
-    assert edited.activities[0].grade == Grade(original="6", scale="gym")
+    assert edited.climbs[0].grade == Grade(original="6", scale="gym")
 
     no_venue = apply_climbing_edit(
         payload, {"activities": [{"count": "1", "grade": "6", "style": ""}]}
     )
-    assert no_venue.activities[0].grade == Grade(original="6", scale=None)
+    assert no_venue.climbs[0].grade == Grade(original="6", scale=None)
 
 
 def test_climbing_spec_wires_reread_for_venue() -> None:

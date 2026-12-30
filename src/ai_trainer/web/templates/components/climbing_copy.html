@@ -1,5 +1,5 @@
 {#- User-facing climbing copy (G5), shared by the climbing draft card, its edit fields and its logged row. Import with
-    `{% from "components/climbing_copy.html" import climbing_kinds, climbing_styles %}`. `board_text` is a climb's training board and wall angle, whichever it has (#982). `climbing_readings` is the copy of a reading question's options (ticket #164), keyed by their `copy_key`; `{grade}` is the option's `grade` param, the typed grade in its kind's scale. -#}
+    `{% from "components/climbing_copy.html" import climbing_kinds, climbing_styles %}`. `board_text` is a climb's training board and wall angle, whichever it has (#982). `drill_text` is a drill's stated measures, empty when it has none (B56, #983). `climbing_readings` is the copy of a reading question's options (ticket #164), keyed by their `copy_key`; `{grade}` is the option's `grade` param, the typed grade in its kind's scale. -#}
 {% set climbing_kinds = {"boulder": "Boulder", "lead": "Lead", "top_rope": "Top rope"} %}
 {% set climbing_readings = {
   "climbing_reading_boulder": {"label": "Boulders", "hint": "Font {grade}"},
@@ -15,6 +15,18 @@
 {%- endmacro %}
 {% macro board_text(climb, separator=" ") -%}
 {{ climb.board or "" }}{% if climb.angle is not none %}{{ separator if climb.board }}{{ climb.angle }}°{% endif %}
+{%- endmacro %}
+{% macro number(value) %}{{ value | int if value == value | int else value }}{% endmacro %}
+{% macro interval(seconds) %}{{ (seconds // 60) ~ " min" if seconds % 60 == 0 else seconds ~ " s" }}{% endmacro %}
+{% macro drill_text(drill) -%}
+{%- set parts = [] -%}
+{%- if drill.sets %}{% set _ = parts.append(drill.sets ~ (" set" if drill.sets == 1 else " sets")) %}{% endif -%}
+{%- if drill.reps %}{% set _ = parts.append(drill.reps ~ (" rep" if drill.reps == 1 else " reps")) %}{% endif -%}
+{%- if drill.work_s %}{% set _ = parts.append(interval(drill.work_s) ~ " on") %}{% endif -%}
+{%- if drill.rest_s %}{% set _ = parts.append(interval(drill.rest_s) ~ " rest") %}{% endif -%}
+{%- if drill.edge_mm %}{% set _ = parts.append(number(drill.edge_mm) ~ " mm edge") %}{% endif -%}
+{%- if drill.added_load_kg %}{% set _ = parts.append("+" ~ number(drill.added_load_kg) ~ " kg") %}{% endif -%}
+{{ parts | join(" · ") }}
 {%- endmacro %}
 {% macro grade_label(grade, gym, kind=none) -%}
 {{ grade_text(grade, gym.current if gym else none, kind) }}

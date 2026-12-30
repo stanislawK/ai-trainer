@@ -121,8 +121,8 @@ def test_an_answer_sets_the_picked_kind_on_the_climbs_at_the_grade_it_asked_abou
     """The tap is enforced in code, not only in the prompt (skeptic finding at #164)."""
     answered = _log(("boulder", "7a"), ("boulder", "7a")).answered(_pick("lead", "7a"))
 
-    assert [climb.kind for climb in answered.activities] == ["lead", "lead"]
-    assert [a.grade for a in answered.to_payload().activities] == [
+    assert [climb.kind for climb in answered.to_payload().climbs] == ["lead", "lead"]
+    assert [a.grade for a in answered.to_payload().climbs] == [
         Grade(original="7a", scale="french"),
         Grade(original="7a", scale="french"),
     ]
@@ -132,7 +132,7 @@ def test_the_grade_shown_in_the_options_scale_matches_the_grade_as_typed() -> No
     """A boulder option shows "7A" for a typed "7a"; both are the climb it asked about."""
     answered = _log(("lead", "7a")).answered(_pick("boulder", "7A"))
 
-    assert [climb.kind for climb in answered.activities] == ["boulder"]
+    assert [climb.kind for climb in answered.to_payload().climbs] == ["boulder"]
 
 
 def test_an_answer_leaves_every_other_climb_as_the_message_said() -> None:
@@ -141,7 +141,7 @@ def test_an_answer_leaves_every_other_climb_as_the_message_said() -> None:
         _pick("top_rope", "7a")
     )
 
-    assert [climb.kind for climb in answered.activities] == [
+    assert [climb.kind for climb in answered.to_payload().climbs] == [
         "boulder",
         "top_rope",
         "lead",

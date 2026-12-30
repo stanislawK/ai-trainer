@@ -785,15 +785,43 @@ def test_the_climbing_smoke_set_grades_boards_and_angles() -> None:
         case["name"]: [
             (climb["kind"], climb["count"], climb["grade"], climb["board"], climb["angle"])
             for climb in case["expected_output"]["activities"]
+            if climb.get("type") != "drill"
         ]
         for case in cases
         if case["name"].startswith("board:")
     }
 
     assert on_boards == {
-        "board: MoonBoard at 40° (AC)": [("boulder", 3, "6B+", "MoonBoard", 40)],
         "board: a bare number, no angle stated (AC)": [("boulder", 2, "6", "MoonBoard", None)],
         "board: Polish, inflected": [("boulder", 4, "6C", "Kilter", 45)],
+    }
+
+
+# PRD 0015 B56 (#983): a drill alone, beside board climbs in Polish, and beside gym climbs.
+def test_the_climbing_smoke_set_grades_drills() -> None:
+    dataset = read_smoke_set("climbing.extract", smoke_root=ROOT / "evals" / "smoke").dataset
+    cases: list[dict[str, Any]] = dataset["cases"]  # type: ignore[assignment]
+    drills = {
+        case["name"]: [
+            {
+                name: value
+                for name, value in entry.items()
+                if value is not None and name not in ("type", "name")
+            }
+            for entry in case["expected_output"]["activities"]
+            if entry.get("type") == "drill"
+        ]
+        for case in cases
+        if "activities" in case["expected_output"]
+    }
+
+    assert len(cases) == 12
+    assert {name: found for name, found in drills.items() if found} == {
+        "drill: hangboard, no rest or load (AC)": [
+            {"sets": 5, "work": {"value": 10, "unit": "s"}, "edge_mm": 20}
+        ],
+        "board: Polish, inflected": [{"sets": 5, "rest": {"value": 3, "unit": "min"}}],
+        'gym: only "at the gym" names none (AC)': [{}],
     }
 
 

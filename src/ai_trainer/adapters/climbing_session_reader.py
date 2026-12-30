@@ -1,6 +1,7 @@
 """Reads an athlete's climbing sessions for the History page (ADR-0032, ticket #977): the span of
-each session's logs, its climbs from the payload that stays climbing's record, and its gym's full
-grading via a user-scoped outer join on `athlete_venues` (ADR-0022 invariant 6, ADR-0027)."""
+each session's logs, its climbs and drills from the payload that stays climbing's record, and its
+gym's full grading via a user-scoped outer join on `athlete_venues` (ADR-0022 invariant 6,
+ADR-0027)."""
 
 import logging
 from collections.abc import Callable, Mapping, Sequence
@@ -16,19 +17,19 @@ from ai_trainer.adapters.venue_repository import _to_domain as venue_to_domain
 from ai_trainer.domain.history import StoredClimbingSession
 from ai_trainer.domain.sports.climbing.payload import (
     CLIMBING_SPORT_ID,
-    ClimbingActivity,
     ClimbingPayload,
+    LoggedActivity,
 )
 from ai_trainer.domain.training import SessionSpan
 
 logger = logging.getLogger(__name__)
 
 
-def _climbs(
+def _activities(
     session_id: UUID, payload: Mapping[str, object], version: int
-) -> tuple[tuple[ClimbingActivity, ...], bool]:
-    """The payload's climbs and whether it could not be read: one bad row must not take the
-    athlete's whole history down with it."""
+) -> tuple[tuple[LoggedActivity, ...], bool]:
+    """The payload's climbs and drills, and whether it could not be read: one bad row must not
+    take the athlete's whole history down with it."""
     try:
         return tuple(ClimbingPayload.model_validate(payload).activities), False
     except ValueError:
@@ -57,7 +58,7 @@ class SqlAlchemyClimbingSessionReader:
     async def _read(
         self, spans: Select[UUID, date, datetime, datetime, UUID | None]
     ) -> Sequence[StoredClimbingSession]:
-        """The climbing sessions `spans` selects, with their climbs and optional gym."""
+        """The climbing sessions `spans` selects, with their climbs, drills and optional gym."""
         query = (
             spans.add_columns(
                 TrainingSessionOrm.updated_at,
@@ -91,7 +92,7 @@ class SqlAlchemyClimbingSessionReader:
             rpe,
             venue_row,
         ) in rows:
-            climbs, unreadable = _climbs(session_id, payload, version)
+            activities, unreadable = _activities(session_id, payload, version)
             result.append(
                 StoredClimbingSession(
                     span=SessionSpan(
@@ -102,7 +103,7 @@ class SqlAlchemyClimbingSessionReader:
                         athlete_venue_id=venue_id,
                     ),
                     updated_at=updated_at,
-                    climbs=climbs,
+                    activities=activities,
                     venue=None if venue_row is None else venue_to_domain(venue_row),
                     unreadable=unreadable,
                     duration_min=duration_min,

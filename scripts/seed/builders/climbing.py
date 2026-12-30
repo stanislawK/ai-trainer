@@ -6,6 +6,7 @@ from ai_trainer.domain.sports.climbing.normalize import normalize_grade
 from ai_trainer.domain.sports.climbing.payload import (
     AscentStyle,
     ClimbingActivity,
+    ClimbingDrill,
     ClimbingKind,
     ClimbingPayload,
 )
@@ -35,13 +36,36 @@ def climb(
     )
 
 
+def drill(
+    name: str,
+    *,
+    sets: int | None = None,
+    reps: int | None = None,
+    work_s: int | None = None,
+    rest_s: int | None = None,
+    edge_mm: float | None = None,
+    added_load_kg: float | None = None,
+) -> ClimbingDrill:
+    """A drill with only the measures given, as a log states them (B56, #983)."""
+    return ClimbingDrill(
+        type="drill",
+        name=name,
+        sets=sets,
+        reps=reps,
+        work_s=work_s,
+        rest_s=rest_s,
+        edge_mm=edge_mm,
+        added_load_kg=added_load_kg,
+    )
+
+
 def climbing_session(
-    day: date, *climbs: ClimbingActivity, timezone: str = "Europe/Warsaw"
+    day: date, *activities: ClimbingActivity | ClimbingDrill, timezone: str = "Europe/Warsaw"
 ) -> SessionDraft:
     """The draft of one visit on the athlete's local `day`."""
     return SessionDraft(
         occurred_on=day,
         date_source="stated",
         timezone=timezone,
-        payload=ClimbingPayload(activities=list(climbs)).model_dump(mode="json"),
+        payload=ClimbingPayload(activities=list(activities)).model_dump(mode="json"),
     )

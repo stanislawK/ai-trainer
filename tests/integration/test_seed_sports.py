@@ -110,7 +110,7 @@ async def test_climbing_saves_font_and_french_grades_and_chat_shows_them(
     sessions = await rows_of(db_session_factory, TrainingSessionOrm, user.id)
     assert sessions
     assert {s.sport_id for s in sessions} == {"climbing"}
-    climbs = [a for s in sessions for a in ClimbingPayload.model_validate(s.payload).activities]
+    climbs = [a for s in sessions for a in ClimbingPayload.model_validate(s.payload).climbs]
     scales = {(a.kind == "boulder", a.grade.scale) for a in climbs if a.grade is not None}
     assert scales == {(True, "font"), (False, "french"), (True, "gym"), (True, None)}
     ages = {FROZEN_NOW.date() - s.occurred_on for s in sessions}
@@ -137,11 +137,25 @@ async def test_climbing_seeds_board_climbs(db_session_factory: Factory, tmp_path
     on_boards = [
         (climb.board, climb.angle, climb.grade.original, climb.grade.scale)
         for session in sessions
-        for climb in ClimbingPayload.model_validate(session.payload).activities
+        for climb in ClimbingPayload.model_validate(session.payload).climbs
         if climb.board is not None and climb.grade is not None
     ]
     assert on_boards == [("MoonBoard", 40, "6B+", "font"), ("Kilter", None, "6", None)]
     assert "MoonBoard 40°" in app.page("/history")
+
+
+async def test_climbing_seeds_drills(db_session_factory: Factory, tmp_path: Path) -> None:
+    """A visit of only drills, and a drill after climbs (B56, #983)."""
+    user, app = await seeded(db_session_factory, tmp_path, "climbing")
+
+    sessions = await rows_of(db_session_factory, TrainingSessionOrm, user.id)
+    drills = {
+        frozenset(entry["name"] for entry in entries if entry["type"] == "drill"): len(entries)
+        for entries in (session.payload["activities"] for session in sessions)
+        if any(entry["type"] == "drill" for entry in entries)
+    }
+    assert drills == {frozenset({"Hangboard", "Campus board"}): 2, frozenset({"Hangboard"}): 3}
+    assert "6 sets · 7 s on · 3 min rest · 15 mm edge · +5 kg" in app.page("/history")
 
 
 async def test_climbing_saves_two_gyms_that_settings_lists(
@@ -239,6 +253,6 @@ async def test_each_scenario_repeats_identically_and_all_combine_with_gym(
     assert capsys.readouterr().out == first_output
     sports = {row[0] for row in first[3]}
     assert sports == {"gym", "climbing", "cycling"}
-    # 8 gym, 6 climbing, 5 cycling and the session the draft-question asks about.
-    assert "20 sessions, 3 sports, 3 goals, 3 drafts, 3 chats" in first_output
+    # 8 gym, 7 climbing, 5 cycling and the session the draft-question asks about.
+    assert "21 sessions, 3 sports, 3 goals, 3 drafts, 3 chats" in first_output
     assert "http://testserver/  http://testserver/history" in first_output
