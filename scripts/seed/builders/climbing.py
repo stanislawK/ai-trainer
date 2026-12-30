@@ -20,10 +20,18 @@ def climb(
     count: int = 1,
     style: AscentStyle | None = None,
     venue: Venue | None = None,
+    board: str | None = None,
+    angle: int | None = None,
 ) -> ClimbingActivity:
-    """`count` climbs at `grade`: Font on a boulder and French on a rope, or by `venue` grading."""
+    """`count` climbs at `grade`: Font on a boulder and French on a rope, or by `venue` grading.
+    A climb on a `board` is given no `venue`, as its grade is never the gym's (B55, #982)."""
     return ClimbingActivity(
-        kind=kind, count=count, grade=normalize_grade(grade, kind, venue=venue), style=style
+        kind=kind,
+        count=count,
+        grade=normalize_grade(grade, kind, venue=venue),
+        style=style,
+        board=board,
+        angle=angle,
     )
 
 

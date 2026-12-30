@@ -151,6 +151,15 @@
     if (event.target.closest && event.target.closest("[data-howto], [data-howto-load], [data-candidate]")) {
       return;
     }
+    // A card that opened its new gym field (#981) takes the cursor, once: what the athlete types
+    // next is the gym's name, not a message, and the thread stays at the card.
+    var field = document.querySelector("[data-focus-on-swap]");
+    if (field) {
+      field.removeAttribute("data-focus-on-swap");
+      anchored = false;
+      field.focus();
+      return;
+    }
     var input = document.querySelector("[data-chat-input]");
     if (input) {
       sync(input);

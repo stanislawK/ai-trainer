@@ -34,6 +34,7 @@ from ai_trainer.application.ports.training import TrainingSessionRepositoryPort
 from ai_trainer.application.reply.locks import InFlightTurn as InFlightTurn
 from ai_trainer.application.reply.locks import ReplyTurnLocks as ReplyTurnLocks
 from ai_trainer.application.routing_decisions import RoutingDecisionLog
+from ai_trainer.application.venue_settling import VenueSettlerPort
 from ai_trainer.application.venues import MyGyms
 from ai_trainer.domain.chat import ChatMessage, ChatRole
 from ai_trainer.domain.clarification import (
@@ -152,6 +153,8 @@ class ReplyServices:
     decisions: RoutingDecisionLog | None = None
     # The athlete's gyms, for rereading venue-dependent grade scales on join (ADR-0027, #974).
     gyms: MyGyms | None = None
+    # Sport-specific only-fitting-gym settlers, by sport ID (ADR-0027, #980).
+    venue_settlers: Mapping[str, VenueSettlerPort] = field(default_factory=dict)
 
 
 @dataclass(frozen=True, slots=True)
@@ -163,6 +166,8 @@ class Answer:
     sports: tuple[str, ...]
     # The draft an extraction part made, with its sport and payload version.
     draft: tuple[str, SessionDraft, int] | None = None
+    # The athlete's own gym the log names (#976); an unsaved one waits in the draft instead.
+    venue_id: UUID | None = None
     # The question an extraction or photo part asked instead of a draft (tickets #164, #686).
     question: Clarification | None = None
     # The knowledge sources an answer part cited (PRD B8, ADR-0036 #428).

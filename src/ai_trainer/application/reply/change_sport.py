@@ -12,7 +12,7 @@ from ai_trainer.application.reply.extract import (
     session_continuity,
     settle_draft,
 )
-from ai_trainer.application.reply.settle import reread_for_inherited_venue
+from ai_trainer.application.reply.settle import gym_answered, settle_gym
 from ai_trainer.application.reply.shared import (
     ReplyFailed,
     ReplyServices,
@@ -78,9 +78,10 @@ async def change_draft_sport(
     the new sport's latest session when it came close after it (B16). No session is written
     (ADR-0022 invariant 3), and a failed extraction changes nothing. A same-session question
     on the card is dropped, and the new sport's own is asked when it came later that day
-    (ticket #166). Raises `DraftNotFoundError`, `DraftConfirmedError` or `DraftDiscardedError`,
-    and `DraftSportNotOfferedError` for a sport the card never offered (nothing is called then),
-    and `MessageNotFoundError` for a log past its conversation's retention."""
+    (ticket #166), or which gym it was at when several fit (#981). Raises
+    `DraftNotFoundError`, `DraftConfirmedError` or `DraftDiscardedError`, and
+    `DraftSportNotOfferedError` for a sport the card never offered (nothing is called then), and
+    `MessageNotFoundError` for a log past its conversation's retention."""
     stored = await draft_to_edit(user_id, draft_id, drafts=services.drafts)
     asked = await services.clarifications.list_shown(user_id, stored.conversation_id)
     offered = sports_to_switch_to(
@@ -108,17 +109,22 @@ async def change_draft_sport(
     _, draft, payload_version = answer.draft
 
     async def replace_draft() -> StoredDraft:
-        kind, latest = await session_continuity(user_id, message, sport_id, draft, services)
+        kind, latest = await session_continuity(
+            user_id, message, sport_id, draft, services, venue_id=answer.venue_id
+        )
         settled, asks = await settle_draft(
             user_id, sport_id, draft, kind=kind, latest=latest, services=services
         )
-        athlete_venue_id = (
-            latest.athlete_venue_id
-            if kind == "join" and latest is not None and not draft.outdoors
-            else None
-        )
-        settled = await reread_for_inherited_venue(
-            user_id, sport_id, settled, athlete_venue_id, services
+        settled, athlete_venue_id, asks = await settle_gym(
+            user_id,
+            sport_id,
+            settled,
+            named=answer.venue_id,
+            kind=kind,
+            latest=latest,
+            asks=asks,
+            services=services,
+            may_ask=not gym_answered(asked, draft_id),
         )
         return await services.drafts.change_sport(
             user_id,

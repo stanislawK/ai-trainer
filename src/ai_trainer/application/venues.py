@@ -20,8 +20,21 @@ class MyGyms:
     async def add(self, user_id: UUID, details: VenueDetails) -> Venue:
         return await self._venues.add(user_id, details, when=self._clock.now())
 
-    async def edit(self, user_id: UUID, venue_id: UUID, details: VenueDetails) -> Venue:
-        return await self._venues.edit(user_id, venue_id, details, when=self._clock.now())
+    async def edit(
+        self,
+        user_id: UUID,
+        venue_id: UUID,
+        details: VenueDetails,
+        *,
+        keep_equivalents: bool = True,
+    ) -> Venue:
+        return await self._venues.edit(
+            user_id,
+            venue_id,
+            details,
+            when=self._clock.now(),
+            keep_equivalents=keep_equivalents,
+        )
 
     async def remove(self, user_id: UUID, venue_id: UUID) -> None:
         await self._venues.remove(user_id, venue_id)

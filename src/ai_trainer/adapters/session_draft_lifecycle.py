@@ -21,7 +21,12 @@ from ai_trainer.adapters.orm import (
     TrainingSessionSourceOrm,
     UserOrm,
 )
-from ai_trainer.adapters.session_draft_gym import resolve_new_gym
+from ai_trainer.adapters.session_draft_gym import (
+    apply_joined_gym,
+    apply_settled_gym,
+    fits_session_gym,
+    resolve_new_gym,
+)
 from ai_trainer.adapters.session_draft_rows import (
     CONFIRMED as CONFIRMED,
 )
@@ -55,6 +60,7 @@ from ai_trainer.adapters.session_draft_rows import (
 )
 from ai_trainer.adapters.session_draft_undo import undo as undo
 from ai_trainer.application.ports.activities import LoggedActivities
+from ai_trainer.application.ports.drafts import GymSettle
 from ai_trainer.domain.clarification import Clarification
 from ai_trainer.domain.sports.base import ExtractionSpec
 from ai_trainer.domain.training import (
@@ -280,17 +286,20 @@ async def settle_session(
     answered_at: datetime,
     asks: Clarification | None = None,
     spec_of: Callable[[str], ExtractionSpec] | None = None,
+    settle_gym: GymSettle | None = None,
 ) -> StoredDraft:
-    """One transaction (ticket #166): the draft row is locked first, as in a confirm, then
-    the question moves from `open` to `answered` with one conditional UPDATE, so two taps
-    at once settle it once, and the draft extends the picked session while it is the
-    user's, in the draft's sport and at a gym that fits the draft's (#970). The card's next
-    question goes in with it (ticket #397)."""
+    """One transaction (ticket #166): locks `users` (`FOR KEY SHARE`) before `session_drafts`
+    (`FOR UPDATE`), matching `confirm` and `users.delete`. Moves the question from `open` to
+    `answered` with one conditional UPDATE, extends the picked session when it fits (#970), or
+    on "New session" applies `settle_gym` under lock when given: the only gym that fits (#980),
+    or the question which one it was at (#981)."""
+    await session.scalar(
+        select(UserOrm.id).where(UserOrm.id == user_id).with_for_update(key_share=True)
+    )
     row = await locked_pending(session, user_id, draft_id)
     await close_question(
         session, user_id, draft_id, clarification_id, option_id, closed_at=answered_at
     )
-    ask(session, row, asks, answered_at)
     extended = None
     if extends_session_id is not None:
         found = await session.execute(
@@ -303,19 +312,18 @@ async def settle_session(
             .with_for_update()
         )
         picked = found.one_or_none()
-        outdoors = SessionDraft.model_validate(row.draft).outdoors
-        if picked and gym_fits(row.athlete_venue_id, outdoors, picked.athlete_venue_id):
+        draft = SessionDraft.model_validate(row.draft)
+        if picked and await fits_session_gym(
+            session, user_id, row.athlete_venue_id, draft, picked.athlete_venue_id
+        ):
             extended = picked.id
-            if row.athlete_venue_id is None and picked.athlete_venue_id is not None:
-                row.athlete_venue_id = picked.athlete_venue_id
-                if spec_of is not None:
-                    spec = spec_of(row.sport_id)
-                    if spec.reread_for_venue is not None and not outdoors:
-                        venue = await load_venue(session, user_id, row.athlete_venue_id)
-                        updated = reread_draft_payload(row.draft, venue, spec)
-                        if updated is not None:
-                            row.draft = updated
-                            row.payload_version = spec.payload_version
+            await apply_joined_gym(
+                session, user_id, row, draft, picked.athlete_venue_id, spec_of=spec_of
+            )
+    elif settle_gym is not None:
+        gym_question = await apply_settled_gym(session, user_id, row, settle_gym, spec_of=spec_of)
+        asks = gym_question if asks is None else asks
+    ask(session, row, asks, answered_at)
     row.extends_session_id = extended
     await session.flush()
     settled = await with_span(session, user_id, row)

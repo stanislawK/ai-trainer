@@ -1,8 +1,8 @@
-"""The athlete's edit and delete of a saved session (PRD 0011 B4, ADR-0022, ADR-0032, tickets
-#516 and #518). An edit is one transaction that locks the session's row, refuses the edit if its
-`updated_at` is not the one the form was rendered with, has the sport's `ActivityStore` replace
-its activities, and writes the payload it keeps, the session's length when the edit moves it
-(#933), and `updated_at` from the clock. A delete is one
+"""The athlete's edit and delete of a saved session (PRD 0011 B4, ADR-0022, ADR-0032, tickets #516
+and #518). An edit is one transaction that locks the session's row, refuses the edit if its
+`updated_at` is not the one the form was rendered with, has the sport's `ActivityStore` replace its
+activities, and writes the payload it keeps, the session's length when the edit moves it (#933), the
+payload's version when the edit states it (#978), and `updated_at` from the clock. A delete is one
 transaction that locks the session's drafts, stamps those that made it with `session_deleted_at`
 (#931), and deletes the session's row: its sources and its sport's rows go by their cascades, and
 the drafts keep their row with `session_id` set to NULL. Every statement filters by `user_id`
@@ -47,6 +47,7 @@ class SqlAlchemySessionEditor:
         payload: Mapping[str, JsonValue],
         expected_updated_at: datetime,
         length: SessionLength | None = None,
+        payload_version: int | None = None,
     ) -> None:
         async with self._session_factory() as db:
             training = await db.scalar(
@@ -71,6 +72,8 @@ class SqlAlchemySessionEditor:
             )
             if length is not None:
                 training.duration_min = length.duration_min
+            if payload_version is not None:
+                training.payload_version = payload_version
             training.updated_at = self._clock.now()
             await db.commit()
 

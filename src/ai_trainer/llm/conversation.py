@@ -26,12 +26,14 @@ from ai_trainer.domain.clarification import (
     OPEN_CARD_CLARIFY_TEMPLATE_ID,
     READING_QUESTION_TEMPLATE_ID,
     SPORT_QUESTION_TEMPLATE_ID,
+    VENUE_QUESTION_TEMPLATE_ID,
 )
 from ai_trainer.domain.conversation import Intent
 from ai_trainer.domain.llm_calls import ProviderPreferences, ReasoningEffort
 from ai_trainer.domain.sports.base import AnswerSpec
 from ai_trainer.domain.sports.registry import SportRegistry
 from ai_trainer.domain.training import DRAFT_FAILED_TEMPLATE_ID
+from ai_trainer.domain.venues import Venue
 from ai_trainer.llm.answer import answer_template as build_answer_template
 from ai_trainer.llm.answer import answer_templates, build_answer_deps
 from ai_trainer.llm.chitchat import build_chitchat_deps, chitchat_template
@@ -62,6 +64,10 @@ _SAME_SESSION_QUESTION_VERSION = 1
 # ticket #397).
 EXERCISE_QUESTION_REPLY_ID = "exercise_question"
 _EXERCISE_QUESTION_VERSION = 1
+# The question on a climbing draft's card that asks which gym it was at, sent as written (B29,
+# ticket #981).
+VENUE_QUESTION_REPLY_ID = VENUE_QUESTION_TEMPLATE_ID
+_VENUE_QUESTION_VERSION = 1
 # The question above the choice card that asks how to read a log, sent as written (ticket #164).
 READING_QUESTION_REPLY_ID = READING_QUESTION_TEMPLATE_ID
 _READING_QUESTION_VERSION = 1
@@ -279,6 +285,7 @@ class LlmConversation:
         recent: Sequence[str] = (),
         answers: Sequence[str] = (),
         may_ask: bool = True,
+        gyms: Sequence[Venue] = (),
     ) -> Extraction:
         spec = self._sports.get(sport_id).extraction
         if spec is None:
@@ -292,6 +299,7 @@ class LlmConversation:
             history_turns=self._history_turns,
             recent=recent,
             answers=answers,
+            gyms=gyms,
         )
         result = await self._gateway.run(
             user_id=context.user_id,
@@ -336,6 +344,9 @@ class LlmConversation:
 
     def exercise_question(self) -> FixedReply:
         return _fixed_reply(self._registry, EXERCISE_QUESTION_REPLY_ID, _EXERCISE_QUESTION_VERSION)
+
+    def venue_question(self) -> FixedReply:
+        return _fixed_reply(self._registry, VENUE_QUESTION_REPLY_ID, _VENUE_QUESTION_VERSION)
 
     def machine_question(self) -> FixedReply:
         return _fixed_reply(self._registry, MACHINE_QUESTION_REPLY_ID, _MACHINE_QUESTION_VERSION)

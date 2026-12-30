@@ -1,4 +1,4 @@
-"""E2E tests for climbing sessions in History (PRD 0015 B4, F3, ticket #977)."""
+"""E2E tests for climbing sessions in History (PRD 0015 B4, F3, tickets #977 and #978)."""
 
 from collections.abc import Iterator
 
@@ -28,7 +28,7 @@ def test_opens_climbing_session_from_history(climbing_history_page: Page) -> Non
     session = page.get_by_role("region", name="Saved session")
     expect(session).to_be_visible()
     expect(session).to_contain_text("Climbing")
-    expect(session.get_by_role("link", name="Edit")).to_have_count(0)
+    expect(session.get_by_role("link", name="Edit")).to_be_visible()
 
 
 def test_climbing_history_delete_asks_first_then_removes_session(

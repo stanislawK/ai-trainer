@@ -70,6 +70,7 @@ class FakeEditor:
         self.saved: list[tuple[UUID, str, Mapping[str, JsonValue]]] = []
         self.versions: list[datetime] = []
         self.lengths: list[SessionLength | None] = []
+        self.payload_versions: list[int | None] = []
 
     async def replace_activities(
         self,
@@ -80,10 +81,12 @@ class FakeEditor:
         payload: Mapping[str, JsonValue],
         expected_updated_at: datetime,
         length: SessionLength | None = None,
+        payload_version: int | None = None,
     ) -> None:
         self.saved.append((session_id, sport_id, payload))
         self.versions.append(expected_updated_at)
         self.lengths.append(length)
+        self.payload_versions.append(payload_version)
 
 
 async def test_orders_newest_first_and_converts_to_user_timezone() -> None:

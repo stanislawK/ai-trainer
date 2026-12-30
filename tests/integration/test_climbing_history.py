@@ -2,6 +2,7 @@
 ADR-0021, ADR-0027, ADR-0030, ticket #977)."""
 
 import logging
+import re
 from collections.abc import Callable
 from datetime import UTC, date, datetime
 from uuid import UUID, uuid4
@@ -23,6 +24,7 @@ from ai_trainer.adapters.training_session_editor import (
 from ai_trainer.adapters.users_repository import SqlAlchemyUsersRepository
 from ai_trainer.adapters.venue_repository import SqlAlchemyVenueRepository
 from ai_trainer.application.session_history import (
+    ClimbingSessionEdit,
     GymSessionDelete,
     GymSessionEdit,
     GymSessionHistory,
@@ -128,7 +130,11 @@ def _client(factory: Callable[[], AsyncSession], user: User) -> TestClient:
             templates,
             sports=default_sport_registry(),
             history=SessionHistory(GymSessionHistory(gym), rides, climbing),
-            editing=SessionEdit(GymSessionEdit(gym, editor), RideSessionEdit(rides, editor)),
+            editing=SessionEdit(
+                GymSessionEdit(gym, editor),
+                RideSessionEdit(rides, editor),
+                ClimbingSessionEdit(climbing, editor),
+            ),
             deleting=GymSessionDelete(SqlAlchemySessionDeleter(factory, clock=FixedClock())),
         )
     )
@@ -208,7 +214,7 @@ async def test_lists_pre_gym_and_gym_graded_climbs_with_grades_as_typed(
     assert "95 min" in opened_gym.text
     assert "RPE 7" in opened_gym.text
     assert "Flash" in opened_gym.text
-    assert f"/history/{gym_id}/edit" not in opened_gym.text
+    assert f'hx-get="/history/{gym_id}/edit"' in opened_gym.text
 
     opened_pre = client.get(f"/history/{pre_gym_id}")
     assert opened_pre.status_code == 200
@@ -216,6 +222,61 @@ async def test_lists_pre_gym_and_gym_graded_climbs_with_grades_as_typed(
     assert "Hades" in opened_pre.text
     assert "2 tries" in opened_pre.text
     assert "Murall" not in opened_pre.text.split('id="history-session"')[1]
+
+
+# AC 6 (#982)
+async def test_board_climbs_show_in_the_list_and_the_session(
+    db_session_factory: Callable[[], AsyncSession],
+) -> None:
+    user = await _user(db_session_factory)
+    murall = await _venue(db_session_factory, user)
+    six = {"original": "6", "scale": None}
+    session_id = await _climbing_session(
+        db_session_factory,
+        user,
+        date(2026, 12, 23),
+        datetime(2026, 12, 23, 18, 0, tzinfo=UTC),
+        {
+            "sport": "climbing",
+            "activities": [
+                {
+                    "kind": "boulder",
+                    "count": 3,
+                    "grade": six,
+                    "style": "attempt",
+                    "board": "MoonBoard",
+                    "angle": 40,
+                },
+                {"kind": "boulder", "count": 2, "grade": six, "board": "Kilter"},
+                {"kind": "boulder", "count": 4, "grade": None, "board": "Tension", "angle": 30},
+                {"kind": "lead", "count": 1, "grade": None, "angle": 15},
+            ],
+        },
+        venue_id=murall.id,
+    )
+    client = _client(db_session_factory, user)
+
+    listing = _rows(client.get("/history", headers={"HX-Request": "true"}).text)
+    opened = _rows(client.get(f"/history/{session_id}", headers={"HX-Request": "true"}).text)
+
+    for row in (
+        "3 \u00d7 6 · MoonBoard 40° · Boulder",
+        "2 \u00d7 6 · Kilter · Boulder",
+        "4 \u00d7 Boulder · Tension 30°",
+        "1 \u00d7 Lead · 15°",
+    ):
+        assert row in listing
+    for row in (
+        "3 \u00d7 6 MoonBoard · 40° · Boulder · Attempt",
+        "2 \u00d7 6 Kilter · Boulder",
+        "4 \u00d7 Boulder Tension · 30° · Boulder",
+        "1 \u00d7 Lead 15° · Lead",
+    ):
+        assert row in opened
+
+
+def _rows(markup: str) -> str:
+    return " ".join(re.sub(r"<[^>]+>", " ", markup).split())
 
 
 async def test_session_with_removed_gym_shows_grades_with_no_gym_name(

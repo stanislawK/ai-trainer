@@ -4,8 +4,9 @@ from collections.abc import Iterable
 
 from pydantic import JsonValue
 
-# An edit form posts at most this many rows of one list, e.g. a climbing draft's activities.
-_MAX_FORM_ROWS = 50
+# An edit form posts at most this many rows of one list, e.g. a climbing session's climbs. It is
+# Starlette's limit on a form's fields: a longer form is a 400, so no row is dropped unseen (#978).
+_MAX_FORM_ROWS = 1000
 # An edit form posts at most this many sets of one exercise (a gym exercise's `MAX_SETS`).
 _MAX_FORM_SETS = 100
 _COPIED_FIELDS = frozenset({"sets", "reps", "load", "band", "excluded"})

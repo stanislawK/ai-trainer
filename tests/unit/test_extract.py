@@ -41,6 +41,14 @@ from ai_trainer.domain.sports.cycling.extraction import CyclingExtraction
 from ai_trainer.domain.sports.gym.extraction import GymExtraction, GymQuestion
 from ai_trainer.domain.sports.registry import SportRegistry, default_sport_registry
 from ai_trainer.domain.training import DRAFT_FAILED_TEMPLATE_ID, SessionDraft
+from ai_trainer.domain.venues import (
+    ColoursGrading,
+    Discipline,
+    NumbersGrading,
+    StandardGrading,
+    StepEquivalent,
+    Venue,
+)
 from ai_trainer.llm.conversation import build_prompt_registry
 from ai_trainer.llm.evals.runner import EvalCaseInputs
 from ai_trainer.llm.extract import (
@@ -134,7 +142,7 @@ def test_the_climbing_plugin_names_its_extraction_template() -> None:
 
     assert climbing.extraction == ExtractionSpec(
         template_id=_CLIMBING_EXTRACT,
-        version=4,
+        version=6,
         output_type=ClimbingExtraction,
         payload_type=ClimbingPayload,
         payload_version=CLIMBING_PAYLOAD_VERSION,
@@ -179,6 +187,8 @@ def test_extract_templates_skip_a_sport_without_an_extraction() -> None:
         (_CLIMBING_EXTRACT, 2),
         (_CLIMBING_EXTRACT, 3),
         (_CLIMBING_EXTRACT, 4),
+        (_CLIMBING_EXTRACT, 5),
+        (_CLIMBING_EXTRACT, 6),
         ("gym.extract", 1),
         ("gym.extract", 2),
         ("gym.extract", 3),
@@ -448,6 +458,18 @@ def test_session_match_skips_the_fields_a_case_lists_as_ignored() -> None:
     assert SessionMatch().evaluate(_ctx(moderate, _gym(), {"ignore_fields": ["rpe"]})) is True
 
 
+def test_session_match_grades_the_gym_a_log_names_in_any_letter_case() -> None:
+    """The gym is the session's too (#976), so an invented one fails, unless the case ignores
+    it."""
+    named, none = _extraction(gym="Murall"), _extraction()
+
+    assert SessionMatch().evaluate(_ctx(_extraction(gym="murall"), named)) is True
+    assert SessionMatch().evaluate(_ctx(_extraction(gym=" "), none)) is True
+    assert SessionMatch().evaluate(_ctx(none, named)) is False
+    assert SessionMatch().evaluate(_ctx(named, none)) is False
+    assert SessionMatch().evaluate(_ctx(named, none, {"ignore_fields": ["gym"]})) is True
+
+
 def test_session_match_leaves_a_question_case_to_question_match() -> None:
     question = GymQuestion(about="movement", exercise="press", readings=["bench press", "ohp"])
 
@@ -492,12 +514,55 @@ def test_every_sport_runs_its_active_extraction_version() -> None:
     stretching, classes, indoor cardio and the session's length and effort (#622), to v7 for a
     machine's incline, level and watts (#631), to v8 for rounds and circuits (#633), to v9 for
     typed machine phrases (#684), and to v10 to read "10x3" as 3 sets of 10 (#991);
-    climbing to v4 for the session's length and effort (#964)."""
+    climbing to v4 for the session's length and effort (#964) to v5 for the gym a log names
+    (#976), and to v6 for a climb's board and wall angle (#982)."""
     assert {(template.id, template.version) for template in _ACTIVE_EXTRACT_TEMPLATES} == {
-        ("climbing.extract", 4),
+        ("climbing.extract", 6),
         ("gym.extract", 10),
         ("cycling.extract", 4),
     }
+
+
+_MURALL = Venue(
+    id=uuid4(),
+    name="Murall & Co",
+    disciplines=(Discipline.BOULDER, Discipline.TOP_ROPE),
+    boulder_grading=NumbersGrading(
+        min=1, max=9, equivalents={"6": StepEquivalent(original="7A", scale="font")}
+    ),
+    route_grading=StandardGrading(scale="french"),
+)
+
+
+# AC 5 (#976)
+def test_gym_context_carries_no_ids() -> None:
+    """ADR-0027: name, disciplines and grading, and no equivalents, which code alone reads."""
+    [gym] = _deps(gyms=[_MURALL]).gyms
+
+    assert gym.model_dump() == {
+        "name": "Murall & Co",
+        "disciplines": ["boulder", "top_rope"],
+        "boulder_grading": "1-9",
+        "route_grading": "french",
+    }
+
+
+def test_the_climbing_prompt_lists_the_athletes_gyms_as_they_are_named() -> None:
+    gyms = [
+        _MURALL,
+        Venue(id=uuid4(), name="Avatar", boulder_grading=ColoursGrading(colours=("red", "blue"))),
+        Venue(id=uuid4(), name="Bloc"),
+    ]
+
+    rendered = _render_active("climbing.extract", 6, _deps(gyms=gyms))
+
+    listed = rendered.partition("climbing gyms:")[2].partition("##")[0]
+    assert [line for line in listed.splitlines() if line] == [
+        "- Murall & Co (boulder, top_rope); boulders graded 1-9; routes graded french",
+        "- Avatar; boulders graded red, blue",
+        "- Bloc",
+    ]
+    assert "climbing gyms: none saved." in _render_active("climbing.extract", 6, _deps())
 
 
 # AC (#991): "10x3" is 3 sets of 10, while "3x8" keeps its order and words and units win.

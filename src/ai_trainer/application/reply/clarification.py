@@ -1,13 +1,19 @@
 """The questions a reply asks (ADR-0015): the sport question on a log whose sport stays split
 (B17, B23), resumed by the tap; a reading question, which resumes its sport's extraction with
-the pick (ticket #164); and a draft's same-session question, which the tap settles (B16,
-ticket #166)."""
+the pick (ticket #164); and a question on a draft's card, which `card_question` settles."""
 
-from collections.abc import Collection, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from uuid import UUID
 
 from ai_trainer.application.reply.band_question import BandPlaced, answer_band, skip_band
+from ai_trainer.application.reply.card_question import (
+    CARD_PURPOSES,
+    SessionSettled,
+    chosen,
+    settle_on_card,
+    skip_on_card,
+)
 from ai_trainer.application.reply.copy_session import answer_copy_session
 from ai_trainer.application.reply.extract import extract
 from ai_trainer.application.reply.machine_question import (
@@ -27,43 +33,27 @@ from ai_trainer.domain.chat import ChatMessage, ChatRole
 from ai_trainer.domain.clarification import (
     BAND_PURPOSE,
     COPY_SESSION_PURPOSE,
-    EXERCISE_PURPOSE,
-    KEEP_NAME_OPTION,
     MACHINE_PURPOSE,
-    NEW_SESSION_OPTION,
     NOT_A_MACHINE_PURPOSE,
     READING_PURPOSE,
-    SAME_SESSION_PURPOSE,
     SPORT_PURPOSE,
     ChoiceOption,
     Clarification,
     ClarificationNotFoundError,
     ClarificationResolvedError,
     StoredClarification,
-    UnknownOptionError,
 )
 from ai_trainer.domain.conversation import LOG_KIND
-from ai_trainer.domain.exercises import MAX_EXERCISE_NAME, ExerciseNameError
-from ai_trainer.domain.training import SessionDraft, StoredDraft
 
 _ANSWERED_PURPOSES = (
     SPORT_PURPOSE,
     READING_PURPOSE,
-    SAME_SESSION_PURPOSE,
-    EXERCISE_PURPOSE,
+    *CARD_PURPOSES,
     BAND_PURPOSE,
     MACHINE_PURPOSE,
     NOT_A_MACHINE_PURPOSE,
     COPY_SESSION_PURPOSE,
 )
-
-
-@dataclass(frozen=True, slots=True)
-class SessionSettled:
-    """A question on a draft's card as answered: the pending draft, now extending the session the
-    athlete picked (ticket #166) or settled on the name they answered about (ticket #397)."""
-
-    draft: StoredDraft
 
 
 @dataclass(frozen=True, slots=True)
@@ -109,15 +99,6 @@ async def ask_sport(
     return ReplyDone(messages=[saved], clarifications=(asked,))
 
 
-def _chosen(question: StoredClarification, option_ids: Sequence[str]) -> str:
-    """The one option the athlete tapped. The option ID is trusted, label text never is: an ID
-    the question did not offer is an error, not a guess (ADR-0015 invariant 4)."""
-    offered = {option.id for option in question.clarification.options}
-    if len(option_ids) != 1 or option_ids[0] not in offered:
-        raise UnknownOptionError(option_ids)
-    return option_ids[0]
-
-
 async def answer_clarification(
     user_id: UUID,
     clarification_id: UUID,
@@ -132,8 +113,8 @@ async def answer_clarification(
     draft (ticket #164). The question is answered, and its reply stored, only once the
     extraction came through, so a failed one leaves the card to tap again; two taps at once
     leave one draft, because the second finds the question already answered before anything is
-    written. A sport answered may ask how to read the log next. A same-session question settles
-    its draft instead (ticket #166). Raises `ClarificationNotFoundError`,
+    written. A sport answered may ask how to read the log next. A question on a draft's card
+    settles its draft instead (tickets #166, #397, #981). Raises `ClarificationNotFoundError`,
     `ClarificationResolvedError` or `UnknownOptionError` (nothing is called or written then),
     and `MessageNotFoundError` for a log past its conversation's retention."""
     question = await services.clarifications.get(user_id, clarification_id)
@@ -149,11 +130,10 @@ async def answer_clarification(
             user_id, question, template_id=None, template_version=None, services=services
         )
         return placed
-    if question.purpose in (SAME_SESSION_PURPOSE, EXERCISE_PURPOSE):
-        settled = await _settle_on_card(user_id, question, option_ids, services)
-        return await _recorded(user_id, question, settled, services)
+    if question.purpose in CARD_PURPOSES:
+        return await settle_on_card(user_id, question, option_ids, services)
     if question.purpose in (NOT_A_MACHINE_PURPOSE, MACHINE_PURPOSE):
-        picked = _chosen(question, option_ids)
+        picked = chosen(question, option_ids)
         photo_outcome = await answer_photo_choice(
             user_id, question, picked, timezone=timezone, services=services
         )
@@ -162,12 +142,12 @@ async def answer_clarification(
         resolved, reply = photo_outcome
         return ClarificationAnswered(clarification=resolved, reply=reply)
     if question.purpose == COPY_SESSION_PURPOSE:
-        picked = _chosen(question, option_ids)
+        picked = chosen(question, option_ids)
         resolved, reply = await answer_copy_session(
             user_id, question, picked, timezone=timezone, services=services, reply_to=reply_to
         )
         return ClarificationAnswered(clarification=resolved, reply=reply)
-    picked = _chosen(question, option_ids)
+    picked = chosen(question, option_ids)
     reading = question.purpose == READING_PURPOSE
     sport = question.clarification.sport if reading else picked
     assert sport is not None  # a reading question names its sport, checked above
@@ -195,169 +175,14 @@ async def answer_clarification(
     return ClarificationAnswered(clarification=resolved, reply=reply)
 
 
-async def _recorded(
-    user_id: UUID, question: StoredClarification, settled: SessionSettled, services: ReplyServices
-) -> SessionSettled:
-    """An answer on a draft's card, once its feedback event is recorded."""
-    await record_choice(
-        user_id,
-        question,
-        template_id=settled.draft.template_id,
-        template_version=settled.draft.template_version,
-        services=services,
-    )
-    return settled
-
-
-async def _settle_on_card(
-    user_id: UUID,
-    question: StoredClarification,
-    option_ids: Sequence[str],
-    services: ReplyServices,
-) -> SessionSettled:
-    picked = _chosen(question, option_ids)
-    if question.purpose == EXERCISE_PURPOSE:
-        return await _settle_name(user_id, question, picked, services)
-    return await _settle_session(user_id, question, picked, services)
-
-
-async def _next_on_card(
-    user_id: UUID,
-    draft: StoredDraft,
-    services: ReplyServices,
-    *,
-    answering: Collection[str] = (),
-) -> Clarification | None:
-    """The card's next question, if its sport has one: a name not yet asked about, or passed over
-    with "Let me type instead", which isn't asked again on this draft (ticket #397). `answering`
-    are the names the answer in hand settles. A draft copied from a past session is pre-settled
-    and never triggers exercise questions (ADR-0031, ticket #953)."""
-    if draft.draft.copied_from is not None:
-        return None
-    settler = services.settlers.get(draft.sport_id)
-    if settler is None:
-        return None
-    asked = await services.clarifications.list_shown(user_id, draft.conversation_id)
-    # Only the athlete's own skip stores an empty answer: a question dropped by an edit or a
-    # sport change has none, and its name may still be asked.
-    skipped = {
-        question.clarification.subject
-        for question in asked
-        if question.draft_id == draft.id
-        and question.answer_option_ids == ()
-        and question.clarification.subject is not None
-    }
-    return await settler.next_question(user_id, draft.draft, settled={*skipped, *answering})
-
-
-async def _settle_session(
-    user_id: UUID,
-    question: StoredClarification,
-    picked: str,
-    services: ReplyServices,
-) -> SessionSettled:
-    """The tap on a draft's same-session question (B16, ticket #166): "Add" makes the draft
-    extend the session the option names, "New session" makes it extend none, and the card asks
-    its next question, if any. Nothing else is written; the athlete still confirms (ADR-0014
-    invariant 5)."""
-    if question.draft_id is None:
-        raise ClarificationNotFoundError(question.id)
-    stored = await services.drafts.get(user_id, question.draft_id)
-    draft = await services.drafts.settle_session(
-        user_id,
-        question.draft_id,
-        question.id,
-        picked,
-        extends_session_id=None if picked == NEW_SESSION_OPTION else UUID(picked),
-        answered_at=services.clock.now(),
-        asks=await _next_on_card(user_id, stored, services),
-    )
-    return SessionSettled(draft=draft)
-
-
-async def _settle_name(
-    user_id: UUID,
-    question: StoredClarification,
-    picked: str | None,
-    services: ReplyServices,
-    *,
-    typed_name: str | None = None,
-) -> SessionSettled:
-    """A tap on a draft's exercise question (B37, ticket #397), "Let me type instead" with
-    `picked` `None`, or the card's name field with `typed_name` (ticket #402): the question
-    closes, a tap or a name settles every entry of the name, and the card asks its next question,
-    if any. No alias or exercise is written before the confirm. Raises as `settle_name` does, and
-    `ClarificationNotFoundError` for a question that names no draft or whose draft's sport settles
-    nothing."""
-    subject = question.clarification.subject
-    if question.draft_id is None or subject is None:
-        raise ClarificationNotFoundError(question.id)
-    if question.status != "open":
-        raise ClarificationResolvedError(question.id)
-    stored = await services.drafts.get(user_id, question.draft_id)
-    settler = services.settlers.get(stored.sport_id)
-    if settler is None:
-        raise ClarificationNotFoundError(question.id)
-
-    def settle(draft: SessionDraft) -> SessionDraft:
-        if typed_name is not None:
-            return settler.typed(draft, subject, typed_name)
-        return draft if picked is None else settler.answered(draft, subject, picked)
-
-    answering = (subject,) if typed_name is None else (subject, typed_name)
-    draft = await services.drafts.settle_name(
-        user_id,
-        question.draft_id,
-        question.id,
-        option_id=picked,
-        settle=settle,
-        asks=await _next_on_card(user_id, stored, services, answering=answering),
-        answered_at=services.clock.now(),
-        typed_name=typed_name,
-    )
-    return SessionSettled(draft=draft)
-
-
-async def open_exercise_question(
-    user_id: UUID, clarification_id: UUID, *, services: ReplyServices
-) -> StoredClarification:
-    """The open exercise question the card's name field belongs to (ticket #402). Raises
-    `ClarificationNotFoundError` for another user's or any other kind of question, and
-    `ClarificationResolvedError` for one already closed."""
-    question = await services.clarifications.get(user_id, clarification_id)
-    if question.purpose != EXERCISE_PURPOSE:
-        raise ClarificationNotFoundError(clarification_id)
-    if question.status != "open":
-        raise ClarificationResolvedError(clarification_id)
-    return question
-
-
-async def keep_typed_name(
-    user_id: UUID, clarification_id: UUID, name: str, *, services: ReplyServices
-) -> SessionSettled:
-    """ "Use this name" on the exercise card (F23, ADR-0015, ticket #402): like "Keep my name", with
-    the name the athlete typed, so a confirm makes the custom exercise and it isn't asked about
-    again (B37). The question's answer is still the `keep` option's ID (invariant 4). Raises
-    `ExerciseNameError` for a blank or too long name, or one holding a NUL, which PostgreSQL can't
-    store in a JSONB document, with nothing written, and as `open_exercise_question` and
-    `_settle_name` do."""
-    question = await open_exercise_question(user_id, clarification_id, services=services)
-    typed_name = name.strip()
-    if not typed_name or len(typed_name) > MAX_EXERCISE_NAME or "\x00" in typed_name:
-        raise ExerciseNameError
-    settled = await _settle_name(
-        user_id, question, KEEP_NAME_OPTION, services, typed_name=typed_name
-    )
-    return await _recorded(user_id, question, settled, services)
-
-
 async def abandon_clarification(
     user_id: UUID, clarification_id: UUID, *, services: ReplyServices
 ) -> StoredClarification | SessionSettled | BandPlaced:
     """ "Let me type instead" (F9): closes the question with no answer, and nothing else is
     written. On a draft's exercise question the answer is the draft, whose card asks about its
-    next name, if any (ticket #397). A question that offers no such escape, as a same-session one
-    (ticket #166), can't be skipped this way, so it is not found. Raises
+    next name, if any (ticket #397); on its gym question, the draft with no gym (#981). A
+    question that offers no such escape, as a same-session one (ticket #166), can't be skipped
+    this way, so it is not found. Raises
     `ClarificationNotFoundError` or `ClarificationResolvedError`, and on a draft's question
     `DraftNotFoundError`, `DraftConfirmedError` or `DraftDiscardedError`."""
     question = await services.clarifications.get(user_id, clarification_id)
@@ -365,8 +190,8 @@ async def abandon_clarification(
         raise ClarificationNotFoundError(clarification_id)
     if question.purpose == BAND_PURPOSE:
         return await skip_band(user_id, question, services=services)
-    if question.purpose == EXERCISE_PURPOSE:
-        return await _settle_name(user_id, question, None, services)
+    if question.purpose in CARD_PURPOSES:
+        return await skip_on_card(user_id, question, services)
     return await services.clarifications.resolve(
         user_id,
         clarification_id,

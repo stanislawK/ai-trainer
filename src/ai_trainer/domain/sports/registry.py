@@ -70,7 +70,7 @@ def default_sport_registry() -> SportRegistry:
                 icon="mountain",
                 extraction=ExtractionSpec(
                     template_id="climbing.extract",
-                    version=4,
+                    version=6,
                     output_type=ClimbingExtraction,
                     payload_type=ClimbingPayload,
                     payload_version=CLIMBING_PAYLOAD_VERSION,
@@ -113,7 +113,7 @@ def default_sport_registry() -> SportRegistry:
                     question=QuestionSpec(type=CyclingQuestion, since_version=3),
                     recent=recent_units,
                 ),
-                answers=AnswerSpec(template_id="cycling.answer", version=1),
+                answers=AnswerSpec(template_id="cycling.answer", version=2),
             ),
         ]
     )

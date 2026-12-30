@@ -36,6 +36,7 @@ _CARD_TEMPLATES = (
     "partials/chat/edit_gym.html",
     "partials/chat/edit_cycling.html",
     "components/cycling_edit_fields.html",
+    "components/climbing_edit_fields.html",
     "partials/chat/draft_climbing.html",
     "partials/chat/draft_gym.html",
     "partials/chat/draft_cycling.html",

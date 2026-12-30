@@ -93,11 +93,18 @@ def normalize_grade(
 def reread_climbing_grades(
     payload: Mapping[str, JsonValue], venue: Venue | None
 ) -> ClimbingPayload:
-    """Recompute every non-null grade's scale against `venue` without inventing equivalents."""
+    """Recompute every non-null grade's scale against `venue` without inventing equivalents. A
+    climb on a training board isn't the gym's, so its grade is read without the venue (B55)."""
     current = ClimbingPayload.model_validate(payload)
     activities = [
         activity.model_copy(
-            update={"grade": normalize_grade(activity.grade.original, activity.kind, venue=venue)}
+            update={
+                "grade": normalize_grade(
+                    activity.grade.original,
+                    activity.kind,
+                    venue=venue if activity.board is None else None,
+                )
+            }
         )
         if activity.grade is not None
         else activity

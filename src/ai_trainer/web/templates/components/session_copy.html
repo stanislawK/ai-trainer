@@ -1,6 +1,8 @@
-{#- User-facing copy of the same-session question's options (B16, ticket #166), keyed by their `copy_key` (G5). `{time}` is the option's `time` param, the session's first log as HH:MM in the draft's own timezone. Import with `{% from "components/session_copy.html" import session_copy %}`. -#}
+{#- User-facing copy of the same-session question's options (B16, ticket #166) and the gym question's two that aren't gyms (B29, #981), keyed by their `copy_key` (G5). `{time}` is the option's `time` param, the session's first log as HH:MM in the draft's own timezone. Import with `{% from "components/session_copy.html" import session_copy %}`. -#}
 {% set session_copy = {
   "same_session_add": {"label": "Add to the session at {time}", "hint": "One session with both logs"},
   "same_session_new": {"label": "New session", "hint": "Logged on its own"},
+  "venue_outdoors": {"label": "Outdoors", "hint": "Crag or boulders outside"},
+  "venue_another_gym": {"label": "Another gym", "hint": "Enter a gym name"},
   "copy_session_option": {"label": "Session at {time}", "hint": "{summary}"},
 } %}

@@ -232,6 +232,46 @@ async def test_a_bad_activity_field_is_marked_on_its_own_row() -> None:
     assert [d.draft for d in drafts.all_of(user_id)] == [draft.draft]
 
 
+# AC 4 (#982)
+@pytest.mark.parametrize("typed", ["steep", "110"])
+async def test_a_rejected_angle_is_marked_and_the_draft_unchanged(typed: str) -> None:
+    client, user_id, chat, drafts = _client()
+    draft = await _draft(chat, drafts, user_id)
+
+    response = client.post(
+        f"/drafts/{draft.id}/edit",
+        data=_form(**{"activities.1.board": "Kilter", "activities.1.angle": typed}),
+        headers=_HTMX,
+    )
+
+    assert response.status_code == 422
+    form = _edit_form(response.text)
+    angle = _input(form, "activities.1.angle")
+    assert 'aria-invalid="true"' in angle
+    assert f'value="{typed}"' in angle
+    assert 'value="Kilter"' in _input(form, "activities.1.board")
+    assert form.count('aria-invalid="true"') == 1
+    assert "Enter an angle between 0 and 90°." in form
+    assert [d.draft for d in drafts.all_of(user_id)] == [draft.draft]
+
+
+async def test_a_board_and_angle_added_to_a_draft_show_on_its_card() -> None:
+    client, user_id, chat, drafts = _client()
+    draft = await _draft(chat, drafts, user_id)
+
+    saved = client.post(
+        f"/drafts/{draft.id}/edit",
+        data=_form(**{"activities.1.board": "Kilter", "activities.1.angle": "45"}),
+        headers=_HTMX,
+    )
+
+    assert saved.status_code == 200
+    assert "Kilter · 45° · Boulder" in _card(saved.text)
+    (stored,) = drafts.all_of(user_id)
+    climbs = ClimbingPayload.model_validate(stored.draft.payload).activities
+    assert [(climb.board, climb.angle) for climb in climbs] == [(None, None), ("Kilter", 45)]
+
+
 async def test_the_form_swaps_its_validation_errors_in_and_ignores_a_refusal() -> None:
     client, user_id, chat, drafts = _client()
     draft = await _draft(chat, drafts, user_id)
@@ -392,7 +432,7 @@ def test_form_changes_closes_up_a_gap_left_by_a_removed_set() -> None:
         [("activities.0.sets.100.reps", "3")],
         [("activities.0.sets.-1.reps", "3")],
         [("activities.0.tempo.0.reps", "3")],
-        [("activities.99.sets.0.reps", "3")],
+        [("activities.1000.sets.0.reps", "3")],
         [("activities.0.sets.0.reps.x", "3")],
     ],
 )
@@ -407,7 +447,7 @@ def test_form_changes_drops_a_set_key_that_isnt_a_set_row_field(
     [
         [("activities.x.count", "3")],
         [("activities.0", "3")],
-        [("activities.99.count", "3")],
+        [("activities.1000.count", "3")],
         [("activities.-1.count", "3")],
         [("a.b.c.d", "3")],
     ],

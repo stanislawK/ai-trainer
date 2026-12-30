@@ -6,6 +6,7 @@ import re
 from collections.abc import Callable, Mapping, Sequence
 from datetime import timedelta
 from html import unescape
+from types import SimpleNamespace
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -16,14 +17,21 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ai_trainer import main as app_main
 from ai_trainer.adapters.onboarding_repository import SqlAlchemyOnboardingRepository
+from ai_trainer.adapters.orm import TrainingSessionOrm, TrainingSessionSourceOrm
 from ai_trainer.adapters.sessions_repository import SqlAlchemySessionsRepository
 from ai_trainer.adapters.users_repository import SqlAlchemyUsersRepository
+from ai_trainer.adapters.venue_repository import SqlAlchemyVenueRepository
 from ai_trainer.domain.athlete_profile import AthleteProfile
 from ai_trainer.domain.sessions import NewSession
 from ai_trainer.domain.sport_profile import SportProfile
+from ai_trainer.domain.sports.climbing.payload import (
+    CLIMBING_PAYLOAD_VERSION,
+    CLIMBING_SPORT_ID,
+)
 from ai_trainer.domain.users import NewUser, UserStatus
 from ai_trainer.settings import Settings
 from ai_trainer.web.auth import SESSION_COOKIE_NAME
+from ai_trainer.web.templating import build_templates
 from tests.chat_support import FROZEN_NOW, FixedClock
 
 type Factory = Callable[[], AsyncSession]
@@ -337,3 +345,258 @@ async def test_only_a_climber_or_an_athlete_with_a_gym_sees_my_gyms(
     # They climbed once and saved a gym: it stays theirs to edit.
     await lifter.add({"name": "Makak"})
     assert _SECTION in lifter.page()
+
+
+async def _add_gym_boulder_session(
+    factory: Factory, user_id: UUID, venue_id: UUID, original: str
+) -> UUID:
+    session_id = uuid4()
+    payload: dict[str, object] = {
+        "activities": [
+            {
+                "kind": "boulder",
+                "count": 2,
+                "grade": {
+                    "original": original,
+                    "scale": "gym",
+                    "french": None,
+                    "ordinal": None,
+                },
+            }
+        ]
+    }
+    async with factory() as db:
+        db.add(
+            TrainingSessionOrm(
+                id=session_id,
+                user_id=user_id,
+                sport_id=CLIMBING_SPORT_ID,
+                occurred_on=FROZEN_NOW.date(),
+                timezone="Europe/Warsaw",
+                athlete_venue_id=venue_id,
+                payload=payload,
+                payload_version=CLIMBING_PAYLOAD_VERSION,
+                created_at=FROZEN_NOW,
+                updated_at=FROZEN_NOW,
+            )
+        )
+        await db.flush()
+        db.add(
+            TrainingSessionSourceOrm(
+                id=uuid4(),
+                user_id=user_id,
+                session_id=session_id,
+                raw_text=f"2x {original}",
+                source="chat",
+                logged_at=FROZEN_NOW,
+            )
+        )
+        await db.commit()
+    return session_id
+
+
+async def test_mapping_a_gym_grade_shows_equivalent_on_saved_climbs_and_drafts(
+    ada: Athlete, db_session_factory: Factory
+) -> None:
+    murall = await ada.add(MURALL)
+    session_id = await _add_gym_boulder_session(db_session_factory, ada.user_id, murall, "6")
+
+    # Before mapping, shows only "6 (Murall)".
+    history_before = ada.client.get(f"/history/{session_id}")
+    assert history_before.status_code == 200
+    assert "6 (Murall)" in _words(history_before.text)
+    assert "≈" not in _words(history_before.text)
+
+    # Map step 6 -> 6B.
+    response = ada.send(
+        "POST",
+        f"/settings/gyms/{murall}",
+        {**MURALL, "boulder_mapping_sent": "1", "boulder_eq:6": "6B"},
+    )
+    assert response.status_code == 200
+    assert "Mapped" in _words(response.text)
+
+    history_after = ada.client.get(f"/history/{session_id}")
+    assert history_after.status_code == 200
+    assert "6 (Murall) ≈ 6B" in _words(history_after.text)
+
+    # Draft card and logged row also render the mapped equivalent on read.
+    venues = await SqlAlchemyVenueRepository(db_session_factory).list(ada.user_id)
+    mapped_murall = next(v for v in venues if v.id == murall)
+    card = SimpleNamespace(
+        draft=SimpleNamespace(id=uuid4()),
+        gym=SimpleNamespace(
+            current=mapped_murall, gyms=(mapped_murall,), outdoors=False, new_gym_name=""
+        ),
+        payload=SimpleNamespace(
+            activities=[
+                SimpleNamespace(
+                    kind="boulder",
+                    count=2,
+                    grade=SimpleNamespace(original="6", scale="gym"),
+                    style=None,
+                    attempts=None,
+                    route=None,
+                    board=None,
+                    angle=None,
+                )
+            ]
+        ),
+    )
+    templates = build_templates()
+    draft_html = templates.env.get_template("partials/chat/draft_climbing.html").render(card=card)
+    logged_html = templates.env.get_template("partials/chat/logged_climbing.html").render(card=card)
+    assert "6 (Murall) ≈ 6B" in draft_html
+    assert "6 (Murall) ≈ 6B" in logged_html
+
+    # Stored climb itself is never mutated (ADR-0027 invariant 1).
+    async with db_session_factory() as db:
+        row = await db.execute(
+            text("SELECT payload FROM training_sessions WHERE id = :id"), {"id": session_id}
+        )
+        grade = row.scalar_one()["activities"][0]["grade"]
+        assert grade["french"] is None
+        assert grade["ordinal"] is None
+
+
+async def test_changing_or_clearing_a_mapping_updates_displayed_equivalent(
+    ada: Athlete, db_session_factory: Factory
+) -> None:
+    murall = await ada.add({**MURALL, "boulder_mapping_sent": "1", "boulder_eq:6": "6B"})
+    session_id = await _add_gym_boulder_session(db_session_factory, ada.user_id, murall, "6")
+
+    changed = ada.send(
+        "POST",
+        f"/settings/gyms/{murall}",
+        {**MURALL, "boulder_mapping_sent": "1", "boulder_eq:6": "6C"},
+    )
+    assert changed.status_code == 200
+    assert "6 (Murall) ≈ 6C" in _words(ada.client.get(f"/history/{session_id}").text)
+
+    cleared = ada.send(
+        "POST",
+        f"/settings/gyms/{murall}",
+        {**MURALL, "boulder_mapping_sent": "1", "boulder_eq:6": ""},
+    )
+    assert cleared.status_code == 200
+    assert "Mapped" not in _words(cleared.text)
+    history_cleared = _words(ada.client.get(f"/history/{session_id}").text)
+    assert "6 (Murall)" in history_cleared
+    assert "≈" not in history_cleared
+
+
+async def test_another_gyms_grade_is_unaffected_by_mapping(
+    ada: Athlete, db_session_factory: Factory
+) -> None:
+    await ada.add({**MURALL, "boulder_mapping_sent": "1", "boulder_eq:6": "6B"})
+    other = await ada.add({**MURALL, "name": "Makak"})
+    other_session = await _add_gym_boulder_session(db_session_factory, ada.user_id, other, "6")
+
+    words = _words(ada.client.get(f"/history/{other_session}").text)
+    assert "6 (Makak)" in words
+    assert "≈" not in words
+
+
+async def test_changing_range_or_colours_drops_only_removed_steps(ada: Athlete) -> None:
+    murall = await ada.add(
+        {**MURALL, "boulder_mapping_sent": "1", "boulder_eq:6": "6B", "boulder_eq:9": "7C"}
+    )
+    edited_numbers = ada.send(
+        "POST",
+        f"/settings/gyms/{murall}",
+        {
+            **MURALL,
+            "boulder_max": "8",
+            "boulder_mapping_sent": "1",
+            "boulder_eq:6": "6B",
+            "boulder_eq:9": "7C",
+        },
+    )
+    assert edited_numbers.status_code == 200
+    [murall_row] = [r for r in await ada.rows() if r["id"] == murall]
+    assert murall_row["boulder_grading"]["equivalents"] == {
+        "6": {"original": "6B", "scale": "font"}
+    }
+
+    avatar = await ada.add(
+        {
+            **AVATAR,
+            "boulder_mapping_sent": "1",
+            "boulder_eq:Yellow": "5A+",
+            "boulder_eq:Blue": "6C",
+        }
+    )
+    edited_colours = ada.send(
+        "POST",
+        f"/settings/gyms/{avatar}",
+        {
+            **AVATAR,
+            "boulder_colours": "Yellow, Green",
+            "boulder_mapping_sent": "1",
+            "boulder_eq:Yellow": "5A+",
+            "boulder_eq:Blue": "6C",
+        },
+    )
+    assert edited_colours.status_code == 200
+    [avatar_row] = [r for r in await ada.rows() if r["id"] == avatar]
+    assert avatar_row["boulder_grading"]["equivalents"] == {
+        "Yellow": {"original": "5A+", "scale": "font"}
+    }
+
+
+async def test_invalid_equivalent_grade_returns_422_marks_field_and_writes_nothing(
+    ada: Athlete,
+) -> None:
+    murall = await ada.add({**MURALL, "boulder_mapping_sent": "1", "boulder_eq:6": "6B"})
+    before = await ada.rows()
+
+    response = ada.send(
+        "POST",
+        f"/settings/gyms/{murall}",
+        {**MURALL, "boulder_mapping_sent": "1", "boulder_eq:6": "banana"},
+    )
+
+    assert response.status_code == 422
+    assert _marked(response.text) == {"boulder_eq:6"}
+    assert "Font or French" in _words(response.text)
+    assert 'value="banana"' in response.text
+    assert await ada.rows() == before
+
+
+async def test_colour_case_change_preserves_invalid_equivalent_on_422(ada: Athlete) -> None:
+    avatar = await ada.add({**AVATAR, "boulder_mapping_sent": "1", "boulder_eq:Yellow": "5A+"})
+    before = await ada.rows()
+
+    response = ada.send(
+        "POST",
+        f"/settings/gyms/{avatar}",
+        {
+            **AVATAR,
+            "boulder_colours": "yellow, Green, Blue",
+            "boulder_mapping_sent": "1",
+            "boulder_eq:Yellow": "banana",
+        },
+    )
+
+    assert response.status_code == 422
+    assert _marked(response.text) == {"boulder_eq:yellow"}
+    assert 'name="boulder_eq:yellow" value="banana"' in response.text
+    assert await ada.rows() == before
+
+
+async def test_unticked_step_group_shows_no_step_mapping_message_on_422(ada: Athlete) -> None:
+    response = ada.send(
+        "POST",
+        "/settings/gyms",
+        {
+            "name": "",
+            "disciplines": ("lead",),
+            "boulder_type": "numbers",
+            "boulder_min": "1",
+            "boulder_max": "5",
+            "route_type": "french",
+        },
+    )
+
+    assert response.status_code == 422
+    assert "Standard scales need no step mapping." in _words(response.text)

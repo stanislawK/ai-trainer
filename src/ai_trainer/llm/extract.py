@@ -15,9 +15,48 @@ from pydantic_evals.evaluators import Evaluator, EvaluatorContext, EvaluatorOutp
 
 from ai_trainer.domain.sports.base import ExtractionQuestion, ExtractionSpec, SessionExtraction
 from ai_trainer.domain.sports.registry import SportRegistry
+from ai_trainer.domain.venues import (
+    ColoursGrading,
+    NumbersGrading,
+    StandardGrading,
+    Venue,
+    VenueGrading,
+)
 from ai_trainer.llm.evals.runner import EvalCaseInputs
 from ai_trainer.llm.prompts.template import PromptTemplate
 from ai_trainer.llm.router import ChatTurn, recent_turns
+
+
+class GymContext(BaseModel):
+    """One of the athlete's gyms as a template reads it (ADR-0027, #976): its name, what is
+    climbed there and how it grades, in plain words. No ID, and no equivalents, which only code
+    reads."""
+
+    name: str
+    disciplines: list[str] = []
+    boulder_grading: str | None = None
+    route_grading: str | None = None
+
+
+def _grading_text(grading: VenueGrading | None) -> str | None:
+    match grading:
+        case None:
+            return None
+        case NumbersGrading():
+            return f"{grading.min}-{grading.max}"
+        case ColoursGrading():
+            return ", ".join(grading.colours)
+        case StandardGrading():
+            return grading.scale
+
+
+def _gym_context(gym: Venue) -> GymContext:
+    return GymContext(
+        name=gym.name,
+        disciplines=[discipline.value for discipline in gym.disciplines],
+        boulder_grading=_grading_text(gym.boulder_grading),
+        route_grading=_grading_text(gym.route_grading),
+    )
 
 
 class ExtractDeps(BaseModel):
@@ -26,8 +65,9 @@ class ExtractDeps(BaseModel):
     the model knowing what day a date falls on. History keeps only the athlete's own turns: the
     assistant's are fixed lines with no draft content (ADR-0026 step 6). This deps model drops
     them itself, so an eval case's deps read like the app's. `recent` is the sport's own context
-    from the athlete's recent sessions, computed by its plugin, and `answers` the option IDs the
-    athlete picked on the question this log asked (ticket #164)."""
+    from the athlete's recent sessions, computed by its plugin, `answers` the option IDs the
+    athlete picked on the question this log asked (ticket #164), and `gyms` the athlete's own
+    gyms, for a sport done at one (#976)."""
 
     message: str
     history: list[ChatTurn] = []
@@ -37,6 +77,7 @@ class ExtractDeps(BaseModel):
     timezone: str
     recent: list[str] = []
     answers: list[str] = []
+    gyms: list[GymContext] = []
 
     @field_validator("history")
     @classmethod
@@ -53,6 +94,7 @@ def build_extract_deps(
     history_turns: int,
     recent: Sequence[str] = (),
     answers: Sequence[str] = (),
+    gyms: Sequence[Venue] = (),
 ) -> ExtractDeps:
     """`now` comes from the `Clock` port; the local day is resolved in the athlete's
     timezone (ADR-0014)."""
@@ -66,6 +108,7 @@ def build_extract_deps(
         timezone=timezone,
         recent=list(recent),
         answers=list(answers),
+        gyms=[_gym_context(gym) for gym in gyms],
     )
 
 
@@ -173,20 +216,20 @@ class ActivitiesMatch(Evaluator[EvalCaseInputs, BaseModel]):
 
 def _session_fields(output: BaseModel, *, ignore: set[str]) -> dict[str, Any]:
     """The session fields as the draft holds them (`duration_min`, `rpe`), so 1 h and 60 min,
-    or "hard" and RPE 7, grade alike (code review on #622)."""
+    or "hard" and RPE 7, grade alike (code review on #622), and the `gym` it names, in any
+    letter case, as code matches it (#976)."""
     assert isinstance(output, SessionExtraction)
-    return {
-        name: value
-        for name, value in output.envelope().model_dump(mode="json").items()
-        if name not in ignore
-    }
+    gym = " ".join((output.gym_name() or "").split()).casefold()
+    fields = {**output.envelope().model_dump(mode="json"), "gym": gym or None}
+    return {name: value for name, value in fields.items() if name not in ignore}
 
 
 @dataclass
 class SessionMatch(Evaluator[EvalCaseInputs, BaseModel]):
     """Code-graded (B41, ticket #622): the session's length and RPE as the draft would hold
-    them, so an invented RPE fails; a sport whose extraction gives none always matches. A case
-    may list `duration_min` or `rpe` in `metadata.ignore_fields`."""
+    them, and the gym the log names (#976), so an invented one fails; a sport whose extraction
+    gives none always matches. A case may list `duration_min`, `rpe` or `gym` in
+    `metadata.ignore_fields`."""
 
     def evaluate(self, ctx: EvaluatorContext[EvalCaseInputs, BaseModel]) -> EvaluatorOutput:
         drafts = _drafts(ctx)

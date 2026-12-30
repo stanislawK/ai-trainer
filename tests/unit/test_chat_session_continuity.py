@@ -4,10 +4,15 @@ own time, and the confirmed row says what was added to it. The Chat mock has no 
 note line above the actions was owner-approved at the plan gate on 2026-10-13."""
 
 import re
+from dataclasses import replace
 from datetime import date, timedelta
 from uuid import uuid4
 
+import pytest
+
 from ai_trainer.domain.training import SessionDraft, SessionSpan, StoredDraft
+from ai_trainer.domain.venues import Venue
+from ai_trainer.web.draft_gym import DraftGymView
 from ai_trainer.web.drafts import DraftCard, draft_card
 from ai_trainer.web.templating import build_templates
 from tests.chat_support import (
@@ -74,6 +79,24 @@ async def test_a_draft_edited_to_another_day_no_longer_offers_to_add() -> None:
 
     assert card.adds_at is None
     assert "Add to the session" not in _render(card)
+
+
+@pytest.mark.parametrize(
+    ("taken", "adds_at"), [("Murall", None), ("bloc", "11:10")], ids=["another-gym", "same-name"]
+)
+async def test_a_new_gyms_draft_offers_to_add_only_to_a_session_at_that_gym(
+    taken: str, adds_at: str | None
+) -> None:
+    """The session got its gym from a draft confirmed since (#976, AC 3)."""
+    gym = Venue(id=uuid4(), name=taken)
+    draft = await _extending(extends=_SESSION.model_copy(update={"athlete_venue_id": gym.id}))
+    named = draft.draft.model_copy(update={"new_gym_name": "Bloc"})
+    card = replace(
+        _card(draft.model_copy(update={"draft": named})),
+        gym=DraftGymView(gyms=(gym,), current=None, outdoors=False, new_gym_name="Bloc"),
+    )
+
+    assert card.adds_at == adds_at
 
 
 async def test_the_offer_reads_the_time_in_the_drafts_own_timezone() -> None:

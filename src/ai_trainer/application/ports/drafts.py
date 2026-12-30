@@ -8,6 +8,7 @@ from ai_trainer.domain.chat import ChatMessage
 from ai_trainer.domain.clarification import Clarification
 from ai_trainer.domain.knowledge_search import CitedSource
 from ai_trainer.domain.training import SessionDraft, StoredDraft
+from ai_trainer.domain.venues import Venue
 
 
 @dataclass(frozen=True, slots=True)
@@ -20,6 +21,20 @@ class ReplyLine:
     template_id: str
     template_version: int
     sources: tuple[CitedSource, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class GymAnswer:
+    """The tap on a draft's gym question that a gym pick answers (ADR-0015, ticket #981)."""
+
+    clarification_id: UUID
+    option_id: str
+    answered_at: datetime
+
+
+# What a "New session" answer makes of a draft with no gym, from the athlete's gyms: the only one
+# that fits (#980), the question to ask when several do (#981), or neither.
+type GymSettle = Callable[[SessionDraft, Sequence[Venue]], Venue | Clarification | None]
 
 
 class SessionDraftRepositoryPort(Protocol):
@@ -101,16 +116,19 @@ class SessionDraftRepositoryPort(Protocol):
         *,
         outdoors: bool,
         new_gym_name: str | None = None,
+        answers: GymAnswer | None = None,
     ) -> StoredDraft:
         """Sets the user's pending draft `draft_id`'s gym to their own `venue_id`, to none
         with `outdoors`, or to a pending `new_gym_name` saved on confirm (ADR-0027, #970, #975).
         In the same transaction the draft stops extending a session (B16) when the pick is
         Outdoors, a pending new gym, or a gym other than that session's (ADR-0014), and an open
         `same_session` question is abandoned when the pick no longer fits the offered session
-        (#973). Raises `DraftNotFoundError` when the user has no such draft,
-        `DraftConfirmedError` or `DraftDiscardedError` when it is no longer pending, and
-        `VenueNotFoundError` when the gym isn't theirs or is gone; none of them changes
-        anything."""
+        (#973). An open gym question on the draft closes with the pick: answered when the pick
+        `answers` it, else abandoned (#981). Raises `DraftNotFoundError` when the user has no
+        such draft, `DraftConfirmedError` or `DraftDiscardedError` when it is no longer pending,
+        `VenueNotFoundError` when the gym isn't theirs or is gone, and
+        `ClarificationResolvedError` when the question it `answers` is not open on the draft;
+        none of them changes anything."""
         ...
 
     async def change_sport(
@@ -165,14 +183,17 @@ class SessionDraftRepositoryPort(Protocol):
         extends_session_id: UUID | None,
         answered_at: datetime,
         asks: Clarification | None = None,
+        settle_gym: GymSettle | None = None,
     ) -> StoredDraft:
         """In one transaction, answers the user's open same-session question
         `clarification_id` on their pending draft `draft_id` with `option_id`, and sets the
         session the draft extends to `extends_session_id`, or clears it with `None` (B16,
         ticket #166). A session that is gone, or no longer in the draft's sport, is not
-        extended, and a confirm then saves a session of its own. `asks` is the card's next
-        question, stored `open` in the same transaction (ticket #397). The draft row is locked
-        first, as in a confirm, so a confirm racing the answer waits for it. Raises
+        extended, and a confirm then saves a session of its own. On "New session",
+        `settle_gym` runs on the locked draft and current venues to avoid TOCTOU races
+        (ADR-0027, #980), and a question it returns is asked unless `asks` is (#981). `asks` is
+        the card's next question, stored `open` in the same transaction (ticket #397). The draft
+        row is locked first, as in a confirm, so a confirm racing the answer waits for it. Raises
         `DraftNotFoundError` when the user has no such draft, `DraftConfirmedError` or
         `DraftDiscardedError` when it is no longer pending, and `ClarificationResolvedError`
         when the question is not open on it; none of them changes anything."""

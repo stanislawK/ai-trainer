@@ -15,7 +15,7 @@ from ai_trainer.domain.venues import (
 )
 from scripts.seed.builders.chat import ZONE, at, just_now, local_day, session
 from scripts.seed.builders.climbing import climb, climbing_session
-from scripts.seed.scenario import Scenario, SeedData, SeedDraft
+from scripts.seed.scenario import Scenario, SeedData, SeedDraft, SeedSession
 
 # How each gym grades its walls, for My gyms in Settings (#967) and History (#977).
 _MURALL_DETAILS = VenueDetails(
@@ -56,6 +56,16 @@ _VISITS = (
         ),
     ),
     (8, "Lead: 2x 6a+ redpoint", None, (climb("lead", "6a+", count=2, style="redpoint"),)),
+    # On training boards, whose bare "6" is not Murall's (#982).
+    (
+        6,
+        "Murall: MoonBoard at 40°, 3x 6B+, then 2x 6 on the Kilter",
+        "Murall",
+        (
+            climb("boulder", "6B+", count=3, board="MoonBoard", angle=40),
+            climb("boulder", "6", count=2, board="Kilter"),
+        ),
+    ),
     (
         4,
         "Murall boulders: 2x 6 flash, 1x 7",
@@ -132,12 +142,47 @@ def _build(anchor: datetime) -> SeedData:
     )
 
 
+def _bouldering(logged: datetime, text: str, grade: str) -> SeedSession:
+    return session(
+        "climbing",
+        text,
+        logged,
+        climbing_session(
+            logged.astimezone(ZONE).date(), climb("boulder", grade), timezone=ZONE.key
+        ),
+    )
+
+
+def _gym_question(anchor: datetime) -> SeedData:
+    # A bare "6" that both gyms could be, and only Murall reads as its own (#981).
+    asks = _bouldering(just_now(anchor), "one 6 boulder", "6")
+    # "New session" on this one asks its gym next.
+    earlier = _bouldering(at(anchor, 1, time(8)), "one 6A boulder", "6A")
+    later = _bouldering(at(anchor, 1, time(18)), "one 6 boulder again", "6")
+    return SeedData(
+        sport_profiles={"climbing": SportProfile(level="Boulders 6B", sessions_per_week=2)},
+        drafts=(
+            SeedDraft(later, asks_about=earlier),
+            SeedDraft(asks, asks_gym=(_MURALL.name, _AVATAR.name)),
+        ),
+        gyms=_GYMS,
+    )
+
+
 SCENARIOS = (
     Scenario(
         "climbing",
-        "5 climbing sessions over the last two weeks (standard and gym-graded at Murall and "
-        "Avatar), a goal, a profile, two gyms and a pending draft to pick one on.",
+        "6 climbing sessions over the last two weeks (standard, gym-graded at Murall and "
+        "Avatar, and on training boards), a goal, a profile, two gyms and a pending draft to "
+        "pick one on.",
         "training",
         _build,
+    ),
+    Scenario(
+        "climbing-gym-question",
+        "2 pending climbs of a bare 6 with two gyms saved: one card asks which gym it was at, the "
+        "other asks it after New session.",
+        "training",
+        _gym_question,
     ),
 )

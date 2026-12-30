@@ -190,8 +190,8 @@ def test_extraction_rejects_an_unknown_date_source() -> None:
         _extraction(date_source="yesterday")
 
 
-def test_payload_is_version_two_and_tagged_climbing() -> None:
-    assert CLIMBING_PAYLOAD_VERSION == 2
+def test_payload_is_version_three_and_tagged_climbing() -> None:
+    assert CLIMBING_PAYLOAD_VERSION == 3
     payload = ClimbingPayload.model_validate(
         {"activities": [{"kind": "top_rope", "count": 5, "grade": None}]}
     )
@@ -206,6 +206,8 @@ def test_payload_is_version_two_and_tagged_climbing() -> None:
                 "style": None,
                 "attempts": None,
                 "route": None,
+                "board": None,
+                "angle": None,
             }
         ],
     }

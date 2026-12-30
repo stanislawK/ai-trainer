@@ -30,7 +30,7 @@ from ai_trainer.application.ports.conversation import (
     TemplateRef,
 )
 from ai_trainer.application.ports.draft_settling import DecisionRef, DraftSettlerPort
-from ai_trainer.application.ports.drafts import ReplyLine
+from ai_trainer.application.ports.drafts import GymAnswer, GymSettle, ReplyLine
 from ai_trainer.application.ports.fast_router import FastRoute
 from ai_trainer.application.ports.llm_gateway import (
     LlmGatewayResult,
@@ -41,12 +41,14 @@ from ai_trainer.application.ports.llm_gateway import (
 from ai_trainer.application.ports.machine_reader import MachineReaderPort
 from ai_trainer.application.ports.past_session_copy import PastSessionCopierPort
 from ai_trainer.application.reply import ReplyServices
+from ai_trainer.application.venue_settling import VenueSettlerPort
 from ai_trainer.application.venues import MyGyms
 from ai_trainer.domain.athlete_profile import AthleteProfile
 from ai_trainer.domain.chat import ChatMessage, ChatRole, Conversation
 from ai_trainer.domain.clarification import (
     NEW_SESSION_OPTION,
     SAME_SESSION_PURPOSE,
+    VENUE_PURPOSE,
     Clarification,
     ClarificationNotFoundError,
     ClarificationResolvedError,
@@ -347,7 +349,13 @@ class InMemoryVenues:
         return venue
 
     async def edit(
-        self, user_id: UUID, venue_id: UUID, details: VenueDetails, *, when: datetime
+        self,
+        user_id: UUID,
+        venue_id: UUID,
+        details: VenueDetails,
+        *,
+        when: datetime,
+        keep_equivalents: bool = True,
     ) -> Venue:
         raise NotImplementedError
 
@@ -522,10 +530,12 @@ class InMemoryDraftRepository:
         *,
         outdoors: bool,
         new_gym_name: str | None = None,
+        answers: GymAnswer | None = None,
     ) -> StoredDraft:
         """Mirrors the SQL adapter: drops `extends` and abandons open `same_session` questions
         when the pick is Outdoors, a pending new gym, or no longer fits the offered session
-        (#973, #975)."""
+        (#973, #975), and closes the draft's gym question, answered by `answers` or abandoned
+        (#981). A gym that isn't the user's changes nothing."""
         stored = await self.get(user_id, draft_id)
         if stored.status == "confirmed":
             raise DraftConfirmedError(draft_id)
@@ -543,6 +553,8 @@ class InMemoryDraftRepository:
                 venue_id, outdoors, pending_name = None, False, new_gym_name
         elif venue_id is not None and venue_id not in {v.id for v in self.venues.own(user_id)}:
             raise VenueNotFoundError
+        if self.questions is not None:
+            await self._close_gym_question(self.questions, user_id, draft_id, answers)
         drop_extends = (
             outdoors
             or pending_name is not None
@@ -589,6 +601,34 @@ class InMemoryDraftRepository:
                         question.model_copy(update={"status": "abandoned"}),
                     )
         return picked
+
+    @staticmethod
+    async def _close_gym_question(
+        questions: InMemoryClarificationRepository,
+        user_id: UUID,
+        draft_id: UUID,
+        answers: GymAnswer | None,
+    ) -> None:
+        if answers is not None:
+            await questions.resolve(
+                user_id,
+                answers.clarification_id,
+                "answered",
+                option_ids=[answers.option_id],
+                resolved_at=answers.answered_at,
+            )
+            return
+        for index, (owner, question) in enumerate(questions.rows):
+            if (owner, question.draft_id, question.purpose, question.status) == (
+                user_id,
+                draft_id,
+                VENUE_PURPOSE,
+                "open",
+            ):
+                questions.rows[index] = (
+                    owner,
+                    question.model_copy(update={"status": "abandoned"}),
+                )
 
     async def change_sport(
         self,
@@ -643,6 +683,7 @@ class InMemoryDraftRepository:
         extends_session_id: UUID | None,
         answered_at: datetime,
         asks: Clarification | None = None,
+        settle_gym: GymSettle | None = None,
     ) -> StoredDraft:
         for index, (owner, stored) in enumerate(self.rows):
             if owner != user_id or stored.id != draft_id:
@@ -667,15 +708,23 @@ class InMemoryDraftRepository:
                 stored.athlete_venue_id, stored.draft.outdoors, span.athlete_venue_id
             ):
                 span = None
-            athlete_venue_id = (
-                span.athlete_venue_id
-                if span is not None
-                and stored.athlete_venue_id is None
-                and span.athlete_venue_id is not None
-                else stored.athlete_venue_id
-            )
+            resolved_venue_id = stored.athlete_venue_id
+            if span is not None and resolved_venue_id is None and span.athlete_venue_id is not None:
+                resolved_venue_id = span.athlete_venue_id
+            elif (
+                extends_session_id is None
+                and settle_gym is not None
+                and resolved_venue_id is None
+                and not stored.draft.outdoors
+                and stored.draft.new_gym_name is None
+            ):
+                picked = settle_gym(stored.draft, self.venues.own(user_id))
+                if isinstance(picked, Venue):
+                    resolved_venue_id = picked.id
+                elif asks is None:
+                    asks = picked
             stored = stored.model_copy(
-                update={"extends": span, "athlete_venue_id": athlete_venue_id}
+                update={"extends": span, "athlete_venue_id": resolved_venue_id}
             )
             self.rows[index] = (owner, stored)
             self.extends_ids[draft_id] = None if span is None else extends_session_id
@@ -892,6 +941,7 @@ SPORT_QUESTION_TEXT = "Which sport was that?"
 SAME_SESSION_QUESTION_TEXT = "Was this part of your earlier session?"
 READING_QUESTION_TEXT = "Which did you mean?"
 EXERCISE_QUESTION_TEXT = "Which exercise is this?"
+VENUE_QUESTION_TEXT = "Which gym was this session at?"
 MACHINE_QUESTION_TEXT = "Which machine is this?"
 NOT_A_MACHINE_QUESTION_TEXT = (
     "I didn't spot a gym machine in that photo — how would you like to continue?"
@@ -912,6 +962,7 @@ SPORT_QUESTION_TEMPLATE = TemplateRef(id="sport_question", version=1)
 SAME_SESSION_QUESTION_TEMPLATE = TemplateRef(id="same_session_question", version=1)
 READING_QUESTION_TEMPLATE = TemplateRef(id="reading_question", version=1)
 EXERCISE_QUESTION_TEMPLATE = TemplateRef(id="exercise_question", version=1)
+VENUE_QUESTION_TEMPLATE = TemplateRef(id="venue_question", version=1)
 MACHINE_QUESTION_TEMPLATE = TemplateRef(id="machine_question", version=1)
 NOT_A_MACHINE_QUESTION_TEMPLATE = TemplateRef(id="not_a_machine_question", version=1)
 COPY_SESSION_QUESTION_TEMPLATE = TemplateRef(id="copy_session_question", version=1)
@@ -964,6 +1015,7 @@ class ScriptedConversation:
     chitchatted: list[ReplyContext] = field(default_factory=list)
     extracted: list[tuple[ReplyContext, str]] = field(default_factory=list)
     # Each extraction call's `recent`, `answers` and `may_ask`, in call order.
+    extract_gyms: list[tuple[Venue, ...]] = field(default_factory=list)
     extract_options: list[tuple[tuple[str, ...], tuple[str, ...], bool]] = field(
         default_factory=list
     )
@@ -1039,11 +1091,13 @@ class ScriptedConversation:
         recent: Sequence[str] = (),
         answers: Sequence[str] = (),
         may_ask: bool = True,
+        gyms: Sequence[Venue] = (),
     ) -> Extraction:
         call = len(self.extracted)
         sport_call = sum(1 for _, sport in self.extracted if sport == sport_id)
         self.extracted.append((context, sport_id))
         self.extract_options.append((tuple(recent), tuple(answers), may_ask))
+        self.extract_gyms.append(tuple(gyms))
         self.extract_started.setdefault(sport_id, asyncio.Event()).set()
         if sport_id in self.extract_waits:
             await self.extract_waits[sport_id].wait()
@@ -1082,6 +1136,9 @@ class ScriptedConversation:
 
     def exercise_question(self) -> FixedReply:
         return FixedReply(text=EXERCISE_QUESTION_TEXT, template=EXERCISE_QUESTION_TEMPLATE)
+
+    def venue_question(self) -> FixedReply:
+        return FixedReply(text=VENUE_QUESTION_TEXT, template=VENUE_QUESTION_TEMPLATE)
 
     def machine_question(self) -> FixedReply:
         return FixedReply(text=MACHINE_QUESTION_TEXT, template=MACHINE_QUESTION_TEMPLATE)
@@ -1191,6 +1248,8 @@ def reply_services(
     machine_reader: MachineReaderPort | None = None,
     machine_resolver: MachineResolverPort | None = None,
     clock: ClockPort | None = None,
+    gyms: MyGyms | None = None,
+    venue_settlers: Mapping[str, VenueSettlerPort] | None = None,
 ) -> ReplyServices:
     drafts = drafts or InMemoryDraftRepository()
     clarifications = clarifications or InMemoryClarificationRepository()
@@ -1221,6 +1280,8 @@ def reply_services(
         pending_photos=pending_photos or PendingPhotoStore(clock=active_clock),
         machine_reader=machine_reader,
         machine_resolver=machine_resolver,
+        gyms=gyms,
+        venue_settlers=venue_settlers or {},
     )
 
 
@@ -1248,6 +1309,7 @@ def include_chat(
     machine_reader: MachineReaderPort | None = None,
     machine_resolver: MachineResolverPort | None = None,
     gyms: MyGyms | None = None,
+    venue_settlers: Mapping[str, VenueSettlerPort] | None = None,
 ) -> InMemoryChatRepository:
     """Mounts the chat router on an in-memory repository and a scripted conversation, and
     returns the repository. Without `card_media` the exercise card is text only (#558),
@@ -1271,6 +1333,8 @@ def include_chat(
         pending_photos=pending_photos,
         machine_reader=machine_reader,
         machine_resolver=machine_resolver,
+        gyms=gyms,
+        venue_settlers=venue_settlers,
     )
     app.include_router(
         build_chat_router(

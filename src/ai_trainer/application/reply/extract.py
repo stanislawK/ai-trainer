@@ -4,6 +4,7 @@ when it came close after it (B16, ADR-0014) or asking whether it is that session
 later that day (ticket #166), or the question of its readings when the extraction can't read
 the log safely (B17, ticket #164)."""
 
+from collections.abc import Sequence
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
@@ -28,6 +29,7 @@ from ai_trainer.domain.conversation import LOG_KIND
 from ai_trainer.domain.copy_request import parse_copy_session_request
 from ai_trainer.domain.sports.base import ExtractionQuestion
 from ai_trainer.domain.training import SessionDraft
+from ai_trainer.domain.venues import Venue, match_gym
 
 __all__ = [
     "copy_past_session",
@@ -52,6 +54,13 @@ async def recent_context(user_id: UUID, sport_id: str, services: ReplyServices) 
     return spec.recent(
         await services.sessions.recent_payloads(user_id, sport_id, services.recent_sessions)
     )
+
+
+async def _own_gyms(user_id: UUID, sport_id: str, services: ReplyServices) -> Sequence[Venue]:
+    """The athlete's gyms, for a sport done at one (ADR-0027, #976)."""
+    if services.gyms is None or not services.sports.get(sport_id).has_venue:
+        return ()
+    return await services.gyms.list(user_id)
 
 
 async def extract(
@@ -91,12 +100,14 @@ async def extract(
                 services=services,
             )
     answers = () if answer is None else (answer.id,)
+    gyms = await _own_gyms(context.user_id, sport_id, services)
     extraction = await services.conversation.extract(
         context,
         sport_id,
         recent=await recent_context(context.user_id, sport_id, services),
         answers=answers,
         may_ask=may_ask,
+        gyms=gyms,
     )
     if extraction.output is None:
         return ReplyFailed(outcome=extraction.outcome)
@@ -111,12 +122,14 @@ async def extract(
     output = extraction.output if answer is None else extraction.output.answered(answer)
     # The session's own length and effort, as its plugin reads them (ticket #622).
     envelope = output.envelope()
+    gym = match_gym(output.gym_name(), gyms, context.message)
     draft = SessionDraft(
         occurred_on=output.occurred_on,
         date_source=output.date_source,
         timezone=context.timezone,
         duration_min=envelope.duration_min,
         rpe=envelope.rpe,
+        new_gym_name=gym if isinstance(gym, str) else None,
         payload=output.to_payload().model_dump(mode="json"),
     )
     intro = services.conversation.draft_ready()
@@ -125,6 +138,7 @@ async def extract(
         extraction.template,
         (sport_id,),
         draft=(sport_id, draft, spec.payload_version),
+        venue_id=gym.id if isinstance(gym, Venue) else None,
     )
 
 

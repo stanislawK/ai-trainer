@@ -1,5 +1,5 @@
 {#- User-facing climbing copy (G5), shared by the climbing draft card, its edit fields and its logged row. Import with
-    `{% from "components/climbing_copy.html" import climbing_kinds, climbing_styles %}`. `climbing_readings` is the copy of a reading question's options (ticket #164), keyed by their `copy_key`; `{grade}` is the option's `grade` param, the typed grade in its kind's scale. -#}
+    `{% from "components/climbing_copy.html" import climbing_kinds, climbing_styles %}`. `board_text` is a climb's training board and wall angle, whichever it has (#982). `climbing_readings` is the copy of a reading question's options (ticket #164), keyed by their `copy_key`; `{grade}` is the option's `grade` param, the typed grade in its kind's scale. -#}
 {% set climbing_kinds = {"boulder": "Boulder", "lead": "Lead", "top_rope": "Top rope"} %}
 {% set climbing_readings = {
   "climbing_reading_boulder": {"label": "Boulders", "hint": "Font {grade}"},
@@ -7,9 +7,15 @@
   "climbing_reading_top_rope": {"label": "Top rope", "hint": "French {grade}"},
 } %}
 {% set climbing_styles = {"onsight": "Onsight", "flash": "Flash", "redpoint": "Redpoint", "repeat": "Repeat", "attempt": "Attempt"} %}
-{% macro grade_text(grade, venue) -%}
-{%- if grade.scale == "gym" and venue -%}{{ grade.original }} ({{ venue.name }}){%- else -%}{{ grade.original }}{%- endif -%}
+{% macro grade_text(grade, venue, kind=none) -%}
+{%- if grade.scale == "gym" and venue -%}
+{%- set eq = venue.equivalent_for(kind, grade.original) -%}
+{{ grade.original }} ({{ venue.name }}){% if eq %} ≈ {{ eq.original }}{% endif -%}
+{%- else -%}{{ grade.original }}{%- endif -%}
 {%- endmacro %}
-{% macro grade_label(grade, gym) -%}
-{{ grade_text(grade, gym.current if gym else none) }}
+{% macro board_text(climb, separator=" ") -%}
+{{ climb.board or "" }}{% if climb.angle is not none %}{{ separator if climb.board }}{{ climb.angle }}°{% endif %}
+{%- endmacro %}
+{% macro grade_label(grade, gym, kind=none) -%}
+{{ grade_text(grade, gym.current if gym else none, kind) }}
 {%- endmacro %}

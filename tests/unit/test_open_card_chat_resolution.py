@@ -7,6 +7,7 @@ from uuid import UUID, uuid4
 
 import pytest
 
+from ai_trainer.application.feedback import FeedbackRecorder
 from ai_trainer.application.gym_copy import GymPastSessionCopier
 from ai_trainer.application.reply.chat_resolution import resolve_open_turn
 from ai_trainer.application.reply.shared import ReplyDone, ReplyFailed
@@ -18,13 +19,16 @@ from ai_trainer.domain.clarification import (
     COPY_SESSION_PURPOSE,
     DRAFT_FILTERED_TEMPLATE_ID,
     EXERCISE_PURPOSE,
+    NOT_A_MACHINE_PURPOSE,
     OPEN_CARD_CLARIFY_TEMPLATE_ID,
     SAME_SESSION_PURPOSE,
     ChoiceOption,
     Clarification,
+    ClarificationResolvedError,
     StoredClarification,
 )
 from ai_trainer.domain.conversation import LOG_KIND, Intent
+from ai_trainer.domain.feedback import FeedbackKind
 from ai_trainer.domain.history import StoredGymSession
 from ai_trainer.domain.open_card_reply import (
     ChoiceAmbiguous,
@@ -48,9 +52,10 @@ from ai_trainer.domain.sports.gym.payload import (
     GymSet,
     Load,
 )
-from ai_trainer.domain.training import SessionDraft, SessionSpan, StoredDraft
+from ai_trainer.domain.training import DraftConfirmedError, SessionDraft, SessionSpan, StoredDraft
 from tests.chat_support import (
     FROZEN_NOW,
+    FixedClock,
     InMemoryChatRepository,
     InMemoryClarificationRepository,
     InMemoryDraftRepository,
@@ -58,6 +63,7 @@ from tests.chat_support import (
     ScriptedSafetyScreen,
     reply_services,
 )
+from tests.feedback_support import InMemoryFeedbackEvents
 
 _NOV_6 = date(2026, 11, 6)
 _TZ = "Europe/Warsaw"
@@ -795,3 +801,121 @@ async def test_resumed_copy_card_attaches_reply_and_draft_to_m2() -> None:
     assert await chat.list_replies(user_id, m2)
     assert result.drafts
     assert result.drafts[0].message_id == m2.id
+
+
+@pytest.mark.parametrize("text", ["what do you mean?", "copy the 5 Nov session"])
+async def test_a_question_or_a_new_copy_request_falls_through_an_open_card(text: str) -> None:
+    user_id = uuid4()
+    chat = InMemoryChatRepository()
+    conversation_id = await chat.start(user_id)
+    clarifications = InMemoryClarificationRepository()
+    services = reply_services(chat, clarifications=clarifications)
+    card = await _seed_copy_card(
+        user_id, conversation_id, chat, clarifications, morning_id=uuid4(), evening_id=uuid4()
+    )
+    message = await chat.add(user_id, conversation_id, ChatRole.USER, text, FROZEN_NOW)
+
+    assert await resolve_open_turn(user_id, message, timezone=_TZ, services=services) is None
+    assert (await clarifications.get(user_id, card.id)).status == "open"
+
+
+async def test_a_typed_reply_to_a_photo_that_is_no_machine_answers_with_the_fixed_reply() -> None:
+    user_id = uuid4()
+    chat = InMemoryChatRepository()
+    conversation_id = await chat.start(user_id)
+    clarifications = InMemoryClarificationRepository()
+    services = reply_services(chat, clarifications=clarifications)
+    message = await chat.add(user_id, conversation_id, ChatRole.USER, "type it", FROZEN_NOW)
+    card = await clarifications.add(
+        user_id,
+        conversation_id,
+        message.id,
+        NOT_A_MACHINE_PURPOSE,
+        Clarification(
+            question="What is it?",
+            options=(ChoiceOption(id="type it", copy_key="k"),),
+            pending=LOG_KIND,
+        ),
+        created_at=FROZEN_NOW,
+    )
+
+    result = await resolve_open_turn(user_id, message, timezone=_TZ, services=services)
+
+    assert isinstance(result, ReplyDone)
+    assert [reply.template_id for reply in result.messages] == ["not_a_machine_question"]
+    assert (await clarifications.get(user_id, card.id)).status == "answered"
+
+
+class _TappedMeanwhile(InMemoryClarificationRepository):
+    """The card's own tap closes the question just before the typed reply does."""
+
+    async def get(self, user_id: UUID, clarification_id: UUID) -> StoredClarification:
+        raise ClarificationResolvedError(clarification_id)
+
+
+async def test_a_card_tapped_meanwhile_falls_through() -> None:
+    user_id = uuid4()
+    chat = InMemoryChatRepository()
+    conversation_id = await chat.start(user_id)
+    clarifications = _TappedMeanwhile()
+    services = reply_services(chat, clarifications=clarifications)
+    await _seed_copy_card(
+        user_id, conversation_id, chat, clarifications, morning_id=uuid4(), evening_id=uuid4()
+    )
+    message = await chat.add(user_id, conversation_id, ChatRole.USER, "evening", FROZEN_NOW)
+
+    assert await resolve_open_turn(user_id, message, timezone=_TZ, services=services) is None
+
+
+class _ConfirmedMeanwhile(InMemoryDraftRepository):
+    async def update(
+        self, user_id: UUID, draft_id: UUID, draft: SessionDraft, *, payload_version: int
+    ) -> StoredDraft:
+        raise DraftConfirmedError(draft_id)
+
+
+async def test_a_filter_on_a_draft_confirmed_meanwhile_falls_through() -> None:
+    user_id = uuid4()
+    chat = InMemoryChatRepository()
+    conversation_id = await chat.start(user_id)
+    drafts = _ConfirmedMeanwhile()
+    services = reply_services(chat, drafts=drafts)
+    await _seed_pending_gym_draft(user_id, conversation_id, chat, drafts)
+    message = await chat.add(
+        user_id, conversation_id, ChatRole.USER, "without face pull", FROZEN_NOW
+    )
+
+    assert await resolve_open_turn(user_id, message, timezone=_TZ, services=services) is None
+
+
+async def test_a_filter_on_a_payload_that_no_longer_reads_falls_through() -> None:
+    user_id = uuid4()
+    chat = InMemoryChatRepository()
+    conversation_id = await chat.start(user_id)
+    drafts = InMemoryDraftRepository()
+    services = reply_services(chat, drafts=drafts)
+    stored = await _seed_pending_gym_draft(user_id, conversation_id, chat, drafts)
+    broken = stored.draft.model_copy(update={"payload": {"activities": "unreadable"}})
+    await drafts.update(user_id, stored.id, broken, payload_version=GYM_PAYLOAD_VERSION)
+    message = await chat.add(
+        user_id, conversation_id, ChatRole.USER, "without face pull", FROZEN_NOW
+    )
+
+    assert await resolve_open_turn(user_id, message, timezone=_TZ, services=services) is None
+
+
+async def test_a_typed_filter_records_the_edit_as_feedback() -> None:
+    user_id = uuid4()
+    chat = InMemoryChatRepository()
+    conversation_id = await chat.start(user_id)
+    drafts = InMemoryDraftRepository()
+    events = InMemoryFeedbackEvents()
+    services = reply_services(
+        chat, drafts=drafts, feedback=FeedbackRecorder(events, clock=FixedClock())
+    )
+    stored = await _seed_pending_gym_draft(user_id, conversation_id, chat, drafts)
+
+    await _run_turn(user_id, conversation_id, "without face pull", services=services)
+
+    [event] = events.events
+    assert (event.kind, event.draft_id) == (FeedbackKind.DRAFT_EDITED, stored.id)

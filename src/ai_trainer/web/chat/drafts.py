@@ -112,6 +112,7 @@ class _DraftRoutes:
                     clarifications=ctx.replies.clarifications,
                     settlers=ctx.replies.settlers,
                     clock=ctx.clock,
+                    venue_settlers=ctx.replies.venue_settlers,
                 ),
                 gyms=ctx.gyms,
             )

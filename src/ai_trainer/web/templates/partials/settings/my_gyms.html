@@ -43,7 +43,10 @@
       <summary class="flex min-h-[64px] cursor-pointer list-none items-center gap-3 px-4 py-3 lg:px-5">
         <span class="grid size-10 shrink-0 place-items-center rounded-2xl bg-base-content/10 text-primary">{{ icon("mountain", "size-5") }}</span>
         <span class="min-w-0 flex-1">
-          <span class="lbl-1 block text-[16px] font-medium leading-[22px] break-words">{{ card.venue.name }}</span>
+          <span class="lbl-1 flex items-center gap-2 text-[16px] font-medium leading-[22px] break-words">
+            <span>{{ card.venue.name }}</span>
+            {%- if card.venue.has_mapping %}<span class="badge badge-soft badge-sm shrink-0">Mapped</span>{% endif %}
+          </span>
           <span class="lbl-2 block text-[13px] leading-[18px] break-words">{{ summary_line(card.venue) }}</span>
         </span>
         {{ icon("chevron-down", "size-4 shrink-0 lbl-2 transition-transform motion-reduce:transition-none group-open:rotate-180") }}
@@ -65,5 +68,5 @@
     {%- endfor %}
   </div>
   {%- endif %}
-  <p class="lbl-3 px-1 text-[12px] leading-[17px]">Bare numbers like “6” are never converted to Font or French.</p>
+  <p class="lbl-3 px-1 text-[12px] leading-[17px]">Bare numbers like “6” are never converted to Font or French unless you add a mapping for that gym.</p>
 </section>

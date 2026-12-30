@@ -10,6 +10,7 @@ from ai_trainer.domain.conversation import Intent
 from ai_trainer.domain.goals import Goal
 from ai_trainer.domain.llm_calls import LlmCallOutcome
 from ai_trainer.domain.sports.base import DateSource, ExtractionQuestion, SessionExtraction
+from ai_trainer.domain.venues import Venue
 
 
 @dataclass(frozen=True, slots=True)
@@ -108,9 +109,11 @@ class ConversationModelPort(Protocol):
         recent: Sequence[str] = (),
         answers: Sequence[str] = (),
         may_ask: bool = True,
+        gyms: Sequence[Venue] = (),
     ) -> Extraction:
         """The sport's extraction template run on the message; the sport must name one.
-        `recent` is the sport's context from the athlete's recent sessions. The template may
+        `recent` is the sport's context from the athlete's recent sessions, and `gyms` the
+        athlete's own gyms, which reach the prompt without their IDs (ADR-0027). The template may
         return its question instead of a draft, unless the run `may_ask` not or carries the
         option IDs the athlete picked on it (`answers`): then it can only draft (ticket
         #164)."""
@@ -145,6 +148,11 @@ class ConversationModelPort(Protocol):
     def exercise_question(self) -> FixedReply:
         """The question on a draft's card that asks which exercise a typed name is (B37, ticket
         #397)."""
+        ...
+
+    def venue_question(self) -> FixedReply:
+        """The question on a climbing draft's card that asks which of the athlete's gyms it was
+        at (B29, ADR-0015, ticket #981)."""
         ...
 
     def machine_question(self) -> FixedReply:
