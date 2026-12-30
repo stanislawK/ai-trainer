@@ -93,7 +93,7 @@
         <div class="flex flex-col gap-1 min-w-0">
           <div class="flex items-center justify-between gap-2">
             <span class="lbl-2 text-xs font-medium">Goal kind</span>
-            <span class="lbl-3 text-xs">${selected ? "Picked — tap again to clear" : "Uncertain · leave unset or pick"}</span>
+            <span class="lbl-2 text-xs">${selected ? "Picked — tap again to clear" : "Uncertain · leave unset or pick"}</span>
           </div>
           <div class="flex flex-wrap gap-x-1 ${compact ? "" : "gap-y-0.5"}">
             ${GOAL_KINDS.map((k) => {
@@ -218,7 +218,7 @@
                 ${statusTag("excluded", "Discarded")}
                 <span class="lbl-2 text-sm line-through truncate">“Stronger fingers for climbing”</span>
               </div>
-              <p class="lbl-3 text-xs mt-1">Excluded across sports &amp; retries (including its goal kind). Submitted prose stays until confirm.</p>
+              <p class="lbl-2 text-xs mt-1">Excluded across sports &amp; retries (including its goal kind). Submitted prose stays until confirm.</p>
             </div>
             <button type="button" data-reopen-goal class="lg lg-ghost lg-sm shrink-0"><span class="absolute -inset-y-1 inset-x-0" aria-hidden="true"></span>Reopen</button>
           </div>`
@@ -227,7 +227,7 @@
             <div class="flex flex-wrap items-center justify-between gap-2">
               <div class="flex items-center gap-1.5 flex-wrap">
                 ${statusTag(state.goalKind ? "confirmed" : "uncertain", state.goalKind ? "Reviewed" : "Uncertain suggestion")}
-                <span class="lbl-3 text-xs">From About you</span>
+                <span class="lbl-2 text-xs">From About you</span>
               </div>
               ${state.discardPromptOpen
                 ? `<div class="flex items-center gap-1.5">
@@ -262,7 +262,7 @@
                 ${statusTag("excluded", "Refused topic")}
                 <span class="text-sm font-medium">Weight</span>
               </div>
-              <p class="lbl-3 text-xs mt-1">Blocked across all questions &amp; sports for this onboarding.</p>
+              <p class="lbl-2 text-xs mt-1">Blocked across all questions &amp; sports for this onboarding.</p>
             </div>
             <button type="button" data-reopen-weight class="lg lg-ghost lg-sm shrink-0"><span class="absolute -inset-y-1 inset-x-0" aria-hidden="true"></span>Reopen</button>
           </div>`
@@ -310,7 +310,7 @@
           <div class="flex flex-col gap-1">
             <div class="flex items-center justify-between gap-2">
               <span class="lbl-2 text-xs">Preferred days</span>
-              ${v === "uncertain" ? `<span class="lbl-3 text-xs">“maybe Tuesdays” left blank</span>` : ""}
+              ${v === "uncertain" ? `<span class="lbl-2 text-xs">“maybe Tuesdays” left blank</span>` : ""}
             </div>
             ${dayChips(v === "uncertain" ? [] : state.days)}
           </div>

@@ -89,7 +89,7 @@
       lateNote: "",
       sessionsPerWeek: 3,
       sessionMinutes: 75,
-      days: ["Mon", "Thu"],
+      days: initialState === "uncertain" ? [] : ["Mon", "Thu"],
       constraints: "Mild left-shoulder tweak on overhead pulls",
       confirmedMsg: "",
       saveRetried: false
@@ -121,7 +121,7 @@
         <div class="flex flex-col gap-1 min-w-0">
           <div class="flex flex-wrap items-center justify-between gap-1">
             <span class="lbl-2 text-xs font-medium">Goal kind</span>
-            <span class="lbl-3 text-xs">${selected ? "Picked · tap again to clear" : "Uncertain · leave unset or pick"}</span>
+            <span class="lbl-2 text-xs">${selected ? "Picked · tap again to clear" : "Uncertain · leave unset or pick"}</span>
           </div>
           <div class="flex flex-wrap gap-x-1 gap-y-0.5">
             ${GOAL_KINDS.map((k) => {
@@ -159,8 +159,8 @@
         <div class="flex flex-col gap-1 min-w-0">
           <span class="lbl-2 text-xs" id="tz-label">Timezone (for "today" and your week)</span>
           <details id="tz-dropdown" class="relative w-full min-w-0">
-            <summary aria-labelledby="tz-label" class="lg-field h-11 w-full flex items-center justify-between gap-2 px-3.5 text-[15px] cursor-pointer list-none">
-              <span class="truncate">${esc(state.timezone)}</span>
+            <summary aria-labelledby="tz-label tz-value" class="lg-field h-11 w-full flex items-center justify-between gap-2 px-3.5 text-[15px] cursor-pointer list-none">
+              <span id="tz-value" class="truncate">${esc(state.timezone)}</span>
               <studio-icon name="chevron-down" class="size-4 lbl-2 shrink-0" aria-hidden="true"></studio-icon>
             </summary>
             <div class="mt-1.5 rounded-2xl bg-base-200 p-1.5 flex flex-col gap-0.5 shadow-lg border border-base-content/10" role="listbox" aria-label="Timezone options">
@@ -227,21 +227,54 @@
                   <span class="flex items-center gap-2">${icon("user", "size-4 text-primary")}About you</span>
                   <span class="lbl-2 flex items-center gap-1.5 text-xs">Skipped · Edit ${icon("chevron-down", "size-3.5")}</span>
                 </summary>
-                <div class="pb-3 pt-1 text-sm lbl-2">Age, height, weight and injuries are empty (“Not mentioned”).</div>
+                <div class="pb-3 pt-1 flex flex-col gap-2.5">
+                  <div class="grid grid-cols-2 gap-2.5">
+                    <label class="flex flex-col gap-1 min-w-0">
+                      <span class="lbl-2 text-xs">Age</span>
+                      <input class="lg-field h-11 text-[15px]" type="number" placeholder="Not mentioned">
+                    </label>
+                    <label class="flex flex-col gap-1 min-w-0">
+                      <span class="lbl-2 text-xs">Height, cm</span>
+                      <input class="lg-field h-11 text-[15px]" type="number" placeholder="Not mentioned">
+                    </label>
+                  </div>
+                  <label class="flex flex-col gap-1 min-w-0">
+                    <span class="lbl-2 text-xs">Injuries or constraints</span>
+                    <input class="lg-field h-11 text-[15px]" type="text" placeholder="Not mentioned">
+                  </label>
+                </div>
               </details>
               <details class="rounded-2xl bg-base-content/5 px-3.5 py-1">
                 <summary class="min-h-11 flex items-center justify-between gap-2 cursor-pointer list-none text-sm font-medium">
                   <span class="flex items-center gap-2">${icon("mountain", "size-4 text-primary")}Climbing</span>
                   <span class="lbl-2 flex items-center gap-1.5 text-xs">Skipped · Edit ${icon("chevron-down", "size-3.5")}</span>
                 </summary>
-                <div class="pb-3 pt-1 text-sm lbl-2">Goals, level and schedule are empty (“Not mentioned”).</div>
+                <div class="pb-3 pt-1 flex flex-col gap-2.5">
+                  <label class="flex flex-col gap-1 min-w-0">
+                    <span class="lbl-2 text-xs">Goal</span>
+                    <input class="lg-field h-11 text-[15px]" type="text" placeholder="Not mentioned">
+                  </label>
+                  <label class="flex flex-col gap-1 min-w-0">
+                    <span class="lbl-2 text-xs">Current level</span>
+                    <input class="lg-field h-11 text-[15px]" type="text" placeholder="Not mentioned">
+                  </label>
+                </div>
               </details>
               <details class="rounded-2xl bg-base-content/5 px-3.5 py-1">
                 <summary class="min-h-11 flex items-center justify-between gap-2 cursor-pointer list-none text-sm font-medium">
                   <span class="flex items-center gap-2">${icon("dumbbell", "size-4 text-primary")}Gym</span>
                   <span class="lbl-2 flex items-center gap-1.5 text-xs">Skipped · Edit ${icon("chevron-down", "size-3.5")}</span>
                 </summary>
-                <div class="pb-3 pt-1 text-sm lbl-2">Goals, level and schedule are empty (“Not mentioned”).</div>
+                <div class="pb-3 pt-1 flex flex-col gap-2.5">
+                  <label class="flex flex-col gap-1 min-w-0">
+                    <span class="lbl-2 text-xs">Goal</span>
+                    <input class="lg-field h-11 text-[15px]" type="text" placeholder="Not mentioned">
+                  </label>
+                  <label class="flex flex-col gap-1 min-w-0">
+                    <span class="lbl-2 text-xs">Current level</span>
+                    <input class="lg-field h-11 text-[15px]" type="text" placeholder="Not mentioned">
+                  </label>
+                </div>
               </details>
             </div>
             ${tzSelect()}
@@ -313,7 +346,7 @@
                 ${statusTag("excluded", "Refused topic")}
                 <span class="text-sm font-medium">Weight</span>
               </div>
-              <p class="lbl-3 text-xs mt-1">Blocked across all questions &amp; sports for this onboarding.</p>
+              <p class="lbl-2 text-xs mt-1">Blocked across all questions &amp; sports for this onboarding.</p>
             </div>
             <button type="button" data-reopen-weight class="lg lg-ghost lg-sm shrink-0"><span class="absolute -inset-y-1 inset-x-0" aria-hidden="true"></span>Reopen</button>
           </div>`
@@ -333,7 +366,7 @@
                 ${statusTag("excluded", "Discarded")}
                 <span class="lbl-2 text-sm line-through break-words">“${esc(goalVal)}”</span>
               </div>
-              <p class="lbl-3 text-xs mt-1">Excluded across sports &amp; retries (including its goal kind). Submitted prose stays until confirm.</p>
+              <p class="lbl-2 text-xs mt-1">Excluded across sports &amp; retries (including its goal kind). Submitted prose stays until confirm.</p>
             </div>
             <button type="button" data-reopen-goal class="lg lg-ghost lg-sm shrink-0"><span class="absolute -inset-y-1 inset-x-0" aria-hidden="true"></span>Reopen</button>
           </div>`
@@ -342,7 +375,7 @@
             <div class="flex items-center justify-between gap-2 min-w-0">
               <div class="flex flex-wrap items-center gap-1.5 min-w-0">
                 ${statusTag(state.goalKind ? "confirmed" : "uncertain", state.goalKind ? "Reviewed" : "Uncertain suggestion")}
-                <span class="lbl-3 text-xs whitespace-nowrap">From About you</span>
+                <span class="lbl-2 text-xs whitespace-nowrap">From About you</span>
               </div>
               ${state.discardPromptOpen
                 ? ""
@@ -440,9 +473,9 @@
                     <div class="flex flex-col gap-1">
                       <div class="flex flex-wrap items-center justify-between gap-1">
                         <span class="lbl-2 text-xs">Preferred days</span>
-                        ${v === "uncertain" ? `<span class="lbl-3 text-xs">“maybe Tuesdays” left blank</span>` : ""}
+                        ${v === "uncertain" ? `<span class="lbl-2 text-xs">“maybe Tuesdays” left blank</span>` : ""}
                       </div>
-                      ${dayChips(v === "uncertain" ? [] : state.days)}
+                      ${dayChips(state.days)}
                     </div>
                   </div>
                 </div>
@@ -461,7 +494,26 @@
                   <span class="flex items-center gap-2">${icon(gymIcon, "size-4 text-primary")}Gym</span>
                   <span class="lbl-2 flex items-center gap-1 text-xs">Skipped · Edit ${icon("chevron-down", "size-3.5")}</span>
                 </summary>
-                <div class="pb-3 pt-2 text-sm lbl-2">No gym answers submitted. Empty fields stay “Not mentioned”.</div>
+                <div class="pb-3 pt-2 flex flex-col gap-2.5">
+                  <label class="flex flex-col gap-1 min-w-0">
+                    <span class="lbl-2 text-xs">Goal</span>
+                    <input class="lg-field h-11 text-[15px]" type="text" placeholder="Not mentioned">
+                  </label>
+                  <label class="flex flex-col gap-1 min-w-0">
+                    <span class="lbl-2 text-xs">Current level</span>
+                    <input class="lg-field h-11 text-[15px]" type="text" placeholder="Not mentioned">
+                  </label>
+                  <div class="grid grid-cols-2 gap-2.5">
+                    <label class="flex flex-col gap-1 min-w-0">
+                      <span class="lbl-2 text-xs">Sessions / week</span>
+                      <input class="lg-field h-11 text-[15px]" type="number" min="1" max="14" placeholder="Not mentioned">
+                    </label>
+                    <label class="flex flex-col gap-1 min-w-0">
+                      <span class="lbl-2 text-xs">Minutes / session</span>
+                      <input class="lg-field h-11 text-[15px]" type="number" min="5" max="600" placeholder="Not mentioned">
+                    </label>
+                  </div>
+                </div>
               </details>
             </div>
 
@@ -576,6 +628,7 @@
       btn.addEventListener("click", () => {
         state.view = btn.dataset.state;
         state.goalDiscarded = state.view === "discarded";
+        state.days = state.view === "uncertain" ? [] : ["Mon", "Thu"];
         state.weightRefused = true;
         state.discardPromptOpen = false;
         state.lateNote = "";
