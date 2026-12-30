@@ -2,7 +2,7 @@
 #970). One transaction on the `AsyncSession` it is given, locked draft first as every draft
 change is (`session_draft_lifecycle`)."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from datetime import datetime
 from uuid import UUID
 
@@ -34,7 +34,7 @@ from ai_trainer.domain.clarification import (
 )
 from ai_trainer.domain.sports.base import ExtractionSpec
 from ai_trainer.domain.training import SessionDraft, StoredDraft, gym_fits
-from ai_trainer.domain.venues import VenueNotFoundError
+from ai_trainer.domain.venues import Venue, VenueNotFoundError
 
 
 async def resolve_new_gym(
@@ -136,28 +136,32 @@ async def apply_only_gym(
     session: AsyncSession,
     user_id: UUID,
     row: SessionDraftOrm,
-    athlete_venue_id: UUID,
+    pick_only_gym: Callable[[SessionDraft, Sequence[Venue]], Venue | None],
     *,
     spec_of: Callable[[str], ExtractionSpec] | None = None,
 ) -> None:
-    """Applies `athlete_venue_id` on a "New session" settle when the locked draft still has no
-    gym, is not outdoors and names no new gym (#980). Takes `FOR KEY SHARE` scoped to `user_id`;
+    """Re-runs `pick_only_gym` on the locked draft and current `athlete_venues` rows on a
+    "New session" settle (#980). Takes `FOR KEY SHARE` scoped to `user_id` ordered by `id`;
     caller must already hold `users` (`FOR KEY SHARE`) before `session_drafts` (`FOR UPDATE`)."""
     draft = SessionDraft.model_validate(row.draft)
     if row.athlete_venue_id is not None or draft.outdoors or draft.new_gym_name is not None:
         return
     with session.no_autoflush:
-        venue_row = await session.scalar(
-            select(AthleteVenueOrm)
-            .where(AthleteVenueOrm.id == athlete_venue_id, AthleteVenueOrm.user_id == user_id)
-            .with_for_update(key_share=True)
-        )
-    if venue_row is None:
+        venue_rows = (
+            await session.scalars(
+                select(AthleteVenueOrm)
+                .where(AthleteVenueOrm.user_id == user_id)
+                .order_by(AthleteVenueOrm.id)
+                .with_for_update(key_share=True)
+            )
+        ).all()
+    venue = pick_only_gym(draft, [venue_to_domain(venue_row) for venue_row in venue_rows])
+    if venue is None:
         return
-    row.athlete_venue_id = venue_row.id
+    row.athlete_venue_id = venue.id
     if spec_of is not None:
         spec = spec_of(row.sport_id)
-        updated = reread_draft_payload(row.draft, venue_to_domain(venue_row), spec)
+        updated = reread_draft_payload(row.draft, venue, spec)
         if updated is not None:
             row.draft = updated
             row.payload_version = spec.payload_version

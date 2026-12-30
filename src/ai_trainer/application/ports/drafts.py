@@ -8,6 +8,7 @@ from ai_trainer.domain.chat import ChatMessage
 from ai_trainer.domain.clarification import Clarification
 from ai_trainer.domain.knowledge_search import CitedSource
 from ai_trainer.domain.training import SessionDraft, StoredDraft
+from ai_trainer.domain.venues import Venue
 
 
 @dataclass(frozen=True, slots=True)
@@ -165,15 +166,15 @@ class SessionDraftRepositoryPort(Protocol):
         extends_session_id: UUID | None,
         answered_at: datetime,
         asks: Clarification | None = None,
-        athlete_venue_id: UUID | None = None,
+        pick_only_gym: Callable[[SessionDraft, Sequence[Venue]], Venue | None] | None = None,
     ) -> StoredDraft:
         """In one transaction, answers the user's open same-session question
         `clarification_id` on their pending draft `draft_id` with `option_id`, and sets the
         session the draft extends to `extends_session_id`, or clears it with `None` (B16,
         ticket #166). A session that is gone, or no longer in the draft's sport, is not
         extended, and a confirm then saves a session of its own. On "New session",
-        `athlete_venue_id` fills the draft's only fitting gym when it has none, is not outdoors
-        and names no new gym (ADR-0027, #980). `asks` is the card's next
+        `pick_only_gym` runs on the locked draft and current venues to avoid TOCTOU races
+        (ADR-0027, #980). `asks` is the card's next
         question, stored `open` in the same transaction (ticket #397). The draft row is locked
         first, as in a confirm, so a confirm racing the answer waits for it. Raises
         `DraftNotFoundError` when the user has no such draft, `DraftConfirmedError` or

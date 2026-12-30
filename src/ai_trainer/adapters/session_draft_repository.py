@@ -37,6 +37,7 @@ from ai_trainer.domain.training import (
     SessionDraft,
     StoredDraft,
 )
+from ai_trainer.domain.venues import Venue
 
 
 class SqlAlchemySessionDraftRepository:
@@ -319,7 +320,7 @@ class SqlAlchemySessionDraftRepository:
         extends_session_id: UUID | None,
         answered_at: datetime,
         asks: Clarification | None = None,
-        athlete_venue_id: UUID | None = None,
+        pick_only_gym: Callable[[SessionDraft, Sequence[Venue]], Venue | None] | None = None,
     ) -> StoredDraft:
         async with self._session_factory() as session:
             return await lifecycle.settle_session(
@@ -332,7 +333,7 @@ class SqlAlchemySessionDraftRepository:
                 answered_at=answered_at,
                 asks=asks,
                 spec_of=self._spec,
-                athlete_venue_id=athlete_venue_id,
+                pick_only_gym=pick_only_gym,
             )
 
     async def settle_name(

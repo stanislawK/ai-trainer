@@ -4,7 +4,7 @@ and undo. Each function runs one transaction on the `AsyncSession` it is given a
 function locks the draft row first, then the training session, so two of them on one draft or
 one session wait for each other."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from datetime import datetime
 from uuid import UUID
 
@@ -71,6 +71,7 @@ from ai_trainer.domain.training import (
     gym_fits,
     joins_day,
 )
+from ai_trainer.domain.venues import Venue
 
 _CHAT_SOURCE = "chat"
 # The envelope fields an addition to a session fills when the session has none (ticket #165).
@@ -285,12 +286,12 @@ async def settle_session(
     answered_at: datetime,
     asks: Clarification | None = None,
     spec_of: Callable[[str], ExtractionSpec] | None = None,
-    athlete_venue_id: UUID | None = None,
+    pick_only_gym: Callable[[SessionDraft, Sequence[Venue]], Venue | None] | None = None,
 ) -> StoredDraft:
     """One transaction (ticket #166): locks `users` (`FOR KEY SHARE`) before `session_drafts`
     (`FOR UPDATE`), matching `confirm` and `users.delete`. Moves the question from `open` to
     `answered` with one conditional UPDATE, extends the picked session when it fits (#970), or
-    on "New session" applies `athlete_venue_id` when given (#980)."""
+    on "New session" applies `pick_only_gym` under lock when given (#980)."""
     await session.scalar(
         select(UserOrm.id).where(UserOrm.id == user_id).with_for_update(key_share=True)
     )
@@ -319,8 +320,8 @@ async def settle_session(
             await apply_joined_gym(
                 session, user_id, row, draft, picked.athlete_venue_id, spec_of=spec_of
             )
-    elif athlete_venue_id is not None:
-        await apply_only_gym(session, user_id, row, athlete_venue_id, spec_of=spec_of)
+    elif pick_only_gym is not None:
+        await apply_only_gym(session, user_id, row, pick_only_gym, spec_of=spec_of)
     row.extends_session_id = extended
     await session.flush()
     settled = await with_span(session, user_id, row)

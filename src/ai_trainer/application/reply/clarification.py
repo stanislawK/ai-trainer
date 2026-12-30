@@ -15,7 +15,6 @@ from ai_trainer.application.reply.machine_question import (
     record_choice,
     save_resumed_answer,
 )
-from ai_trainer.application.reply.settle import only_gym_for_draft
 from ai_trainer.application.reply.shared import (
     TICK,
     ReplyDone,
@@ -264,8 +263,8 @@ async def _settle_session(
     if question.draft_id is None:
         raise ClarificationNotFoundError(question.id)
     stored = await services.drafts.get(user_id, question.draft_id)
-    only_gym = (
-        await only_gym_for_draft(user_id, stored.sport_id, stored.draft, services)
+    venue_settler = (
+        services.venue_settlers.get(stored.sport_id)
         if picked == NEW_SESSION_OPTION and stored.athlete_venue_id is None
         else None
     )
@@ -275,7 +274,7 @@ async def _settle_session(
         question.id,
         picked,
         extends_session_id=None if picked == NEW_SESSION_OPTION else UUID(picked),
-        athlete_venue_id=only_gym,
+        pick_only_gym=None if venue_settler is None else venue_settler.pick_only_gym,
         answered_at=services.clock.now(),
         asks=await _next_on_card(user_id, stored, services),
     )
