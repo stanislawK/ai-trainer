@@ -1,9 +1,10 @@
-# Smoke set for climbing.extract (ADR-0034, #374, #1020, #976, #982): 12 cases. 2 are real, from the
+# Smoke set for climbing.extract (ADR-0034, #374, #1020, #976, #982, #983): 13 cases. 2 are real, from the
 # owner's EIGER lead session in evals/field/climbing/2026-12-27-eiger.md. 1 comes from
 # evals/datasets/climbing.extract.yaml, named in its `metadata.dataset`. The 3 `session:` cases are
 # synthetic, for the bug #964 reports: v3 dropped the session's length and effort. The 3 `gym:`
 # cases are worded from PRD 0015 B29, as no real chat names a gym inside a log yet, and the 3
-# `board:` cases from B55, as none names a training board.
+# `board:` cases from B55, as none names a training board. The `drill:` case, and the drills in
+# "board: Polish, inflected" and 'gym: only "at the gym" names none', are worded from B56 (#983).
 # Graded in code, run once, no judge.
 name: climbing.extract
 cases:
@@ -182,9 +183,9 @@ cases:
     gym: Bloc
 - name: 'gym: only "at the gym" names none (AC)'
   inputs:
-    prompt: 'Did 5 blue problems at the gym'
+    prompt: 'Did 5 blue problems at the gym, then 4x4s'
     deps:
-      message: 'Did 5 blue problems at the gym'
+      message: 'Did 5 blue problems at the gym, then 4x4s'
       history: []
       today: '2026-12-30'
       weekday: Wednesday
@@ -199,6 +200,8 @@ cases:
         route_grading: french
   metadata:
     prd: PRD 0015 B29
+    # "4x4s" can be read as only the drill's name or as 4 sets of 4: either is fine.
+    ignore_fields: [sets, reps]
   expected_output:
     occurred_on: '2026-12-30'
     date_source: assumed_today
@@ -209,6 +212,8 @@ cases:
       style: null
       attempts: null
       route: null
+    - type: drill
+      name: 4x4s
     gym: null
 - name: 'board: MoonBoard at 40° (AC)'
   inputs:
@@ -272,9 +277,9 @@ cases:
     gym: null
 - name: 'board: Polish, inflected'
   inputs:
-    prompt: '4 baldy 6C na Kilterze, 45 stopni'
+    prompt: '4 baldy 6C na Kilterze, 45 stopni, potem campus board 5 serii, 3 min przerwy'
     deps:
-      message: '4 baldy 6C na Kilterze, 45 stopni'
+      message: '4 baldy 6C na Kilterze, 45 stopni, potem campus board 5 serii, 3 min przerwy'
       history: []
       today: '2026-12-30'
       weekday: Wednesday
@@ -296,6 +301,41 @@ cases:
       route: null
       board: Kilter
       angle: 45
+    - type: drill
+      name: campus board
+      sets: 5
+      rest:
+        value: 3
+        unit: min
+- name: 'drill: hangboard, no rest or load (AC)'
+  inputs:
+    prompt: 'Hangboard 5 x 10 s on 20 mm'
+    deps:
+      message: 'Hangboard 5 x 10 s on 20 mm'
+      history: []
+      today: '2026-12-30'
+      weekday: Wednesday
+      now_local: '2026-12-30T20:00:00+01:00'
+      timezone: Europe/Warsaw
+      recent:
+      - boulder
+      - lead
+  metadata:
+    prd: PRD 0015 B56
+  expected_output:
+    occurred_on: '2026-12-30'
+    date_source: assumed_today
+    activities:
+    - type: drill
+      name: Hangboard
+      sets: 5
+      reps: null
+      work:
+        value: 10
+        unit: s
+      rest: null
+      edge_mm: 20
+      added_load: null
 - name: 'field EIGER: first Polish grade batch (#1020)'
   inputs:
     prompt: 'Climbed vi, vi+ and vi.1 all os'
