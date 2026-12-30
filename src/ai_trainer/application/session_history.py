@@ -36,7 +36,6 @@ from ai_trainer.domain.sports.climbing.payload import (
     CLIMBING_PAYLOAD_VERSION,
     CLIMBING_SPORT_ID,
     ClimbingPayload,
-    climbs_of,
 )
 from ai_trainer.domain.sports.cycling.edit import apply_cycling_edit
 from ai_trainer.domain.sports.cycling.imports import CYCLING_SPORT_ID
@@ -330,16 +329,15 @@ class ClimbingSessionEdit:
         *,
         version: str | None,
     ) -> None:
-        """Applies the athlete's form to the session's stored climbs as the draft edit does: a
-        changed grade is read with the session's own gym, whatever the form posts, and an
+        """Applies the athlete's form to the session's stored climbs and drills as the draft edit
+        does: a changed grade is read with the session's own gym, whatever the form posts, and an
         unchanged one keeps its scale (ADR-0014, ADR-0027). An older payload is saved as the
         current version, whose scales the edit may use. `version` and the errors are
-        `GymSessionEdit`'s, with `SessionNotEditableError` for a payload that no longer reads or
-        holds only drills, which have no edit fields yet (#983)."""
+        `GymSessionEdit`'s, with `SessionNotEditableError` for a payload that no longer reads."""
         stored = await self._reader.get_session(user_id, session_id)
         if stored is None:
             raise SessionNotFoundError(session_id)
-        if not climbs_of(stored.activities):
+        if not stored.activities:
             raise SessionNotEditableError(session_id)
         current = ClimbingPayload(activities=list(stored.activities))
         try:

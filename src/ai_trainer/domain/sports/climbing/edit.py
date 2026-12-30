@@ -1,10 +1,10 @@
 """The athlete's edit of a climbing draft (PRD-0004 F2, ticket #158) or of a saved climbing session
-in History (PRD 0015 B4, ticket #978): each activity's count, grade, style, board and angle, by
-position. What the edit leaves out stays as it was, and `ClimbingPayload` validates the result. A
-drill has no edit fields yet, so what the form posts for one is ignored (B56, #983). A changed
-grade's scale comes from code, the activity's kind and the session's gym, as in an extraction; an
-unchanged one keeps the scale it was saved with, unless the climb moved on or off a training board,
-whose grades are never the gym's (B55, ticket #982)."""
+in History (PRD 0015 B4, ticket #978): each climb's count, grade, style, board and angle, and each
+drill's name and measures (B56, ticket #985), by position. What the edit leaves out stays as it
+was, and `ClimbingPayload` validates the result. A changed grade's scale comes from code, the
+activity's kind and the session's gym, as in an extraction; an unchanged one keeps the scale it was
+saved with, unless the climb moved on or off a training board, whose grades are never the gym's
+(B55, ticket #982)."""
 
 from collections.abc import Mapping
 
@@ -20,6 +20,7 @@ from ai_trainer.domain.sports.climbing.payload import (
 from ai_trainer.domain.venues import Venue
 
 _EDITABLE = ("count", "style", "board", "angle")
+_DRILL_EDITABLE = ("name", "sets", "reps", "work_s", "rest_s", "edge_mm", "added_load_kg")
 
 
 def apply_climbing_edit(
@@ -29,15 +30,19 @@ def apply_climbing_edit(
     venue: Venue | None = None,
 ) -> ClimbingPayload:
     """`payload` is the stored climbing payload and `changes` the athlete's form, with its
-    `activities` as a list of `{count, grade, style, board, angle}` strings. Raises
+    `activities` as a list of `{count, grade, style, board, angle}` strings for climbs or
+    `{name, sets, reps, work_s, rest_s, edge_mm, added_load_kg}` strings for drills. Raises
     `ValidationError`, located at the payload's own fields, when the result isn't valid."""
     current = ClimbingPayload.model_validate(payload)
     activities = [activity.model_dump(mode="json") for activity in current.activities]
     edits = changes.get("activities")
     if isinstance(edits, list):
         for activity, edit, entry in zip(activities, edits, current.activities, strict=False):
-            if isinstance(edit, dict) and isinstance(entry, ClimbingActivity):
-                _apply(activity, edit, entry.kind, venue=venue)
+            if isinstance(edit, dict):
+                if isinstance(entry, ClimbingActivity):
+                    _apply(activity, edit, entry.kind, venue=venue)
+                else:
+                    _apply_drill(activity, edit)
     try:
         return ClimbingPayload.model_validate(
             {**current.model_dump(mode="json"), "activities": activities}
@@ -61,6 +66,14 @@ def _at_form_fields(error: ValidationError) -> ValidationError:
             for detail in error.errors()
         ],
     )
+
+
+def _apply_drill(activity: dict[str, JsonValue], edit: Mapping[str, JsonValue]) -> None:
+    for field in _DRILL_EDITABLE:
+        if field in edit:
+            text = _stripped(edit[field])
+            # A blank name is rejected; the measures are optional.
+            activity[field] = None if text == "" and field != "name" else text
 
 
 def _apply(
