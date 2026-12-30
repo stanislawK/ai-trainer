@@ -1,0 +1,681 @@
+<!doctype html>
+<html lang="en" data-theme="trainer-dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Athlete review options · ai-trainer</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/studio.css">
+  <script src="/mocks/studio-shell.js" defer></script>
+</head>
+<body class="wallpaper min-h-screen overflow-x-hidden text-base-content">
+  <!-- Zero-CDN Liquid Glass v4 options mock for #1017 (390×844 & 1440×900, trainer-dark & trainer-light). -->
+  <header class="mx-auto flex w-full max-w-[1040px] flex-col gap-3 px-4 pt-4">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <div class="flex flex-wrap items-center gap-2" role="group" aria-label="Design options">
+        <button type="button" class="lg lg-clear" data-option="A">A · Compact Accordions</button>
+        <button type="button" class="lg lg-clear" data-option="B">B · Fact Ledger</button>
+        <button type="button" class="lg lg-clear" data-option="C">C · Review Queue</button>
+      </div>
+      <div class="flex flex-wrap items-center gap-2" role="group" aria-label="Preview states">
+        <button type="button" class="lg lg-ghost lg-sm" data-state="partial"><span class="absolute -inset-y-1 inset-x-0" aria-hidden="true"></span>Partial</button>
+        <button type="button" class="lg lg-ghost lg-sm" data-state="all-skipped"><span class="absolute -inset-y-1 inset-x-0" aria-hidden="true"></span>All skipped</button>
+        <button type="button" class="lg lg-ghost lg-sm" data-state="uncertain"><span class="absolute -inset-y-1 inset-x-0" aria-hidden="true"></span>Uncertain</button>
+        <button type="button" class="lg lg-ghost lg-sm" data-state="discarded"><span class="absolute -inset-y-1 inset-x-0" aria-hidden="true"></span>Discarded</button>
+        <button type="button" class="lg lg-ghost lg-sm" data-state="failed-late"><span class="absolute -inset-y-1 inset-x-0" aria-hidden="true"></span>Failed / late</button>
+        <button type="button" class="lg lg-ghost lg-sm" data-state="volunteered"><span class="absolute -inset-y-1 inset-x-0" aria-hidden="true"></span>Constraints</button>
+      </div>
+    </div>
+    <p id="option-summary" class="lbl-2 text-sm"></p>
+  </header>
+
+  <main id="app" class="mx-auto flex w-full max-w-[390px] min-h-[844px] flex-col gap-4 px-4 pb-24 pt-4 sm:max-w-[1440px] sm:min-h-[900px] sm:px-8 sm:pt-8" data-screen-label="Option A — Mobile 390×844 / Desktop 1440×900" aria-live="polite"></main>
+
+  <script>
+    const app = document.getElementById("app");
+    const summaryEl = document.getElementById("option-summary");
+    const params = new URLSearchParams(location.search);
+
+    const GOAL_KINDS = [
+      { id: "strength", label: "Strength" },
+      { id: "muscle", label: "Muscle" },
+      { id: "endurance", label: "Endurance" },
+      { id: "weight_loss", label: "Weight loss" },
+      { id: "mobility", label: "Mobility" },
+      { id: "general_fitness", label: "General fitness" }
+    ];
+    const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+    const TIMEZONES = ["Europe/Warsaw", "Europe/Berlin", "Europe/London", "Europe/Paris", "UTC"];
+
+    const OPTION_META = {
+      A: {
+        name: "Option A · Compact Accordions",
+        desc: "Grouped <details> cards (About you, per sport, Timezone). Populated sections open compactly; empty/skipped sections collapse to one 52 px row (Skipped · Edit). Lowest height jump from existing summary_form.html."
+      },
+      B: {
+        name: "Option B · Fact Ledger",
+        desc: "Dense single-column fact list separating Needs check, Confirmed & edited, and Excluded. Tap-to-edit inline drawers for goal kind, schedule, and timezone. Best scannability when facts come from multiple answers."
+      },
+      C: {
+        name: "Option C · Review Queue",
+        desc: "Filterable queue (Needs check · All · Excluded) over stacked mat-content cards so athletes clear uncertain suggestions and failed reads first, then confirm in one persistent action bar."
+      }
+    };
+
+    const state = {
+      option: ["A", "B", "C"].includes(params.get("option")) ? params.get("option") : "A",
+      view: ["partial", "all-skipped", "uncertain", "discarded", "failed-late", "volunteered"].includes(params.get("state")) ? params.get("state") : "partial",
+      filter: "needs",
+      timezone: "Europe/Warsaw",
+      goalText: "Stronger fingers for climbing",
+      goalKind: "",
+      goalSportChoice: "",
+      goalDiscarded: false,
+      discardPromptOpen: false,
+      weightRefused: true,
+      manualLevel: "French 5c–6a indoors",
+      lateNote: "",
+      sessionsPerWeek: 3,
+      sessionMinutes: 75,
+      days: ["Mon", "Thu"],
+      constraints: "Mild left-shoulder tweak on overhead pulls",
+      editingRow: null
+    };
+
+    const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" }[c]));
+
+    function icon(name, cls = "size-4") {
+      return `<studio-icon name="${esc(name)}" class="${esc(cls)}" aria-hidden="true"></studio-icon>`;
+    }
+
+    function goalKindChips(selected, compact = false) {
+      return `
+        <div class="flex flex-col gap-1 min-w-0">
+          <div class="flex items-center justify-between gap-2">
+            <span class="lbl-2 text-xs font-medium">Goal kind</span>
+            <span class="lbl-3 text-xs">${selected ? "Picked — tap again to clear" : "Uncertain · leave unset or pick"}</span>
+          </div>
+          <div class="flex flex-wrap gap-x-1 ${compact ? "" : "gap-y-0.5"}">
+            ${GOAL_KINDS.map((k) => {
+              const active = selected === k.id;
+              return `
+                <button type="button" data-pick-kind="${k.id}" aria-pressed="${active ? "true" : "false"}"
+                  class="relative h-11 min-w-11 inline-flex items-center justify-center px-0.5 cursor-pointer bg-transparent border-0">
+                  <span class="lg ${active ? "lg-tinted" : "lg-clear"} lg-chip pointer-events-none">${esc(k.label)}</span>
+                </button>`;
+            }).join("")}
+          </div>
+        </div>
+      `;
+    }
+
+    function dayChips(selectedDays) {
+      return `
+        <div class="flex flex-wrap gap-x-1">
+          ${WEEKDAYS.map((d) => {
+            const on = selectedDays.includes(d);
+            return `
+              <button type="button" data-toggle-day="${d}" aria-pressed="${on ? "true" : "false"}"
+                class="relative h-11 min-w-11 inline-flex items-center justify-center px-0.5 cursor-pointer bg-transparent border-0">
+                <span class="lg ${on ? "lg-tinted" : "lg-clear"} lg-chip pointer-events-none">${d}</span>
+              </button>`;
+          }).join("")}
+        </div>
+      `;
+    }
+
+    function tzSelect() {
+      return `
+        <label class="flex flex-col gap-1 min-w-0">
+          <span class="lbl-2 text-xs">Timezone (for "today" and your week)</span>
+          <select id="tz-select" class="lg-field lg-select h-11 text-[15px]">
+            ${TIMEZONES.map((z) => `<option value="${z}" ${z === state.timezone ? "selected" : ""}>${z}</option>`).join("")}
+          </select>
+        </label>
+      `;
+    }
+
+    function statusTag(kind, label) {
+      const cls = kind === "confirmed"
+        ? "bg-success/15 text-base-content"
+        : kind === "uncertain"
+          ? "bg-primary/15 text-base-content"
+          : kind === "failed"
+            ? "bg-error/15 text-error"
+            : "bg-base-content/10 text-base-content/75";
+      const ic = kind === "confirmed" ? "circle-check" : kind === "uncertain" ? "circle-alert" : kind === "failed" ? "triangle-alert" : "eye-off";
+      return `<span class="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium whitespace-nowrap ${cls}">${icon(ic, "size-3")}${esc(label)}</span>`;
+    }
+
+    function retentionNote() {
+      return `<p class="lbl-2 flex items-start gap-1.5 text-xs leading-5">${icon("info", "size-3.5 mt-0.5 shrink-0")}<span>Submitted onboarding answers are deleted once you confirm. Nothing here is saved to your profile until you choose <strong>Confirm and open chat</strong>.</span></p>`;
+    }
+
+    function confirmFooter(allSkipped) {
+      return allSkipped
+        ? `
+          <div class="flex flex-col gap-2 pt-1">
+            <button type="button" class="lg lg-tinted w-full">Start without details</button>
+            <p class="lbl-2 text-center text-xs">No profile facts or goals will be saved. You can add them anytime in chat.</p>
+          </div>`
+        : `
+          <div class="flex flex-col gap-2 pt-1">
+            <button type="button" class="lg lg-tinted w-full">Confirm and open chat</button>
+            <p class="lbl-2 text-center text-xs">Saves reviewed details and deletes submitted onboarding answers.</p>
+          </div>`;
+    }
+
+    function headerCopy(allSkipped) {
+      if (allSkipped) {
+        return {
+          title: "Ready to start",
+          sub: "You skipped every question. Check your timezone and open chat — no empty profile will be created."
+        };
+      }
+      return {
+        title: "Check what I understood",
+        sub: "Review suggestions before anything is saved. Empty fields are fine."
+      };
+    }
+
+    function buildScenarioBlocks() {
+      const v = state.view;
+      const allSkipped = v === "all-skipped";
+
+      const aboutBody = (v === "volunteered" || v === "partial")
+        ? `
+          <div class="flex flex-col gap-3">
+            <div class="grid grid-cols-2 gap-3">
+              <label class="flex flex-col gap-1 min-w-0">
+                <span class="lbl-2 text-xs">Age</span>
+                <input class="lg-field h-11 text-[15px]" type="number" value="31">
+              </label>
+              <label class="flex flex-col gap-1 min-w-0">
+                <span class="lbl-2 text-xs">Height, cm</span>
+                <input class="lg-field h-11 text-[15px]" type="number" value="178">
+              </label>
+            </div>
+            <label class="flex flex-col gap-1 min-w-0">
+              <span class="lbl-2 text-xs flex items-center justify-between gap-2">
+                <span>Injuries or constraints</span>
+                ${statusTag("confirmed", "Confirmed")}
+              </span>
+              <textarea id="constraints-input" class="lg-field min-h-11 py-2.5 text-[15px]" rows="2">${esc(state.constraints)}</textarea>
+            </label>
+            ${v === "volunteered" ? `
+              <div class="rounded-2xl bg-base-content/5 p-3 flex flex-col gap-1.5">
+                <div class="flex items-center gap-1.5 text-xs font-medium">${icon("sparkles", "size-3.5 text-primary")}Volunteered from About you</div>
+                <p class="lbl-2 text-xs leading-5">“Stronger fingers for climbing, mild left-shoulder tweak.” Mention constraints once here — I suggest matching fields instead of asking twice.</p>
+              </div>` : ""}
+          </div>`
+        : `<p class="lbl-2 text-sm">Not mentioned. Add age, height, weight, or injuries if helpful.</p>`;
+
+      const goalCard = state.goalDiscarded
+        ? `
+          <div class="rounded-2xl border border-dashed border-base-content/20 p-3 flex items-center justify-between gap-2">
+            <div class="min-w-0">
+              <div class="flex items-center gap-2 flex-wrap">
+                ${statusTag("excluded", "Discarded")}
+                <span class="lbl-2 text-sm line-through truncate">“Stronger fingers for climbing”</span>
+              </div>
+              <p class="lbl-3 text-xs mt-1">Excluded across sports &amp; retries (including its goal kind). Submitted prose stays until confirm.</p>
+            </div>
+            <button type="button" data-reopen-goal class="lg lg-ghost lg-sm shrink-0"><span class="absolute -inset-y-1 inset-x-0" aria-hidden="true"></span>Reopen</button>
+          </div>`
+        : `
+          <div class="flex flex-col gap-2.5 rounded-2xl bg-base-content/5 p-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="flex items-center gap-1.5 flex-wrap">
+                ${statusTag(state.goalKind ? "confirmed" : "uncertain", state.goalKind ? "Reviewed" : "Uncertain suggestion")}
+                <span class="lbl-3 text-xs">From About you</span>
+              </div>
+              ${state.discardPromptOpen
+                ? `<div class="flex items-center gap-1.5">
+                     <button type="button" data-cancel-discard class="lg lg-ghost lg-sm"><span class="absolute -inset-y-1 inset-x-0" aria-hidden="true"></span>Cancel</button>
+                     <button type="button" data-confirm-discard class="lg lg-danger lg-sm"><span class="absolute -inset-y-1 inset-x-0" aria-hidden="true"></span>Confirm discard</button>
+                   </div>`
+                : `<button type="button" data-open-discard class="lg lg-quiet lg-sm"><span class="absolute -inset-y-1 inset-x-0" aria-hidden="true"></span>Discard</button>`}
+            </div>
+            ${state.discardPromptOpen ? `<p class="lbl-2 text-xs">Discarding excludes this goal and its kind even if repeated in another answer. Cancel changes nothing.</p>` : ""}
+            <label class="flex flex-col gap-1 min-w-0">
+              <span class="lbl-2 text-xs">Goal</span>
+              <input id="goal-input" class="lg-field h-11 text-[15px]" value="${esc(state.goalText)}">
+            </label>
+            ${v === "uncertain" ? `
+              <div class="flex flex-col gap-1 min-w-0">
+                <span class="lbl-2 text-xs">Which sport is “lift at the gym”? (No default picked)</span>
+                <div class="flex flex-wrap gap-2">
+                  ${["Climbing", "Gym", "Leave blank"].map((opt) => `
+                    <button type="button" data-sport-choice="${opt}" aria-pressed="${state.goalSportChoice === opt ? "true" : "false"}"
+                      class="lg ${state.goalSportChoice === opt ? "lg-tinted" : "lg-clear"} lg-sm"><span class="absolute -inset-y-1 inset-x-0" aria-hidden="true"></span>${opt}</button>
+                  `).join("")}
+                </div>
+              </div>` : ""}
+            ${goalKindChips(state.goalKind, true)}
+          </div>`;
+
+      const refusedRow = state.weightRefused
+        ? `
+          <div class="rounded-2xl border border-dashed border-base-content/20 p-3 flex items-center justify-between gap-2">
+            <div class="min-w-0">
+              <div class="flex items-center gap-2 flex-wrap">
+                ${statusTag("excluded", "Refused topic")}
+                <span class="text-sm font-medium">Weight</span>
+              </div>
+              <p class="lbl-3 text-xs mt-1">Blocked across all questions &amp; sports for this onboarding.</p>
+            </div>
+            <button type="button" data-reopen-weight class="lg lg-ghost lg-sm shrink-0"><span class="absolute -inset-y-1 inset-x-0" aria-hidden="true"></span>Reopen</button>
+          </div>`
+        : `<div class="rounded-2xl bg-base-content/5 p-3 flex items-center justify-between gap-2">
+             <label class="flex flex-col gap-1 flex-1 min-w-0">
+               <span class="lbl-2 text-xs">Weight, kg (reopened — manual entry)</span>
+               <input class="lg-field h-11 text-[15px]" type="number" placeholder="Not mentioned">
+             </label>
+           </div>`;
+
+      const failedBlock = `
+        <div class="rounded-2xl bg-error/10 p-3 flex flex-col gap-2.5">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-1.5 flex-wrap">
+              ${statusTag("failed", "Read failed · 2 tries")}
+              <span class="lbl-2 text-xs">Not skipped</span>
+            </div>
+            <div class="flex items-center gap-1.5">
+              <button type="button" data-retry-read class="lg lg-clear lg-sm"><span class="absolute -inset-y-1 inset-x-0" aria-hidden="true"></span>${icon("refresh-cw", "size-3.5")}Retry</button>
+              <button type="button" data-sim-late class="lg lg-ghost lg-sm"><span class="absolute -inset-y-1 inset-x-0" aria-hidden="true"></span>Simulate late read</button>
+            </div>
+          </div>
+          <label class="flex flex-col gap-1 min-w-0">
+            <span class="lbl-2 text-xs flex items-center justify-between gap-2">
+              <span>Current climbing level</span>
+              ${statusTag("confirmed", "Manual edit kept")}
+            </span>
+            <input id="manual-level-input" class="lg-field h-11 text-[15px]" value="${esc(state.manualLevel)}">
+          </label>
+          ${state.lateNote ? `<p role="status" class="text-xs lbl-1 rounded-xl bg-base-content/5 px-2.5 py-2 flex items-start gap-1.5">${icon("shield-check", "size-3.5 mt-0.5 shrink-0 text-primary")}<span>${esc(state.lateNote)}</span></p>` : ""}
+        </div>`;
+
+      const scheduleBlock = `
+        <div class="flex flex-col gap-2.5">
+          <div class="grid grid-cols-2 gap-3">
+            <label class="flex flex-col gap-1 min-w-0">
+              <span class="lbl-2 text-xs">Sessions / week</span>
+              <input id="sessions-input" class="lg-field h-11 text-[15px]" type="number" min="1" max="14" value="${state.sessionsPerWeek}">
+            </label>
+            <label class="flex flex-col gap-1 min-w-0">
+              <span class="lbl-2 text-xs">Minutes / session</span>
+              <input id="minutes-input" class="lg-field h-11 text-[15px]" type="number" min="5" max="600" value="${state.sessionMinutes}">
+            </label>
+          </div>
+          <div class="flex flex-col gap-1">
+            <div class="flex items-center justify-between gap-2">
+              <span class="lbl-2 text-xs">Preferred days</span>
+              ${v === "uncertain" ? `<span class="lbl-3 text-xs">“maybe Tuesdays” left blank</span>` : ""}
+            </div>
+            ${dayChips(v === "uncertain" ? [] : state.days)}
+          </div>
+        </div>`;
+
+      return { allSkipped, aboutBody, goalCard, refusedRow, failedBlock, scheduleBlock };
+    }
+
+    function renderOptionA() {
+      const b = buildScenarioBlocks();
+      const h = headerCopy(b.allSkipped);
+
+      if (b.allSkipped) {
+        return `
+          <div class="mx-auto w-full max-w-[358px] sm:max-w-[540px] flex flex-col gap-3">
+            <div class="mat-content rounded-[28px] p-4 flex flex-col gap-4">
+              <div class="flex flex-col gap-1">
+                <h1 class="text-[22px]/[28px] font-semibold tracking-[-0.02em]">${h.title}</h1>
+                <p class="lbl-2 text-sm leading-5">${h.sub}</p>
+              </div>
+              <div class="flex flex-col gap-2">
+                <details class="rounded-2xl bg-base-content/5 px-3.5 py-1">
+                  <summary class="min-h-11 flex items-center justify-between gap-2 cursor-pointer list-none text-sm font-medium">
+                    <span class="flex items-center gap-2">${icon("user", "size-4 text-primary")}About you</span>
+                    <span class="lbl-2 flex items-center gap-1.5 text-xs">Skipped · Edit ${icon("chevron-down", "size-3.5")}</span>
+                  </summary>
+                  <div class="pb-3 pt-1">${b.aboutBody}</div>
+                </details>
+                <details class="rounded-2xl bg-base-content/5 px-3.5 py-1">
+                  <summary class="min-h-11 flex items-center justify-between gap-2 cursor-pointer list-none text-sm font-medium">
+                    <span class="flex items-center gap-2">${icon("mountain", "size-4 text-primary")}Climbing</span>
+                    <span class="lbl-2 flex items-center gap-1.5 text-xs">Skipped · Edit ${icon("chevron-down", "size-3.5")}</span>
+                  </summary>
+                  <div class="pb-3 pt-1 text-sm lbl-2">Goals, level and schedule are empty ("Not mentioned").</div>
+                </details>
+                <details class="rounded-2xl bg-base-content/5 px-3.5 py-1">
+                  <summary class="min-h-11 flex items-center justify-between gap-2 cursor-pointer list-none text-sm font-medium">
+                    <span class="flex items-center gap-2">${icon("dumbbell", "size-4 text-primary")}Gym</span>
+                    <span class="lbl-2 flex items-center gap-1.5 text-xs">Skipped · Edit ${icon("chevron-down", "size-3.5")}</span>
+                  </summary>
+                  <div class="pb-3 pt-1 text-sm lbl-2">Goals, level and schedule are empty ("Not mentioned").</div>
+                </details>
+              </div>
+              ${tzSelect()}
+              ${confirmFooter(true)}
+            </div>
+          </div>
+        `;
+      }
+
+      return `
+        <div class="mx-auto w-full max-w-[358px] sm:max-w-[680px] flex flex-col gap-3">
+          <div class="mat-content rounded-[28px] p-4 sm:p-5 flex flex-col gap-4">
+            <div class="flex flex-col gap-1">
+              <h1 class="text-[22px]/[28px] font-semibold tracking-[-0.02em]">${h.title}</h1>
+              <p class="lbl-2 text-sm leading-5">${h.sub}</p>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <details open class="rounded-2xl bg-base-content/5 px-3.5 py-1 sm:col-span-2">
+                <summary class="min-h-11 flex items-center justify-between gap-2 cursor-pointer list-none text-[15px] font-semibold">
+                  <span class="flex items-center gap-2">${icon("mountain", "size-4 text-primary")}Climbing</span>
+                  <span class="flex items-center gap-1.5">${statusTag(state.view === "failed-late" ? "failed" : "uncertain", state.view === "failed-late" ? "1 read failed" : "1 to check")}${icon("chevron-down", "size-4 lbl-2")}</span>
+                </summary>
+                <div class="pb-3 pt-2 flex flex-col gap-3">
+                  ${state.view === "failed-late" ? b.failedBlock : ""}
+                  ${state.view === "discarded" ? b.refusedRow : ""}
+                  ${b.goalCard}
+                  ${b.scheduleBlock}
+                </div>
+              </details>
+
+              <details ${state.view === "volunteered" ? "open" : ""} class="rounded-2xl bg-base-content/5 px-3.5 py-1">
+                <summary class="min-h-11 flex items-center justify-between gap-2 cursor-pointer list-none text-[15px] font-semibold">
+                  <span class="flex items-center gap-2">${icon("user", "size-4 text-primary")}About you</span>
+                  <span class="lbl-2 flex items-center gap-1 text-xs">1 constraint ${icon("chevron-down", "size-3.5")}</span>
+                </summary>
+                <div class="pb-3 pt-2">${b.aboutBody}</div>
+              </details>
+
+              <details class="rounded-2xl bg-base-content/5 px-3.5 py-1">
+                <summary class="min-h-11 flex items-center justify-between gap-2 cursor-pointer list-none text-[15px] font-semibold">
+                  <span class="flex items-center gap-2">${icon("dumbbell", "size-4 text-primary")}Gym</span>
+                  <span class="lbl-2 flex items-center gap-1 text-xs">Skipped · Edit ${icon("chevron-down", "size-3.5")}</span>
+                </summary>
+                <div class="pb-3 pt-2 text-sm lbl-2">No gym answers submitted. Empty fields stay “Not mentioned”.</div>
+              </details>
+            </div>
+
+            ${tzSelect()}
+            ${retentionNote()}
+            ${confirmFooter(false)}
+          </div>
+        </div>
+      `;
+    }
+
+    function renderOptionB() {
+      const b = buildScenarioBlocks();
+      const h = headerCopy(b.allSkipped);
+
+      if (b.allSkipped) {
+        return `
+          <div class="mx-auto w-full max-w-[358px] sm:max-w-[540px] flex flex-col gap-3">
+            <div class="mat-content rounded-[28px] p-4 flex flex-col gap-4">
+              <div class="flex flex-col gap-1">
+                <h1 class="text-[22px]/[28px] font-semibold tracking-[-0.02em]">${h.title}</h1>
+                <p class="lbl-2 text-sm">${h.sub}</p>
+              </div>
+              <div class="flex items-center justify-between gap-2 rounded-2xl bg-base-content/5 px-3.5 py-3 text-sm">
+                <span class="flex items-center gap-2">${icon("mountain", "size-4 text-primary")}Climbing · Gym</span>
+                <span class="lbl-2 text-xs">All skipped</span>
+              </div>
+              ${tzSelect()}
+              ${confirmFooter(true)}
+            </div>
+          </div>
+        `;
+      }
+
+      return `
+        <div class="mx-auto w-full max-w-[358px] sm:max-w-[720px] flex flex-col gap-3">
+          <div class="mat-content rounded-[28px] p-4 sm:p-5 flex flex-col gap-4">
+            <div class="flex items-start justify-between gap-3">
+              <div class="flex flex-col gap-1">
+                <h1 class="text-[22px]/[28px] font-semibold tracking-[-0.02em]">${h.title}</h1>
+                <p class="lbl-2 text-sm">Only facts with data or actions are expanded.</p>
+              </div>
+              <span class="shrink-0 lbl-2 text-xs font-medium rounded-full bg-base-content/10 px-2.5 py-1">1 skipped</span>
+            </div>
+
+            <div class="flex flex-col gap-2">
+              <h2 class="lbl-2 text-xs font-semibold uppercase tracking-wide">Needs check</h2>
+              ${state.view === "failed-late" ? b.failedBlock : ""}
+              ${b.goalCard}
+            </div>
+
+            <div class="flex flex-col gap-2 border-t border-base-content/10 pt-3">
+              <h2 class="lbl-2 text-xs font-semibold uppercase tracking-wide">Confirmed &amp; editable</h2>
+              <div class="rounded-2xl bg-base-content/5 p-3 flex flex-col gap-2.5">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="text-sm font-medium flex items-center gap-2">${icon("calendar", "size-4 text-primary")}Climbing schedule</span>
+                  ${statusTag("confirmed", `${state.sessionsPerWeek}× / wk · ${state.sessionMinutes} min`)}
+                </div>
+                ${b.scheduleBlock}
+              </div>
+              <div class="rounded-2xl bg-base-content/5 p-3 flex flex-col gap-2">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="text-sm font-medium flex items-center gap-2">${icon("user", "size-4 text-primary")}Constraints &amp; limits</span>
+                  <span class="lbl-3 text-xs">Volunteer here</span>
+                </div>
+                <input class="lg-field h-11 text-[15px]" value="${esc(state.constraints)}">
+              </div>
+              <div class="rounded-2xl bg-base-content/5 p-3">
+                ${tzSelect()}
+              </div>
+            </div>
+
+            <div class="flex flex-col gap-2 border-t border-base-content/10 pt-3">
+              <h2 class="lbl-2 text-xs font-semibold uppercase tracking-wide">Excluded &amp; skipped</h2>
+              ${state.view === "discarded" ? b.refusedRow : ""}
+              <div class="flex items-center justify-between gap-2 rounded-2xl bg-base-content/5 px-3 py-2.5">
+                <span class="flex items-center gap-2 text-sm">${icon("dumbbell", "size-4 lbl-2")}Gym</span>
+                <span class="lbl-2 text-xs">Skipped · empty fields hidden</span>
+              </div>
+            </div>
+
+            ${retentionNote()}
+            ${confirmFooter(false)}
+          </div>
+        </div>
+      `;
+    }
+
+    function renderOptionC() {
+      const b = buildScenarioBlocks();
+      const h = headerCopy(b.allSkipped);
+
+      if (b.allSkipped) {
+        return `
+          <div class="mx-auto w-full max-w-[358px] sm:max-w-[540px] flex flex-col gap-3">
+            <div class="mat-content rounded-[28px] p-4 flex flex-col gap-4">
+              <h1 class="text-[22px]/[28px] font-semibold tracking-[-0.02em]">${h.title}</h1>
+              <p class="lbl-2 text-sm">${h.sub}</p>
+              ${tzSelect()}
+              ${confirmFooter(true)}
+            </div>
+          </div>
+        `;
+      }
+
+      const showNeeds = state.filter === "needs" || state.filter === "all";
+      const showConfirmed = state.filter === "all";
+      const showExcluded = state.filter === "excluded" || state.filter === "all";
+
+      return `
+        <div class="mx-auto w-full max-w-[358px] sm:max-w-[680px] flex flex-col gap-3">
+          <div class="mat-content rounded-[24px] p-3 flex flex-col gap-2.5">
+            <div class="flex items-center justify-between gap-2">
+              <h1 class="text-[19px]/[24px] font-semibold tracking-[-0.02em]">${h.title}</h1>
+              <span class="lbl-2 text-xs font-medium">${esc(state.timezone)}</span>
+            </div>
+            <div class="flex flex-wrap gap-1.5" role="tablist" aria-label="Review filter">
+              ${[
+                ["needs", state.view === "failed-late" ? "Needs check · 2" : "Needs check · 1"],
+                ["all", "All groups"],
+                ["excluded", "Excluded · 1"]
+              ].map(([id, label]) => `
+                <button type="button" role="tab" aria-selected="${state.filter === id ? "true" : "false"}" data-filter="${id}"
+                  class="lg ${state.filter === id ? "lg-tinted" : "lg-clear"} lg-sm"><span class="absolute -inset-y-1 inset-x-0" aria-hidden="true"></span>${label}</button>
+              `).join("")}
+            </div>
+          </div>
+
+          <div class="flex flex-col gap-3">
+            ${showNeeds ? `
+              <div class="mat-content rounded-[24px] p-4 flex flex-col gap-3">
+                ${state.view === "failed-late" ? b.failedBlock : ""}
+                ${b.goalCard}
+              </div>` : ""}
+
+            ${showConfirmed ? `
+              <div class="mat-content rounded-[24px] p-4 flex flex-col gap-3">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="text-sm font-semibold flex items-center gap-2">${icon("calendar", "size-4 text-primary")}Schedule &amp; timezone</span>
+                  ${statusTag("confirmed", "Ready")}
+                </div>
+                ${b.scheduleBlock}
+                ${tzSelect()}
+              </div>` : ""}
+
+            ${showExcluded ? `
+              <div class="mat-content rounded-[24px] p-4 flex flex-col gap-3">
+                ${b.refusedRow}
+                <p class="lbl-2 text-xs flex items-center gap-1.5">${icon("dumbbell", "size-3.5")}Gym was skipped — no facts queued.</p>
+              </div>` : ""}
+          </div>
+
+          <div class="mat-content rounded-[24px] p-4 flex flex-col gap-2">
+            ${retentionNote()}
+            ${confirmFooter(false)}
+          </div>
+        </div>
+      `;
+    }
+
+    function render() {
+      const meta = OPTION_META[state.option];
+      summaryEl.textContent = `${meta.name} — ${meta.desc}`;
+      app.setAttribute("data-screen-label", `${meta.name} (${state.view}) — 390×844 / 1440×900`);
+
+      document.querySelectorAll("[data-option]").forEach((btn) => {
+        const active = btn.dataset.option === state.option;
+        btn.classList.toggle("lg-tinted", active);
+        btn.classList.toggle("lg-clear", !active);
+        btn.setAttribute("aria-pressed", active ? "true" : "false");
+      });
+      document.querySelectorAll("[data-state]").forEach((btn) => {
+        const active = btn.dataset.state === state.view;
+        btn.classList.toggle("lg-clear", active);
+        btn.classList.toggle("lg-ghost", !active);
+        btn.setAttribute("aria-pressed", active ? "true" : "false");
+      });
+
+      if (state.option === "A") app.innerHTML = renderOptionA();
+      else if (state.option === "B") app.innerHTML = renderOptionB();
+      else app.innerHTML = renderOptionC();
+
+      bindDynamic();
+    }
+
+    function bindDynamic() {
+      app.querySelectorAll("[data-pick-kind]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const val = btn.dataset.pickKind;
+          state.goalKind = state.goalKind === val ? "" : val;
+          render();
+        });
+      });
+      app.querySelectorAll("[data-toggle-day]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const d = btn.dataset.toggleDay;
+          state.days = state.days.includes(d) ? state.days.filter((x) => x !== d) : [...state.days, d];
+          render();
+        });
+      });
+      app.querySelectorAll("[data-sport-choice]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          state.goalSportChoice = btn.dataset.sportChoice;
+          render();
+        });
+      });
+      app.querySelectorAll("[data-filter]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          state.filter = btn.dataset.filter;
+          render();
+        });
+      });
+      app.querySelector("[data-open-discard]")?.addEventListener("click", () => {
+        state.discardPromptOpen = true;
+        render();
+      });
+      app.querySelector("[data-cancel-discard]")?.addEventListener("click", () => {
+        state.discardPromptOpen = false;
+        render();
+      });
+      app.querySelector("[data-confirm-discard]")?.addEventListener("click", () => {
+        state.goalDiscarded = true;
+        state.discardPromptOpen = false;
+        render();
+      });
+      app.querySelector("[data-reopen-goal]")?.addEventListener("click", () => {
+        state.goalDiscarded = false;
+        render();
+      });
+      app.querySelector("[data-reopen-weight]")?.addEventListener("click", () => {
+        state.weightRefused = false;
+        render();
+      });
+      app.querySelector("[data-retry-read]")?.addEventListener("click", () => {
+        state.lateNote = "Retried — your manual edit “" + state.manualLevel + "” was kept.";
+        render();
+      });
+      app.querySelector("[data-sim-late]")?.addEventListener("click", () => {
+        state.lateNote = "Late AI response ignored — manual edit “" + state.manualLevel + "” wins (ADR 0042).";
+        render();
+      });
+      app.querySelector("#tz-select")?.addEventListener("change", (e) => {
+        state.timezone = e.target.value;
+      });
+      app.querySelector("#goal-input")?.addEventListener("input", (e) => {
+        state.goalText = e.target.value;
+      });
+      app.querySelector("#manual-level-input")?.addEventListener("input", (e) => {
+        state.manualLevel = e.target.value;
+      });
+      app.querySelector("#sessions-input")?.addEventListener("input", (e) => {
+        state.sessionsPerWeek = Number(e.target.value) || 1;
+      });
+      app.querySelector("#minutes-input")?.addEventListener("input", (e) => {
+        state.sessionMinutes = Number(e.target.value) || 5;
+      });
+      app.querySelector("#constraints-input")?.addEventListener("input", (e) => {
+        state.constraints = e.target.value;
+      });
+    }
+
+    document.querySelectorAll("[data-option]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.option = btn.dataset.option;
+        render();
+      });
+    });
+    document.querySelectorAll("[data-state]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.view = btn.dataset.state;
+        state.goalDiscarded = state.view === "discarded";
+        state.weightRefused = true;
+        state.discardPromptOpen = false;
+        state.lateNote = "";
+        render();
+      });
+    });
+
+    render();
+  </script>
+</body>
+</html>
