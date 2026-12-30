@@ -74,7 +74,12 @@ async def _save_aliases(
 
 class _SessionWriter:
     def __init__(
-        self, factory: Callable[[], AsyncSession], clock: ClockPort, retention_days: int
+        self,
+        factory: Callable[[], AsyncSession],
+        clock: ClockPort,
+        retention_days: int,
+        *,
+        gym_ids: Mapping[str, UUID] | None = None,
     ) -> None:
         self._sports = default_sport_registry()
         self._chat = SqlAlchemyChatRepository(factory)
@@ -84,6 +89,7 @@ class _SessionWriter:
         self._drafts = SqlAlchemySessionDraftRepository(
             factory, self._sports, stores=build_activity_stores(self._sports, clock=clock)
         )
+        self._gym_ids = gym_ids or {}
 
     async def save(self, user: User, session: SeedSession) -> StoredDraft:
         """One workout, logged and confirmed."""
@@ -171,6 +177,7 @@ class _SessionWriter:
             asks=asks,
             template_id=extraction.template_id,
             template_version=extraction.version,
+            athlete_venue_id=None if session.gym is None else self._gym_ids.get(session.gym),
         )
         await self._conversations.touch(user.id, conversation.id, replied)
         return draft
@@ -200,9 +207,11 @@ async def write(
         )
     await _save_aliases(SqlAlchemyExerciseRepository(factory), user, data.aliases)
     gyms = SqlAlchemyVenueRepository(factory)
+    gym_ids: dict[str, UUID] = {}
     for gym in data.gyms:
-        await gyms.add(user.id, gym, when=clock.now())
-    sessions = _SessionWriter(factory, clock, retention_days)
+        saved_gym = await gyms.add(user.id, gym, when=clock.now())
+        gym_ids[saved_gym.name] = saved_gym.id
+    sessions = _SessionWriter(factory, clock, retention_days, gym_ids=gym_ids)
     for session in data.sessions:
         await sessions.save(user, session)
     for pending in data.drafts:

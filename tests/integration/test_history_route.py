@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from ai_trainer.adapters.climbing_session_reader import SqlAlchemyClimbingSessionReader
 from ai_trainer.adapters.cycling_session_reader import SqlAlchemyRideSessionReader
 from ai_trainer.adapters.gym_session_reader import SqlAlchemyGymSessionReader
 from ai_trainer.adapters.orm import (
@@ -145,12 +146,13 @@ def _client(factory: Callable[[], AsyncSession], user: User) -> TestClient:
     app = FastAPI()
     reader = SqlAlchemyGymSessionReader(factory)
     rides = SqlAlchemyRideSessionReader(factory)
+    climbing = SqlAlchemyClimbingSessionReader(factory)
     editor = SqlAlchemySessionEditor(factory, stores=STORES, clock=FixedClock())
     app.include_router(
         build_history_router(
             build_templates(),
             sports=default_sport_registry(),
-            history=SessionHistory(GymSessionHistory(reader), rides),
+            history=SessionHistory(GymSessionHistory(reader), rides, climbing),
             editing=SessionEdit(GymSessionEdit(reader, editor), RideSessionEdit(rides, editor)),
             deleting=GymSessionDelete(SqlAlchemySessionDeleter(factory, clock=FixedClock())),
         )

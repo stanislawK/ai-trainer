@@ -334,7 +334,7 @@ async def test_another_athletes_ride_is_not_found(db_session_factory: Factory) -
     _card(_client(db_session_factory, owning).get("/history").text, theirs)
 
 
-async def test_a_climbing_session_stays_unlisted(db_session_factory: Factory) -> None:
+async def test_a_climbing_session_is_listed(db_session_factory: Factory) -> None:
     athlete, user = await _rider(db_session_factory, "climbing")
     at = datetime(2026, 11, 3, 8, 0, tzinfo=UTC)
     climb = {"kind": "lead", "count": 1, "grade": {"original": "6a", "scale": "french"}}
@@ -342,5 +342,6 @@ async def test_a_climbing_session_stays_unlisted(db_session_factory: Factory) ->
     confirmed = await athlete.confirmed(await athlete.draft("6a", at, draft))
     client = _client(db_session_factory, user)
 
-    assert "No sessions yet" in client.get("/history").text
-    assert client.get(f"/history/{confirmed.session_id}").status_code == 404
+    assert confirmed.session_id is not None
+    _card(client.get("/history").text, confirmed.session_id)
+    assert client.get(f"/history/{confirmed.session_id}").status_code == 200
