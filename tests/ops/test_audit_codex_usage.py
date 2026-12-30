@@ -502,7 +502,7 @@ def test_usage_warnings(capsys: pytest.CaptureFixture[str]) -> None:
     assert "33.3%" in output
 
 
-@pytest.mark.parametrize("case", ["status", "registered", "approval"])
+@pytest.mark.parametrize("case", ["status", "registered", "approval", "null"])
 def test_guard_usage(
     case: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -574,6 +574,12 @@ def test_guard_usage(
         revision,
     ]
     monkeypatch.setattr(sys, "argv", args)
+    if case == "null":
+        with guard.open("a") as stream:
+            stream.write(json.dumps({"type": "response_item", "payload": None}) + "\n")
+        mod.main()
+        assert "| #42 | #55 | 1 | 1 | 10 |" in capsys.readouterr().out
+        return
     args.insert(1, "--diagnostics")
     mod.main()
     output = capsys.readouterr().out

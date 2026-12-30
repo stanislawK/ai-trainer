@@ -676,7 +676,7 @@ def matches_guard(path: Path, evidence: dict[str, Any]) -> bool:
             r
             for line in stream
             if (r := json.loads(line))["type"] == "response_item"
-            and r["payload"].get("type")
+            and r["payload"]["type"]
             in (
                 "custom_tool_call",
                 "custom_tool_call_output",
