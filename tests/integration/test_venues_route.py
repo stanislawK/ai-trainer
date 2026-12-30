@@ -6,6 +6,7 @@ import re
 from collections.abc import Callable, Mapping, Sequence
 from datetime import timedelta
 from html import unescape
+from types import SimpleNamespace
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -19,6 +20,7 @@ from ai_trainer.adapters.onboarding_repository import SqlAlchemyOnboardingReposi
 from ai_trainer.adapters.orm import TrainingSessionOrm, TrainingSessionSourceOrm
 from ai_trainer.adapters.sessions_repository import SqlAlchemySessionsRepository
 from ai_trainer.adapters.users_repository import SqlAlchemyUsersRepository
+from ai_trainer.adapters.venue_repository import SqlAlchemyVenueRepository
 from ai_trainer.domain.athlete_profile import AthleteProfile
 from ai_trainer.domain.sessions import NewSession
 from ai_trainer.domain.sport_profile import SportProfile
@@ -29,6 +31,7 @@ from ai_trainer.domain.sports.climbing.payload import (
 from ai_trainer.domain.users import NewUser, UserStatus
 from ai_trainer.settings import Settings
 from ai_trainer.web.auth import SESSION_COOKIE_NAME
+from ai_trainer.web.templating import build_templates
 from tests.chat_support import FROZEN_NOW, FixedClock
 
 type Factory = Callable[[], AsyncSession]
@@ -417,6 +420,33 @@ async def test_mapping_a_gym_grade_shows_equivalent_on_saved_climbs_and_drafts(
     assert history_after.status_code == 200
     assert "6 (Murall) ≈ 6B" in _words(history_after.text)
 
+    # Draft card and logged row also render the mapped equivalent on read.
+    venues = await SqlAlchemyVenueRepository(db_session_factory).list(ada.user_id)
+    mapped_murall = next(v for v in venues if v.id == murall)
+    card = SimpleNamespace(
+        draft=SimpleNamespace(id=uuid4()),
+        gym=SimpleNamespace(
+            current=mapped_murall, gyms=(mapped_murall,), outdoors=False, new_gym_name=""
+        ),
+        payload=SimpleNamespace(
+            activities=[
+                SimpleNamespace(
+                    kind="boulder",
+                    count=2,
+                    grade=SimpleNamespace(original="6", scale="gym"),
+                    style=None,
+                    attempts=None,
+                    route=None,
+                )
+            ]
+        ),
+    )
+    templates = build_templates()
+    draft_html = templates.env.get_template("partials/chat/draft_climbing.html").render(card=card)
+    logged_html = templates.env.get_template("partials/chat/logged_climbing.html").render(card=card)
+    assert "6 (Murall) ≈ 6B" in draft_html
+    assert "6 (Murall) ≈ 6B" in logged_html
+
     # Stored climb itself is never mutated (ADR-0027 invariant 1).
     async with db_session_factory() as db:
         row = await db.execute(
@@ -529,3 +559,42 @@ async def test_invalid_equivalent_grade_returns_422_marks_field_and_writes_nothi
     assert "Font or French" in _words(response.text)
     assert 'value="banana"' in response.text
     assert await ada.rows() == before
+
+
+async def test_colour_case_change_preserves_invalid_equivalent_on_422(ada: Athlete) -> None:
+    avatar = await ada.add({**AVATAR, "boulder_mapping_sent": "1", "boulder_eq:Yellow": "5A+"})
+    before = await ada.rows()
+
+    response = ada.send(
+        "POST",
+        f"/settings/gyms/{avatar}",
+        {
+            **AVATAR,
+            "boulder_colours": "yellow, Green, Blue",
+            "boulder_mapping_sent": "1",
+            "boulder_eq:Yellow": "banana",
+        },
+    )
+
+    assert response.status_code == 422
+    assert _marked(response.text) == {"boulder_eq:yellow"}
+    assert 'name="boulder_eq:yellow" value="banana"' in response.text
+    assert await ada.rows() == before
+
+
+async def test_unticked_step_group_shows_no_step_mapping_message_on_422(ada: Athlete) -> None:
+    response = ada.send(
+        "POST",
+        "/settings/gyms",
+        {
+            "name": "",
+            "disciplines": ("lead",),
+            "boulder_type": "numbers",
+            "boulder_min": "1",
+            "boulder_max": "5",
+            "route_type": "french",
+        },
+    )
+
+    assert response.status_code == 422
+    assert "Standard scales need no step mapping." in _words(response.text)
