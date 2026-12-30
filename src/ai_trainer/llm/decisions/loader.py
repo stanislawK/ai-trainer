@@ -103,10 +103,7 @@ class DecisionSetLoader:
         file. `questions` keeps only the named questions, in file order, for a caller that asks
         one rubric item of a set (a Jev eval check). `added_options` gives an open choice the
         options only the caller knows, name to description, listed before the file's own."""
-        path = self._root / decision_id / f"v{version}.{locale}.yaml"
-        if not path.is_file():
-            raise UnknownDecisionSetError(decision_id, version, locale)
-        spec = _DecisionSetFile.model_validate(yaml.safe_load(path.read_text()))
+        spec = self._read(decision_id, version, locale)
         asked = _asked(spec.questions, questions)
         added = dict(added_options or {})
         if unknown := sorted(set(added) - set(asked)):
@@ -121,6 +118,21 @@ class DecisionSetLoader:
         name = "".join(part.capitalize() for part in decision_id.split("_")) + "Decision"
         output_type = create_model(name, __doc__=spec.goal, **fields)
         return DecisionSet(id=decision_id, version=version, output_type=output_type)
+
+    def option_names(
+        self, decision_id: str, version: int, question: str, *, locale: str = "en"
+    ) -> tuple[str, ...]:
+        """The options the set's file describes for one choice, in file order."""
+        choice = self._read(decision_id, version, locale).questions.get(question)
+        if not isinstance(choice, _Choice):
+            raise ValueError(f"{question!r} is not a choice of {decision_id!r} v{version}")
+        return tuple(choice.options)
+
+    def _read(self, decision_id: str, version: int, locale: str) -> _DecisionSetFile:
+        path = self._root / decision_id / f"v{version}.{locale}.yaml"
+        if not path.is_file():
+            raise UnknownDecisionSetError(decision_id, version, locale)
+        return _DecisionSetFile.model_validate(yaml.safe_load(path.read_text()))
 
     def versions(self, decision_id: str, *, locale: str = "en") -> list[int]:
         """The set's versions with a file in `locale`, in order; none for an unknown ID."""

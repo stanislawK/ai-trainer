@@ -106,6 +106,18 @@ def test_runtime_options_for_a_question_the_set_lacks_are_refused() -> None:
         DecisionSetLoader(root=FIXTURES).load("sample", 1, options={"discipline": {"a", "b"}})
 
 
+def test_option_names_lists_the_options_a_choice_describes_in_file_order() -> None:
+    names = DecisionSetLoader(root=FIXTURES).option_names("sample", 1, "sport")
+
+    assert names == ("climbing", "gym", "cycling")
+
+
+@pytest.mark.parametrize("question", ["effort", "discipline"], ids=["not a choice", "not there"])
+def test_option_names_of_anything_but_a_choice_are_refused(question: str) -> None:
+    with pytest.raises(ValueError, match=question):
+        DecisionSetLoader(root=FIXTURES).option_names("sample", 1, question)
+
+
 def test_a_missing_set_raises_naming_it() -> None:
     with pytest.raises(UnknownDecisionSetError, match=r"sample.*v9"):
         DecisionSetLoader(root=FIXTURES).load("sample", 9)

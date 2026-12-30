@@ -3,6 +3,7 @@ copy, each asked of Jev with that case's sports, routed by the app's own `fast_i
 graded with the router's own matching. It reports coverage and accuracy and refuses a fast
 path less accurate than the LLM router's baseline. A fake `DecisionModel` stands in for Jev."""
 
+from collections.abc import Mapping
 from pathlib import Path
 
 import pytest
@@ -36,8 +37,10 @@ THRESHOLDS = RouterFastThresholds(
 )
 ALL_SPORTS = ["climbing", "gym", "cycling"]
 
-# Jev's answer per message: P(several requests), then each choice's pick and probability.
-type Answer = tuple[float, dict[str, tuple[str, float]]]
+# Jev's answer per message: P(several requests), then each choice's pick.
+# A pick and its probability. The rest is spread evenly, or goes to the runner-up when one is named.
+type Pick = tuple[str, float] | tuple[str, float, str]
+type Answer = tuple[float, Mapping[str, Pick]]
 
 
 class ScriptedJev(DecisionModel[None]):
@@ -45,7 +48,7 @@ class ScriptedJev(DecisionModel[None]):
     max_score_levels = 10
 
     def __init__(
-        self, answers: dict[str, Answer], *, drills: dict[str, float] | None = None
+        self, answers: Mapping[str, Answer], *, drills: dict[str, float] | None = None
     ) -> None:
         super().__init__()
         self._answers = answers
@@ -80,12 +83,15 @@ class ScriptedJev(DecisionModel[None]):
         if "drill" in request.questions:
             answers["drill"] = NoulAnswer(noul=self._drills.get(state, 0.02))
         for name, options in offered.items():
-            pick, p = picks[name]
-            rest = (1 - p) / (len(options) - 1)
+            scripted = picks[name]
+            pick, p = scripted[0], scripted[1]
+            others = [scripted[2]] if len(scripted) == 3 else [o for o in options if o != pick]
+            shares = dict.fromkeys(options, 0.0)
+            shares.update(dict.fromkeys(others, (1 - p) / len(others)), **{pick: p})
             answers[name] = ChoiceAnswer(
                 choice=pick,
                 confidence=p,
-                probabilities={option: p if option == pick else rest for option in options},
+                probabilities=shares,
             )
         return DecisionResponse(
             answers=answers, model_name=SNAPSHOT, usage=RequestUsage(input_tokens=200)
@@ -366,7 +372,7 @@ _PLAUSIBLE: dict[str, Answer] = {
         0.04,
         {"intent": ("log_session", 0.96), "sport": ("climbing", 0.93)},
     ),
-    "Did intervals": (0.04, {"intent": ("log_session", 0.96), "sport": ("gym", 0.55)}),
+    "Did intervals": (0.04, {"intent": ("log_session", 0.96), "sport": ("gym", 0.55, "cycling")}),
     "2 hours easy": (0.04, {"intent": ("log_session", 0.95)}),
     **_CONFIDENT,
 }
@@ -401,7 +407,7 @@ async def test_a_wrong_plausible_set_fails_its_case_and_lowers_the_score(tmp_pat
     wrong = dict(_PLAUSIBLE)
     wrong["Did 4x4s on the board"] = (
         0.04,
-        {"intent": ("log_session", 0.96), "sport": ("climbing", 0.6)},
+        {"intent": ("log_session", 0.96), "sport": ("climbing", 0.6, "gym")},
     )
     _write(tmp_path, [_HI, _BOARD, _INTERVALS])
 

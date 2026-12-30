@@ -228,12 +228,16 @@ def test_committed_router_fast_smoke_set_reads() -> None:
 
 def test_eiger_failed_messages_expect_climbing_on_router_fast() -> None:
     cases = yaml.safe_load((SMOKE_ROOT / f"{ROUTER_FAST_ID}.yaml").read_text())["cases"]
-    by_prompt = {case["inputs"]["prompt"]: case for case in cases}
+    sports = ("climbing", "gym", "cycling")
+    # The opener is there twice, once for an athlete without climbing (#1022).
+    by_prompt_and_sports = {
+        (case["inputs"]["prompt"], tuple(case["inputs"]["deps"]["athlete_sports"])): case
+        for case in cases
+    }
 
     for prompt in _EIGER_FAILED_PROMPTS:
-        assert prompt in by_prompt, prompt
-        case = by_prompt[prompt]
-        assert case["inputs"]["deps"]["athlete_sports"] == ["climbing", "gym", "cycling"]
+        assert (prompt, sports) in by_prompt_and_sports, prompt
+        case = by_prompt_and_sports[prompt, sports]
         assert case["expected_output"]["intents"] == _CLIMBING_LOG
         assert (case.get("metadata") or {}).get("field") == _EIGER_TRANSCRIPT
 

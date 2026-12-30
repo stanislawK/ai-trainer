@@ -32,7 +32,9 @@ async def route_message(context: ReplyContext, services: ReplyServices) -> Routi
     """One confident intent from the fast path, else a follow-up log in the conversation's
     sport, else the LLM router (ADR-0008 amendment, ADR-0026 step 5). A declined message pays
     the fast path's wait, capped by its timeout, before the router, unless the sport is still
-    split between two or more loggable sports: then the athlete is asked (B23, ADR-0015).
+    split between two or more loggable sports: then the athlete is asked (B23, ADR-0015). A log
+    the fast path declines because its likeliest sport is not the athlete's carries no single
+    intent and no plausible sports, so it goes straight to the LLM router (#1022).
     When an open clarification card is waiting, Jev is skipped so the LLM router sees full
     conversation context (#954). Either way the routing carries Jev's plausible sports when it
     gave them (B23), and the router's own logged sports when it did not."""

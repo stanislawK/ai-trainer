@@ -1146,6 +1146,89 @@ cases:
     source: "#619 code review: a home trainer is cycling, not an indoor machine"
     plausible_sports:
     - cycling
+# #1022: the first two moved here from evals/smoke/router_fast.yaml. The last two are the owner's
+# EIGER messages from an account without climbing: the log is climbing, not the nearest own sport.
+- name: field pull ups
+  inputs:
+    prompt: Gym 8 pull ups 3x
+    deps:
+      message: Gym 8 pull ups 3x
+      history: []
+      athlete_sports:
+      - gym
+      today: '2026-10-28'
+      now_local: '2026-10-28T18:30:00+01:00'
+      timezone: Europe/Warsaw
+  expected_output:
+    intents:
+    - kind: log_session
+      confidence: 0.9
+      span: ''
+      sport: gym
+  metadata:
+    field: evals/field/gym/2026-10-28-first-gym-session.md
+- name: two lifts and a question
+  inputs:
+    prompt: Bench press 3x8 65kg and squat 3x5 105kg. How much should I add next week?
+    deps:
+      message: Bench press 3x8 65kg and squat 3x5 105kg. How much should I add next week?
+      history: []
+      athlete_sports:
+      - gym
+      today: '2026-10-28'
+      now_local: '2026-10-28T18:30:00+01:00'
+      timezone: Europe/Warsaw
+  expected_output:
+    intents:
+    - kind: log_session
+      confidence: 0.9
+      span: ''
+      sport: gym
+    - kind: ask_training_question
+      confidence: 0.9
+      span: ''
+  metadata:
+    source: "#436"
+- name: EIGER opener without climbing in the profile (#1022)
+  inputs:
+    prompt: I am on eiger Wroclaw climbing gym for lead climbing
+    deps:
+      message: I am on eiger Wroclaw climbing gym for lead climbing
+      history: []
+      athlete_sports:
+      - gym
+      - cycling
+      today: '2026-12-27'
+      now_local: '2026-12-27T18:30:00+01:00'
+      timezone: Europe/Warsaw
+  expected_output:
+    intents:
+    - kind: log_session
+      confidence: 0.9
+      span: ''
+      sport: climbing
+  metadata:
+    field: evals/field/climbing/2026-12-27-eiger.md
+- name: EIGER first grade batch without climbing in the profile (#1022)
+  inputs:
+    prompt: Climbed vi, vi+ and vi.1 all os
+    deps:
+      message: Climbed vi, vi+ and vi.1 all os
+      history: []
+      athlete_sports:
+      - gym
+      - cycling
+      today: '2026-12-27'
+      now_local: '2026-12-27T18:30:00+01:00'
+      timezone: Europe/Warsaw
+  expected_output:
+    intents:
+    - kind: log_session
+      confidence: 0.9
+      span: ''
+      sport: climbing
+  metadata:
+    field: evals/field/climbing/2026-12-27-eiger.md
 evaluators:
 - IntentKindsMatch
 - LogSessionSportMatch

@@ -157,3 +157,29 @@ def test_the_two_cases_the_drill_smoke_cases_replaced_stay_in_the_dataset() -> N
 
     assert cases["question on recovery"] == ["ask_training_question"]
     assert cases["pain alone"] == ["wellbeing_or_injury"]
+
+
+def test_the_cases_the_foreign_sport_smoke_cases_replaced_stay_in_the_dataset() -> None:
+    """#1022 swapped them out of `evals/smoke/router_fast.yaml` to keep it at 12."""
+    cases = _cases()
+
+    assert cases["field pull ups"] == ["log_session"]
+    assert cases["two lifts and a question"] == ["log_session", "ask_training_question"]
+
+
+def test_an_indoor_lead_log_is_climbing_for_an_athlete_without_climbing() -> None:
+    """#1022: the owner's EIGER messages, sent by an account with gym and cycling only."""
+    foreign: dict[str, Any] = {}
+    for case in _dataset().cases:
+        metadata: Any = case.metadata or {}
+        deps: Any = case.inputs.deps
+        if "eiger" in metadata.get("field", "") and deps["athlete_sports"] == ["gym", "cycling"]:
+            foreign[case.inputs.prompt] = case.expected_output
+
+    assert set(foreign) == {
+        "I am on eiger Wroclaw climbing gym for lead climbing",
+        "Climbed vi, vi+ and vi.1 all os",
+    }
+    for expected in foreign.values():
+        assert _kinds(expected) == ["log_session"]
+        assert expected.intents[0].sport == "climbing"

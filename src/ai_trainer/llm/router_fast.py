@@ -1,5 +1,5 @@
 """`FastRouterPort` on Jev (ADR-0020 use 1, ADR-0008 amendment): the `router_fast` set routes a
-message only when it holds one confident intent, and a log one confident sport."""
+message only when it holds one confident intent, and a log one confident sport of the athlete's."""
 
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
@@ -46,11 +46,13 @@ def router_fast_set(
     sport_questions: Mapping[str, str],
     version: int = ROUTER_FAST_VERSION,
 ) -> DecisionSet:
-    """The sport is asked among the athlete's own sports, and not at all when they have one
-    or none: one sport is theirs without a question (B23). `sport_questions` maps each question
-    a sport declares to that sport (`SportRegistry.sure_log_questions`); one is asked only beside
-    the sport question, of an athlete who does its sport. The app asks the active version; an
-    eval may ask another (#208)."""
+    """The sport is asked among every sport the set describes, so a log of a sport the athlete
+    doesn't list is not taken for one they do (#1022), and not at all when they have one sport
+    or none: one sport is theirs without a question (B23). An own sport the set does not
+    describe is refused. `sport_questions` maps each question a sport declares to that sport
+    (`SportRegistry.sure_log_questions`); one is asked only beside the sport question, of an
+    athlete who does its sport. The app asks the active version; an eval may ask another
+    (#208)."""
     if len(athlete_sports) < 2:
         return loader.load(ROUTER_FAST_ID, version, questions={_MULTI_REQUEST, _INTENT})
     own = {
@@ -58,10 +60,12 @@ def router_fast_set(
         for question, sport in sport_questions.items()
         if sport in athlete_sports and version >= _SPORT_QUESTIONS_VERSION
     }
+    described = loader.option_names(ROUTER_FAST_ID, version, _SPORT)
     return loader.load(
         ROUTER_FAST_ID,
         version,
-        options={_SPORT: athlete_sports},
+        # The loader refuses an own sport the file lacks.
+        options={_SPORT: {*described, *athlete_sports}},
         questions={_MULTI_REQUEST, _INTENT, _SPORT, *own},
     )
 
@@ -77,7 +81,11 @@ def fast_intents(
     """The one intent Jev's answer holds, or `None` when the LLM router must decide. Choices
     are read from their distribution by option name, never from the library's pick alone."""
     kind = _confident_intent(
-        output, probabilities, thresholds=thresholds, sport_questions=sport_questions
+        output,
+        probabilities,
+        athlete_sports=athlete_sports,
+        thresholds=thresholds,
+        sport_questions=sport_questions,
     )
     if kind is None:
         return None
@@ -111,12 +119,14 @@ def _confident_intent(
     output: BaseModel,
     probabilities: Mapping[str, Mapping[str, float]],
     *,
+    athlete_sports: Collection[str],
     thresholds: RouterFastThresholds,
     sport_questions: Mapping[str, str],
 ) -> IntentKind | None:
     """The intent Jev picked when the message holds one request and Jev is sure of it. A log
     whose `sport` answer is sure of one sport while another's own question is sure too holds two
-    logs, which P(several) can miss (#984)."""
+    logs, which P(several) can miss (#984). A log whose likeliest sport is not the athlete's is
+    the LLM router's, unless an own sport's question is sure (#1022)."""
     if float(getattr(output, _MULTI_REQUEST)) > thresholds.multi_request:
         return None
     kind: IntentKind = getattr(output, _INTENT)
@@ -125,8 +135,11 @@ def _confident_intent(
     if kind == _SPORT_INTENT:
         declared = _declared_sport(output, sport_questions, threshold=thresholds.sport_question)
         sport: str | None = getattr(output, _SPORT, None)
-        if declared is not None and sport is not None and sport != declared:
-            return None if _picked(probabilities, _SPORT, sport) >= thresholds.sport else kind
+        if sport is None or sport == declared:
+            return kind
+        if declared is None:
+            return kind if sport in athlete_sports else None
+        return None if _picked(probabilities, _SPORT, sport) >= thresholds.sport else kind
     return kind
 
 
@@ -162,10 +175,15 @@ def fast_route(
     even for a log whose sport is too split to route on: that message goes to the LLM router
     still carrying exactly the sports left in play. Several requests blur a sport
     distribution, so then the router's own sports stand in, unless the athlete has no sport
-    to choose between. A log a sport's own question settled leaves that sport alone in play. The
-    confident intent rides along as `single_intent`."""
+    to choose between. They stand in too for a log whose likeliest sport is not the athlete's
+    (#1022). A log a sport's own question settled leaves that sport alone in play. The confident
+    intent rides along as `single_intent`."""
     single = _confident_intent(
-        output, probabilities, thresholds=thresholds, sport_questions=sport_questions
+        output,
+        probabilities,
+        athlete_sports=athlete_sports,
+        thresholds=thresholds,
+        sport_questions=sport_questions,
     )
     sure_of_sport = single is not None or len(athlete_sports) <= 1
     declared = (
