@@ -10,6 +10,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ai_trainer.adapters.chat_repository import SqlAlchemyChatRepository
+from ai_trainer.adapters.clarification_repository import SqlAlchemyClarificationRepository
 from ai_trainer.adapters.conversation_repository import SqlAlchemyConversationRepository
 from ai_trainer.adapters.exercise_repository import SqlAlchemyExerciseRepository
 from ai_trainer.adapters.onboarding_repository import SqlAlchemyOnboardingRepository
@@ -18,6 +19,7 @@ from ai_trainer.adapters.users_repository import SqlAlchemyUsersRepository
 from ai_trainer.adapters.venue_repository import SqlAlchemyVenueRepository
 from ai_trainer.application.ports.clock import ClockPort
 from ai_trainer.application.ports.drafts import ReplyLine
+from ai_trainer.application.reply.venue_proposal import proposal_question
 from ai_trainer.domain import clarification
 from ai_trainer.domain.athlete_profile import AthleteProfile
 from ai_trainer.domain.chat import ChatRole, conversation_title
@@ -28,10 +30,12 @@ from ai_trainer.domain.sports.registry import default_sport_registry
 from ai_trainer.domain.training import StoredDraft
 from ai_trainer.domain.users import NewUser, User
 from ai_trainer.llm import conversation as llm_conversation
+from ai_trainer.llm.fixed_replies import fixed_reply
 from ai_trainer.main import build_activity_stores
 from scripts.seed.guard import SeedError
 from scripts.seed.scenario import (
     Account,
+    SeedArrival,
     SeedChat,
     SeedData,
     SeedDraft,
@@ -86,6 +90,7 @@ class _SessionWriter:
         self._conversations = SqlAlchemyConversationRepository(
             factory, clock=clock, retention_days=retention_days
         )
+        self._clarifications = SqlAlchemyClarificationRepository(factory)
         self._drafts = SqlAlchemySessionDraftRepository(
             factory, self._sports, stores=build_activity_stores(self._sports, clock=clock)
         )
@@ -112,9 +117,12 @@ class _SessionWriter:
         await self._log(user, pending.session, asks=asks)
 
     async def save_chat(self, user: User, chat: SeedChat) -> None:
-        first = chat.turns[0]
+        openers = [(turn.question, turn.asked_at) for turn in chat.turns]
+        if chat.arrives is not None:
+            openers.append((chat.arrives.text, chat.arrives.sent_at))
+        opener, opened_at = openers[0]
         conversation = await self._conversations.create(
-            user.id, conversation_title(first.question), first.asked_at
+            user.id, conversation_title(opener), opened_at
         )
         for turn in chat.turns:
             replied = turn.asked_at + _REPLY_AFTER
@@ -124,6 +132,40 @@ class _SessionWriter:
             ):
                 await self._chat.add(user.id, conversation.id, role, text, when)
             await self._conversations.touch(user.id, conversation.id, replied)
+        if chat.arrives is not None:
+            await self._propose_gym(user, conversation.id, chat.arrives)
+
+    async def _propose_gym(self, user: User, conversation_id: UUID, arrival: SeedArrival) -> None:
+        """The question `application/reply/venue_proposal.py` asks, in the app's own words."""
+        fixed = fixed_reply(
+            llm_conversation.build_prompt_registry(_PROMPTS, self._sports),
+            llm_conversation.VENUE_PROPOSAL_REPLY_ID,
+        )
+        replied = arrival.sent_at + _REPLY_AFTER
+        sent = await self._chat.add(
+            user.id, conversation_id, ChatRole.USER, arrival.text, arrival.sent_at
+        )
+        await self._chat.add(
+            user.id,
+            conversation_id,
+            ChatRole.ASSISTANT,
+            fixed.text,
+            replied,
+            template_id=fixed.template.id,
+            template_version=fixed.template.version,
+        )
+        own = {name.casefold(): gym_id for name, gym_id in self._gym_ids.items()}
+        await self._clarifications.add(
+            user.id,
+            conversation_id,
+            sent.id,
+            clarification.VENUE_PROPOSAL_PURPOSE,
+            proposal_question(
+                fixed.text, arrival.sport_id, arrival.read, own.get(arrival.read.name.casefold())
+            ),
+            created_at=replied,
+        )
+        await self._conversations.touch(user.id, conversation_id, replied)
 
     def _same_session_question(
         self, session_id: UUID, first_logged_at: datetime, timezone: str

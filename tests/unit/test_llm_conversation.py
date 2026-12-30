@@ -573,13 +573,14 @@ def test_venue_question_is_read_from_its_file_with_no_model_call() -> None:
     assert (gateway.runs, gateway.streams) == ([], [])
 
 
-def test_the_open_card_replies_are_read_from_their_files_with_no_model_call() -> None:
+def test_the_open_card_and_proposal_replies_are_read_from_their_files_with_no_model_call() -> None:
     gateway = RecordingGateway()
     conversation = _conversation(gateway)
 
     for reply_id, reply in (
         ("open_card_clarify", conversation.open_card_clarify()),
         ("draft_filtered", conversation.draft_filtered()),
+        ("venue_proposal", conversation.venue_proposal()),
     ):
         assert reply.template == TemplateRef(id=reply_id, version=1)
         assert reply.text == (_PROMPTS_ROOT / reply_id / "v1.en.md").read_text().strip()

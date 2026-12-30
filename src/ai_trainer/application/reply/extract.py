@@ -23,6 +23,7 @@ from ai_trainer.application.reply.shared import (
     ReplyServices,
 )
 from ai_trainer.application.reply.store_draft import store_draft
+from ai_trainer.application.reply.venue_proposal import confirmed_arrival
 from ai_trainer.domain.chat import ChatRole
 from ai_trainer.domain.clarification import ChoiceOption, Clarification
 from ai_trainer.domain.conversation import LOG_KIND
@@ -73,8 +74,9 @@ async def extract(
 ) -> Answer | ReplyFailed:
     """The sport's extraction, as a draft in the athlete's timezone (ADR-0014, ADR-0022) under
     a fixed intro line, or as the question it asks instead, unless it `may_ask` not or carries
-    the option the athlete picked on it (`answer`, ticket #164). A failed call ends the reply;
-    nothing of it is kept."""
+    the option the athlete picked on it (`answer`, ticket #164). The first log after a confirmed
+    arrival is at its gym and in its discipline, unless its message says otherwise (#1026). A
+    failed call ends the reply; nothing of it is kept."""
     if answer is None and may_ask:
         tz = ZoneInfo(context.timezone)
         local_today = context.now.astimezone(tz).date()
@@ -99,8 +101,13 @@ async def extract(
                 filter_hint=copy_req.filter_hint,
                 services=services,
             )
-    answers = () if answer is None else (answer.id,)
     gyms = await _own_gyms(context.user_id, sport_id, services)
+    arrival = await confirmed_arrival(context, sport_id, gyms, services)
+    # The athlete's own answer about this log comes before what they said on arriving (#1026).
+    discipline = arrival.discipline if answer is None else None
+    answers = () if answer is None else (answer.id,)
+    if discipline is not None:
+        answers = (discipline.value,)
     extraction = await services.conversation.extract(
         context,
         sport_id,
@@ -120,9 +127,11 @@ async def extract(
     assert spec is not None  # the plan only sends sports that name an extraction
     # The athlete's pick holds whatever the model made of it (ADR-0015 invariant 4).
     output = extraction.output if answer is None else extraction.output.answered(answer)
+    if discipline is not None:
+        output = output.at_discipline(discipline)
     # The session's own length and effort, as its plugin reads them (ticket #622).
     envelope = output.envelope()
-    gym = match_gym(output.gym_name(), gyms, context.message)
+    gym = match_gym(output.gym_name(), gyms, context.message) or arrival.gym_for(output.gym_name())
     draft = SessionDraft(
         occurred_on=output.occurred_on,
         date_source=output.date_source,

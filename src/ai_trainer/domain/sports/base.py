@@ -5,7 +5,7 @@ from typing import Literal, Self
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
 from ai_trainer.domain.clarification import ChoiceOption
-from ai_trainer.domain.venues import Venue
+from ai_trainer.domain.venues import Discipline, Venue, VenueArrival
 
 # How an extraction found `occurred_on` (ADR-0014): typed as a date, resolved from a relative
 # expression, or today because the message gave none.
@@ -62,6 +62,12 @@ class SessionExtraction(BaseModel):
         """This extraction as the option the athlete picked on its sport's question reads it
         (ticket #164), enforced in code rather than trusted to the model; unchanged for a sport
         that never asks."""
+        return self
+
+    def at_discipline(self, discipline: Discipline) -> Self:
+        """This extraction with every activity the athlete's confirmed arrival covers in that
+        `discipline` (#1026), enforced in code as `answered` is; unchanged for a sport that has
+        none."""
         return self
 
 
@@ -155,6 +161,18 @@ class AnswerSpec(BaseModel):
     version: int
 
 
+class ArrivalSpec(BaseModel):
+    """How a sport done at a gym reads a message that only says the athlete is at one
+    (ADR-0015, #1026), and whether a later log's message leaves the gym and the discipline
+    they confirmed open."""
+
+    model_config = ConfigDict(frozen=True)
+
+    read: Callable[[str], VenueArrival | None]
+    inherits_gym: Callable[[str], bool]
+    inherits_discipline: Callable[[str], bool]
+
+
 class SportPlugin(BaseModel):
     """What the app knows about a sport (ADR-0006): an ID, the key its label is looked up by
     in templates (G5), its Lucide icon and, once the sport can be logged, its extraction
@@ -171,6 +189,8 @@ class SportPlugin(BaseModel):
     # Whether a session of it happens at one of the athlete's gyms or outdoors (ADR-0027), so
     # its draft card asks where.
     has_venue: bool = False
+    # Whether a message that only says where the athlete is asks to use that gym (#1026).
+    arrival: ArrivalSpec | None = None
     # The `router_fast` yes/no question whose sure answer makes a log this sport's (B23, #984),
     # for wording its sport question leaves split.
     sure_log_question: str | None = None

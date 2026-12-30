@@ -175,6 +175,21 @@ class Venue(VenueDetails):
         return None
 
 
+class VenueArrival(_Frozen):
+    """What a message that only says where the athlete is tells (#1026): the gym as typed and
+    what they climb there."""
+
+    name: str
+    discipline: Discipline
+
+
+class VenueProposal(VenueArrival):
+    """The arrival a `venue_proposal` question asks about, as its context stores it: `venue_id`
+    is the athlete's own gym of that name, and once confirmed the gym the confirm used."""
+
+    venue_id: UUID | None = None
+
+
 def parse_step_equivalent(raw: str) -> StepEquivalent | None:
     """Parses a Font or French equivalent grade; blank returns None, else raises ValueError."""
     cleaned = raw.replace("\x00", "").strip()

@@ -5,7 +5,7 @@ message already answered replays what was saved."""
 
 import asyncio
 import logging
-from collections.abc import AsyncGenerator, Mapping, Sequence
+from collections.abc import AsyncGenerator, Coroutine, Mapping, Sequence
 from contextlib import aclosing
 from uuid import UUID
 
@@ -40,6 +40,7 @@ from ai_trainer.application.reply.shared import (
     stream_reply_part,
     with_screened_safety,
 )
+from ai_trainer.application.reply.venue_proposal import arrived, propose_venue
 from ai_trainer.application.routing_decisions import TurnDecisions
 from ai_trainer.domain.chat import ChatMessage
 from ai_trainer.domain.conversation import LOG_KIND, Intent
@@ -167,6 +168,10 @@ async def _fresh_reply(
             if resolved is not None:
                 yield resolved
                 return
+        arrival = arrived(message.text, services)
+        if arrival is not None and not await screening:
+            yield await _saved_question(propose_venue(user_id, message, *arrival, services), turn)
+            return
         yield ReplyPhase("routing")
         routing = await routed_message(context, services, decisions)
         # Awaited even when routing failed, so the screen's call is recorded as it ended.
@@ -178,10 +183,9 @@ async def _fresh_reply(
         return
 
     if routing.sport_choice and not pain:
-        # Saved in its own task, as the reply is: a reader who leaves now still finds the card.
-        asking = asyncio.ensure_future(ask_sport(user_id, message, routing.sport_choice, services))
-        turn.pending_save = asking
-        yield await asyncio.shield(asking)
+        yield await _saved_question(
+            ask_sport(user_id, message, routing.sport_choice, services), turn
+        )
         return
 
     yield ReplyPhase("replying")
@@ -273,6 +277,13 @@ async def _try_open_resolution(
         services=services,
         safety_unknown=(pain is None),
     )
+
+
+async def _saved_question(asked: Coroutine[None, None, ReplyDone], turn: InFlightTurn) -> ReplyDone:
+    """Saved in its own task, as the reply is: a reader who leaves now still finds the card."""
+    asking = asyncio.ensure_future(asked)
+    turn.pending_save = asking
+    return await asyncio.shield(asking)
 
 
 async def _shielded_save(

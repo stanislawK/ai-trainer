@@ -12,6 +12,7 @@ from ai_trainer.domain.clarification import ChoiceOption
 from ai_trainer.domain.sports.gym.extraction import GymExtraction, GymQuestion
 from ai_trainer.domain.sports.gym.rows import recent_exercises
 from ai_trainer.domain.sports.registry import default_sport_registry
+from ai_trainer.domain.venues import Discipline
 
 
 def _movement(exercise: str, *movements: str) -> GymQuestion:
@@ -215,3 +216,8 @@ def test_a_movement_answer_corrects_an_exercise_written_as_another_reading() -> 
     answered = _log(("Bench press", "60", None), ("squat", None, None)).answered(picked)
 
     assert [e.name for e in answered.activities] == ["overhead press", "squat"]
+
+
+def test_a_sport_with_no_disciplines_ignores_a_confirmed_one() -> None:
+    log = _log(("press", "60", None))
+    assert log.at_discipline(Discipline.LEAD) == log

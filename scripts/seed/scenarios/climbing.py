@@ -11,11 +11,12 @@ from ai_trainer.domain.venues import (
     NumbersGrading,
     StandardGrading,
     Venue,
+    VenueArrival,
     VenueDetails,
 )
 from scripts.seed.builders.chat import ZONE, at, just_now, local_day, session
 from scripts.seed.builders.climbing import climb, climbing_session, drill
-from scripts.seed.scenario import Scenario, SeedData, SeedDraft, SeedSession
+from scripts.seed.scenario import Scenario, SeedArrival, SeedChat, SeedData, SeedDraft, SeedSession
 
 # How each gym grades its walls, for My gyms in Settings (#967) and History (#977).
 _MURALL_DETAILS = VenueDetails(
@@ -181,6 +182,29 @@ def _gym_question(anchor: datetime) -> SeedData:
     )
 
 
+def _arriving(name: str, sent_at: datetime) -> SeedChat:
+    return SeedChat(
+        arrives=SeedArrival(
+            sport_id="climbing",
+            text=f"I am on {name} climbing gym for lead climbing",
+            sent_at=sent_at,
+            read=VenueArrival(name=name, discipline=Discipline.LEAD),
+        )
+    )
+
+
+def _arrival(anchor: datetime) -> SeedData:
+    # One gym the athlete has saved, in another letter case, and one they haven't (#1026).
+    return SeedData(
+        sport_profiles={"climbing": SportProfile(level="Leads 6b+", sessions_per_week=2)},
+        chats=(
+            _arriving("murall", at(anchor, 1, time(18))),
+            _arriving("eiger Wroclaw", just_now(anchor)),
+        ),
+        gyms=_GYMS,
+    )
+
+
 SCENARIOS = (
     Scenario(
         "climbing",
@@ -189,6 +213,13 @@ SCENARIOS = (
         "two gyms and a pending draft to pick one on.",
         "training",
         _build,
+    ),
+    Scenario(
+        "climbing-arrival",
+        "2 chats that open with being at a gym for lead climbing, one saved and one new: each "
+        "asks whether to use it.",
+        "training",
+        _arrival,
     ),
     Scenario(
         "climbing-gym-question",

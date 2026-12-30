@@ -2,7 +2,18 @@
 
 from collections.abc import Iterable, Mapping, Sequence
 
-from ai_trainer.domain.sports.base import AnswerSpec, ExtractionSpec, QuestionSpec, SportPlugin
+from ai_trainer.domain.sports.base import (
+    AnswerSpec,
+    ArrivalSpec,
+    ExtractionSpec,
+    QuestionSpec,
+    SportPlugin,
+)
+from ai_trainer.domain.sports.climbing.arrival import (
+    inherits_discipline,
+    inherits_gym,
+    read_arrival,
+)
 from ai_trainer.domain.sports.climbing.edit import apply_climbing_edit
 from ai_trainer.domain.sports.climbing.extraction import (
     ClimbingExtraction,
@@ -88,6 +99,11 @@ def default_sport_registry() -> SportRegistry:
                     recent=recent_kinds,
                 ),
                 has_venue=True,
+                arrival=ArrivalSpec(
+                    read=read_arrival,
+                    inherits_gym=inherits_gym,
+                    inherits_discipline=inherits_discipline,
+                ),
                 sure_log_question="drill",
             ),
             SportPlugin(

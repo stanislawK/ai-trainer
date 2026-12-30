@@ -48,6 +48,7 @@ from ai_trainer.domain.sports.session_fields import (
     read_envelope,
     to_seconds,
 )
+from ai_trainer.domain.venues import Discipline
 
 
 class ExtractedClimb(BaseModel):
@@ -188,6 +189,20 @@ class ClimbingExtraction(SessionExtraction):
                     and climb.board is None
                     and climb.grade is not None
                     and climb.grade.strip().lower() == grade.lower()
+                    else climb
+                    for climb in self.activities
+                ]
+            }
+        )
+
+    def at_discipline(self, discipline: Discipline) -> Self:
+        """Every climb in the confirmed discipline, but one on a training board, which is always a
+        boulder (#982)."""
+        return self.model_copy(
+            update={
+                "activities": [
+                    climb.model_copy(update={"kind": discipline.value})
+                    if isinstance(climb, ExtractedClimb) and climb.board is None
                     else climb
                     for climb in self.activities
                 ]

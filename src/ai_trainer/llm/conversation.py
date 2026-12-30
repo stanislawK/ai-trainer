@@ -16,28 +16,34 @@ from ai_trainer.application.ports.conversation import (
 )
 from ai_trainer.application.ports.llm_gateway import LlmGatewayPort, LlmStreamEvent, ToolLoop
 from ai_trainer.domain.chat import ChatMessage
-from ai_trainer.domain.clarification import (
-    COPY_SESSION_GYM_ONLY_TEMPLATE_ID,
-    COPY_SESSION_NOT_FOUND_TEMPLATE_ID,
-    COPY_SESSION_QUESTION_TEMPLATE_ID,
-    DRAFT_FILTERED_TEMPLATE_ID,
-    MACHINE_QUESTION_TEMPLATE_ID,
-    NOT_A_MACHINE_QUESTION_TEMPLATE_ID,
-    OPEN_CARD_CLARIFY_TEMPLATE_ID,
-    READING_QUESTION_TEMPLATE_ID,
-    SPORT_QUESTION_TEMPLATE_ID,
-    VENUE_QUESTION_TEMPLATE_ID,
-)
 from ai_trainer.domain.conversation import Intent
 from ai_trainer.domain.llm_calls import ProviderPreferences, ReasoningEffort
 from ai_trainer.domain.sports.base import AnswerSpec
 from ai_trainer.domain.sports.registry import SportRegistry
-from ai_trainer.domain.training import DRAFT_FAILED_TEMPLATE_ID
 from ai_trainer.domain.venues import Venue
 from ai_trainer.llm.answer import answer_template as build_answer_template
 from ai_trainer.llm.answer import answer_templates, build_answer_deps
 from ai_trainer.llm.chitchat import build_chitchat_deps, chitchat_template
 from ai_trainer.llm.extract import build_extract_deps, extract_template, extract_templates
+from ai_trainer.llm.fixed_replies import (
+    COPY_SESSION_GYM_ONLY_REPLY_ID,
+    COPY_SESSION_NOT_FOUND_REPLY_ID,
+    COPY_SESSION_QUESTION_REPLY_ID,
+    DRAFT_FAILED_REPLY_ID,
+    DRAFT_FILTERED_REPLY_ID,
+    DRAFT_READY_REPLY_ID,
+    EXERCISE_QUESTION_REPLY_ID,
+    MACHINE_QUESTION_REPLY_ID,
+    NOT_A_MACHINE_QUESTION_REPLY_ID,
+    NOT_YET_REPLY_ID,
+    OPEN_CARD_CLARIFY_REPLY_ID,
+    READING_QUESTION_REPLY_ID,
+    SAME_SESSION_QUESTION_REPLY_ID,
+    SPORT_QUESTION_REPLY_ID,
+    VENUE_PROPOSAL_REPLY_ID,
+    VENUE_QUESTION_REPLY_ID,
+    fixed_reply,
+)
 from ai_trainer.llm.machine_read import machine_read_template
 from ai_trainer.llm.onboarding import onboarding_templates
 from ai_trainer.llm.picture_brief import picture_brief_template
@@ -45,50 +51,27 @@ from ai_trainer.llm.prompts.registry import PromptRegistry
 from ai_trainer.llm.router import ROUTER_VERSIONS, ChatTurn, build_router_deps, router_template
 from ai_trainer.llm.simple_howto import simple_howto_template
 
-NOT_YET_REPLY_ID = "not_yet"
-_NOT_YET_VERSION = 3
-# The line above a draft card, sent as written (ADR-0008 fixed replies).
-DRAFT_READY_REPLY_ID = "draft_ready"
-_DRAFT_READY_VERSION = 1
-# The line in place of a draft whose extraction failed, beside Retry (ticket #161).
-DRAFT_FAILED_REPLY_ID = DRAFT_FAILED_TEMPLATE_ID
-_DRAFT_FAILED_VERSION = 1
-# The question above the choice card that asks which sport a log was, sent as written (ADR-0015).
-SPORT_QUESTION_REPLY_ID = SPORT_QUESTION_TEMPLATE_ID
-_SPORT_QUESTION_VERSION = 1
-# The question on a draft's card that asks whether it is the same session as an earlier one that
-# day, sent as written (B16, ticket #166).
-SAME_SESSION_QUESTION_REPLY_ID = "same_session_question"
-_SAME_SESSION_QUESTION_VERSION = 1
-# The question on a draft's card that asks which exercise a typed name is, sent as written (B37,
-# ticket #397).
-EXERCISE_QUESTION_REPLY_ID = "exercise_question"
-_EXERCISE_QUESTION_VERSION = 1
-# The question on a climbing draft's card that asks which gym it was at, sent as written (B29,
-# ticket #981).
-VENUE_QUESTION_REPLY_ID = VENUE_QUESTION_TEMPLATE_ID
-_VENUE_QUESTION_VERSION = 1
-# The question above the choice card that asks how to read a log, sent as written (ticket #164).
-READING_QUESTION_REPLY_ID = READING_QUESTION_TEMPLATE_ID
-_READING_QUESTION_VERSION = 1
-# The question above the choice card that asks which machine a photo shows (B48, ticket #681).
-MACHINE_QUESTION_REPLY_ID = MACHINE_QUESTION_TEMPLATE_ID
-_MACHINE_QUESTION_VERSION = 1
-# The question above the choice card when a photo shows no gym machine (B48, ticket #681).
-NOT_A_MACHINE_QUESTION_REPLY_ID = NOT_A_MACHINE_QUESTION_TEMPLATE_ID
-_NOT_A_MACHINE_QUESTION_VERSION = 1
-# Fixed replies for copying a past session by date (ADR-0015, ticket #953).
-COPY_SESSION_QUESTION_REPLY_ID = COPY_SESSION_QUESTION_TEMPLATE_ID
-_COPY_SESSION_QUESTION_VERSION = 1
-COPY_SESSION_NOT_FOUND_REPLY_ID = COPY_SESSION_NOT_FOUND_TEMPLATE_ID
-_COPY_SESSION_NOT_FOUND_VERSION = 1
-COPY_SESSION_GYM_ONLY_REPLY_ID = COPY_SESSION_GYM_ONLY_TEMPLATE_ID
-_COPY_SESSION_GYM_ONLY_VERSION = 1
-# Fixed replies for resolving open cards and filtering pending drafts from typed chat (#956).
-OPEN_CARD_CLARIFY_REPLY_ID = OPEN_CARD_CLARIFY_TEMPLATE_ID
-_OPEN_CARD_CLARIFY_VERSION = 1
-DRAFT_FILTERED_REPLY_ID = DRAFT_FILTERED_TEMPLATE_ID
-_DRAFT_FILTERED_VERSION = 1
+__all__ = [
+    "COPY_SESSION_GYM_ONLY_REPLY_ID",
+    "COPY_SESSION_NOT_FOUND_REPLY_ID",
+    "COPY_SESSION_QUESTION_REPLY_ID",
+    "DRAFT_FAILED_REPLY_ID",
+    "DRAFT_FILTERED_REPLY_ID",
+    "DRAFT_READY_REPLY_ID",
+    "EXERCISE_QUESTION_REPLY_ID",
+    "MACHINE_QUESTION_REPLY_ID",
+    "NOT_A_MACHINE_QUESTION_REPLY_ID",
+    "NOT_YET_REPLY_ID",
+    "OPEN_CARD_CLARIFY_REPLY_ID",
+    "READING_QUESTION_REPLY_ID",
+    "SAME_SESSION_QUESTION_REPLY_ID",
+    "SPORT_QUESTION_REPLY_ID",
+    "VENUE_PROPOSAL_REPLY_ID",
+    "VENUE_QUESTION_REPLY_ID",
+    "LlmConversation",
+    "build_prompt_registry",
+    "session_id",
+]
 
 
 def build_prompt_registry(root: Path, sports: SportRegistry) -> PromptRegistry:
@@ -121,13 +104,6 @@ def _turns(history: Sequence[ChatMessage]) -> list[ChatTurn]:
         ChatTurn.model_validate({"role": message.role.value, "text": message.text})
         for message in history
     ]
-
-
-def _fixed_reply(registry: PromptRegistry, reply_id: str, version: int) -> FixedReply:
-    return FixedReply(
-        text=registry.load_fixed_reply(reply_id, version),
-        template=TemplateRef(id=reply_id, version=version),
-    )
 
 
 class LlmConversation:
@@ -323,56 +299,49 @@ class LlmConversation:
         )
 
     def draft_ready(self) -> FixedReply:
-        return _fixed_reply(self._registry, DRAFT_READY_REPLY_ID, _DRAFT_READY_VERSION)
+        return fixed_reply(self._registry, DRAFT_READY_REPLY_ID)
 
     def draft_failed(self) -> FixedReply:
-        return _fixed_reply(self._registry, DRAFT_FAILED_REPLY_ID, _DRAFT_FAILED_VERSION)
+        return fixed_reply(self._registry, DRAFT_FAILED_REPLY_ID)
 
     def not_yet(self) -> FixedReply:
-        return _fixed_reply(self._registry, NOT_YET_REPLY_ID, _NOT_YET_VERSION)
+        return fixed_reply(self._registry, NOT_YET_REPLY_ID)
 
     def sport_question(self) -> FixedReply:
-        return _fixed_reply(self._registry, SPORT_QUESTION_REPLY_ID, _SPORT_QUESTION_VERSION)
+        return fixed_reply(self._registry, SPORT_QUESTION_REPLY_ID)
 
     def reading_question(self) -> FixedReply:
-        return _fixed_reply(self._registry, READING_QUESTION_REPLY_ID, _READING_QUESTION_VERSION)
+        return fixed_reply(self._registry, READING_QUESTION_REPLY_ID)
 
     def same_session_question(self) -> FixedReply:
-        return _fixed_reply(
-            self._registry, SAME_SESSION_QUESTION_REPLY_ID, _SAME_SESSION_QUESTION_VERSION
-        )
+        return fixed_reply(self._registry, SAME_SESSION_QUESTION_REPLY_ID)
 
     def exercise_question(self) -> FixedReply:
-        return _fixed_reply(self._registry, EXERCISE_QUESTION_REPLY_ID, _EXERCISE_QUESTION_VERSION)
+        return fixed_reply(self._registry, EXERCISE_QUESTION_REPLY_ID)
 
     def venue_question(self) -> FixedReply:
-        return _fixed_reply(self._registry, VENUE_QUESTION_REPLY_ID, _VENUE_QUESTION_VERSION)
+        return fixed_reply(self._registry, VENUE_QUESTION_REPLY_ID)
+
+    def venue_proposal(self) -> FixedReply:
+        return fixed_reply(self._registry, VENUE_PROPOSAL_REPLY_ID)
 
     def machine_question(self) -> FixedReply:
-        return _fixed_reply(self._registry, MACHINE_QUESTION_REPLY_ID, _MACHINE_QUESTION_VERSION)
+        return fixed_reply(self._registry, MACHINE_QUESTION_REPLY_ID)
 
     def not_a_machine_question(self) -> FixedReply:
-        return _fixed_reply(
-            self._registry, NOT_A_MACHINE_QUESTION_REPLY_ID, _NOT_A_MACHINE_QUESTION_VERSION
-        )
+        return fixed_reply(self._registry, NOT_A_MACHINE_QUESTION_REPLY_ID)
 
     def copy_session_question(self) -> FixedReply:
-        return _fixed_reply(
-            self._registry, COPY_SESSION_QUESTION_REPLY_ID, _COPY_SESSION_QUESTION_VERSION
-        )
+        return fixed_reply(self._registry, COPY_SESSION_QUESTION_REPLY_ID)
 
     def copy_session_not_found(self) -> FixedReply:
-        return _fixed_reply(
-            self._registry, COPY_SESSION_NOT_FOUND_REPLY_ID, _COPY_SESSION_NOT_FOUND_VERSION
-        )
+        return fixed_reply(self._registry, COPY_SESSION_NOT_FOUND_REPLY_ID)
 
     def copy_session_gym_only(self) -> FixedReply:
-        return _fixed_reply(
-            self._registry, COPY_SESSION_GYM_ONLY_REPLY_ID, _COPY_SESSION_GYM_ONLY_VERSION
-        )
+        return fixed_reply(self._registry, COPY_SESSION_GYM_ONLY_REPLY_ID)
 
     def open_card_clarify(self) -> FixedReply:
-        return _fixed_reply(self._registry, OPEN_CARD_CLARIFY_REPLY_ID, _OPEN_CARD_CLARIFY_VERSION)
+        return fixed_reply(self._registry, OPEN_CARD_CLARIFY_REPLY_ID)
 
     def draft_filtered(self) -> FixedReply:
-        return _fixed_reply(self._registry, DRAFT_FILTERED_REPLY_ID, _DRAFT_FILTERED_VERSION)
+        return fixed_reply(self._registry, DRAFT_FILTERED_REPLY_ID)
