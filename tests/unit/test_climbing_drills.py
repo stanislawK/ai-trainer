@@ -170,6 +170,9 @@ def test_a_drills_name_is_trimmed_and_never_blank() -> None:
     assert drill["name"] == "Campus board"
     with pytest.raises(ValidationError):
         ClimbingPayload.model_validate(_payload({"type": "drill", "name": "  "}))
+    # Refused while the model can still retry, not when the draft is built.
+    with pytest.raises(ValidationError):
+        _extraction({"type": "drill", "name": "  "})
 
 
 # AC 2a

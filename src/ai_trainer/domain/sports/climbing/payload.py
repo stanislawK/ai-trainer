@@ -66,12 +66,15 @@ class ClimbingActivity(BaseModel):
         return (value.strip() or None) if value is not None else None
 
 
+DrillName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+
+
 class ClimbingDrill(BaseModel):
     """Structured training beside climbs, such as a hangboard, a campus board or 4x4s (B56): the
     name as the athlete said it and each measure only when stated. It has no grade."""
 
     type: Literal["drill"]
-    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+    name: DrillName
     sets: int | None = Field(default=None, ge=1)
     reps: int | None = Field(default=None, ge=1)
     work_s: int | None = Field(default=None, ge=1, le=MAX_DURATION_S)

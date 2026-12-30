@@ -35,6 +35,7 @@ from ai_trainer.domain.sports.climbing.payload import (
     ClimbingDrill,
     ClimbingKind,
     ClimbingPayload,
+    DrillName,
     RouteRef,
     activity_type,
 )
@@ -95,7 +96,7 @@ class ExtractedLoad(BaseModel):
 
 class ExtractedDrill(BaseModel):
     type: Literal["drill"]
-    name: str = Field(min_length=1)
+    name: DrillName
     sets: int | None = Field(default=None, ge=1)
     reps: int | None = Field(default=None, ge=1)
     work: ExtractedDuration | None = None
