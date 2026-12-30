@@ -213,7 +213,7 @@ def test_undoing_an_added_drill_log_restores_the_session() -> None:
 @pytest.mark.parametrize("drill_first", [True, False], ids=["drill-first", "climb-first"])
 def test_editing_a_climb_leaves_the_drill_unchanged(drill_first: bool) -> None:
     edit: JsonValue = {"count": "3", "grade": "7"}
-    posted: JsonValue = {"count": "9", "name": "Other", "sets": "1"}
+    posted: JsonValue = {"count": "9"}
     entries, edits = [_STORED_HANGBOARD, _STORED_SIX], [posted, edit]
     if not drill_first:
         entries, edits = entries[::-1], edits[::-1]
@@ -226,6 +226,24 @@ def test_editing_a_climb_leaves_the_drill_unchanged(drill_first: bool) -> None:
     ]
     assert after["drill"] == _STORED_HANGBOARD
     assert (after["climb"]["count"], after["climb"]["grade"]["original"]) == (3, "7")
+
+
+# AC 1 (#985)
+def test_editing_a_drill_on_a_draft_updates_sets_and_keeps_climbs() -> None:
+    edited = apply_climbing_edit(
+        _payload(_STORED_SIX, _STORED_HANGBOARD),
+        {"activities": [{}, {"sets": "6"}]},
+        venue=_MURALL,
+    )
+
+    [climb, drill] = [entry.model_dump(mode="json") for entry in edited.activities]
+    assert (climb["type"], climb["kind"], climb["count"], climb["grade"]) == (
+        "climb",
+        _STORED_SIX["kind"],
+        _STORED_SIX["count"],
+        _STORED_SIX["grade"],
+    )
+    assert drill == {**_STORED_HANGBOARD, "sets": 6}
 
 
 def test_a_rejected_climb_field_keeps_its_form_name() -> None:
@@ -241,7 +259,7 @@ def test_a_rejected_climb_field_keeps_its_form_name() -> None:
     ]
 
 
-async def test_a_drill_only_session_is_refused_an_edit() -> None:
+async def test_a_drill_only_session_can_be_edited() -> None:
     logged_at = datetime(2026, 12, 25, 17, 10, tzinfo=UTC)
     stored = StoredClimbingSession.model_validate(
         {
@@ -254,6 +272,32 @@ async def test_a_drill_only_session_is_refused_an_edit() -> None:
             "updated_at": logged_at,
             "activities": [_STORED_HANGBOARD],
         }
+    )
+    editor = FakeEditor()
+
+    await ClimbingSessionEdit(_FakeClimbing(stored), editor).save(
+        uuid4(),
+        stored.span.id,
+        {"activities": [{"sets": "6"}]},
+        version=logged_at.isoformat(),
+    )
+
+    assert len(editor.saved) == 1
+    assert editor.saved[0][2]["activities"] == [{**_STORED_HANGBOARD, "sets": 6}]
+
+
+async def test_an_unreadable_climbing_session_is_refused_an_edit() -> None:
+    logged_at = datetime(2026, 12, 25, 17, 10, tzinfo=UTC)
+    stored = StoredClimbingSession(
+        span=SessionSpan(
+            id=uuid4(),
+            occurred_on=date(2026, 12, 25),
+            first_logged_at=logged_at,
+            last_logged_at=logged_at,
+        ),
+        updated_at=logged_at,
+        activities=(),
+        unreadable=True,
     )
     editor = FakeEditor()
 

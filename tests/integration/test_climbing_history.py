@@ -320,12 +320,12 @@ async def test_a_drill_shows_on_the_history_card_and_session(
     opened = _rows(with_climb.split('id="history-session"')[1])
     assert "1 \u00d7 6B Boulder Drills Hangboard 5 sets · 10 s on · 3 min rest" in opened
     assert f"/history/{mixed}/edit" in with_climb
-    # A drill-only session has no climbs to list, and nothing to edit yet.
+    # A drill-only session has no climbs to list, and Edit opens its drill form (#985).
     assert 'aria-label="Drills"' in alone
     assert 'aria-label="Climbs"' not in alone
-    assert f"/history/{drills}/edit" not in alone
+    assert f"/history/{drills}/edit" in alone
     assert "Delete" in alone
-    assert client.get(f"/history/{drills}/edit").status_code == 404
+    assert client.get(f"/history/{drills}/edit").status_code == 200
 
 
 # AC 2 (#983)

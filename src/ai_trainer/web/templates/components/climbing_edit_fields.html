@@ -1,8 +1,10 @@
-{#- A climbing payload's climbs as edit fields (tickets #158, #978 and #982, mock `docs/design/mocks/history-climbs.html`, states `edit` and `draft-edit`), shared by the chat's draft edit and History's: one row per climb, named by its place among all the activities and captioned with its kind and route, with its count, grade and style, then its training board and wall angle. A drill has no fields yet and keeps what it holds (B56, #983). The angle is a text field, since a browser posts a number field's bad text as blank, which would clear it unseen. A grade is typed as the athlete writes it; its scale comes from code, and one left as shown keeps its own. `values` is what was typed, `errors` the rejected field names, `prefix` the draft's or session's ID, which starts each hint's ID. -#}
-{%- from "components/climbing_copy.html" import climbing_kinds as kinds, climbing_styles as styles -%}
+{#- A climbing payload's climbs and drills as edit fields (tickets #158, #978, #982 and #985, mock `docs/design/mocks/history-climbs.html`, states `edit` and `draft-edit`), shared by the chat's draft edit and History's: one row per climb, named by its place among all the activities and captioned with its kind and route, with its count, grade and style, then its training board and wall angle; and one fieldset per drill with its name and optional measures. The angle and drill numbers are text fields with numeric/decimal keypads, since a browser posts a number field's bad text as blank, which would clear it unseen instead of returning 422. A grade is typed as the athlete writes it; its scale comes from code, and one left as shown keeps its own. `values` is what was typed, `errors` the rejected field names, `prefix` the draft's or session's ID, which starts each hint's ID. -#}
+{%- from "components/climbing_copy.html" import climbing_kinds as kinds, climbing_styles as styles, number -%}
 {%- from "components/draft_field.html" import field_value, field_error, error_hint -%}
 {% macro climbing_edit_fields(activities, values, errors, prefix) -%}
-{%- if activities | selectattr("type", "equalto", "climb") | list %}
+{%- set has_climbs = activities | selectattr("type", "equalto", "climb") | list %}
+{%- set drills = activities | selectattr("type", "equalto", "drill") | list %}
+{%- if has_climbs %}
 <fieldset class="flex flex-col gap-3">
   <legend class="sr-only">Climbs</legend>
   {%- set shown = namespace(climbs=0) %}
@@ -50,5 +52,56 @@
   {%- endif %}
   {%- endfor %}
 </fieldset>
+{%- endif %}
+{%- if drills %}
+{%- set shown_drills = namespace(count=0) %}
+{%- for drill in activities %}
+{%- if drill.type == "drill" %}
+{%- set shown_drills.count = shown_drills.count + 1 %}
+{%- set row = "activities." ~ loop.index0 ~ "." %}
+<fieldset class="flex flex-col gap-2{% if has_climbs or shown_drills.count > 1 %} border-t border-base-content/10 pt-3{% endif %}">
+  <legend class="text-[12px] font-medium lbl-2 mb-1">Drill{% if drills | length > 1 %} {{ shown_drills.count }}{% endif %}</legend>
+  <label class="flex flex-col gap-1 min-w-0">
+    <span class="text-[11px] lbl-2">Drill</span>
+    <input type="text" name="{{ row }}name" autocomplete="off" class="lg-field min-h-11" value="{{ field_value(row ~ 'name', values, drill.name) }}"{{ field_error(row ~ 'name', errors, prefix) }}>
+  </label>
+  {% call error_hint(row ~ "name", errors, prefix) %}Enter a drill name.{% endcall %}
+  <div class="grid grid-cols-3 gap-2">
+    <label class="flex flex-col gap-1 min-w-0">
+      <span class="text-[11px] lbl-2">Sets</span>
+      <input type="text" name="{{ row }}sets" inputmode="numeric" autocomplete="off" placeholder="—" class="lg-field min-h-11 tabular-nums" value="{{ field_value(row ~ 'sets', values, drill.sets) }}"{{ field_error(row ~ 'sets', errors, prefix) }}>
+    </label>
+    <label class="flex flex-col gap-1 min-w-0">
+      <span class="text-[11px] lbl-2">Reps</span>
+      <input type="text" name="{{ row }}reps" inputmode="numeric" autocomplete="off" placeholder="—" class="lg-field min-h-11 tabular-nums" value="{{ field_value(row ~ 'reps', values, drill.reps) }}"{{ field_error(row ~ 'reps', errors, prefix) }}>
+    </label>
+    <label class="flex flex-col gap-1 min-w-0">
+      <span class="text-[11px] lbl-2">Edge (mm)</span>
+      <input type="text" name="{{ row }}edge_mm" inputmode="decimal" autocomplete="off" placeholder="—" class="lg-field min-h-11 tabular-nums" value="{{ field_value(row ~ 'edge_mm', values, number(drill.edge_mm) if drill.edge_mm is not none else none) }}"{{ field_error(row ~ 'edge_mm', errors, prefix) }}>
+    </label>
+  </div>
+  {% call error_hint(row ~ "sets", errors, prefix) %}Enter sets of at least 1.{% endcall %}
+  {% call error_hint(row ~ "reps", errors, prefix) %}Enter reps of at least 1.{% endcall %}
+  {% call error_hint(row ~ "edge_mm", errors, prefix) %}Enter an edge size above 0 mm.{% endcall %}
+  <div class="grid grid-cols-3 gap-2">
+    <label class="flex flex-col gap-1 min-w-0">
+      <span class="text-[11px] lbl-2">Work (s)</span>
+      <input type="text" name="{{ row }}work_s" inputmode="numeric" autocomplete="off" placeholder="—" class="lg-field min-h-11 tabular-nums" value="{{ field_value(row ~ 'work_s', values, drill.work_s) }}"{{ field_error(row ~ 'work_s', errors, prefix) }}>
+    </label>
+    <label class="flex flex-col gap-1 min-w-0">
+      <span class="text-[11px] lbl-2">Rest (s)</span>
+      <input type="text" name="{{ row }}rest_s" inputmode="numeric" autocomplete="off" placeholder="—" class="lg-field min-h-11 tabular-nums" value="{{ field_value(row ~ 'rest_s', values, drill.rest_s) }}"{{ field_error(row ~ 'rest_s', errors, prefix) }}>
+    </label>
+    <label class="flex flex-col gap-1 min-w-0">
+      <span class="text-[11px] lbl-2">Load (kg)</span>
+      <input type="text" name="{{ row }}added_load_kg" inputmode="decimal" autocomplete="off" placeholder="—" class="lg-field min-h-11 tabular-nums" value="{{ field_value(row ~ 'added_load_kg', values, number(drill.added_load_kg) if drill.added_load_kg is not none else none) }}"{{ field_error(row ~ 'added_load_kg', errors, prefix) }}>
+    </label>
+  </div>
+  {% call error_hint(row ~ "work_s", errors, prefix) %}Enter work time in seconds (at least 1).{% endcall %}
+  {% call error_hint(row ~ "rest_s", errors, prefix) %}Enter rest time in seconds (at least 1).{% endcall %}
+  {% call error_hint(row ~ "added_load_kg", errors, prefix) %}Enter a load above 0 kg.{% endcall %}
+</fieldset>
+{%- endif %}
+{%- endfor %}
 {%- endif %}
 {%- endmacro %}

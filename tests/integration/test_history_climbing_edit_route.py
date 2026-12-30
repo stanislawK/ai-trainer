@@ -156,14 +156,17 @@ async def test_a_form_too_long_to_read_is_refused_and_unchanged(
     assert await _stored(db_session_factory, session_id) == before
 
 
-# AC 3 (#983)
+# AC 3 (#983) / AC 1 (#985)
 async def test_a_saved_climb_edit_keeps_the_drill(db_session_factory: Factory) -> None:
     user = await _user(db_session_factory)
     drill = {"type": "drill", "name": "Hangboard", "sets": 5, "work_s": 10}
     session_id = await _save(db_session_factory, user, drill, _climb(2, "6A", "font"))
     client = _client(db_session_factory, user)
     form = _form(client, session_id)
-    assert {name.rpartition(".")[0] for name in form if name != "version"} == {"activities.1"}
+    assert {name.rpartition(".")[0] for name in form if name != "version"} == {
+        "activities.0",
+        "activities.1",
+    }
 
     rejected = client.post(f"/history/{session_id}/edit", data=form | {"activities.1.count": "0"})
     assert 'aria-label="Boulder 1"' in rejected.text  # numbered among the climbs shown
@@ -454,3 +457,116 @@ async def test_a_climb_moved_to_a_board_loses_its_gym_scale(db_session_factory: 
     assert (on_board["board"], on_board["angle"]) == ("MoonBoard", 40)
     assert (on_board["grade"]["original"], on_board["grade"]["scale"]) == ("6", None)
     assert on_wall["grade"]["scale"] == "gym"
+
+
+# --- Climbing drills (#985) --------------------------------------------------------------------
+
+
+_HANGBOARD: dict[str, Any] = {
+    "type": "drill",
+    "name": "Hangboard",
+    "sets": 5,
+    "reps": None,
+    "work_s": 10,
+    "rest_s": 180,
+    "edge_mm": 20.0,
+    "added_load_kg": None,
+}
+
+
+# AC 1 (#985)
+async def test_editing_a_drill_saves_in_history(db_session_factory: Factory) -> None:
+    user = await _user(db_session_factory)
+    session_id = await _save(db_session_factory, user, _climb(2, "6A", "font"), _HANGBOARD)
+    client = _client(db_session_factory, user)
+    form = _form(client, session_id)
+    assert form["activities.1.name"] == "Hangboard"
+    assert form["activities.1.sets"] == "5"
+    assert form["activities.1.edge_mm"] == "20"
+
+    response = client.post(
+        f"/history/{session_id}/edit",
+        data=form | {"activities.1.sets": "6"},
+        headers=_HTMX,
+    )
+
+    assert response.status_code == 200
+    assert "6 sets" in _words(response.text)
+    [climb, drill] = (await _stored(db_session_factory, session_id)).payload["activities"]
+    assert (climb["count"], climb["grade"]["original"]) == (2, "6A")
+    assert (drill["sets"], drill["edge_mm"]) == (6, 20.0)
+
+
+# AC 1 (#985)
+async def test_editing_a_drill_only_session_saves_in_history(db_session_factory: Factory) -> None:
+    user = await _user(db_session_factory)
+    session_id = await _save(db_session_factory, user, _HANGBOARD)
+    client = _client(db_session_factory, user)
+    form = _form(client, session_id)
+
+    response = client.post(
+        f"/history/{session_id}/edit",
+        data=form | {"activities.0.sets": "6"},
+        headers=_HTMX,
+    )
+
+    assert response.status_code == 200
+    assert "6 sets" in _words(response.text)
+    [drill] = (await _stored(db_session_factory, session_id)).payload["activities"]
+    assert drill["sets"] == 6
+
+
+# AC 2 (#985)
+async def test_clearing_drill_edge_leaves_it_empty(db_session_factory: Factory) -> None:
+    user = await _user(db_session_factory)
+    session_id = await _save(db_session_factory, user, _HANGBOARD)
+    client = _client(db_session_factory, user)
+    form = _form(client, session_id)
+
+    response = client.post(
+        f"/history/{session_id}/edit",
+        data=form | {"activities.0.edge_mm": ""},
+        headers=_HTMX,
+    )
+
+    assert response.status_code == 200
+    assert "mm edge" not in _words(response.text)
+    [drill] = (await _stored(db_session_factory, session_id)).payload["activities"]
+    assert drill["edge_mm"] is None
+    assert _form(client, session_id)["activities.0.edge_mm"] == ""
+
+
+# AC 3 (#985)
+@pytest.mark.parametrize(
+    ("field", "typed"),
+    [
+        ("sets", "-1"),
+        ("edge_mm", "twenty"),
+        ("added_load_kg", "-5"),
+        ("name", " "),
+    ],
+    ids=["negative-sets", "non-numeric-edge", "negative-load", "blank-name"],
+)
+async def test_invalid_drill_input_returns_422_keeps_typed_values_and_writes_nothing(
+    db_session_factory: Factory, field: str, typed: str
+) -> None:
+    user = await _user(db_session_factory)
+    session_id = await _save(db_session_factory, user, _climb(2, "6A", "font"), _HANGBOARD)
+    before = await _stored(db_session_factory, session_id)
+    client = _client(db_session_factory, user)
+    form = _form(client, session_id) | {
+        "activities.0.count": "4",
+        f"activities.1.{field}": typed,
+    }
+
+    response = client.post(f"/history/{session_id}/edit", data=form, headers=_HTMX)
+
+    assert response.status_code == 422
+    assert _fields(response.text) == form
+    marked = re.findall(r'<(?:input|select) [^>]*aria-invalid="true"[^>]*>', response.text)
+    assert len(marked) == 1
+    assert f'name="activities.1.{field}"' in marked[0]
+    described = re.search(r'aria-describedby="([^"]+)"', marked[0])
+    assert described is not None
+    assert f'id="{described[1]}"' in response.text
+    assert await _stored(db_session_factory, session_id) == before

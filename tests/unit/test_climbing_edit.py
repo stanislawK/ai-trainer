@@ -200,3 +200,120 @@ def test_an_edited_angle_is_read_and_a_blank_one_is_none() -> None:
     ]
 
     assert [payload.climbs[0].angle for payload in edited] == [25, None]
+
+
+_DRILL_PAYLOAD: dict[str, JsonValue] = {
+    "sport": "climbing",
+    "activities": [
+        {
+            "type": "drill",
+            "name": "Hangboard",
+            "sets": 5,
+            "reps": 2,
+            "work_s": 10,
+            "rest_s": 180,
+            "edge_mm": 20.0,
+            "added_load_kg": 10.5,
+        }
+    ],
+}
+
+
+# AC 1 (#985)
+def test_editing_a_drill_updates_its_measures() -> None:
+    edited = apply_climbing_edit(
+        _DRILL_PAYLOAD,
+        {
+            "activities": [
+                {
+                    "name": " Campus board ",
+                    "sets": " 6 ",
+                    "reps": "3",
+                    "work_s": "12",
+                    "rest_s": "120",
+                    "edge_mm": "18.5",
+                    "added_load_kg": "12.5",
+                }
+            ]
+        },
+    )
+
+    [drill] = edited.activities
+    assert drill.model_dump(mode="json") == {
+        "type": "drill",
+        "name": "Campus board",
+        "sets": 6,
+        "reps": 3,
+        "work_s": 12,
+        "rest_s": 120,
+        "edge_mm": 18.5,
+        "added_load_kg": 12.5,
+    }
+
+
+# AC 2 (#985)
+def test_clearing_optional_drill_measures_sets_them_to_none() -> None:
+    edited = apply_climbing_edit(
+        _DRILL_PAYLOAD,
+        {
+            "activities": [
+                {
+                    "sets": " ",
+                    "reps": "",
+                    "work_s": "",
+                    "rest_s": "  ",
+                    "edge_mm": "",
+                    "added_load_kg": "",
+                }
+            ]
+        },
+    )
+
+    [drill] = edited.activities
+    assert drill.model_dump(mode="json") == {
+        "type": "drill",
+        "name": "Hangboard",
+        "sets": None,
+        "reps": None,
+        "work_s": None,
+        "rest_s": None,
+        "edge_mm": None,
+        "added_load_kg": None,
+    }
+
+
+# AC 3 (#985)
+@pytest.mark.parametrize(
+    ("edit", "field"),
+    [
+        ({"name": "  "}, "name"),
+        ({"sets": "-1"}, "sets"),
+        ({"sets": "five"}, "sets"),
+        ({"reps": "0"}, "reps"),
+        ({"work_s": "0"}, "work_s"),
+        ({"rest_s": "-10"}, "rest_s"),
+        ({"edge_mm": "wide"}, "edge_mm"),
+        ({"edge_mm": "-5"}, "edge_mm"),
+        ({"added_load_kg": "heavy"}, "added_load_kg"),
+        ({"added_load_kg": "-2.5"}, "added_load_kg"),
+    ],
+    ids=[
+        "blank-name",
+        "negative-sets",
+        "word-sets",
+        "zero-reps",
+        "zero-work",
+        "negative-rest",
+        "word-edge",
+        "negative-edge",
+        "word-load",
+        "negative-load",
+    ],
+)
+def test_negative_or_non_numeric_drill_field_is_rejected_at_its_field(
+    edit: dict[str, JsonValue], field: str
+) -> None:
+    with pytest.raises(ValidationError) as caught:
+        apply_climbing_edit(_DRILL_PAYLOAD, {"activities": [edit]})
+
+    assert [error["loc"] for error in caught.value.errors()] == [("activities", 0, field)]
