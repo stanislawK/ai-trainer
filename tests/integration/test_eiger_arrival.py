@@ -451,3 +451,38 @@ async def test_eiger_arrival_is_not_inherited_by_an_earlier_log(
 
     assert isinstance(moved, StoredDraft)
     assert _kinds(moved) == ["top_rope"] * 3
+
+
+async def test_eiger_arrival_first_batch_read_again_still_inherits(
+    db_session_factory: Factory,
+) -> None:
+    ada = await _arriving(db_session_factory, "eiger-reread")
+    venue_id = await _confirm(ada, await _proposed(ada))
+    climbed = await ada.base.draft(ClimbingPayload.model_validate(_PLAIN_CLIMB))
+    await ada.base.drafts.discard(ada.user_id, climbed.id, discarded_at=_START)
+    ride = {"sport": "cycling", "activities": [{"distance_km": 20}]}
+    logged = []
+    for minutes, sport, payload in ((3, "cycling", ride), (6, "climbing", climbed.draft.payload)):
+        at = ada.services.clock.now() + timedelta(minutes=minutes)
+        log = await ada.base.chat.add(
+            ada.user_id, ada.base.conversation_id, ChatRole.USER, _BATCH, at
+        )
+        logged.append(
+            await ada.base.drafts.add(
+                ada.user_id,
+                log.conversation_id,
+                log.id,
+                sport,
+                climbed.draft.model_copy(update={"payload": payload}),
+                payload_version=1,
+                created_at=at,
+            )
+        )
+    ada.gateway.run_output = _batch()
+
+    moved = await change_draft_sport(
+        ada.user_id, logged[0].id, "climbing", timezone="Europe/Warsaw", services=ada.services
+    )
+
+    assert isinstance(moved, StoredDraft)
+    assert (moved.athlete_venue_id, _kinds(moved)) == (venue_id, ["lead"] * 3)

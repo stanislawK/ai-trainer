@@ -158,12 +158,14 @@ async def confirmed_arrival(
 async def _logged_since(
     context: ReplyContext, sport_id: str, confirmed_at: datetime, services: ReplyServices
 ) -> bool:
+    """Whether another log came between the confirm and this one. A log read again is read as of
+    when it was sent, so a later one doesn't count."""
     drafts = await services.drafts.list_shown(context.user_id, context.conversation_id)
     return any(
         draft.sport_id == sport_id
         and draft.status != "discarded"
         and draft.message_id != context.message_id
-        and draft.created_at >= confirmed_at
+        and confirmed_at <= draft.created_at <= context.now
         for draft in drafts
     )
 
