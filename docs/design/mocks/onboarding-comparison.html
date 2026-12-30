@@ -478,10 +478,12 @@
       node.textContent = counts();
     }
 
+    let card = "";
     function render() {
       /* A late arrival re-renders the page: keep the field being filled, its caret and its fill. */
       const active = app.contains(document.activeElement) ? document.activeElement : null;
       const focus = active && active.matches("textarea, input") ? [active.id, active.selectionStart, active.selectionEnd, state.filling] : null;
+      const pressed = active && JSON.stringify(active.dataset);
       const body = { flow: renderFlow, review: renderReview, empty: renderEmpty, loading: renderLoading, done: renderDone }[state.stage];
       app.innerHTML = body() + renderStatus();
       if (focus) {
@@ -491,7 +493,15 @@
           field.setSelectionRange(focus[1], focus[2]);
           state.filling = focus[3];
         }
+      } else if (active) {
+        /* Keep keyboard focus on the pressed control; if it is gone or the card changed, start at the heading. */
+        const same = [...app.querySelectorAll(active.tagName)].find((node) => JSON.stringify(node.dataset) === pressed && !node.disabled);
+        const heading = app.querySelector("h1");
+        const target = card === state.stage + state.step ? same || heading : heading;
+        heading?.setAttribute("tabindex", "-1");
+        target?.focus({ preventScroll: true });
       }
+      card = state.stage + state.step;
       app.dataset.stage = state.stage;
       app.dataset.step = state.stage === "flow" ? QUESTIONS[state.step].id : "";
       app.dataset.reading = String(isReading());
