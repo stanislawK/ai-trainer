@@ -158,9 +158,9 @@ def test_gym_answer_v4_leaves_the_latest_message_out_of_the_instructions() -> No
     assert "## Latest message" not in instructions
 
 
-@pytest.mark.parametrize("template", ["gym.answer/v6", "cycling.answer/v1"])
+@pytest.mark.parametrize("template", ["gym.answer/v6", "cycling.answer/v2"])
 def test_an_answer_template_keeps_to_eleven_rules(template: str) -> None:
-    """#707: no prompt rule is added to gym.answer v5/v6; cycling.answer holds no more (#944)."""
+    """#707: no prompt rule is added to gym.answer; cycling.answer holds no more (#944, #1009)."""
     body = (_PROMPTS_ROOT / f"{template}.en.md").read_text()
     rules_section = body.split("## Rules\n", maxsplit=1)[1].split("{{#if goals}}", maxsplit=1)[0]
     numbers = re.findall(r"^(\d+)\.\s", rules_section, re.MULTILINE)
@@ -206,6 +206,6 @@ def test_answer_deps_give_the_monday_of_this_and_last_week(
     assert (deps.this_week_start - deps.last_week_end).days == 1
     instructions = build_prompt_registry(
         _PROMPTS_ROOT, default_sport_registry()
-    ).render_instructions("cycling.answer", 1, deps)
+    ).render_instructions("cycling.answer", 2, deps)
     assert f"Last week: `since` {last_week}, `until` {deps.last_week_end}." in instructions
     assert f"This week: `since` {this_week}, `until` {deps.today}." in instructions
