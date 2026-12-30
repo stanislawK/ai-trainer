@@ -631,8 +631,9 @@
         state.endpoint = state.stage === "empty" ? "started-without-details" : "confirmed";
         state.stage = "done";
       } else if ("sample" in data) {
-        state.tell = SCENARIOS[view.scenario].sample;
-        state.typed += state.tell.length;
+        const { sample } = SCENARIOS[view.scenario];
+        if (state.tell !== sample) state.typed += sample.length;
+        state.tell = sample;
       } else if ("send" in data) sendText();
       else if ("retry" in data) later(700, applyReading);
       else if ("continueTap" in data) {
