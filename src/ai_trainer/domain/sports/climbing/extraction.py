@@ -88,8 +88,9 @@ class ClimbingExtraction(SessionExtraction):
 
     def answered(self, answer: ChoiceOption) -> Self:
         """The climbs the reading question was about, those at the grade its option shows,
-        take the picked kind; every other climb stays as the message said. The option shows
-        the grade in its kind's scale, so letter case is not compared. An option that is no
+        take the picked kind; every other climb stays as the message said, and one on a
+        training board is always a boulder (#982). The option shows the
+        grade in its kind's scale, so letter case is not compared. An option that is no
         reading changes nothing."""
         grade = answer.params.get("grade")
         if answer.id not in get_args(ClimbingKind.__value__) or grade is None:
@@ -98,7 +99,9 @@ class ClimbingExtraction(SessionExtraction):
             update={
                 "activities": [
                     climb.model_copy(update={"kind": answer.id})
-                    if climb.grade is not None and climb.grade.strip().lower() == grade.lower()
+                    if climb.board is None
+                    and climb.grade is not None
+                    and climb.grade.strip().lower() == grade.lower()
                     else climb
                     for climb in self.activities
                 ]

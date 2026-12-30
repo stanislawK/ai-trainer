@@ -11,7 +11,10 @@ import pytest
 from pydantic import JsonValue, ValidationError
 
 from ai_trainer.domain.sports.base import withdraw_payload
-from ai_trainer.domain.sports.climbing.extraction import ClimbingExtraction
+from ai_trainer.domain.sports.climbing.extraction import (
+    ClimbingExtraction,
+    ClimbingQuestion,
+)
 from ai_trainer.domain.sports.climbing.normalize import reread_climbing_grades
 from ai_trainer.domain.sports.climbing.payload import (
     CLIMBING_PAYLOAD_VERSION,
@@ -149,3 +152,19 @@ def test_an_older_log_is_still_withdrawn_from_a_session() -> None:
     assert isinstance(left, ClimbingPayload)
     assert CLIMBING_PAYLOAD_VERSION == 3
     assert [climb.board for climb in left.activities] == ["MoonBoard"]
+
+
+# /code-review on #982: the answered grade is matched in any case, which could reach a board climb.
+def test_answering_routes_leaves_a_board_climb_a_boulder() -> None:
+    log = _extraction({**_MOONBOARD, "grade": "7A"}, {"kind": "boulder", "count": 2, "grade": "7a"})
+    question = ClimbingQuestion.model_validate(
+        {"readings": [{"kind": "boulder", "grade": "7a"}, {"kind": "lead", "grade": "7a"}]}
+    )
+    [routes] = [option for option in question.options() if option.id == "lead"]
+
+    climbs = log.answered(routes).activities
+
+    assert [(climb.kind, climb.board) for climb in climbs] == [
+        ("boulder", "MoonBoard"),
+        ("lead", None),
+    ]
