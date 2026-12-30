@@ -127,6 +127,35 @@ async def test_changed_grade_is_saved_as_the_sessions_gym_grade(
     assert stored.athlete_venue_id == murall.id
 
 
+async def test_every_climb_of_a_long_session_is_saved(db_session_factory: Factory) -> None:
+    """A payload has no maximum number of climbs, so the form's row limit never drops one."""
+    user = await _user(db_session_factory)
+    session_id = await _save(db_session_factory, user, *[_climb(1, "6A", "font")] * 60)
+    client = _client(db_session_factory, user)
+    typed = {"activities.50.count": "3", "activities.59.count": "4"}
+
+    response = client.post(f"/history/{session_id}/edit", data=_form(client, session_id) | typed)
+
+    assert response.status_code == 200
+    climbs = (await _stored(db_session_factory, session_id)).payload["activities"]
+    assert [climb["count"] for climb in climbs] == [1] * 50 + [3] + [1] * 8 + [4]
+
+
+async def test_a_form_too_long_to_read_is_refused_and_unchanged(
+    db_session_factory: Factory,
+) -> None:
+    user = await _user(db_session_factory)
+    session_id = await _save(db_session_factory, user, *[_climb(1, "6A", "font")] * 334)
+    before = await _stored(db_session_factory, session_id)
+    client = _client(db_session_factory, user)
+    typed = {"activities.0.count": "3"}
+
+    response = client.post(f"/history/{session_id}/edit", data=_form(client, session_id) | typed)
+
+    assert response.status_code == 400
+    assert await _stored(db_session_factory, session_id) == before
+
+
 # --- AC 2: an unchanged grade keeps its scale --------------------------------------------------
 
 

@@ -298,7 +298,7 @@ def test_parse_copied_form_extracts_fields_and_excluded_indices() -> None:
             ("copied.0.load", "72.5"),
             ("copied.1.excluded", "1"),
             ("copied.2.excluded", "0"),
-            ("copied.99.excluded", "1"),
+            ("copied.1000.excluded", "1"),
             ("copied.0.unknown", "1"),
             ("other_field", "ignored"),
         ]

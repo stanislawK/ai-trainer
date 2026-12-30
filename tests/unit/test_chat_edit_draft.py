@@ -392,7 +392,7 @@ def test_form_changes_closes_up_a_gap_left_by_a_removed_set() -> None:
         [("activities.0.sets.100.reps", "3")],
         [("activities.0.sets.-1.reps", "3")],
         [("activities.0.tempo.0.reps", "3")],
-        [("activities.99.sets.0.reps", "3")],
+        [("activities.1000.sets.0.reps", "3")],
         [("activities.0.sets.0.reps.x", "3")],
     ],
 )
@@ -407,7 +407,7 @@ def test_form_changes_drops_a_set_key_that_isnt_a_set_row_field(
     [
         [("activities.x.count", "3")],
         [("activities.0", "3")],
-        [("activities.99.count", "3")],
+        [("activities.1000.count", "3")],
         [("activities.-1.count", "3")],
         [("a.b.c.d", "3")],
     ],
