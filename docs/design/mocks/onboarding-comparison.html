@@ -655,7 +655,7 @@
       const filled = { experience: ["some", "some experience"], ...scenario.results };
       for (const [id, [value, quote]] of Object.entries(filled)) {
         state.answers[id] = value;
-        state.source[id] = isAI() ? { type: "ai", quote } : { type: question(id) ? "tap" : "you" };
+        state.source[id] = isAI() && !scenario.fails ? { type: "ai", quote } : { type: question(id) ? "tap" : "you" };
       }
     }
 
