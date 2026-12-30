@@ -100,6 +100,7 @@ class SeedData:
     gyms: tuple[VenueDetails, ...] = ()
     knowledge: bool = False
     catalogue: bool = False
+    venues: bool = False
 
 
 @dataclass(frozen=True)
@@ -167,6 +168,7 @@ def combine(chosen: Sequence[Scenario], anchor: datetime) -> tuple[Account, Seed
         gyms=tuple({gym.name.casefold(): gym for part in parts for gym in part.gyms}.values()),
         knowledge=any(part.knowledge for part in parts),
         catalogue=any(part.catalogue for part in parts),
+        venues=any(part.venues for part in parts),
     )
 
 

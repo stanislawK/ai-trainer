@@ -16,6 +16,7 @@ from ai_trainer.adapters.exercise_repository import SqlAlchemyExerciseRepository
 from ai_trainer.adapters.knowledge_chunk_repository import search_vector
 from ai_trainer.adapters.knowledge_repository import SqlAlchemyKnowledgeSourcesRepository
 from ai_trainer.adapters.orm import ExerciseOrm, KnowledgeChunkOrm, KnowledgeSourceOrm
+from ai_trainer.adapters.venue_directory_repository import SqlAlchemyVenueDirectoryRepository
 from ai_trainer.application.exercise_catalogue import import_catalogue
 from ai_trainer.application.ports.clock import ClockPort
 from ai_trainer.domain.knowledge import (
@@ -34,6 +35,7 @@ from ai_trainer.domain.knowledge_document import (
     SectionLocator,
 )
 from scripts.seed.catalogue_sample import SAMPLE_KEYS, OfflineCatalogueSampleSource
+from scripts.seed.venues_sample import SAMPLE_VENUES
 
 SEED_EMBEDDING_MODEL = "seed-fake-embedding-v1"
 _FAKE_VECTOR = [0.01] * EMBEDDING_DIMENSIONS
@@ -192,3 +194,9 @@ async def write_catalogue(factory: Callable[[], AsyncSession]) -> tuple[bool, in
         knowledge=None,
     )
     return (True, report.total)
+
+
+async def write_venues(factory: Callable[[], AsyncSession], clock: ClockPort) -> int:
+    """Idempotently upserts the offline Polish climbing gym directory sample (ADR-0027)."""
+    repository = SqlAlchemyVenueDirectoryRepository(factory)
+    return await repository.upsert_many(SAMPLE_VENUES, fetched_at=clock.now())

@@ -29,6 +29,7 @@ EXPECTED_TABLES = {
     "athlete_bands",
     "athlete_machines",
     "athlete_venues",
+    "venues",
     "cycling_rides",
     "knowledge_sources",
     "admin_tokens",

@@ -35,7 +35,7 @@ from scripts.seed.browser import (
 )
 from scripts.seed.guard import SeedError, SeedSettings, local_checkout
 from scripts.seed.scenario import Account, Scenario, SeedData, combine, describe, discover, select
-from scripts.seed.shared_writer import write_catalogue, write_knowledge
+from scripts.seed.shared_writer import write_catalogue, write_knowledge, write_venues
 from scripts.seed.writer import write
 from scripts.worktree import _served_checkout, current_checkout, subprocess_run
 
@@ -130,6 +130,9 @@ async def _seed_shared(
             print(f"Seeded catalogue: {_count(exercise_count, 'exercise')}", file=out)
         else:
             print("Skipped catalogue: real catalogue exercises are already present.", file=out)
+    if data.venues:
+        venues_count = await write_venues(factory, clock)
+        print(f"Seeded venues: {_count(venues_count, 'venue')}", file=out)
 
 
 async def seed(

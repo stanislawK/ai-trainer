@@ -150,6 +150,7 @@ def _build(anchor: datetime) -> SeedData:
         ),
         drafts=(SeedDraft(draft),),
         gyms=_GYMS,
+        venues=True,
     )
 
 
