@@ -89,10 +89,11 @@ class _App:
         self.client = TestClient(app)
 
     @classmethod
-    async def asking(cls) -> tuple[_App, StoredDraft, StoredClarification]:
-        """An athlete with two gyms, whose "one 6 boulder" asks which one it was at."""
+    async def asking(cls, *more: VenueDetails) -> tuple[_App, StoredDraft, StoredClarification]:
+        """An athlete with two gyms, and any `more`, whose "one 6 boulder" asks which one it was
+        at."""
         app = cls()
-        for gym in (_MURALL, _AVATAR):
+        for gym in (_MURALL, _AVATAR, *more):
             await app.venues.add(app.user_id, gym, when=FROZEN_NOW)
         draft, question = await app.log(app.user_id)
         assert question is not None, "the card asks no gym question"
@@ -321,6 +322,16 @@ async def test_an_edit_after_which_the_gyms_no_longer_fit_drops_the_question(
     assert (app.asked().status, app.asked().answer_option_ids) == ("abandoned", None)
     # An edit fills no gym in.
     assert app.stored().athlete_venue_id is None
+
+
+async def test_an_unrelated_edit_after_a_gym_was_deleted_keeps_asking_between_the_others() -> None:
+    app, draft, _ = await _App.asking(_AVATAR.model_copy(update={"name": "Bloc"}))
+    await app.venues.remove(app.user_id, app.gym("Bloc").id)
+
+    html = app.post(f"/drafts/{draft.id}/edit", data=_edit("6"))
+
+    assert _question(html).count("data-choice-option") == 4
+    assert app.asked().status == "open"
 
 
 async def test_another_users_gym_question_is_not_found() -> None:

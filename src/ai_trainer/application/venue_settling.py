@@ -3,7 +3,7 @@
 code stays free of sport-name branches by calling `VenueSettlerPort` keyed by `sport_id`
 (ADR-0006, ADR-0032)."""
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from typing import Protocol
 from uuid import UUID
 
@@ -35,6 +35,13 @@ class VenueSettlerPort(Protocol):
 
     async def several_gyms(self, user_id: UUID, draft: SessionDraft) -> Sequence[Venue]:
         """Returns the athlete's venues to ask about for `draft`, as `fitting_gyms` does."""
+        ...
+
+    async def still_asks(
+        self, user_id: UUID, draft: SessionDraft, offered: Collection[str]
+    ) -> bool:
+        """Whether a question offering the venues `offered`, by ID, still suits `draft`: several
+        fit it, and so does each one offered that wasn't deleted since."""
         ...
 
 
@@ -103,3 +110,11 @@ class ClimbingVenueSettler:
         if draft.outdoors or draft.new_gym_name is not None:
             return ()
         return self.fitting_gyms(draft, await self._gyms.list(user_id))
+
+    async def still_asks(
+        self, user_id: UUID, draft: SessionDraft, offered: Collection[str]
+    ) -> bool:
+        venues = await self._gyms.list(user_id)
+        fitting = {str(gym.id) for gym in self.fitting_gyms(draft, venues)}
+        left = {str(gym.id) for gym in venues} & set(offered)
+        return bool(left) and left <= fitting

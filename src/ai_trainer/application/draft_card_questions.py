@@ -116,8 +116,9 @@ async def drop_stale_question(
 async def _drop_unfitting_gym_question(
     user_id: UUID, draft: StoredDraft, questions: CardQuestions
 ) -> None:
-    """Closes the draft's open gym question when a gym it offers no longer fits the edited draft
-    (ADR-0015, ticket #981). The edit asks nothing new and fills no gym in: the venue bar does."""
+    """Closes the draft's open gym question when its gyms no longer fit the edited draft (ADR-0015,
+    ticket #981); one deleted since is no reason to. The edit asks nothing new and fills no gym
+    in: the venue bar does."""
     settler = questions.venue_settlers.get(draft.sport_id)
     if settler is None:
         return
@@ -128,9 +129,9 @@ async def _drop_unfitting_gym_question(
             "open",
         ):
             continue
-        fitting = {str(gym.id) for gym in await settler.several_gyms(user_id, draft.draft)}
         offered = {option.id for option in question.clarification.options}
-        if offered - {OUTDOORS_OPTION, ANOTHER_GYM_OPTION} <= fitting:
+        gyms = offered - {OUTDOORS_OPTION, ANOTHER_GYM_OPTION}
+        if await settler.still_asks(user_id, draft.draft, gyms):
             return
         with suppress(ClarificationResolvedError):  # a tap got there first
             await questions.clarifications.resolve(
