@@ -26,7 +26,8 @@ _OUTDOORS = re.compile(
     re.IGNORECASE,
 )
 _OTHER_DISCIPLINE = re.compile(
-    r"\b(?:boulder\w*|bulder\w*|problem\w*|top[- ]?rop\w*|tr|auto[- ]?belay\w*|bald\w*|wędk\w*|wedk\w*)\b",
+    r"\b(?:boulder\w*|bulder\w*|problem\w*|top[- ]?rop\w*|tr|auto[- ]?belay\w*"
+    r"|bald\w*|wędk\w*|wedk\w*)\b",
     re.IGNORECASE,
 )
 # Words that make the "name" a sentence of its own: an ascent, or a gym still looked for.
