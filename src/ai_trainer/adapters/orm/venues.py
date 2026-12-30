@@ -4,7 +4,10 @@ from datetime import datetime
 from pydantic import JsonValue
 from sqlalchemy import (
     TIMESTAMP,
+    BigInteger,
+    Boolean,
     CheckConstraint,
+    Double,
     ForeignKey,
     Index,
     Text,
@@ -59,3 +62,35 @@ class AthleteVenueOrm(Base):
     # timestamptz, UTC (ADR-0004 invariant 5).
     created_at: Mapped[datetime] = mapped_column(TIMESTAMP(timezone=True), nullable=False)
     updated_at: Mapped[datetime] = mapped_column(TIMESTAMP(timezone=True), nullable=False)
+
+
+class VenueOrm(Base):
+    """Shared OpenStreetMap climbing gym directory (ADR-0027, PRD 0015 B32). Not user-scoped."""
+
+    __tablename__ = "venues"
+    __table_args__ = (
+        CheckConstraint("btrim(name) <> '' AND char_length(name) <= 200", name="venues_name"),
+        CheckConstraint("country ~ '^[A-Z]{2}$'", name="venues_country"),
+        CheckConstraint("latitude >= -90 AND latitude <= 90", name="venues_latitude"),
+        CheckConstraint("longitude >= -180 AND longitude <= 180", name="venues_longitude"),
+        CheckConstraint("osm_type IN ('node', 'way', 'relation')", name="venues_osm_type"),
+        CheckConstraint("osm_id > 0", name="venues_osm_id"),
+        CheckConstraint("btrim(source) <> ''", name="venues_source"),
+        CheckConstraint("source_url ~ '^https://'", name="venues_source_url"),
+        UniqueConstraint("osm_type", "osm_id", name="venues_osm_type_osm_id_key"),
+        Index("venues_country_lower_name_idx", "country", text("lower(name)")),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    name: Mapped[str] = mapped_column(Text, nullable=False)
+    city: Mapped[str | None] = mapped_column(Text, nullable=True)
+    country: Mapped[str] = mapped_column(Text, nullable=False)
+    latitude: Mapped[float] = mapped_column(Double, nullable=False)
+    longitude: Mapped[float] = mapped_column(Double, nullable=False)
+    climbing_boulder: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    climbing_sport: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    osm_type: Mapped[str] = mapped_column(Text, nullable=False)
+    osm_id: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    source: Mapped[str] = mapped_column(Text, nullable=False)
+    source_url: Mapped[str] = mapped_column(Text, nullable=False)
+    fetched_at: Mapped[datetime] = mapped_column(TIMESTAMP(timezone=True), nullable=False)
