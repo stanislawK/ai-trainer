@@ -4,7 +4,7 @@
 |---|---|
 | Ticket | #1019 |
 | Read on | 2026-12-30 |
-| Feeds | PRD 0015 F1, F2, F6, F20, F21; ADR-0028; owner pilot decision |
+| Feeds | PRD 0018 (carrying forward PRD 0015 F1, F2, F6, F20, F21); ADR-0042 (inheriting ADR-0028); owner pilot decision |
 | Status | Open — blocked on human participants (verdict: Inconclusive) |
 
 ## Questions
@@ -20,7 +20,7 @@
 ### 1. Counterbalanced formative study design and participant blocker
 
 - **Prototype under evaluation:** The owner-approved `#1018` comparison prototype ([`onboarding-comparison.html`](../design/mocks/onboarding-comparison.html), [Design README](../design/README.md#L78), commit `f61cdb40`) renders two variants over the same 5-question card sequence (`experience`, `kind`, `sessions`, `length`, `days` in [`QUESTIONS`](../design/mocks/onboarding-comparison.html#L50)) and shared final review (`renderReview` / `renderEmpty`): **`tap`** (tapping choices, with optional text details inside `More details` on review) and **`tap + AI`** (the same tap controls plus `"Or tell it in your own words"` via [`tellBox`](../design/mocks/onboarding-comparison.html#L302) with simulated extraction samples).
-- **Continuity with `#1011`:** [`onboarding-baseline.md`](onboarding-baseline.md) measured six synthetic paths through the existing 4-card AI chat onboarding (`About you`, `Goals`, `Level`, `Schedule`), where human timing and interview counts were also `n = 0`. `#1019` evaluates the 5-question tap vs tap + AI prototype built in `#1018` against the same product areas ([PRD 0015](../prd/0015-ai-training-companion.md#L197) F1, F2, F6, F20, F21; [ADR-0028](../adr/0028-athlete-profile-and-ai-onboarding.md#L30)).
+- **Continuity with `#1011`:** [`onboarding-baseline.md`](onboarding-baseline.md) measured six synthetic paths through the existing 4-card AI chat onboarding (`About you`, `Goals`, `Level`, `Schedule`), where human timing and interview counts were also `n = 0`. `#1019` evaluates the 5-question tap vs tap + AI prototype built in `#1018` against the same product areas ([PRD 0018](../prd/0018-onboarding-consent.md), carrying forward [PRD 0015](../prd/0015-ai-training-companion.md#L197) F1, F2, F6, F20, F21; [ADR-0042](../adr/0042-onboarding-consent.md), inheriting [ADR-0028](../adr/0028-athlete-profile-and-ai-onboarding.md#L30)).
 - **Coverage across athlete profiles and stress cases:** All five fixed scenarios defined in [`SCENARIOS`](../design/mocks/onboarding-comparison.html#L74) are tested in both variants:
   1. **`novice`** (beginner): `"Task: you are new to the gym. Set up without typing anything."`
   2. **`lifter`** (experienced returning athlete): `"Task: you are back after a year off. You used to deadlift 125 kg on push pull legs, want 150 kg and train two hours a session."`
@@ -53,7 +53,7 @@ To prevent interviewer prompting from distorting completion time, error discover
     - `actions`: exact `[data-actions]` integer (one per button/chip/disclosure click or distinct field fill).
     - `typed_chars`: exact `[data-typed]` integer (characters typed, or `sample.length` if `Use sample text` is clicked).
     - `corrections`: count of `Back` clicks, chip toggles off/on, or post-arrival edits to an already populated field.
-    - `endpoint_reached`: exact `[data-endpoint]` string (`confirmed`, `started-without-details`, or `none`).
+    - `endpoint_reached`: exact `[data-endpoint]` string (`confirmed`, `started-without-details`, `review-opened` when reaching review without confirming, or `none`).
     - `task_success`: `yes` if the final review/done state accurately captures the constraints stated in the task prompt without missing required facts or misassigning a sport; `no` otherwise.
     - `incorrect_sim_confirm`: `yes` if the participant confirmed while keeping an inaccurate, unattributed, or sport-unassigned simulated AI suggestion (for example, confirming `overlap` without assigning a sport under [`overlapBox`](../design/mocks/onboarding-comparison.html#L209) so the fact is left out, or accepting a wrong/unwanted suggestion).
 - **Phase B — Post-task interview (strictly after Phase A finishes):**
@@ -127,7 +127,7 @@ Per `#1019` AC 4, the decision rule is fixed before human data arrives:
 
 ## Recommendations for this project
 
-- **Keep the study open and make no product or requirement change yet:** With `n = 0` consenting human testers and an **Inconclusive** verdict, do not revise [PRD 0015](../prd/0015-ai-training-companion.md#L202) (F6, F20, F21) or [ADR-0028](../adr/0028-athlete-profile-and-ai-onboarding.md#L30), and do not ship tap-only or a new pilot without an explicit owner decision.
+- **Keep the study open and make no product or requirement change yet:** With `n = 0` consenting human testers and an **Inconclusive** verdict, do not revise [PRD 0018](../prd/0018-onboarding-consent.md) (carrying forward [PRD 0015](../prd/0015-ai-training-companion.md#L202) F6, F20, F21) or [ADR-0042](../adr/0042-onboarding-consent.md) (inheriting [ADR-0028](../adr/0028-athlete-profile-and-ai-onboarding.md#L30)), and do not ship tap-only or a new pilot without an explicit owner decision.
 - **Unblock Phase A and Phase B with 6+ consenting first-time testers:** Start local Design Studio (`make design-studio port=8021`) and open `http://127.0.0.1:8021/mocks/onboarding-comparison.html?chrome=0` (or with scenario/variant query params) on mobile (`390×844`) and desktop (`1440×900`) across both themes, following the AB/BA counterbalanced schedule in §1 and the silent-before-interview protocol in §2.
 - **Record `tap` vs `tap + AI` failure recovery and sport disambiguation carefully:** Scripted counts show that `tap + AI` saves actions on multi-fact input (`lifter`: 4 vs 13; `overlap`: 6 vs 10) when simulated extraction works, but costs more actions (`11` vs `8`) if AI fails and the user falls back to `Continue by tapping`. Human sessions must verify whether first-time testers notice [`overlapBox`](../design/mocks/onboarding-comparison.html#L209), [`offerBox`](../design/mocks/onboarding-comparison.html#L230), and `More details` without prompting.
 
@@ -145,5 +145,5 @@ Per `#1019` AC 4, the decision rule is fixed before human data arrives:
 | [`docs/design/mocks/onboarding-comparison.html`](../design/mocks/onboarding-comparison.html) | First-party comparison prototype (`#1018`, `Tap` vs `Tap + AI`, 5 scenarios, state machine) | 2026-12-30, commit `f61cdb40` |
 | [`docs/design/README.md`](../design/README.md#L78) | Design map entry for `#1018` (owner-approved 2026-12-30, option A) | 2026-12-30, commit `f61cdb40` |
 | [`docs/research/onboarding-baseline.md`](onboarding-baseline.md) | First-party synthetic baseline research (`#1011`) | 2026-12-28 (read 2026-12-30) |
-| [`docs/prd/0015-ai-training-companion.md`](../prd/0015-ai-training-companion.md#L197) | Project requirements (`F1`, `F2`, `F6`, `F20`, `F21`) | 2026-12-30 |
-| [`docs/adr/0028-athlete-profile-and-ai-onboarding.md`](../adr/0028-athlete-profile-and-ai-onboarding.md#L30) | Architecture decision (`skip` rule, confirm & prose deletion) | 2026-12-30 |
+| [`docs/prd/0018-onboarding-consent.md`](../prd/0018-onboarding-consent.md) | Current Approved PRD (carrying forward [PRD 0015](../prd/0015-ai-training-companion.md#L197) `F1`, `F2`, `F6`, `F20`, `F21`) | 2026-12-30 |
+| [`docs/adr/0042-onboarding-consent.md`](../adr/0042-onboarding-consent.md) | Current Accepted ADR (inheriting [ADR-0028](../adr/0028-athlete-profile-and-ai-onboarding.md#L30) `skip` rule, confirm & prose deletion) | 2026-12-30 |
