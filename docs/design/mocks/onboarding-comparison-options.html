@@ -98,7 +98,7 @@
       return {
         stage: "flow", step: 0, answers: { days: [] }, source: {}, touched: new Set(), skipped: new Set(),
         tell: "", messages: [], reading: false, readDone: false, moreOpen: false, draftOpen: false,
-        endpoint: "none", actions: 0, typed: 0, announce: ""
+        endpoint: "none", actions: 0, typed: 0, filling: "", announce: ""
       };
     }
 
@@ -385,6 +385,7 @@
 
     function updateStatus() {
       const node = app.querySelector("[data-status]");
+      node.dataset.actions = state.actions;
       node.dataset.typed = state.typed;
       node.textContent = counts();
     }
@@ -468,6 +469,7 @@
         return;
       }
       state.actions += 1;
+      state.filling = "";
       if (target.tagName === "SUMMARY") {
         const open = !target.parentElement.open;
         if ("more" in data) state.moreOpen = open;
@@ -507,6 +509,10 @@
 
     app.addEventListener("input", (event) => {
       const field = event.target;
+      /* One action per text fill (onboarding-baseline.md section 3), characters separately. */
+      const key = field.dataset.input || "tell";
+      if (state.filling !== key) state.actions += 1;
+      state.filling = key;
       state.typed += event.data ? event.data.length : 0;
       if ("tell" in field.dataset) {
         state.tell = field.value;
@@ -522,6 +528,8 @@
       }
       updateStatus();
     });
+
+    app.addEventListener("focusout", () => { state.filling = ""; });
 
     document.getElementById("chrome").addEventListener("click", (event) => {
       const button = event.target.closest("[data-set]");
