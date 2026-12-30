@@ -271,3 +271,55 @@ async def test_multi_activity_mixing_disciplines_when_gym_lacks_one_fills_nothin
     found = await settler.only_gym(user_id, _draft(("boulder", "6"), ("lead", "6")))
 
     assert found is None
+
+
+def _with_board(draft: SessionDraft, *boards: str | None) -> SessionDraft:
+    """`draft` with each climb on the board at its position."""
+    payload = ClimbingPayload.model_validate(draft.payload)
+    climbs = [
+        climb.model_copy(update={"board": board})
+        for climb, board in zip(payload.activities, boards, strict=True)
+    ]
+    on_boards = ClimbingPayload(activities=climbs).model_dump(mode="json")
+    return draft.model_copy(update={"payload": on_boards})
+
+
+# AC 3 (#982)
+async def test_a_board_climb_fills_no_gym() -> None:
+    settler, venues = _settler()
+    user_id = uuid4()
+    gym = await _add_gym(
+        venues,
+        user_id,
+        "Murall",
+        (Discipline.BOULDER,),
+        boulder_grading=NumbersGrading(min=1, max=8),
+    )
+
+    alone = _with_board(_draft(("boulder", "6")), "MoonBoard")
+    # The wall's "6" still fills the gym, and a board's "12" it can't read doesn't stop it.
+    beside = _with_board(_draft(("boulder", "12"), ("boulder", "6")), "MoonBoard", None)
+
+    assert await settler.only_gym(user_id, alone) is None
+    assert await settler.only_gym(user_id, beside) == gym.id
+
+
+# AC 3 (#982)
+async def test_a_board_climb_asks_no_gym() -> None:
+    settler, venues = _settler()
+    user_id = uuid4()
+    for name in ("Avatar", "Murall"):
+        await _add_gym(
+            venues,
+            user_id,
+            name,
+            (Discipline.BOULDER,),
+            boulder_grading=NumbersGrading(min=1, max=8),
+        )
+
+    alone = _with_board(_draft(("boulder", "6")), "MoonBoard")
+    beside = _with_board(_draft(("boulder", "12"), ("boulder", "6")), "MoonBoard", None)
+
+    assert await settler.several_gyms(user_id, alone) == ()
+    asked = await settler.several_gyms(user_id, beside)
+    assert [venue.name for venue in asked] == ["Avatar", "Murall"]

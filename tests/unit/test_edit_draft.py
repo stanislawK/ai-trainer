@@ -91,7 +91,7 @@ async def test_the_envelope_and_the_sport_fields_are_replaced() -> None:
         ("boulder", 4, Grade(original="6A", scale="font"), "flash"),
         ("boulder", 2, Grade(original="6C", scale="font"), None),
     ]
-    assert edited.payload_version == 2
+    assert edited.payload_version == 3
     assert drafts.all_of(user_id) == [edited]
 
 

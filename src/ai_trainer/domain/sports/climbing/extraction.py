@@ -1,14 +1,21 @@
 """What `climbing.extract` returns (ADR-0008, ADR-0014): an absolute date, how it was found,
 each activity with its grade exactly as typed, the session's length and effort (B41, ticket
-#964) and the gym the log names (B29, #976). Code, not the model, decides
-the scale. A log it can't read safely is a question instead: its readings, likeliest first (B17,
-ticket #164)."""
+#964), the gym the log names (B29, #976), and a climb's board and wall angle (B55, #982).
+Code, not the model, decides the scale. A log it can't read safely is a question instead: its
+readings, likeliest first (B17, ticket #164)."""
 
 from collections.abc import Mapping, Sequence
 from datetime import date
 from typing import Self, get_args
 
-from pydantic import BaseModel, Field, JsonValue, field_validator
+from pydantic import (
+    BaseModel,
+    Field,
+    JsonValue,
+    ValidationError,
+    ValidatorFunctionWrapHandler,
+    field_validator,
+)
 
 from ai_trainer.domain.clarification import ChoiceOption
 from ai_trainer.domain.sports.base import (
@@ -19,6 +26,7 @@ from ai_trainer.domain.sports.base import (
 )
 from ai_trainer.domain.sports.climbing.normalize import grade_in_scale, normalize_grade
 from ai_trainer.domain.sports.climbing.payload import (
+    MAX_WALL_ANGLE,
     AscentStyle,
     ClimbingActivity,
     ClimbingKind,
@@ -41,6 +49,21 @@ class ExtractedClimb(BaseModel):
     style: AscentStyle | None = None
     attempts: int | None = Field(default=None, ge=1)
     route: RouteRef | None = None
+    # Optional, so v1 to v5 outputs still read (#982).
+    board: str | None = None
+    angle: int | None = Field(default=None, ge=0, le=MAX_WALL_ANGLE)
+
+    @field_validator("angle", mode="wrap")
+    @classmethod
+    def _unusable_is_no_angle(
+        cls, value: object, handler: ValidatorFunctionWrapHandler
+    ) -> int | None:
+        """One odd angle never fails the whole draft, which the athlete checks before saving."""
+        try:
+            angle: int | None = handler(value)
+        except ValidationError:
+            return None
+        return angle
 
     @field_validator("grade")
     @classmethod
@@ -94,6 +117,8 @@ class ClimbingExtraction(SessionExtraction):
                     style=climb.style,
                     attempts=climb.attempts,
                     route=climb.route,
+                    board=climb.board,
+                    angle=climb.angle,
                 )
                 for climb in self.activities
             ]
@@ -119,6 +144,8 @@ class ClimbingExtraction(SessionExtraction):
                     style=climb.style,
                     attempts=climb.attempts,
                     route=climb.route,
+                    board=climb.board,
+                    angle=climb.angle,
                 )
                 for climb in ClimbingPayload.model_validate(payload).activities
             ],

@@ -160,6 +160,8 @@ async def test_tapping_boulders_collapses_the_card_and_shows_a_boulder_draft() -
             "style": None,
             "attempts": None,
             "route": None,
+            "board": None,
+            "angle": None,
         }
     ]
 

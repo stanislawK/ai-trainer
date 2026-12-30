@@ -56,6 +56,16 @@ _VISITS = (
         ),
     ),
     (8, "Lead: 2x 6a+ redpoint", None, (climb("lead", "6a+", count=2, style="redpoint"),)),
+    # On training boards, whose bare "6" is not Murall's (#982).
+    (
+        6,
+        "Murall: MoonBoard at 40°, 3x 6B+, then 2x 6 on the Kilter",
+        "Murall",
+        (
+            climb("boulder", "6B+", count=3, board="MoonBoard", angle=40),
+            climb("boulder", "6", count=2, board="Kilter"),
+        ),
+    ),
     (
         4,
         "Murall boulders: 2x 6 flash, 1x 7",
@@ -162,8 +172,9 @@ def _gym_question(anchor: datetime) -> SeedData:
 SCENARIOS = (
     Scenario(
         "climbing",
-        "5 climbing sessions over the last two weeks (standard and gym-graded at Murall and "
-        "Avatar), a goal, a profile, two gyms and a pending draft to pick one on.",
+        "6 climbing sessions over the last two weeks (standard, gym-graded at Murall and "
+        "Avatar, and on training boards), a goal, a profile, two gyms and a pending draft to "
+        "pick one on.",
         "training",
         _build,
     ),

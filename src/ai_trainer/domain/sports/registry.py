@@ -70,7 +70,7 @@ def default_sport_registry() -> SportRegistry:
                 icon="mountain",
                 extraction=ExtractionSpec(
                     template_id="climbing.extract",
-                    version=5,
+                    version=6,
                     output_type=ClimbingExtraction,
                     payload_type=ClimbingPayload,
                     payload_version=CLIMBING_PAYLOAD_VERSION,

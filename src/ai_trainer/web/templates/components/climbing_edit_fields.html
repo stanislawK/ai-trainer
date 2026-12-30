@@ -1,4 +1,4 @@
-{#- A climbing payload's climbs as edit fields (tickets #158 and #978, mock `docs/design/mocks/history-climbs.html`, states `edit` and `draft-edit`), shared by the chat's draft edit and History's: one row per climb, captioned with its kind and route, with its count, grade and style. A grade is typed as the athlete writes it; its scale comes from code, and one left as shown keeps its own. `values` is what was typed, `errors` the rejected field names, `prefix` the draft's or session's ID, which starts each hint's ID. -#}
+{#- A climbing payload's climbs as edit fields (tickets #158, #978 and #982, mock `docs/design/mocks/history-climbs.html`, states `edit` and `draft-edit`), shared by the chat's draft edit and History's: one row per climb, captioned with its kind and route, with its count, grade and style, then its training board and wall angle. The angle is a text field, since a browser posts a number field's bad text as blank, which would clear it unseen. A grade is typed as the athlete writes it; its scale comes from code, and one left as shown keeps its own. `values` is what was typed, `errors` the rejected field names, `prefix` the draft's or session's ID, which starts each hint's ID. -#}
 {%- from "components/climbing_copy.html" import climbing_kinds as kinds, climbing_styles as styles -%}
 {%- from "components/draft_field.html" import field_value, field_error, error_hint -%}
 {% macro climbing_edit_fields(climbs, values, errors, prefix) -%}
@@ -8,7 +8,7 @@
   {%- set row = "activities." ~ loop.index0 ~ "." %}
   {%- set typed_style = field_value(row ~ "style", values, climb.style) %}
   <div class="flex flex-col gap-2" role="group" aria-label="{{ kinds[climb.kind] }} {{ loop.index }}">
-    <span class="text-[12px] font-medium lbl-2">{{ kinds[climb.kind] }}{% if climb.route %} · {{ climb.route.name }}{% endif %}</span>
+    <span class="text-[12px] font-medium lbl-2">{{ kinds[climb.kind] }}{% if climb.board %} · Board{% endif %}{% if climb.route %} · {{ climb.route.name }}{% endif %}</span>
     <div class="grid grid-cols-[4rem_1fr_1fr] gap-2">
       <label class="flex flex-col gap-1 min-w-0">
         <span class="text-[11px] lbl-2">Count</span>
@@ -31,6 +31,17 @@
     {% call error_hint(row ~ "count", errors, prefix) %}Enter a count of at least 1.{% endcall %}
     {% call error_hint(row ~ "grade", errors, prefix) %}Enter the grade as you'd write it.{% endcall %}
     {% call error_hint(row ~ "style", errors, prefix) %}Pick a style from the list.{% endcall %}
+    <div class="grid grid-cols-[1fr_5.5rem] gap-2">
+      <label class="flex flex-col gap-1 min-w-0">
+        <span class="text-[11px] lbl-2">Board</span>
+        <input type="text" name="{{ row }}board" autocomplete="off" class="lg-field" value="{{ field_value(row ~ 'board', values, climb.board) }}"{{ field_error(row ~ 'board', errors, prefix) }}>
+      </label>
+      <label class="flex flex-col gap-1 min-w-0">
+        <span class="text-[11px] lbl-2">Angle (°)</span>
+        <input type="text" name="{{ row }}angle" inputmode="numeric" autocomplete="off" class="lg-field tabular-nums" value="{{ field_value(row ~ 'angle', values, climb.angle) }}"{{ field_error(row ~ 'angle', errors, prefix) }}>
+      </label>
+    </div>
+    {% call error_hint(row ~ "angle", errors, prefix) %}Enter an angle between 0 and 90°.{% endcall %}
   </div>
   {%- endfor %}
 </fieldset>

@@ -877,7 +877,7 @@ def test_a_run_without_version_runs_an_extraction_at_its_plugins_version(
     assert climbing is not None
 
     assert cli_module.main(["run", "--max-usd", "1", "climbing.extract"]) == 0
-    assert versions == [climbing.version] == [5]
+    assert versions == [climbing.version] == [6]
 
 
 @pytest.mark.parametrize(
@@ -954,7 +954,7 @@ def test_the_default_follows_a_plugins_active_version() -> None:
     [
         (
             ["run", "--max-usd", "1", "climbing.extract", "--version", "9"],
-            "No version 9: climbing.extract has versions 1, 2, 3, 4, 5",
+            "No version 9: climbing.extract has versions 1, 2, 3, 4, 5, 6",
         ),
         (
             ["run", "--max-usd", "1", "safety_screen", "--version", "9"],
