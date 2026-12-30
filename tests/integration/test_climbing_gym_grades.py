@@ -651,3 +651,53 @@ async def test_settle_session_ignores_venue_when_joining_or_already_set_or_missi
         answered_at=_START + timedelta(minutes=5),
     )
     assert settled_font.athlete_venue_id is None
+
+    # Outdoors draft ignores pick_only_gym under lock.
+    outdoors_draft = await ada.draft(_boulder_payload("6"), asks=new_asks)
+    await ada.drafts.update(
+        ada.user_id,
+        outdoors_draft.id,
+        outdoors_draft.draft.model_copy(update={"outdoors": True}),
+        payload_version=outdoors_draft.payload_version,
+    )
+    outdoors_q = next(
+        q
+        for q in await ada.clarifications.list_shown(ada.user_id, ada.conversation_id)
+        if q.draft_id == outdoors_draft.id
+    )
+    settled_outdoors = await ada.drafts.settle_session(
+        ada.user_id,
+        outdoors_draft.id,
+        outdoors_q.id,
+        "new",
+        extends_session_id=None,
+        pick_only_gym=lambda _draft, _venues: murall,
+        answered_at=_START + timedelta(minutes=5),
+    )
+    assert settled_outdoors.athlete_venue_id is None
+    assert settled_outdoors.draft.outdoors is True
+
+    # Draft with pending new_gym_name keeps it and ignores pick_only_gym under lock.
+    new_gym_draft = await ada.draft(_boulder_payload("6"), asks=new_asks)
+    await ada.drafts.update(
+        ada.user_id,
+        new_gym_draft.id,
+        new_gym_draft.draft.model_copy(update={"new_gym_name": "Bloc"}),
+        payload_version=new_gym_draft.payload_version,
+    )
+    new_gym_q = next(
+        q
+        for q in await ada.clarifications.list_shown(ada.user_id, ada.conversation_id)
+        if q.draft_id == new_gym_draft.id
+    )
+    settled_new_gym = await ada.drafts.settle_session(
+        ada.user_id,
+        new_gym_draft.id,
+        new_gym_q.id,
+        "new",
+        extends_session_id=None,
+        pick_only_gym=lambda _draft, _venues: murall,
+        answered_at=_START + timedelta(minutes=5),
+    )
+    assert settled_new_gym.athlete_venue_id is None
+    assert settled_new_gym.draft.new_gym_name == "Bloc"
