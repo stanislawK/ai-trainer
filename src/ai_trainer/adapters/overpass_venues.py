@@ -32,9 +32,9 @@ def build_overpass_query(country: str) -> str:
         "[out:json][timeout:90];\n"
         f'area["ISO3166-1"="{code}"]["admin_level"="2"]->.pl;\n'
         "(\n"
-        '  nwr["leisure"~"^(sports_centre|sports_hall)$"]'
-        '["sport"~"(^|;)\\s*(climbing|bouldering)\\s*(;|$)"]'
-        '["indoor"!="no"]["name"](area.pl);\n'
+        r'  nwr["leisure"~"^(sports_centre|sports_hall)$"]'
+        r'["sport"~"(^|;)\\s*(climbing|bouldering)\\s*(;|$)"]'
+        r'["indoor"!="no"]["name"](area.pl);' + "\n"
         ");\n"
         "out center tags;\n"
     )
@@ -85,7 +85,7 @@ def _parse_element(raw: object, country: str) -> DirectoryVenueEntry | None:
         return None
     if not isinstance(tags, Mapping):
         return None
-    if _optional_text(tags, "indoor") == "no":
+    if (_optional_text(tags, "indoor") or "").lower() == "no":
         return None
     name = _optional_text(tags, "name")
     coords = _extract_coords(raw)
@@ -118,6 +118,9 @@ def parse_overpass_elements(
     elements = payload.get("elements")
     if not isinstance(elements, list):
         raise VenueDirectoryError("Overpass response missing 'elements' list")
+    remark = payload.get("remark")
+    if isinstance(remark, str) and remark.strip():
+        raise VenueDirectoryError(f"Overpass runtime error: {remark.strip()}")
     entries = [entry for raw in elements if (entry := _parse_element(raw, code)) is not None]
     return tuple(entries)
 

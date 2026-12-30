@@ -5,7 +5,6 @@ import pytest
 
 from ai_trainer.adapters.overpass_venues import (
     OverpassVenueDirectorySource,
-    build_overpass_query,
     parse_overpass_elements,
 )
 from ai_trainer.domain.venue_directory import OSM_SOURCE, VenueDirectoryError
@@ -203,14 +202,51 @@ async def test_overpass_request_sends_only_country_query_with_no_user_data() -> 
     assert req.method == "POST"
     assert str(req.url) == "https://overpass-api.de/api/interpreter"
     assert "ai-trainer" in req.headers["user-agent"]
+    from urllib.parse import parse_qs
+
     body = req.content.decode("utf-8")
-    expected_query = build_overpass_query("PL")
-    assert 'area["ISO3166-1"="PL"]["admin_level"="2"]' in expected_query
-    assert '["indoor"!="no"]' in expected_query
-    assert "out center tags;" in expected_query
-    assert 'area["ISO3166-1"="PL"]' in body or "ISO3166-1" in body
+    parsed_form = parse_qs(body)
+    assert set(parsed_form) == {"data"}
+    assert len(parsed_form["data"]) == 1
+    assert parsed_form["data"][0] == (
+        "[out:json][timeout:90];\n"
+        'area["ISO3166-1"="PL"]["admin_level"="2"]->.pl;\n'
+        "(\n"
+        r'  nwr["leisure"~"^(sports_centre|sports_hall)$"]'
+        r'["sport"~"(^|;)\\s*(climbing|bouldering)\\s*(;|$)"]'
+        r'["indoor"!="no"]["name"](area.pl);' + "\n"
+        ");\n"
+        "out center tags;\n"
+    )
     assert "user_id" not in body.lower()
     assert "email" not in body.lower()
+
+
+def test_parse_overpass_elements_rejects_remark_runtime_error() -> None:
+    with pytest.raises(VenueDirectoryError, match="Query timed out"):
+        parse_overpass_elements(
+            {"elements": [], "remark": "runtime error: Query timed out"},
+            country="PL",
+        )
+
+
+def test_parse_overpass_elements_excludes_indoor_no_case_insensitively() -> None:
+    payload = {
+        "elements": [
+            {
+                "type": "way",
+                "id": 999999,
+                "center": {"lat": 51.1, "lon": 17.0},
+                "tags": {
+                    "name": "Outdoor Wall",
+                    "leisure": "sports_centre",
+                    "sport": "climbing",
+                    "indoor": "No",
+                },
+            }
+        ]
+    }
+    assert parse_overpass_elements(payload, country="PL") == ()
 
 
 @pytest.mark.parametrize("retry_status", [429, 504], ids=["rate_limited", "gateway_timeout"])
