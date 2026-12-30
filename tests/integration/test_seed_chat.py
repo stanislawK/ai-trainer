@@ -1,7 +1,7 @@
-"""The `chats`, `draft`, `draft-question` and `climbing-gym-question` seed scenarios on
-PostgreSQL (ADR-0013, ADR-0015, #883, #981): seeded through `make seed`'s own `main`, then used
-through the real app's routes. In the `seed_users` group, as every test creates the same seed
-users."""
+"""The `chats`, `draft`, `draft-question`, `climbing-gym-question` and `climbing-arrival` seed
+scenarios on PostgreSQL (ADR-0013, ADR-0015, #883, #981, #1026): seeded through `make seed`'s own
+`main`, then used through the real app's routes. In the `seed_users` group, as every test creates
+the same seed users."""
 
 import re
 from datetime import timedelta
@@ -26,8 +26,10 @@ from ai_trainer.adapters.orm import (
 from ai_trainer.adapters.training_session_repository import SqlAlchemyTrainingSessionRepository
 from ai_trainer.adapters.venue_repository import SqlAlchemyVenueRepository
 from ai_trainer.application.reply.settle import same_session_question, venue_question
+from ai_trainer.application.reply.venue_proposal import proposal_question
 from ai_trainer.application.venue_settling import ClimbingVenueSettler
 from ai_trainer.application.venues import MyGyms
+from ai_trainer.domain.sports.climbing.arrival import read_arrival
 from ai_trainer.domain.sports.registry import default_sport_registry
 from ai_trainer.domain.training import SessionDraft, continuity
 from ai_trainer.llm.conversation import LlmConversation, build_prompt_registry
@@ -187,6 +189,31 @@ async def test_climbing_gym_question_asks_what_the_app_would(
     assert offered == [option.id for option in expected.options]
 
 
+async def test_climbing_arrival_asks_what_the_app_would(
+    db_session_factory: Factory, tmp_path: Path
+) -> None:
+    user, app = await seeded(db_session_factory, tmp_path, "climbing-arrival")
+    gyms = await SqlAlchemyVenueRepository(db_session_factory).list(user.id)
+    [murall] = [gym.id for gym in gyms if gym.name == "Murall"]
+    messages = {row.id: row for row in await rows_of(db_session_factory, ChatMessageOrm, user.id)}
+    questions = await rows_of(db_session_factory, ClarificationOrm, user.id)
+    registry = build_prompt_registry(_PROMPTS, default_sport_registry())
+    reply = LlmConversation.venue_proposal(
+        cast(LlmConversation, SimpleNamespace(_registry=registry))
+    )
+
+    expected = {"murall": murall, "eiger Wroclaw": None}
+    assert len(questions) == len(expected)
+    for question in questions:
+        # What the app itself reads in this message, and would have asked.
+        arrival = read_arrival(messages[question.message_id].text)
+        assert arrival is not None
+        asked = proposal_question(reply.text, "climbing", arrival, expected.pop(arrival.name))
+        assert question.clarification == asked.model_dump(mode="json")
+        assert (question.purpose, question.status) == ("venue_proposal", "open")
+        assert reply.text.strip() in app.page(f"/c/{question.conversation_id}")
+
+
 async def test_seeding_every_scenario_makes_no_model_call(
     db_session_factory: Factory, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -204,6 +231,7 @@ async def test_seeding_every_scenario_makes_no_model_call(
         "chats",
         "draft",
         "draft-question",
+        "climbing-arrival",
         "climbing-gym-question",
         "fitness",
         "fitness-draft",

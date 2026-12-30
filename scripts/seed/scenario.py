@@ -16,7 +16,7 @@ from ai_trainer.domain.goals import Goal
 from ai_trainer.domain.sport_profile import SportProfile
 from ai_trainer.domain.training import SessionDraft
 from ai_trainer.domain.users import UserStatus
-from ai_trainer.domain.venues import VenueDetails
+from ai_trainer.domain.venues import VenueArrival, VenueDetails
 from scripts.seed import scenarios
 from scripts.seed.guard import SeedError
 
@@ -72,10 +72,22 @@ class SeedTurn:
 
 
 @dataclass(frozen=True)
-class SeedChat:
-    """A conversation with no session."""
+class SeedArrival:
+    """A message that only says the athlete is at a gym, as the sport's plugin reads it."""
 
-    turns: tuple[SeedTurn, ...]
+    sport_id: str
+    text: str
+    sent_at: datetime
+    read: VenueArrival
+
+
+@dataclass(frozen=True)
+class SeedChat:
+    """A conversation with no session. With `arrives`, it goes on with that message, and the open
+    question whether to use the gym it names (ADR-0015, #1026)."""
+
+    turns: tuple[SeedTurn, ...] = ()
+    arrives: SeedArrival | None = None
 
 
 @dataclass(frozen=True)
