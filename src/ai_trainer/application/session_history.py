@@ -11,6 +11,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import JsonValue, ValidationError
 
+from ai_trainer.application.ports.climbing_history import ClimbingSessionReaderPort
 from ai_trainer.application.ports.cycling_history import RideSessionReaderPort
 from ai_trainer.application.ports.gym_history import (
     GymSessionReaderPort,
@@ -18,12 +19,14 @@ from ai_trainer.application.ports.gym_history import (
     SessionEditorPort,
 )
 from ai_trainer.domain.history import (
+    HistoryClimbing,
     HistoryRide,
     HistorySession,
     ListedSession,
     SessionChangedError,
     SessionEditError,
     SessionNotEditableError,
+    StoredClimbingSession,
     StoredGymSession,
     StoredRideSession,
 )
@@ -68,6 +71,22 @@ def _local_ride(stored: StoredRideSession, timezone: ZoneInfo) -> HistoryRide:
     )
 
 
+def _local_climbing(stored: StoredClimbingSession, timezone: ZoneInfo) -> HistoryClimbing:
+    start = stored.span.first_logged_at
+    return HistoryClimbing(
+        id=stored.span.id,
+        day=stored.span.occurred_on,
+        time=_clock_time(start, timezone),
+        start=start,
+        updated_at=stored.updated_at,
+        climbs=stored.climbs,
+        venue=stored.venue,
+        unreadable=stored.unreadable,
+        duration_min=stored.duration_min,
+        rpe=stored.rpe,
+    )
+
+
 def _zone(name: str) -> ZoneInfo:
     """The athlete's zone, UTC when the stored name is unknown (ADR-0014)."""
     try:
@@ -98,20 +117,29 @@ class GymSessionHistory:
 
 
 class SessionHistory:
-    """Every sport History lists, in one list (ticket #932)."""
+    """Every sport History lists, in one list (tickets #932 and #977)."""
 
-    def __init__(self, gym: GymSessionHistory, rides: RideSessionReaderPort) -> None:
+    def __init__(
+        self,
+        gym: GymSessionHistory,
+        rides: RideSessionReaderPort,
+        climbing: ClimbingSessionReaderPort,
+    ) -> None:
         self._gym = gym
         self._rides = rides
+        self._climbing = climbing
 
     async def list(self, user_id: UUID, timezone: str) -> Sequence[ListedSession]:
-        """The user's gym sessions and rides, the latest day first, and within a day the latest
-        start. A session with no known start counts from its first log, so one logged a day late
-        comes first on its day, whatever its clock time."""
+        """The user's gym sessions, rides and climbing sessions, the latest day first, and within
+        a day the latest start. A session with no known start counts from its first log, so one
+        logged a day late comes first on its day, whatever its clock time."""
         zone = _zone(timezone)
         rides = [_local_ride(stored, zone) for stored in await self._rides.list_sessions(user_id)]
+        climbs = [
+            _local_climbing(stored, zone) for stored in await self._climbing.list_sessions(user_id)
+        ]
         return sorted(
-            [*await self._gym.list(user_id, timezone), *rides],
+            [*await self._gym.list(user_id, timezone), *rides, *climbs],
             # Rides of one import can share a start; the ID keeps their order between page loads.
             key=lambda session: (session.day, session.start, session.id),
             reverse=True,

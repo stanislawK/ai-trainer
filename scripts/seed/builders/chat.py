@@ -32,8 +32,15 @@ def earlier_today(anchor: datetime) -> datetime:
     return max(anchor - 2 * _LOGGED_BEFORE, at(anchor, 0, time()))
 
 
-def session(sport_id: str, text: str, logged_at: datetime, draft: SessionDraft) -> SeedSession:
-    return SeedSession(sport_id=sport_id, text=text, logged_at=logged_at, draft=draft)
+def session(
+    sport_id: str,
+    text: str,
+    logged_at: datetime,
+    draft: SessionDraft,
+    *,
+    gym: str | None = None,
+) -> SeedSession:
+    return SeedSession(sport_id=sport_id, text=text, logged_at=logged_at, draft=draft, gym=gym)
 
 
 def chat(started: datetime, *turns: tuple[str, str]) -> SeedChat:

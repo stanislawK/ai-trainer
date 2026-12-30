@@ -1,6 +1,7 @@
-"""Climbing to look at in Chat (ADR-0013, #883). History lists no climbing until M2."""
+"""Climbing to look at in Chat and History (ADR-0013, #883, #977)."""
 
 from datetime import datetime, time, timedelta
+from uuid import UUID
 
 from ai_trainer.domain.goals import Goal, GoalKind
 from ai_trainer.domain.sport_profile import SportProfile
@@ -9,46 +10,78 @@ from ai_trainer.domain.venues import (
     Discipline,
     NumbersGrading,
     StandardGrading,
+    Venue,
     VenueDetails,
 )
 from scripts.seed.builders.chat import ZONE, at, just_now, local_day, session
 from scripts.seed.builders.climbing import climb, climbing_session
 from scripts.seed.scenario import Scenario, SeedData, SeedDraft
 
-# Days before the run, what was typed, and what it became. All within chat retention.
+# How each gym grades its walls, for My gyms in Settings (#967) and History (#977).
+_MURALL_DETAILS = VenueDetails(
+    name="Murall",
+    disciplines=(Discipline.BOULDER, Discipline.LEAD),
+    boulder_grading=NumbersGrading(min=1, max=9),
+    route_grading=StandardGrading(scale="french"),
+)
+_AVATAR_DETAILS = VenueDetails(
+    name="Avatar",
+    disciplines=(Discipline.BOULDER,),
+    boulder_grading=ColoursGrading(colours=("Yellow", "Green", "Blue", "Red", "Black")),
+)
+_GYMS = (_MURALL_DETAILS, _AVATAR_DETAILS)
+_MURALL = Venue(
+    id=UUID(int=1),
+    name=_MURALL_DETAILS.name,
+    disciplines=_MURALL_DETAILS.disciplines,
+    boulder_grading=_MURALL_DETAILS.boulder_grading,
+    route_grading=_MURALL_DETAILS.route_grading,
+)
+_AVATAR = Venue(
+    id=UUID(int=2),
+    name=_AVATAR_DETAILS.name,
+    disciplines=_AVATAR_DETAILS.disciplines,
+    boulder_grading=_AVATAR_DETAILS.boulder_grading,
+)
+
+# Days before the run, what was typed, gym name (if any), and what it became (within retention).
 _VISITS = (
     (
         11,
         "Bouldering: 3x 6A, 2x 6B",
+        None,
         (
             climb("boulder", "6A", count=3),
             climb("boulder", "6B", count=2),
         ),
     ),
-    (8, "Lead: 2x 6a+ redpoint", (climb("lead", "6a+", count=2, style="redpoint"),)),
-    (4, "Flashed a 6B+ boulder", (climb("boulder", "6B+", style="flash"),)),
+    (8, "Lead: 2x 6a+ redpoint", None, (climb("lead", "6a+", count=2, style="redpoint"),)),
+    (
+        4,
+        "Murall boulders: 2x 6 flash, 1x 7",
+        "Murall",
+        (
+            climb("boulder", "6", count=2, style="flash", venue=_MURALL),
+            climb("boulder", "7", venue=_MURALL),
+        ),
+    ),
+    (
+        2,
+        "Avatar boulders: 2x Blue, 1x Red",
+        "Avatar",
+        (
+            climb("boulder", "Blue", count=2, venue=_AVATAR),
+            climb("boulder", "Red", venue=_AVATAR),
+        ),
+    ),
     (
         1,
         "Top rope 3x 6b, then led a 6c onsight",
+        None,
         (
             climb("top_rope", "6b", count=3),
             climb("lead", "6c", style="onsight"),
         ),
-    ),
-)
-
-# How each gym grades its walls, for My gyms in Settings (#967).
-_GYMS = (
-    VenueDetails(
-        name="Murall",
-        disciplines=(Discipline.BOULDER, Discipline.LEAD),
-        boulder_grading=NumbersGrading(min=1, max=9),
-        route_grading=StandardGrading(scale="french"),
-    ),
-    VenueDetails(
-        name="Avatar",
-        disciplines=(Discipline.BOULDER,),
-        boulder_grading=ColoursGrading(colours=("Yellow", "Green", "Blue", "Red", "Black")),
     ),
 )
 
@@ -90,8 +123,9 @@ def _build(anchor: datetime) -> SeedData:
                 text,
                 at(anchor, days_ago, time(19)),
                 climbing_session(local_day(anchor, days_ago), *climbs, timezone=ZONE.key),
+                gym=gym_name,
             )
-            for days_ago, text, climbs in _VISITS
+            for days_ago, text, gym_name, climbs in _VISITS
         ),
         drafts=(SeedDraft(draft),),
         gyms=_GYMS,
@@ -101,8 +135,8 @@ def _build(anchor: datetime) -> SeedData:
 SCENARIOS = (
     Scenario(
         "climbing",
-        "4 climbing sessions over the last two weeks, Font boulders and French routes, "
-        "a goal, a profile, two gyms and a pending draft to pick one on.",
+        "5 climbing sessions over the last two weeks (standard and gym-graded at Murall and "
+        "Avatar), a goal, a profile, two gyms and a pending draft to pick one on.",
         "training",
         _build,
     ),

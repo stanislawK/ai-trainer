@@ -27,6 +27,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ai_trainer.adapters.chat_repository import SqlAlchemyChatRepository
 from ai_trainer.adapters.clarification_repository import SqlAlchemyClarificationRepository
+from ai_trainer.adapters.climbing_session_reader import SqlAlchemyClimbingSessionReader
 from ai_trainer.adapters.conversation_repository import SqlAlchemyConversationRepository
 from ai_trainer.adapters.cycling_session_reader import SqlAlchemyRideSessionReader
 from ai_trainer.adapters.db import build_engine, build_session_factory
@@ -703,7 +704,11 @@ def machine_flow_app(page: Page) -> Iterator[_FlowBrowserApp]:
         build_history_router(
             templates,
             sports=sports,
-            history=SessionHistory(session_history, SqlAlchemyRideSessionReader(factory)),
+            history=SessionHistory(
+                session_history,
+                SqlAlchemyRideSessionReader(factory),
+                SqlAlchemyClimbingSessionReader(factory),
+            ),
             editing=SessionEdit(
                 GymSessionEdit(
                     gym_sessions,
