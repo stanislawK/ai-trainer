@@ -706,10 +706,10 @@
       } else if (field.dataset.input) {
         const id = field.dataset.input;
         state.answers[id] = field.value;
-        /* A typed goal stays unassigned until a sport is chosen; its sport choice survives editing. */
+        /* A typed goal stays unassigned until a sport is chosen; a chosen sport survives editing, "Leave out" does not. */
         const sport = state.sport[id];
         edited(id, "you");
-        if (sport && field.value) state.sport[id] = sport;
+        if (sport && sport !== "out" && field.value) state.sport[id] = sport;
         const line = field.closest("[data-field]")?.querySelector('[data-source="ai"], [data-source="you"]');
         if (line && !line.closest("[data-overlap]")) {
           line.dataset.source = "you";
@@ -720,6 +720,7 @@
         if (holder && PER_SPORT.includes(id)) {
           holder.querySelector("[data-overlap]")?.remove();
           holder.insertAdjacentHTML("beforeend", overlapBox(id));
+          holder.querySelector("[data-field-label]").textContent = labelFor(id);
         }
       }
       updateStatus();
