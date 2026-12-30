@@ -87,14 +87,17 @@ class _Climber:
         return (await self.venues.add(self.user_id, VenueDetails(name=name), when=_START)).id
 
     async def draft(
-        self, extends: UUID | None = None, asks: Clarification | None = None
+        self,
+        extends: UUID | None = None,
+        asks: Clarification | None = None,
+        draft: SessionDraft = _DRAFT,
     ) -> StoredDraft:
         return await self.drafts.add(
             self.user_id,
             self.conversation_id,
             self.message_id,
             "climbing",
-            _DRAFT,
+            draft,
             payload_version=1,
             created_at=_START,
             extends_session_id=extends,
@@ -357,6 +360,46 @@ async def test_the_same_session_answer_joins_only_at_a_gym_that_fits(
     )
 
     assert (settled.extends is not None) == fits
+
+
+@pytest.mark.parametrize("taken", ["Murall", "bloc"], ids=["another-gym", "same-name"])
+async def test_the_same_session_answer_never_takes_a_new_gym_to_another_gyms_session(
+    db_session_factory: Factory, taken: str
+) -> None:
+    """The offered session got its gym after the question was asked (#976, AC 3)."""
+    ada = await _Climber.create(db_session_factory, f"gym-new-{taken}")
+    session_id = await ada.session(None)
+    asks = Clarification(
+        question="Was this part of your earlier session?",
+        options=(ChoiceOption(id=str(session_id), copy_key=SAME_SESSION_ADD_COPY_KEY),),
+        allow_free_text=True,
+        pending=LOG_KIND,
+    )
+    draft = await ada.draft(asks=asks, draft=_DRAFT.model_copy(update={"new_gym_name": "Bloc"}))
+    gym = await ada.gym(taken)
+    async with db_session_factory() as db:
+        await db.execute(
+            text("UPDATE training_sessions SET athlete_venue_id = :gym WHERE id = :id"),
+            {"gym": gym, "id": session_id},
+        )
+        await db.commit()
+    clarifications = SqlAlchemyClarificationRepository(db_session_factory)
+    [question] = await clarifications.list_shown(ada.user_id, ada.conversation_id)
+
+    settled = await ada.drafts.settle_session(
+        ada.user_id,
+        draft.id,
+        question.id,
+        str(session_id),
+        extends_session_id=session_id,
+        answered_at=_START,
+    )
+
+    assert (settled.extends is not None) == (taken == "bloc")
+    assert (settled.athlete_venue_id, settled.draft.new_gym_name) == (None, "Bloc")
+    confirmed, joined = await ada.confirm(settled)
+    assert (joined == session_id) == (taken == "bloc")
+    assert (confirmed.athlete_venue_id == gym) == (taken == "bloc")
 
 
 class _PausingSession(AsyncSession):

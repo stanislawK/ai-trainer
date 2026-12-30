@@ -159,8 +159,10 @@ def validate_venue_name(raw: str) -> str:
 
 def match_gym(name: str | None, gyms: Sequence[Venue], message: str) -> Venue | str | None:
     """The gym a log names (B29, #976): the athlete's own gym of that name, in any letter case,
-    else the name of a new one when the message holds it, so a model never invents a gym. `None`
-    when there is no name, or not one a gym could have."""
+    else the name of a new one when the message holds it, so a model never invents a gym. A saved
+    gym isn't checked against the message, since the athlete may inflect it ("na Murallu"); that
+    the latest message names it rests on the prompt. `None` when there is no name, or not one a
+    gym could have."""
     try:
         named = validate_venue_name(name or "")
     except InvalidVenueNameError:

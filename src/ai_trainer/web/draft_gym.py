@@ -18,6 +18,12 @@ class DraftGymView:
     outdoors: bool
     new_gym_name: str | None = None
 
+    @property
+    def new_gym_id(self) -> UUID | None:
+        """The saved gym that has taken the new gym's name since, which a confirm uses (#976)."""
+        name = (self.new_gym_name or "").casefold()
+        return next((gym.id for gym in self.gyms if gym.name.casefold() == name), None)
+
 
 async def draft_gyms(
     user_id: UUID,

@@ -107,12 +107,16 @@ class DraftCard:
         extends = self.draft.extends
         if extends is None or not joins_day(self.draft.draft, extends.occurred_on):
             return None
-        if self.draft.status == "pending" and not gym_fits(
-            self.draft.athlete_venue_id, self.draft.draft.outdoors, extends.athlete_venue_id
-        ):
+        if self.draft.status == "pending" and not self._fits_gym(extends.athlete_venue_id):
             return None
         local = extends.first_logged_at.astimezone(ZoneInfo(self.draft.draft.timezone))
         return f"{local:%H:%M}"
+
+    def _fits_gym(self, session_venue_id: UUID | None) -> bool:
+        draft = self.draft.draft
+        if draft.new_gym_name is None or session_venue_id is None:
+            return gym_fits(self.draft.athlete_venue_id, draft.outdoors, session_venue_id)
+        return self.gym is not None and self.gym.new_gym_id == session_venue_id
 
     @property
     def added(self) -> bool:

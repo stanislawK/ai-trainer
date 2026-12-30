@@ -32,7 +32,7 @@ from ai_trainer.domain.clarification import (
     Clarification,
 )
 from ai_trainer.domain.sports.base import ExtractionSpec
-from ai_trainer.domain.training import StoredDraft, gym_fits
+from ai_trainer.domain.training import SessionDraft, StoredDraft, gym_fits
 from ai_trainer.domain.venues import VenueNotFoundError
 
 
@@ -129,6 +129,21 @@ async def set_gym(
     picked = await with_span(session, user_id, row)
     await session.commit()
     return picked
+
+
+async def fits_session_gym(
+    session: AsyncSession,
+    user_id: UUID,
+    venue_id: UUID | None,
+    draft: SessionDraft,
+    session_venue_id: UUID | None,
+) -> bool:
+    """`gym_fits` for a draft that may name a new gym: at a session's gym only when that gym has
+    taken the same name since, which is the one its confirm would use (#976)."""
+    if draft.new_gym_name is None or session_venue_id is None:
+        return gym_fits(venue_id, draft.outdoors, session_venue_id)
+    named = await _find_by_name(session, user_id, draft.new_gym_name)
+    return named is not None and named.id == session_venue_id
 
 
 async def _find_by_name(
