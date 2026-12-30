@@ -1,7 +1,8 @@
-"""The athlete's edit of a climbing draft (PRD-0004 F2, ticket #158): each activity's count,
-grade and style, by position. What the edit leaves out stays as it was, and `ClimbingPayload`
-validates the result. A changed grade's scale comes from code and the activity's kind, as in
-an extraction."""
+"""The athlete's edit of a climbing draft (PRD-0004 F2, ticket #158) or of a saved climbing session
+in History (PRD 0015 B4, ticket #978): each activity's count, grade and style, by position. What the
+edit leaves out stays as it was, and `ClimbingPayload` validates the result. A changed grade's scale
+comes from code, the activity's kind and the session's gym, as in an extraction; an unchanged one
+keeps the scale it was saved with."""
 
 from collections.abc import Mapping
 

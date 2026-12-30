@@ -1,0 +1,344 @@
+"""`GET` and `POST /history/{id}/edit` for a saved climbing session on PostgreSQL (PRD 0015 B4,
+B28, F3, ADR-0022, ADR-0027, ticket #978): the athlete's edit changes each climb's count, grade
+and style, a changed grade is read with the session's gym, and an unchanged one keeps the scale
+it was saved with. A rejected value is marked, a stale form comes back with the conflict banner,
+and neither, nor another athlete's edit, writes anything."""
+
+import html
+import re
+from collections.abc import Callable
+from datetime import UTC, date, datetime
+from typing import Any
+from uuid import UUID
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from ai_trainer.adapters.venue_repository import SqlAlchemyVenueRepository
+from ai_trainer.domain.users import User
+from ai_trainer.domain.venues import ColoursGrading, Discipline, Venue, VenueDetails
+from tests.integration.test_climbing_history import _client, _climbing_session, _user, _venue
+
+type Factory = Callable[[], AsyncSession]
+
+_HTMX = {"HX-Request": "true"}
+_AT = datetime(2026, 12, 25, 17, 10, tzinfo=UTC)
+_CONFLICT = "This session was changed somewhere else."
+
+
+def _climb(count: int, grade: str | None, scale: str | None, **more: Any) -> dict[str, Any]:
+    stored = None if grade is None else {"original": grade, "scale": scale}
+    return {"kind": "boulder", "count": count, "grade": stored, **more}
+
+
+_SIXES = _climb(2, "6", "gym", style="flash")
+_FIVE = _climb(1, "5", "gym", attempts=3, route={"name": "Blue arete"})
+
+
+async def _save(
+    factory: Factory, user: User, *climbs: dict[str, Any], venue: Venue | None = None, **more: Any
+) -> UUID:
+    return await _climbing_session(
+        factory,
+        user,
+        date(2026, 12, 25),
+        _AT,
+        {"sport": "climbing", "activities": list(climbs)},
+        venue_id=venue.id if venue else None,
+        **more,
+    )
+
+
+async def _at_murall(factory: Factory) -> tuple[User, Venue, UUID]:
+    user = await _user(factory)
+    murall = await _venue(factory, user)
+    return user, murall, await _save(factory, user, _SIXES, _FIVE, venue=murall)
+
+
+async def _stored(factory: Factory, session_id: UUID) -> Any:
+    async with factory() as db:
+        found = await db.execute(
+            text(
+                "SELECT payload, payload_version, athlete_venue_id, updated_at"
+                " FROM training_sessions WHERE id = :id"
+            ),
+            {"id": session_id},
+        )
+        return found.one()
+
+
+def _form_markup(page: str) -> str:
+    form = re.search(r'<form\s+id="history-edit".*?</form>', page, re.DOTALL)
+    assert form is not None, "no edit form is open"
+    return form[0]
+
+
+def _fields(page: str) -> dict[str, str]:
+    """The edit form's fields with the values it was rendered with, as a browser posts them."""
+    form = _form_markup(page)
+    inputs = re.findall(r'<input [^>]*?name="([^"]+)"[^>]*? value="([^"]*)"', form)
+    selects = {
+        name: "".join(re.findall(r'<option value="([^"]*)" selected>', options))
+        for name, options in re.findall(r'<select name="([^"]+)".*?>(.*?)</select>', form, re.S)
+    }
+    return dict(inputs) | selects
+
+
+def _form(client: TestClient, session_id: UUID) -> dict[str, str]:
+    page = client.get(f"/history/{session_id}/edit")
+    assert page.status_code == 200
+    return _fields(page.text)
+
+
+def _words(markup: str) -> str:
+    return " ".join(html.unescape(re.sub(r"<[^>]+>", " ", markup)).split())
+
+
+# --- AC 1: a changed grade is the session's gym's ----------------------------------------------
+
+
+async def test_changed_grade_is_saved_as_the_sessions_gym_grade(
+    db_session_factory: Factory,
+) -> None:
+    user, murall, session_id = await _at_murall(db_session_factory)
+    other = await _venue(db_session_factory, user, "Avatar")
+    client = _client(db_session_factory, user)
+    form = _form(client, session_id)
+
+    response = client.post(
+        f"/history/{session_id}/edit",
+        # A posted gym is ignored: the session keeps its own.
+        data=form | {"activities.0.grade": "7", "athlete_venue_id": str(other.id)},
+        headers=_HTMX,
+    )
+
+    assert response.status_code == 200
+    assert response.headers["HX-Push-Url"] == f"/history/{session_id}"
+    assert "2 \u00d7 7 (Murall)" in _words(response.text)
+    assert "2 \u00d7 7" in _words(client.get("/history").text)
+    stored = await _stored(db_session_factory, session_id)
+    [changed, kept] = stored.payload["activities"]
+    assert changed["grade"] == {"original": "7", "scale": "gym", "french": None, "ordinal": None}
+    assert (changed["count"], changed["style"]) == (2, "flash")
+    assert (kept["grade"]["original"], kept["attempts"]) == ("5", 3)
+    assert kept["route"]["name"] == "Blue arete"
+    assert stored.athlete_venue_id == murall.id
+
+
+# --- AC 2: an unchanged grade keeps its scale --------------------------------------------------
+
+
+async def test_unchanged_grade_keeps_its_stored_scale(db_session_factory: Factory) -> None:
+    """The gym grades by colour now, so its old "6" would no longer read as the gym's."""
+    user, murall, session_id = await _at_murall(db_session_factory)
+    await SqlAlchemyVenueRepository(db_session_factory).edit(
+        user.id,
+        murall.id,
+        VenueDetails(
+            name="Murall",
+            disciplines=(Discipline.BOULDER,),
+            boulder_grading=ColoursGrading(colours=("blue", "red")),
+        ),
+        when=_AT,
+    )
+    client = _client(db_session_factory, user)
+
+    response = client.post(
+        f"/history/{session_id}/edit",
+        data=_form(client, session_id) | {"activities.0.count": "4", "activities.1.grade": "red"},
+    )
+
+    assert response.status_code == 200
+    [counted, regraded] = (await _stored(db_session_factory, session_id)).payload["activities"]
+    assert counted["count"] == 4
+    assert (counted["grade"]["original"], counted["grade"]["scale"]) == ("6", "gym")
+    assert (regraded["grade"]["original"], regraded["grade"]["scale"]) == ("red", "gym")
+
+
+# --- AC 3: a rejected count --------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("typed", ["0", "", "two"], ids=["zero", "blank", "word"])
+async def test_rejected_count_is_marked_and_nothing_saved(
+    db_session_factory: Factory, typed: str
+) -> None:
+    user, _, session_id = await _at_murall(db_session_factory)
+    before = await _stored(db_session_factory, session_id)
+    client = _client(db_session_factory, user)
+    form = _form(client, session_id) | {
+        "activities.0.count": typed,
+        "activities.0.grade": "7",
+        "activities.1.style": "redpoint",
+    }
+
+    response = client.post(f"/history/{session_id}/edit", data=form, headers=_HTMX)
+
+    assert response.status_code == 422
+    assert _fields(response.text) == form
+    marked = re.findall(r'<(?:input|select) [^>]*aria-invalid="true"[^>]*>', response.text)
+    assert len(marked) == 1
+    assert 'name="activities.0.count"' in marked[0]
+    described = re.search(r'aria-describedby="([^"]+)"', marked[0])
+    assert described is not None
+    assert f'id="{described[1]}">Enter a count of at least 1.<' in response.text
+    assert _CONFLICT not in response.text
+    assert await _stored(db_session_factory, session_id) == before
+
+
+# --- AC 4: changed since the form opened -------------------------------------------------------
+
+
+async def test_stale_form_is_409_with_the_banner_and_unchanged(
+    db_session_factory: Factory,
+) -> None:
+    user, _, session_id = await _at_murall(db_session_factory)
+    client = _client(db_session_factory, user)
+    form = _form(client, session_id)
+    other_tab = client.post(f"/history/{session_id}/edit", data=form | {"activities.0.count": "3"})
+    assert other_tab.status_code == 200
+    before = await _stored(db_session_factory, session_id)
+    typed = form | {"activities.0.grade": "8", "activities.1.count": "9"}
+
+    response = client.post(f"/history/{session_id}/edit", data=typed, headers=_HTMX)
+
+    assert response.status_code == 409
+    markup = _form_markup(response.text)
+    # What was typed stays, and so does the old version: saving again is refused too.
+    assert _fields(response.text) == typed
+    alert = re.search(r'<div role="alert".*?</a>', markup, re.DOTALL)
+    assert alert is not None
+    assert _CONFLICT in alert[0]
+    assert "Reload session" in alert[0]
+    assert f'hx-get="/history/{session_id}"' in alert[0]
+    assert 'hx-status:409="swap:outerHTML"' in markup
+    assert "HX-Push-Url" not in response.headers
+    again = client.post(f"/history/{session_id}/edit", data=_fields(response.text))
+    assert again.status_code == 409
+    assert await _stored(db_session_factory, session_id) == before
+
+
+async def test_form_without_a_version_stays_refused(db_session_factory: Factory) -> None:
+    """Neither the 409 nor the 422 page hands a form without a version the current one."""
+    user, _, session_id = await _at_murall(db_session_factory)
+    before = await _stored(db_session_factory, session_id)
+    client = _client(db_session_factory, user)
+    form = _form(client, session_id)
+    del form["version"]
+
+    refused = client.post(f"/history/{session_id}/edit", data=form | {"activities.0.count": "3"})
+    rejected = client.post(f"/history/{session_id}/edit", data=form | {"activities.0.count": "0"})
+
+    assert (refused.status_code, rejected.status_code) == (409, 422)
+    for page in (refused.text, rejected.text):
+        assert _fields(page)["version"] == ""
+    again = client.post(f"/history/{session_id}/edit", data=_fields(refused.text))
+    assert again.status_code == 409
+    assert await _stored(db_session_factory, session_id) == before
+
+
+# --- AC 5: nobody else's session ---------------------------------------------------------------
+
+
+async def test_another_athletes_climbing_session_is_404_and_unchanged(
+    db_session_factory: Factory,
+) -> None:
+    owner, _, theirs = await _at_murall(db_session_factory)
+    stranger = await _user(db_session_factory)
+    before = await _stored(db_session_factory, theirs)
+    form = _form(_client(db_session_factory, owner), theirs) | {"activities.0.count": "9"}
+    client = _client(db_session_factory, stranger)
+
+    assert client.get(f"/history/{theirs}/edit").status_code == 404
+    assert client.post(f"/history/{theirs}/edit", data=form).status_code == 404
+
+    assert await _stored(db_session_factory, theirs) == before
+
+
+# --- AC 6: the form ----------------------------------------------------------------------------
+
+
+async def test_edit_form_shows_the_mocks_fields_and_the_gym_as_text(
+    db_session_factory: Factory,
+) -> None:
+    user, murall, session_id = await _at_murall(db_session_factory)
+
+    page = _client(db_session_factory, user).get(f"/history/{session_id}/edit", headers=_HTMX)
+
+    assert page.status_code == 200
+    form = _form_markup(page.text)
+    assert _fields(page.text) == {
+        "version": _AT.isoformat(),
+        "activities.0.count": "2",
+        "activities.0.grade": "6",
+        "activities.0.style": "flash",
+        "activities.1.count": "1",
+        "activities.1.grade": "5",
+        "activities.1.style": "",
+    }
+    words = _words(form)
+    assert words.startswith("Edit Fri 25 Dec Climbing · Murall")
+    assert "Boulder · Blue arete" in words
+    for label in ("Count", "Grade", "Style"):
+        assert len(re.findall(rf"<label[^>]*>\s*<span[^>]*>{label}</span>", form)) == 2
+    assert str(murall.id) not in form
+    assert 'role="alert"' not in form
+
+
+async def test_edit_form_of_a_session_with_no_gym_names_none(db_session_factory: Factory) -> None:
+    user = await _user(db_session_factory)
+    session_id = await _save(db_session_factory, user, _climb(1, "6A", "font"))
+    client = _client(db_session_factory, user)
+
+    page = client.get(f"/history/{session_id}/edit")
+    saved = client.post(
+        f"/history/{session_id}/edit", data=_fields(page.text) | {"activities.0.grade": "7"}
+    )
+
+    assert "Climbing ·" not in _words(_form_markup(page.text))
+    assert saved.status_code == 200
+    [climb] = (await _stored(db_session_factory, session_id)).payload["activities"]
+    assert (climb["grade"]["original"], climb["grade"]["scale"]) == ("7", None)
+
+
+# --- Payloads of older releases, and ones that no longer read ----------------------------------
+
+
+async def test_an_unreadable_climbing_session_offers_no_edit(db_session_factory: Factory) -> None:
+    user = await _user(db_session_factory)
+    broken = await _save(db_session_factory, user, {"bad": "row"})
+    before = await _stored(db_session_factory, broken)
+    client = _client(db_session_factory, user)
+
+    opened = client.get(f"/history/{broken}").text
+    edit = client.get(f"/history/{broken}/edit")
+    saved = client.post(
+        f"/history/{broken}/edit",
+        data={"version": before.updated_at.isoformat(), "activities.0.count": "3"},
+        headers=_HTMX,
+    )
+
+    assert f"/history/{broken}/edit" not in opened
+    assert (edit.status_code, saved.status_code) == (404, 409)
+    assert "This session can't be read." in html.unescape(saved.text)
+    assert 'id="history-edit"' not in saved.text
+    assert saved.headers["HX-Push-Url"] == f"/history/{broken}"
+    assert await _stored(db_session_factory, broken) == before
+
+
+async def test_a_version_1_session_is_saved_as_version_2(db_session_factory: Factory) -> None:
+    """Version 1 had no gym scale, so a payload that gains one says it is version 2."""
+    user = await _user(db_session_factory)
+    murall = await _venue(db_session_factory, user)
+    old = await _save(db_session_factory, user, _climb(1, "6A", "font"), venue=murall, version=1)
+    client = _client(db_session_factory, user)
+
+    response = client.post(
+        f"/history/{old}/edit", data=_form(client, old) | {"activities.0.grade": "7"}
+    )
+
+    assert response.status_code == 200
+    stored = await _stored(db_session_factory, old)
+    assert stored.payload["activities"][0]["grade"]["scale"] == "gym"
+    assert stored.payload_version == 2

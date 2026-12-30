@@ -1,7 +1,8 @@
-"""The History page's read model and the athlete's edit and delete of a saved session (PRD 0015
-F3, B4, B38, tickets #515, #516, #518, #932 and #933): the athlete's saved gym sessions and rides,
-newest first, with the time of day in their timezone (ADR-0014), an edit of one session's
-exercises and sets, or of its rides, validated as the draft edit is, and a delete of one session."""
+"""The History page's read model and the athlete's edit and delete of a saved session (PRD 0015 F3,
+B4, B38, tickets #515, #516, #518, #932, #933, #977 and #978): the athlete's saved gym sessions,
+rides and climbing sessions, newest first, with the time of day in their timezone (ADR-0014), an
+edit of one session's exercises and sets, its rides, or its climbs, validated as the draft edit is,
+and a delete of one session."""
 
 from collections.abc import Mapping, Sequence
 from datetime import datetime, time
@@ -29,6 +30,12 @@ from ai_trainer.domain.history import (
     StoredClimbingSession,
     StoredGymSession,
     StoredRideSession,
+)
+from ai_trainer.domain.sports.climbing.edit import apply_climbing_edit
+from ai_trainer.domain.sports.climbing.payload import (
+    CLIMBING_PAYLOAD_VERSION,
+    CLIMBING_SPORT_ID,
+    ClimbingPayload,
 )
 from ai_trainer.domain.sports.cycling.edit import apply_cycling_edit
 from ai_trainer.domain.sports.cycling.imports import CYCLING_SPORT_ID
@@ -181,7 +188,7 @@ def _version(token: str | None, session_id: UUID) -> datetime:
 
 
 class SportSessionEdit(Protocol):
-    """One sport's edit of a saved session (tickets #516 and #933)."""
+    """One sport's edit of a saved session (tickets #516, #933 and #978)."""
 
     async def save(
         self,
@@ -304,6 +311,48 @@ class RideSessionEdit:
             payload=edited.model_dump(mode="json"),
             expected_updated_at=_version(version, session_id),
             length=stored.length_after(edited.activities),
+        )
+
+
+class ClimbingSessionEdit:
+    """The athlete's edit of one saved climbing session (B4, B28, ticket #978)."""
+
+    def __init__(self, reader: ClimbingSessionReaderPort, editor: SessionEditorPort) -> None:
+        self._reader = reader
+        self._editor = editor
+
+    async def save(
+        self,
+        user_id: UUID,
+        session_id: UUID,
+        changes: Mapping[str, JsonValue],
+        *,
+        version: str | None,
+    ) -> None:
+        """Applies the athlete's form to the session's stored climbs as the draft edit does: a
+        changed grade is read with the session's own gym, whatever the form posts, and an
+        unchanged one keeps its scale (ADR-0014, ADR-0027). An older payload is saved as the
+        current version, whose scales the edit may use. `version` and the errors are
+        `GymSessionEdit`'s, with `SessionNotEditableError` for a payload that no longer reads."""
+        stored = await self._reader.get_session(user_id, session_id)
+        if stored is None:
+            raise SessionNotFoundError(session_id)
+        if not stored.climbs:
+            raise SessionNotEditableError(session_id)
+        current = ClimbingPayload(activities=list(stored.climbs))
+        try:
+            edited = apply_climbing_edit(
+                current.model_dump(mode="json"), changes, venue=stored.venue
+            )
+        except ValidationError as error:
+            raise SessionEditError(_fields(error)) from None
+        await self._editor.replace_activities(
+            user_id,
+            session_id,
+            sport_id=CLIMBING_SPORT_ID,
+            payload=edited.model_dump(mode="json"),
+            expected_updated_at=_version(version, session_id),
+            payload_version=CLIMBING_PAYLOAD_VERSION,
         )
 
 
