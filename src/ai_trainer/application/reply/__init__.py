@@ -17,10 +17,16 @@ tap resumes that extraction with the pick, which can then only draft (B17, ticke
 
 One module per use case (ticket #332): `turn` (the reply turn), `route`, `extract` (extract
 and save), `save` (a reply's parts), `settle` (what a draft is to the latest session),
-`store_draft` (one draft on its own), `clarification`, `change_sport` and `retry`, over what
+`store_draft` (one draft on its own), `clarification`, `card_question` (a question
+on a draft's card), `change_sport` and `retry`, over what
 they share in `shared`."""
 
 from ai_trainer.application.reply.band_question import BandPlaced
+from ai_trainer.application.reply.card_question import (
+    SessionSettled,
+    keep_typed_name,
+    open_exercise_question,
+)
 from ai_trainer.application.reply.change_sport import (
     asking_sports,
     change_draft_sport,
@@ -28,11 +34,8 @@ from ai_trainer.application.reply.change_sport import (
 )
 from ai_trainer.application.reply.clarification import (
     ClarificationAnswered,
-    SessionSettled,
     abandon_clarification,
     answer_clarification,
-    keep_typed_name,
-    open_exercise_question,
 )
 from ai_trainer.application.reply.retry import (
     RetriedChoice,

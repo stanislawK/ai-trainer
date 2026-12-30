@@ -12,7 +12,7 @@ from ai_trainer.application.reply.extract import (
     session_continuity,
     settle_draft,
 )
-from ai_trainer.application.reply.settle import draft_gym, only_gym_for_draft, reread_for_gym
+from ai_trainer.application.reply.settle import settle_gym
 from ai_trainer.application.reply.shared import (
     ReplyFailed,
     ReplyServices,
@@ -20,7 +20,7 @@ from ai_trainer.application.reply.shared import (
     find_message,
     reply_context,
 )
-from ai_trainer.domain.clarification import READING_PURPOSE, StoredClarification
+from ai_trainer.domain.clarification import READING_PURPOSE, VENUE_PURPOSE, StoredClarification
 from ai_trainer.domain.sports.registry import SportRegistry
 from ai_trainer.domain.training import (
     RIDES_IMPORTED_TEMPLATE_ID,
@@ -78,9 +78,10 @@ async def change_draft_sport(
     the new sport's latest session when it came close after it (B16). No session is written
     (ADR-0022 invariant 3), and a failed extraction changes nothing. A same-session question
     on the card is dropped, and the new sport's own is asked when it came later that day
-    (ticket #166). Raises `DraftNotFoundError`, `DraftConfirmedError` or `DraftDiscardedError`,
-    and `DraftSportNotOfferedError` for a sport the card never offered (nothing is called then),
-    and `MessageNotFoundError` for a log past its conversation's retention."""
+    (ticket #166), or which gym it was at when several fit (#981). Raises
+    `DraftNotFoundError`, `DraftConfirmedError` or `DraftDiscardedError`, and
+    `DraftSportNotOfferedError` for a sport the card never offered (nothing is called then), and
+    `MessageNotFoundError` for a log past its conversation's retention."""
     stored = await draft_to_edit(user_id, draft_id, drafts=services.drafts)
     asked = await services.clarifications.list_shown(user_id, stored.conversation_id)
     offered = sports_to_switch_to(
@@ -107,6 +108,14 @@ async def change_draft_sport(
     assert answer.draft is not None  # an extraction that may not ask always drafts
     _, draft, payload_version = answer.draft
 
+    # A gym question the athlete closed on this card isn't asked again (ADR-0015, #981).
+    gym_answered = any(
+        question.draft_id == draft_id
+        and question.purpose == VENUE_PURPOSE
+        and question.answer_option_ids is not None
+        for question in asked
+    )
+
     async def replace_draft() -> StoredDraft:
         kind, latest = await session_continuity(
             user_id, message, sport_id, draft, services, venue_id=answer.venue_id
@@ -114,10 +123,17 @@ async def change_draft_sport(
         settled, asks = await settle_draft(
             user_id, sport_id, draft, kind=kind, latest=latest, services=services
         )
-        athlete_venue_id = draft_gym(draft, named=answer.venue_id, kind=kind, latest=latest)
-        if athlete_venue_id is None and kind == "new":
-            athlete_venue_id = await only_gym_for_draft(user_id, sport_id, settled, services)
-        settled = await reread_for_gym(user_id, sport_id, settled, athlete_venue_id, services)
+        settled, athlete_venue_id, asks = await settle_gym(
+            user_id,
+            sport_id,
+            settled,
+            named=answer.venue_id,
+            kind=kind,
+            latest=latest,
+            asks=asks,
+            services=services,
+            may_ask=not gym_answered,
+        )
         return await services.drafts.change_sport(
             user_id,
             draft_id,

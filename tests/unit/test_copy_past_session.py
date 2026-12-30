@@ -15,9 +15,9 @@ from pydantic import JsonValue
 
 from ai_trainer.application.gym_copy import GymPastSessionCopier, build_copied_gym_draft
 from ai_trainer.application.ports.conversation import ReplyContext
+from ai_trainer.application.reply import SessionSettled
 from ai_trainer.application.reply.clarification import (
     ClarificationAnswered,
-    SessionSettled,
     answer_clarification,
 )
 from ai_trainer.application.reply.copy_session import copy_past_session

@@ -24,9 +24,9 @@ from ai_trainer.adapters.training_session_repository import SqlAlchemyTrainingSe
 from ai_trainer.adapters.users_repository import SqlAlchemyUsersRepository
 from ai_trainer.application.gym_copy import GymPastSessionCopier
 from ai_trainer.application.ports.conversation import ReplyContext
+from ai_trainer.application.reply import SessionSettled
 from ai_trainer.application.reply.clarification import (
     ClarificationAnswered,
-    SessionSettled,
     answer_clarification,
 )
 from ai_trainer.application.reply.copy_session import copy_past_session

@@ -1,5 +1,6 @@
 {#- The choice card (F9, ADR-0015, ticket #162), built from the Components Chat mock: a question in the assistant's voice, then large tappable rows (label and what tells the options apart), then a quiet "Let me type instead". Import with `{% from "components/choice_card.html" import choice_card %}`. A tap posts the option's ID, never its label, in one htmx POST and the card swaps for the answered row (and, for a sport, the draft); an option the question never offered is refused by the server. Once answered it collapses to the chosen option, and "Let me type instead" collapses it to a quiet row and hands the composer back. `copy_key` names the option's copy in `components/sport_copy.html`, or, for a reading question, in its sport's copy (`components/climbing_copy.html`, ticket #164; `components/gym_copy.html` and `components/cycling_copy.html`, ticket #206), whose `params` fill its label and hint; a label starts upper case. Single mode only; the multi-select rows wait for the first question that needs them. `choice_options` is the question and its rows alone, for a question asked inside another card: the draft card's same-session question (ticket #166), whose `copy_key` names its copy in `components/session_copy.html` and whose `params` fill it. An exercise question has its own card, below (ticket #402). In v4 (Components Chat v4, #265) the card and its answered row are the content material, the rows `lg-clear lg-row` controls, "Let me type instead" a ghost control, and the skipped row the dashed row with no material, 62 px tall as a discarded draft's. -#}
 {%- from "components/icon.html" import icon -%}
+{%- from "components/venue_summary.html" import summary_line -%}
 {%- from "components/sport_copy.html" import sport_copy -%}
 {%- from "components/session_copy.html" import session_copy -%}
 {%- from "components/climbing_copy.html" import climbing_readings -%}
@@ -36,6 +37,31 @@
   {%- for option in question.clarification.options %}
   {{ choice_option(question, option, target, disable) }}
   {%- endfor %}
+</div>
+{%- endmacro %}
+{#- The gym question on a climbing draft's card (B29, ADR-0015, #981; mock `draft-gym.html`, `state-choice-card`): each gym by its name and grading, read live from `gyms` by the option's ID, so one deleted since is left out, then Outdoors and Another gym, then "Let me type instead". Its rows sit inside the draft card, where the venue bar stays usable. A tap on a gym deleted meanwhile is a 422 that swaps in the card with a note. -#}
+{% macro gym_options(question, gyms, target, disable) -%}
+{%- set post %}hx-target="{{ target }}" hx-swap="outerHTML" hx-disable="{{ disable }}" hx-status:4xx="swap:none" hx-status:422="swap:outerHTML" hx-status:5xx="swap:none"{% endset -%}
+<div class="flex flex-col gap-3" role="group" aria-labelledby="choice-{{ question.id }}-question" data-choice-card="{{ question.id }}">
+  <p id="choice-{{ question.id }}-question" class="text-[16px]/[24px] lbl-1">{{ question.clarification.question }}</p>
+  <div class="flex flex-col gap-2">
+    {%- set by_id = namespace(gym=none) %}
+    {%- for option in question.clarification.options %}
+    {%- set by_id.gym = none %}
+    {%- for saved in gyms if saved.id | string == option.id %}{% set by_id.gym = saved %}{% endfor %}
+    {%- set gym = by_id.gym %}
+    {%- if gym or option.copy_key != "venue_gym" %}
+    <button type="button" class="lg lg-clear lg-row justify-between" hx-post="/clarifications/{{ question.id }}/answer" hx-vals='{{ {"option_ids": option.id} | tojson }}' {{ post }} data-choice-option="{{ option.id }}">
+      <span class="flex flex-col min-w-0">
+        <span class="text-[16px] font-medium truncate">{{ gym.name if gym else option_label(option) }}</span>
+        <span class="text-[13px] lbl-2 truncate">{{ summary_line(gym) if gym else option_hint(option) }}</span>
+      </span>
+      {{ icon("chevron-right", "size-4 lbl-2 shrink-0") }}
+    </button>
+    {%- endif %}
+    {%- endfor %}
+  </div>
+  <button type="button" class="lg lg-ghost self-start" hx-post="/clarifications/{{ question.id }}/abandon" {{ post }}>Let me type instead</button>
 </div>
 {%- endmacro %}
 {#- The exercise card (F23, F24, ADR-0031, tickets #402, #558 and #581; the Exercise Card mock, layout A with #580's option 2c): asked in the draft's place, one name at a time, with up to 4 candidates, then "Keep my name" and "Let me type instead". With no candidate only those two remain. Each candidate is a `group/cand` wrapper (`data-candidate`): its row button carries the whole how-to text from `exercise_texts`, clamped at two lines on the phone and the desktop, and, beside it as a sibling, the More toggle, a bare chevron at the row's top-right with no htmx attribute, so a tap on it never answers the question (ADR-0015). `static/js/exercise_card.js` sets `data-more` on a wrapper whose text overflows the clamp, which shows the toggle and reserves 44 px on the row's right, and `data-open` while it is expanded, which lifts the clamp and flips the chevron; a row whose text fits shows no toggle and keeps its full width, and one with no text (a custom exercise) has none at all. `pictures` holds each candidate's first approved picture by option ID: such a row is the mock's media row, with the picture on a `bg-base-content/10` fill (`bg-primary/10` for a generated one, as the mock and the admin page draw it), 48 px on the phone and 64 px wider, scaled by CSS only; its credit is one quiet line just below the row button, aligned to the text column and always visible (#551, #580). A row without one has no picture and no empty slot. Text-only candidates have no right-hand chevron, which the toggle would double. -#}

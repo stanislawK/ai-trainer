@@ -1,6 +1,7 @@
-"""Sport-scoped lookup of the athlete's only gym that fits a draft (ADR-0027, PRD 0015 B29,
-#980). Core reply code stays free of sport-name branches by calling `VenueSettlerPort` keyed by
-`sport_id` (ADR-0006, ADR-0032)."""
+"""Sport-scoped lookup of the athlete's gyms that fit a draft: the only one, which is filled in
+(ADR-0027, PRD 0015 B29, #980), or the several its card asks about (ADR-0015, #981). Core reply
+code stays free of sport-name branches by calling `VenueSettlerPort` keyed by `sport_id`
+(ADR-0006, ADR-0032)."""
 
 from collections.abc import Sequence
 from typing import Protocol
@@ -27,6 +28,15 @@ class VenueSettlerPort(Protocol):
         unmatched."""
         ...
 
+    def fitting_gyms(self, draft: SessionDraft, venues: Sequence[Venue]) -> Sequence[Venue]:
+        """Pure check returning the venues in `venues` to ask about for `draft`, the likeliest
+        first, or none when the draft doesn't need the question."""
+        ...
+
+    async def several_gyms(self, user_id: UUID, draft: SessionDraft) -> Sequence[Venue]:
+        """Returns the athlete's venues to ask about for `draft`, as `fitting_gyms` does."""
+        ...
+
 
 def _fits_indoor_grading(venue: Venue, payload: ClimbingPayload) -> bool:
     for activity in payload.activities:
@@ -40,25 +50,34 @@ def _fits_indoor_grading(venue: Venue, payload: ClimbingPayload) -> bool:
     return True
 
 
+def _gyms_offering(
+    payload: ClimbingPayload, draft: SessionDraft, venues: Sequence[Venue]
+) -> list[Venue]:
+    """The venues with every discipline in a draft whose gym is open and whose grades include one
+    with no scale of its own; none for any other draft."""
+    if draft.outdoors or draft.new_gym_name is not None:
+        return []
+    if not any(
+        activity.grade is not None and detect_scale(activity.grade.original) is None
+        for activity in payload.activities
+    ):
+        return []
+    required = {Discipline(activity.kind) for activity in payload.activities}
+    return [gym for gym in venues if required <= set(gym.disciplines)]
+
+
 class ClimbingVenueSettler:
     """Fills a climbing draft's venue when the log has a bare number or colour grade and the
     athlete has exactly one saved gym offering every discipline in the draft, whose grading reads
-    every such grade as a gym grade (ADR-0027)."""
+    every such grade as a gym grade (ADR-0027). With several such gyms, at least one of them
+    reading the grades, it names them for the card to ask about (ADR-0015, #981)."""
 
     def __init__(self, gyms: MyGyms) -> None:
         self._gyms = gyms
 
     def pick_only_gym(self, draft: SessionDraft, venues: Sequence[Venue]) -> Venue | None:
-        if draft.outdoors or draft.new_gym_name is not None:
-            return None
         payload = ClimbingPayload.model_validate(draft.payload)
-        if not any(
-            activity.grade is not None and detect_scale(activity.grade.original) is None
-            for activity in payload.activities
-        ):
-            return None
-        required = {Discipline(activity.kind) for activity in payload.activities}
-        discipline_matches = [gym for gym in venues if required <= set(gym.disciplines)]
+        discipline_matches = _gyms_offering(payload, draft, venues)
         if len(discipline_matches) != 1:
             return None
         venue = discipline_matches[0]
@@ -71,3 +90,16 @@ class ClimbingVenueSettler:
             return None
         venue = self.pick_only_gym(draft, await self._gyms.list(user_id))
         return None if venue is None else venue.id
+
+    def fitting_gyms(self, draft: SessionDraft, venues: Sequence[Venue]) -> Sequence[Venue]:
+        payload = ClimbingPayload.model_validate(draft.payload)
+        offering = _gyms_offering(payload, draft, venues)
+        reading = {gym.id for gym in offering if _fits_indoor_grading(gym, payload)}
+        if len(offering) < 2 or not reading:
+            return ()
+        return sorted(offering, key=lambda gym: (gym.id not in reading, gym.name.casefold()))
+
+    async def several_gyms(self, user_id: UUID, draft: SessionDraft) -> Sequence[Venue]:
+        if draft.outdoors or draft.new_gym_name is not None:
+            return ()
+        return self.fitting_gyms(draft, await self._gyms.list(user_id))

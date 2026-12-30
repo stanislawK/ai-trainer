@@ -26,6 +26,7 @@ from ai_trainer.domain.clarification import (
     OPEN_CARD_CLARIFY_TEMPLATE_ID,
     READING_QUESTION_TEMPLATE_ID,
     SPORT_QUESTION_TEMPLATE_ID,
+    VENUE_QUESTION_TEMPLATE_ID,
 )
 from ai_trainer.domain.conversation import Intent
 from ai_trainer.domain.llm_calls import ProviderPreferences, ReasoningEffort
@@ -63,6 +64,10 @@ _SAME_SESSION_QUESTION_VERSION = 1
 # ticket #397).
 EXERCISE_QUESTION_REPLY_ID = "exercise_question"
 _EXERCISE_QUESTION_VERSION = 1
+# The question on a climbing draft's card that asks which gym it was at, sent as written (B29,
+# ticket #981).
+VENUE_QUESTION_REPLY_ID = VENUE_QUESTION_TEMPLATE_ID
+_VENUE_QUESTION_VERSION = 1
 # The question above the choice card that asks how to read a log, sent as written (ticket #164).
 READING_QUESTION_REPLY_ID = READING_QUESTION_TEMPLATE_ID
 _READING_QUESTION_VERSION = 1
@@ -339,6 +344,9 @@ class LlmConversation:
 
     def exercise_question(self) -> FixedReply:
         return _fixed_reply(self._registry, EXERCISE_QUESTION_REPLY_ID, _EXERCISE_QUESTION_VERSION)
+
+    def venue_question(self) -> FixedReply:
+        return _fixed_reply(self._registry, VENUE_QUESTION_REPLY_ID, _VENUE_QUESTION_VERSION)
 
     def machine_question(self) -> FixedReply:
         return _fixed_reply(self._registry, MACHINE_QUESTION_REPLY_ID, _MACHINE_QUESTION_VERSION)

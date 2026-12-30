@@ -7,12 +7,10 @@ from ai_trainer.application.chat import is_photo_message
 from ai_trainer.application.ports.conversation import TemplateRef
 from ai_trainer.application.reply.photo_fill import try_fill_photo_draft
 from ai_trainer.application.reply.settle import (
-    draft_gym,
-    only_gym_for_draft,
-    reread_for_gym,
     same_session_question,
     session_continuity,
     settle_draft,
+    settle_gym,
 )
 from ai_trainer.application.reply.shared import ReplyServices
 from ai_trainer.domain.chat import ChatMessage
@@ -34,12 +32,12 @@ async def store_draft(
     pre_settled: bool = False,
     pre_settled_question: Clarification | None = None,
 ) -> tuple[StoredDraft, StoredClarification | None]:
-    """The pending draft, extending the session it joins, and the same-session question on
-    its card when it came later that day, stored with it in one transaction; the question
-    extends nothing (ADR-0014 invariant 5). It records the extraction `template` it came from
-    (ADR-0034), and is at `venue_id`, the gym its log names (#976). A follow-up
-    gym text log in the merge window fills an empty-sets photo draft in place (B47,
-    ADR-0037)."""
+    """The pending draft, extending the session it joins, and the question on its card, the
+    same-session one when it came later that day or which gym it was at (#981), stored with it in
+    one transaction; the question extends nothing (ADR-0014 invariant 5). It records the
+    extraction `template` it came from (ADR-0034), and is at `venue_id`, the gym
+    its log names (#976). A follow-up gym text log in the merge window fills an empty-sets photo
+    draft in place (B47, ADR-0037)."""
     is_pre_settled = pre_settled or pre_settled_question is not None
     if sport_id == GYM_SPORT_ID and not is_pre_settled and not is_photo_message(message.text):
         filled = await try_fill_photo_draft(
@@ -62,10 +60,16 @@ async def store_draft(
             user_id, sport_id, draft, kind=kind, latest=latest, services=services
         )
     extends_id = latest.id if kind == "join" and latest is not None else None
-    athlete_venue_id = draft_gym(draft, named=venue_id, kind=kind, latest=latest)
-    if athlete_venue_id is None and kind == "new":
-        athlete_venue_id = await only_gym_for_draft(user_id, sport_id, settled, services)
-    settled = await reread_for_gym(user_id, sport_id, settled, athlete_venue_id, services)
+    settled, athlete_venue_id, asks = await settle_gym(
+        user_id,
+        sport_id,
+        settled,
+        named=venue_id,
+        kind=kind,
+        latest=latest,
+        asks=asks,
+        services=services,
+    )
     stored = await services.drafts.add(
         user_id,
         message.conversation_id,

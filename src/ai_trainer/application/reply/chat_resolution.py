@@ -56,7 +56,7 @@ from ai_trainer.domain.training import (
 )
 
 # Blocking single-select choice cards only. Explicitly excludes non-blocking `band` (ADR-0015)
-# and card-embedded `same_session` / `exercise` (answered directly on the draft card).
+# and card-embedded `same_session` / `exercise` / `venue` (answered directly on the draft card).
 BLOCKING_SINGLE_SELECT_PURPOSES = frozenset(
     {
         COPY_SESSION_PURPOSE,
@@ -222,6 +222,7 @@ async def _after_draft_update(
         clarifications=services.clarifications,
         settlers=services.settlers,
         clock=services.clock,
+        venue_settlers=services.venue_settlers,
     )
     if services.feedback is not None:
         await record_overridden_picks(user_id, stored, updated_stored, questions, services.feedback)

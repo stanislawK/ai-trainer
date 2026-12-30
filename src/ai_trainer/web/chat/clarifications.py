@@ -1,5 +1,5 @@
 """The choice card's answers: a tap on its options, or "Let me type instead" (B16, B17, B23,
-F9, ADR-0015, tickets #162, #164 and #166)."""
+F9, ADR-0015, tickets #162, #164, #166 and #981)."""
 
 from uuid import UUID
 
@@ -18,6 +18,7 @@ from ai_trainer.application.reply import (
     keep_typed_name,
 )
 from ai_trainer.domain.clarification import (
+    ANOTHER_GYM_OPTION,
     EXERCISE_PURPOSE,
     ClarificationNotFoundError,
     ClarificationResolvedError,
@@ -32,6 +33,7 @@ from ai_trainer.domain.training import (
     DraftNotFoundError,
 )
 from ai_trainer.domain.users import User
+from ai_trainer.domain.venues import VenueNotFoundError
 from ai_trainer.web.chat.context import (
     CONFLICT,
     NOT_FOUND,
@@ -92,16 +94,34 @@ class _ClarificationRoutes:
         self, request: Request, question_id: UUID, settled: SessionSettled, *, user: User
     ) -> HTMLResponse:
         """The draft's next card after an answer on it. An answered exercise question stays as a
-        row above that card (F23, ticket #402)."""
+        row above that card (F23, ticket #402), and "Another gym" opens the card's new gym field
+        (ticket #981)."""
         ctx = self._ctx
         card = await ctx.shown_card(user, settled.draft)
         question = await ctx.replies.clarifications.get(user.id, question_id)
         if question.purpose != EXERCISE_PURPOSE:
-            return ctx.templates.TemplateResponse(request, card.template, {"card": card})
+            another_gym = question.answer_option_ids == (ANOTHER_GYM_OPTION,)
+            return ctx.templates.TemplateResponse(
+                request, card.template, {"card": card, "new_gym_open": another_gym}
+            )
         return ctx.templates.TemplateResponse(
             request,
             "partials/chat/exercise_answer.html",
             {"answer": ChoiceCard(question), "card": card},
+        )
+
+    async def _gym_gone(self, request: Request, question_id: UUID, *, user: User) -> HTMLResponse:
+        """The draft's card again, still asking, with a note that the tapped gym was deleted."""
+        ctx = self._ctx
+        question = await ctx.replies.clarifications.get(user.id, question_id)
+        assert question.draft_id is not None  # only a draft's gym question sets a gym
+        draft = await ctx.replies.drafts.get(user.id, question.draft_id)
+        card = await ctx.shown_card(user, draft)
+        return ctx.templates.TemplateResponse(
+            request,
+            card.template,
+            {"card": card, "gym_gone": True},
+            status_code=UNPROCESSABLE,
         )
 
     def _band_answer(
@@ -240,7 +260,9 @@ class _ClarificationRoutes:
         skipped question a 409, another user's or an unknown one a 404, and a failed extraction
         the card again with a retry note, still open; none of them writes anything. A draft's
         same-session question answers with the settled draft card, which replaces the one that
-        asked; on a confirmed or discarded draft it is a 409 (#166)."""
+        asked; on a confirmed or discarded draft it is a 409 (#166). So does its gym question; a
+        gym deleted since it was offered is a 422 with the card, still asking, and a note
+        (#981)."""
         ctx = self._ctx
         user: User = request.state.user
         parsed_id = parse_id(clarification_id)
@@ -256,6 +278,8 @@ class _ClarificationRoutes:
             raise HTTPException(status_code=CONFLICT) from None
         except UnknownOptionError:
             raise HTTPException(status_code=UNPROCESSABLE) from None
+        except VenueNotFoundError:
+            return await self._gym_gone(request, parsed_id, user=user)
         if isinstance(answered, SessionSettled):
             return await self._settled(request, parsed_id, answered, user=user)
         if isinstance(answered, BandPlaced):
@@ -272,9 +296,9 @@ class _ClarificationRoutes:
     async def abandon(self, request: Request, clarification_id: str) -> HTMLResponse:
         """A choice card's "Let me type instead" (F9, invariant 2 of ADR-0015): closes the
         question and writes nothing else; the composer takes focus after the swap. On a draft's
-        exercise question it answers with the draft's card instead, which replaces the one that
-        asked (#397). An answered or skipped question, or one on a confirmed or discarded draft,
-        is a 409, another user's or an unknown one a 404."""
+        exercise or gym question it answers with the draft's card instead, which replaces the one
+        that asked (#397, #981). An answered or skipped question, or one on a confirmed or
+        discarded draft, is a 409, another user's or an unknown one a 404."""
         user: User = request.state.user
         try:
             skipped = await abandon_clarification(

@@ -1,16 +1,23 @@
 """What a new draft is to the athlete's latest session in its sport (ADR-0014, B16) and what
-its card asks: the same-session question (ticket #166) or a name's (ticket #397), and the gym it
-is at (#976)."""
+its card asks: the same-session question (ticket #166), a name's (ticket #397) or which gym it
+was at (#981), and the gym it is at (#976)."""
 
+from collections.abc import Sequence
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
 from ai_trainer.application.reply.shared import ReplyServices
 from ai_trainer.domain.chat import ChatMessage
 from ai_trainer.domain.clarification import (
+    ANOTHER_GYM_OPTION,
     NEW_SESSION_OPTION,
+    OUTDOORS_OPTION,
     SAME_SESSION_ADD_COPY_KEY,
     SAME_SESSION_NEW_COPY_KEY,
+    VENUE_ANOTHER_GYM_COPY_KEY,
+    VENUE_GYM_COPY_KEY,
+    VENUE_OUTDOORS_COPY_KEY,
+    VENUE_PURPOSE,
     ChoiceOption,
     Clarification,
 )
@@ -21,6 +28,7 @@ from ai_trainer.domain.training import (
     SessionSpan,
     continuity,
 )
+from ai_trainer.domain.venues import Venue
 
 
 async def session_continuity(
@@ -95,6 +103,49 @@ def same_session_question(
     )
 
 
+def venue_question(gyms: Sequence[Venue], services: ReplyServices) -> Clarification | None:
+    """The question on the draft's card (B29, ADR-0015, ticket #981): the gyms that fit, cut so
+    that with "Outdoors" and "Another gym" they stay within the option limit; `None` when that
+    leaves no gym to offer."""
+    offered = gyms[: max(services.max_clarification_options - 2, 0)]
+    if not offered:
+        return None
+    return Clarification(
+        question=services.conversation.venue_question().text,
+        options=(
+            *(ChoiceOption(id=str(gym.id), copy_key=VENUE_GYM_COPY_KEY) for gym in offered),
+            ChoiceOption(id=OUTDOORS_OPTION, copy_key=VENUE_OUTDOORS_COPY_KEY),
+            ChoiceOption(id=ANOTHER_GYM_OPTION, copy_key=VENUE_ANOTHER_GYM_COPY_KEY),
+        ),
+        pending=LOG_KIND,
+        on_card=VENUE_PURPOSE,
+    )
+
+
+async def settle_gym(
+    user_id: UUID,
+    sport_id: str,
+    draft: SessionDraft,
+    *,
+    named: UUID | None,
+    kind: Continuity,
+    latest: SessionSpan | None,
+    asks: Clarification | None,
+    services: ReplyServices,
+    may_ask: bool = True,
+) -> tuple[SessionDraft, UUID | None, Clarification | None]:
+    """The draft reread for the gym it is at, that gym, and the question its card asks: `asks`,
+    or, for a session of its own that several gyms fit, which one it was at (#981). One question
+    at a time (ADR-0015 invariant 1), so a draft that already asks one doesn't ask this."""
+    venue_id = draft_gym(draft, named=named, kind=kind, latest=latest)
+    settler = services.venue_settlers.get(sport_id)
+    if venue_id is None and kind == "new" and settler is not None:
+        venue_id = await settler.only_gym(user_id, draft)
+        if venue_id is None and asks is None and may_ask:
+            asks = venue_question(await settler.several_gyms(user_id, draft), services)
+    return await reread_for_gym(user_id, sport_id, draft, venue_id, services), venue_id, asks
+
+
 def draft_gym(
     draft: SessionDraft,
     *,
@@ -128,18 +179,3 @@ async def reread_for_gym(
     venue = next((gym for gym in saved_gyms if gym.id == athlete_venue_id), None)
     reread = spec.reread_for_venue(draft.payload, venue)
     return draft.model_copy(update={"payload": reread.model_dump(mode="json")})
-
-
-async def only_gym_for_draft(
-    user_id: UUID,
-    sport_id: str,
-    draft: SessionDraft,
-    services: ReplyServices,
-) -> UUID | None:
-    """Returns the athlete's only gym that fits `draft` via its sport's settler (#980)."""
-    if draft.outdoors or draft.new_gym_name is not None:
-        return None
-    settler = services.venue_settlers.get(sport_id)
-    if settler is None:
-        return None
-    return await settler.only_gym(user_id, draft)

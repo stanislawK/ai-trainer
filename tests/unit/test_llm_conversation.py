@@ -563,6 +563,16 @@ def test_same_session_question_is_read_from_its_file_with_no_model_call() -> Non
     assert (gateway.runs, gateway.streams) == ([], [])
 
 
+def test_venue_question_is_read_from_its_file_with_no_model_call() -> None:
+    gateway = RecordingGateway()
+
+    reply = _conversation(gateway).venue_question()
+
+    assert reply.template == TemplateRef(id="venue_question", version=1)
+    assert reply.text == "Which gym was this session at?"
+    assert (gateway.runs, gateway.streams) == ([], [])
+
+
 def test_the_open_card_replies_are_read_from_their_files_with_no_model_call() -> None:
     gateway = RecordingGateway()
     conversation = _conversation(gateway)
