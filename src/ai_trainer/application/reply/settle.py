@@ -1,5 +1,6 @@
 """What a new draft is to the athlete's latest session in its sport (ADR-0014, B16) and what
-its card asks: the same-session question (ticket #166) or a name's (ticket #397)."""
+its card asks: the same-session question (ticket #166) or a name's (ticket #397), and the gym it
+is at (#976)."""
 
 from uuid import UUID
 from zoneinfo import ZoneInfo
@@ -94,14 +95,30 @@ def same_session_question(
     )
 
 
-async def reread_for_inherited_venue(
+def draft_gym(
+    draft: SessionDraft,
+    *,
+    named: UUID | None,
+    kind: Continuity,
+    latest: SessionSpan | None,
+) -> UUID | None:
+    """The gym a new draft is at (ADR-0027): the athlete's own gym its log names, else the one
+    of the session it joins, unless it is outdoors or names a gym not saved yet (#976)."""
+    if named is not None:
+        return named
+    if kind != "join" or latest is None or draft.outdoors or draft.new_gym_name is not None:
+        return None
+    return latest.athlete_venue_id
+
+
+async def reread_for_gym(
     user_id: UUID,
     sport_id: str,
     draft: SessionDraft,
     athlete_venue_id: UUID | None,
     services: ReplyServices,
 ) -> SessionDraft:
-    """Rereads venue-dependent payload fields when a draft inherits a session's gym (#974)."""
+    """Rereads venue-dependent payload fields for the gym a draft is at (#974, #976)."""
     if athlete_venue_id is None or services.gyms is None:
         return draft
     spec = services.sports.get(sport_id).extraction

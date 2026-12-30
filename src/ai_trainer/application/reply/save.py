@@ -14,7 +14,8 @@ from ai_trainer.application.chat import is_photo_message
 from ai_trainer.application.ports.drafts import ReplyLine
 from ai_trainer.application.reply.photo_fill import try_fill_photo_draft
 from ai_trainer.application.reply.settle import (
-    reread_for_inherited_venue,
+    draft_gym,
+    reread_for_gym,
     same_session_question,
     session_continuity,
     settle_draft,
@@ -107,7 +108,9 @@ async def _prepare_draft(
         )
         if filled is not None:
             return filled, (draft, None, None, None)
-    kind, latest = await session_continuity(user_id, message, sport_id, draft, services)
+    kind, latest = await session_continuity(
+        user_id, message, sport_id, draft, services, venue_id=answer.venue_id
+    )
     if is_pre_settled:
         settled = draft
         asks = (
@@ -120,14 +123,8 @@ async def _prepare_draft(
             user_id, sport_id, draft, kind=kind, latest=latest, services=services
         )
     extends_id = latest.id if kind == "join" and latest is not None else None
-    athlete_venue_id = (
-        latest.athlete_venue_id
-        if kind == "join" and latest is not None and not draft.outdoors
-        else None
-    )
-    settled = await reread_for_inherited_venue(
-        user_id, sport_id, settled, athlete_venue_id, services
-    )
+    athlete_venue_id = draft_gym(draft, named=answer.venue_id, kind=kind, latest=latest)
+    settled = await reread_for_gym(user_id, sport_id, settled, athlete_venue_id, services)
     return None, (settled, asks, extends_id, athlete_venue_id)
 
 

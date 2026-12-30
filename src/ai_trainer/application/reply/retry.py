@@ -146,6 +146,7 @@ async def retry_draft(
                     payload_version=payload_version,
                     template=answer.template,
                     services=services,
+                    venue_id=answer.venue_id,
                     pre_settled=answer.pre_settled,
                     pre_settled_question=answer.pre_settled_question,
                 )

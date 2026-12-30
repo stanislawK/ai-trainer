@@ -1,38 +1,11 @@
-# Smoke set for climbing.extract (ADR-0034, #374, #1020): 12 cases. 2 are real, from the owner's
-# EIGER lead session in evals/field/climbing/2026-12-27-eiger.md. 5 come from
+# Smoke set for climbing.extract (ADR-0034, #374, #1020, #976): 12 cases. 2 are real, from the
+# owner's EIGER lead session in evals/field/climbing/2026-12-27-eiger.md. 2 come from
 # evals/datasets/climbing.extract.yaml, named in each case's `metadata.dataset`. The 5 `session:`
-# cases are synthetic, for the bug #964 reports: v3 dropped the session's length and effort.
+# cases are synthetic, for the bug #964 reports: v3 dropped the session's length and effort. The 3
+# `gym:` cases are worded from PRD 0015 B29, as no real chat names a gym inside a log yet.
 # Graded in code, run once, no judge.
 name: climbing.extract
 cases:
-- name: 'multi-activity: font boulders (AC)'
-  inputs:
-    prompt: I climbed 3 6A and 2 6B boulders
-    deps:
-      message: I climbed 3 6A and 2 6B boulders
-      history: []
-      today: '2026-09-16'
-      weekday: Wednesday
-      now_local: '2026-09-16T19:00:00+02:00'
-      timezone: Europe/Warsaw
-  metadata:
-    dataset: evals/datasets/climbing.extract.yaml
-  expected_output:
-    occurred_on: '2026-09-16'
-    date_source: assumed_today
-    activities:
-    - kind: boulder
-      count: 3
-      grade: 6A
-      style: null
-      attempts: null
-      route: null
-    - kind: boulder
-      count: 2
-      grade: 6B
-      style: null
-      attempts: null
-      route: null
 - name: 'relative: yesterday from Warsaw (AC)'
   inputs:
     prompt: I did 3 6b+ yesterday
@@ -57,59 +30,6 @@ cases:
       style: null
       attempts: null
       route: null
-- name: 'scale: unrecognised colour grade (AC)'
-  inputs:
-    prompt: Did 5 blue problems and 2 purple ones at the gym
-    deps:
-      message: Did 5 blue problems and 2 purple ones at the gym
-      history: []
-      today: '2026-09-16'
-      weekday: Wednesday
-      now_local: '2026-09-16T19:00:00+02:00'
-      timezone: Europe/Warsaw
-  metadata:
-    dataset: evals/datasets/climbing.extract.yaml
-  expected_output:
-    occurred_on: '2026-09-16'
-    date_source: assumed_today
-    activities:
-    - kind: boulder
-      count: 5
-      grade: blue
-      style: null
-      attempts: null
-      route: null
-    - kind: boulder
-      count: 2
-      grade: purple
-      style: null
-      attempts: null
-      route: null
-- name: 'no grade: none invented'
-  inputs:
-    prompt: Bouldered for an hour, did about 8 problems
-    deps:
-      message: Bouldered for an hour, did about 8 problems
-      history: []
-      today: '2026-09-16'
-      weekday: Wednesday
-      now_local: '2026-09-16T19:00:00+02:00'
-      timezone: Europe/Warsaw
-  metadata:
-    dataset: evals/datasets/climbing.extract.yaml
-  expected_output:
-    occurred_on: '2026-09-16'
-    date_source: assumed_today
-    activities:
-    - kind: boulder
-      count: 8
-      grade: null
-      style: null
-      attempts: null
-      route: null
-    session_duration:
-      value: 1
-      unit: h
 - name: 'reading: boulders and leads, a bare 7a asks (AC)'
   inputs:
     prompt: Did 3 7a
@@ -216,14 +136,19 @@ cases:
       route: null
 - name: 'session: Polish length and effort'
   inputs:
-    prompt: '4 drogi 6a na prowadzenie, 1,5 godziny, lekko'
+    prompt: '4 drogi 6a na prowadzenie na Murallu, 1,5 godziny, lekko'
     deps:
-      message: '4 drogi 6a na prowadzenie, 1,5 godziny, lekko'
+      message: '4 drogi 6a na prowadzenie na Murallu, 1,5 godziny, lekko'
       history: []
       today: '2026-12-26'
       weekday: Saturday
       now_local: '2026-12-26T20:00:00+01:00'
       timezone: Europe/Warsaw
+      gyms:
+      - name: Murall
+        disciplines: [boulder, lead, top_rope]
+        boulder_grading: 1-9
+        route_grading: french
   metadata:
     synthetic: reported bug
     ticket: 964
@@ -241,6 +166,7 @@ cases:
       value: 1.5
       unit: h
     effort: easy
+    gym: Murall
 - name: "session: another sport's length and effort stay out"
   inputs:
     prompt: 'Rode 40 km in 2 h, felt hard, then climbed 3 lead routes 6a+'
@@ -264,6 +190,99 @@ cases:
       style: null
       attempts: null
       route: null
+- name: 'gym: a saved gym is named (AC)'
+  inputs:
+    prompt: 'At Murall, one 6 in the 3rd try'
+    deps:
+      message: 'At Murall, one 6 in the 3rd try'
+      history: []
+      today: '2026-12-30'
+      weekday: Wednesday
+      now_local: '2026-12-30T20:00:00+01:00'
+      timezone: Europe/Warsaw
+      recent:
+      - boulder
+      - lead
+      gyms:
+      - name: Murall
+        disciplines: [boulder, lead, top_rope]
+        boulder_grading: 1-9
+        route_grading: french
+  metadata:
+    prd: PRD 0015 B29
+    # Sent on the 3rd try is a redpoint to a climber, but the message has no style word: either is fine.
+    ignore_fields: [style]
+  expected_output:
+    occurred_on: '2026-12-30'
+    date_source: assumed_today
+    activities:
+    - kind: boulder
+      count: 1
+      grade: '6'
+      style: null
+      attempts: 3
+      route: null
+    gym: Murall
+- name: 'gym: an unsaved gym, as typed (AC)'
+  inputs:
+    prompt: 'At Bloc, one 6'
+    deps:
+      message: 'At Bloc, one 6'
+      history: []
+      today: '2026-12-30'
+      weekday: Wednesday
+      now_local: '2026-12-30T20:00:00+01:00'
+      timezone: Europe/Warsaw
+      recent:
+      - boulder
+      gyms:
+      - name: Murall
+        disciplines: [boulder, lead, top_rope]
+        boulder_grading: 1-9
+        route_grading: french
+  metadata:
+    prd: PRD 0015 B29
+  expected_output:
+    occurred_on: '2026-12-30'
+    date_source: assumed_today
+    activities:
+    - kind: boulder
+      count: 1
+      grade: '6'
+      style: null
+      attempts: null
+      route: null
+    gym: Bloc
+- name: 'gym: only "at the gym" names none (AC)'
+  inputs:
+    prompt: 'Did 5 blue problems at the gym'
+    deps:
+      message: 'Did 5 blue problems at the gym'
+      history: []
+      today: '2026-12-30'
+      weekday: Wednesday
+      now_local: '2026-12-30T20:00:00+01:00'
+      timezone: Europe/Warsaw
+      recent:
+      - boulder
+      gyms:
+      - name: Murall
+        disciplines: [boulder, lead, top_rope]
+        boulder_grading: 1-9
+        route_grading: french
+  metadata:
+    prd: PRD 0015 B29
+  expected_output:
+    occurred_on: '2026-12-30'
+    date_source: assumed_today
+    activities:
+    - kind: boulder
+      count: 5
+      grade: 'blue'
+      style: null
+      attempts: null
+      route: null
+    gym: null
 - name: 'field EIGER: first Polish grade batch (#1020)'
   inputs:
     prompt: 'Climbed vi, vi+ and vi.1 all os'

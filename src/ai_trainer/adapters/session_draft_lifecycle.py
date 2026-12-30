@@ -21,7 +21,7 @@ from ai_trainer.adapters.orm import (
     TrainingSessionSourceOrm,
     UserOrm,
 )
-from ai_trainer.adapters.session_draft_gym import resolve_new_gym
+from ai_trainer.adapters.session_draft_gym import fits_session_gym, resolve_new_gym
 from ai_trainer.adapters.session_draft_rows import (
     CONFIRMED as CONFIRMED,
 )
@@ -303,14 +303,18 @@ async def settle_session(
             .with_for_update()
         )
         picked = found.one_or_none()
-        outdoors = SessionDraft.model_validate(row.draft).outdoors
-        if picked and gym_fits(row.athlete_venue_id, outdoors, picked.athlete_venue_id):
+        draft = SessionDraft.model_validate(row.draft)
+        if picked and await fits_session_gym(
+            session, user_id, row.athlete_venue_id, draft, picked.athlete_venue_id
+        ):
             extended = picked.id
-            if row.athlete_venue_id is None and picked.athlete_venue_id is not None:
+            # A new gym's name stays on the draft until the confirm resolves it (#976).
+            unnamed = row.athlete_venue_id is None and draft.new_gym_name is None
+            if unnamed and picked.athlete_venue_id is not None:
                 row.athlete_venue_id = picked.athlete_venue_id
                 if spec_of is not None:
                     spec = spec_of(row.sport_id)
-                    if spec.reread_for_venue is not None and not outdoors:
+                    if spec.reread_for_venue is not None and not draft.outdoors:
                         venue = await load_venue(session, user_id, row.athlete_venue_id)
                         updated = reread_draft_payload(row.draft, venue, spec)
                         if updated is not None:

@@ -970,6 +970,7 @@ class ScriptedConversation:
     chitchatted: list[ReplyContext] = field(default_factory=list)
     extracted: list[tuple[ReplyContext, str]] = field(default_factory=list)
     # Each extraction call's `recent`, `answers` and `may_ask`, in call order.
+    extract_gyms: list[tuple[Venue, ...]] = field(default_factory=list)
     extract_options: list[tuple[tuple[str, ...], tuple[str, ...], bool]] = field(
         default_factory=list
     )
@@ -1045,11 +1046,13 @@ class ScriptedConversation:
         recent: Sequence[str] = (),
         answers: Sequence[str] = (),
         may_ask: bool = True,
+        gyms: Sequence[Venue] = (),
     ) -> Extraction:
         call = len(self.extracted)
         sport_call = sum(1 for _, sport in self.extracted if sport == sport_id)
         self.extracted.append((context, sport_id))
         self.extract_options.append((tuple(recent), tuple(answers), may_ask))
+        self.extract_gyms.append(tuple(gyms))
         self.extract_started.setdefault(sport_id, asyncio.Event()).set()
         if sport_id in self.extract_waits:
             await self.extract_waits[sport_id].wait()
@@ -1197,6 +1200,7 @@ def reply_services(
     machine_reader: MachineReaderPort | None = None,
     machine_resolver: MachineResolverPort | None = None,
     clock: ClockPort | None = None,
+    gyms: MyGyms | None = None,
 ) -> ReplyServices:
     drafts = drafts or InMemoryDraftRepository()
     clarifications = clarifications or InMemoryClarificationRepository()
@@ -1227,6 +1231,7 @@ def reply_services(
         pending_photos=pending_photos or PendingPhotoStore(clock=active_clock),
         machine_reader=machine_reader,
         machine_resolver=machine_resolver,
+        gyms=gyms,
     )
 
 

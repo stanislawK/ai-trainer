@@ -3,7 +3,7 @@ own scale: nothing here reads a gym's "6" as a Font or French grade."""
 
 import re
 from abc import ABC, abstractmethod
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from enum import StrEnum
 from typing import Annotated, Literal, Self
 from uuid import UUID
@@ -194,6 +194,23 @@ def validate_venue_name(raw: str) -> str:
         return VenueDetails(name=raw).name
     except ValidationError:
         raise InvalidVenueNameError from None
+
+
+def match_gym(name: str | None, gyms: Sequence[Venue], message: str) -> Venue | str | None:
+    """The gym a log names (B29, #976): the athlete's own gym of that name, in any letter case,
+    else the name of a new one when the message holds it, so a model never invents a gym. A saved
+    gym isn't checked against the message, since the athlete may inflect it ("na Murallu"); that
+    the latest message names it rests on the prompt. `None` when there is no name, or not one a
+    gym could have."""
+    try:
+        named = validate_venue_name(name or "")
+    except InvalidVenueNameError:
+        return None
+    saved = next((gym for gym in gyms if gym.name.casefold() == named.casefold()), None)
+    if saved is not None:
+        return saved
+    typed = " ".join(message.split()).casefold()
+    return named if named.casefold() in typed else None
 
 
 def carry_equivalents(old: VenueGrading | None, new: VenueGrading | None) -> VenueGrading | None:
