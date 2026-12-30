@@ -502,7 +502,7 @@ def test_usage_warnings(capsys: pytest.CaptureFixture[str]) -> None:
     assert "33.3%" in output
 
 
-@pytest.mark.parametrize("case", ["status", "registered"])
+@pytest.mark.parametrize("case", ["status", "registered", "approval"])
 def test_guard_usage(
     case: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -548,6 +548,8 @@ def test_guard_usage(
         result(2, "deny", "blocked"),
     ]
     guard = files / "guard.jsonl"
+    if case == "approval":
+        events.append(context(2, "codex-auto-review"))
     write_session(guard, "guard", tmp_path / "clean", [*events, usage(3, (20, 0, 1), (20, 0, 1))])
     records = [json.loads(line) for line in guard.read_text().splitlines()]
     records[0]["payload"]["git"] = {"commit_hash": revision}
@@ -575,6 +577,10 @@ def test_guard_usage(
     args.insert(1, "--diagnostics")
     mod.main()
     output = capsys.readouterr().out
+    if case == "approval":
+        assert "Approval overhead" in output
+        assert "share=66.7%" in output
+        return
     if case == "registered":
         assert "| #42 | #55 | 1 | 2 | 30 |" in output
         return

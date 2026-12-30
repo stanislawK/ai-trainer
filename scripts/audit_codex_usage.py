@@ -10,7 +10,7 @@ import shlex
 import subprocess
 from collections import Counter, defaultdict
 from collections.abc import Iterable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -705,10 +705,10 @@ def link_guards(root: Session, index: GuardIndex, revision: str, ticket: int) ->
             if not guard.rows:
                 with path.open(encoding="utf-8") as stream:
                     read_events(stream, guard, guard.start, Counter())
-            for row in guard.rows:
-                root.rows.append(
-                    Usage(row.stamp, "guard", row.model, row.input, row.cached, row.output, row.gap)
-                )
+            root.rows.extend(
+                row if row.role == "auto-review" else replace(row, role="guard")
+                for row in guard.rows
+            )
             root.incomplete |= guard.incomplete
         except OSError, ValueError, TypeError, KeyError:
             root.incomplete = True
