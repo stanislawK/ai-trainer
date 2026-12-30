@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Status | Proposed |
+| Status | Accepted |
 | Date | 2026-12-29 |
-| Related | #1014 · [PRD 0018](../prd/0018-onboarding-consent.md) B33–B36, B45, F20, F21 · Would supersede [ADR 0041](0041-onboarding-completion.md) on acceptance, inheriting its unaffected decisions and those of [ADR 0028](0028-athlete-profile-and-ai-onboarding.md). |
+| Related | #1014 · [PRD 0018](../prd/0018-onboarding-consent.md) B33–B36, B45, F20, F21 · Supersedes [ADR 0041](0041-onboarding-completion.md), inheriting its unaffected decisions and those of [ADR 0028](0028-athlete-profile-and-ai-onboarding.md). |
 
 ## Context
 
@@ -38,4 +38,4 @@ The [#1012 decision](https://github.com/stanislawK/ai-trainer/issues/1012#issuec
 
 ## Consequences
 
-Track sources, attempts and review changes and test races, repeated facts, sport switches and rollback. Withhold temporary-use claims pending enforceable retention rules for abandoned data and copies. [PRD 0017](../prd/0017-general-nutrition-scope.md) and ADR 0028 still govern. Merge grants no authority. Require human approval of requirements and acceptance of all affected ADRs before implementation. Block rejected or undecided branches and rescope partial decisions first.
+The owner accepted this decision and approved [PRD 0018](../prd/0018-onboarding-consent.md) on 2026-12-30 (separate decision at `/apply-ticket 1017` blocker gate). Track sources, attempts and review changes and test races, repeated facts, sport switches and rollback. Withhold temporary-use claims pending enforceable retention rules for abandoned data and copies.
