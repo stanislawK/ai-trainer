@@ -1,0 +1,760 @@
+<!doctype html>
+<html lang="en" data-theme="trainer-dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Onboarding comparison · ai-trainer</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/studio.css">
+  <script src="/mocks/studio-shell.js" defer></script>
+</head>
+<body class="wallpaper min-h-screen overflow-x-hidden text-base-content">
+  <!-- Final Liquid Glass v4 mock for #1018: Tap vs Tap + AI, option A "One question per card" (owner-chosen 2026-12-30).
+       390×844 and 1440×900, trainer-dark and trainer-light. Comparison prototype only: it changes no requirement.
+       Nothing is stored or sent. AI results are fixed, simulated samples; typed text is never read. -->
+  <header id="chrome" class="mx-auto flex w-full max-w-[1040px] flex-col gap-2 px-4 pt-4">
+    <p class="text-sm font-semibold">Onboarding comparison · prototype for #1018</p>
+    <div class="flex flex-wrap gap-2" role="group" aria-label="Variant">
+      <button type="button" class="lg lg-clear" data-set="variant" data-value="tap">Tap</button>
+      <button type="button" class="lg lg-clear" data-set="variant" data-value="ai">Tap + AI</button>
+    </div>
+    <div class="flex flex-wrap gap-2" role="group" aria-label="Scenario">
+      <button type="button" class="lg lg-clear" data-set="scenario" data-value="novice">Novice</button>
+      <button type="button" class="lg lg-clear" data-set="scenario" data-value="lifter">Returning lifter</button>
+      <button type="button" class="lg lg-clear" data-set="scenario" data-value="weekend">Tentative weekend</button>
+      <button type="button" class="lg lg-clear" data-set="scenario" data-value="overlap">Overlapping sports</button>
+      <button type="button" class="lg lg-clear" data-set="scenario" data-value="unavailable">AI unavailable</button>
+    </div>
+    <p id="task" class="text-sm"></p>
+    <details>
+      <summary class="lbl-2 flex min-h-11 cursor-pointer list-none items-center gap-2 text-sm font-medium">Preview states<studio-icon name="chevron-down" class="size-4" aria-hidden="true"></studio-icon></summary>
+      <div class="flex flex-wrap gap-2 pb-1" role="group" aria-label="Preview states">
+        <button type="button" class="lg lg-clear" data-set="state" data-value="default">Default</button>
+        <button type="button" class="lg lg-clear" data-set="state" data-value="empty">Empty</button>
+        <button type="button" class="lg lg-clear" data-set="state" data-value="loading">Loading</button>
+        <button type="button" class="lg lg-clear" data-set="state" data-value="save-error">Save error</button>
+        <button type="button" class="lg lg-clear" data-set="state" data-value="long-text">Long text</button>
+        <button type="button" class="lg lg-clear" data-set="state" data-value="missing-icon">Missing icon</button>
+      </div>
+    </details>
+  </header>
+
+  <main id="app" class="mx-auto flex w-full max-w-[1040px] flex-col gap-3 px-4 pb-20 pt-4" data-screen-label="Onboarding comparison"></main>
+
+  <script>
+    const app = document.getElementById("app");
+    const chrome = document.getElementById("chrome");
+    const params = new URLSearchParams(location.search);
+
+    /* ---------- Shared question data: identical in both variants. ---------- */
+    const QUESTIONS = [
+      { id: "experience", title: "How much have you trained in a gym?", short: "Experience",
+        options: [["new", "New to the gym"], ["some", "Some experience"], ["regular", "Training regularly"], ["back", "Back after a break"], ["unsure", "Not sure"]] },
+      { id: "kind", title: "What do you want from the gym?", short: "Goal kind",
+        options: [["strength", "Strength"], ["muscle", "Muscle"], ["endurance", "Endurance"], ["weight_loss", "Weight loss"], ["mobility", "Mobility"], ["general", "General fitness"], ["unsure", "Not sure"]] },
+      { id: "sessions", title: "How many sessions a week?", short: "Sessions a week",
+        options: [["1", "1"], ["2", "2"], ["3", "3"], ["4", "4"], ["5", "5 or more"], ["unsure", "Not sure"]] },
+      { id: "length", title: "How long is one session?", short: "Session length",
+        options: [["30", "30 min"], ["45", "45 min"], ["60", "60 min"], ["90", "90 min"], ["120", "120 min"], ["unsure", "Not sure"]] },
+      { id: "days", title: "Which days suit you?", short: "Preferred days", multi: true,
+        options: [["Mon", "Mon"], ["Tue", "Tue"], ["Wed", "Wed"], ["Thu", "Thu"], ["Fri", "Fri"], ["Sat", "Sat"], ["Sun", "Sun"], ["unsure", "Not sure"]] }
+    ];
+    const TEXT_FIELDS = [
+      { id: "goal", short: "Goal in your words" },
+      { id: "level", short: "Past best or current level" },
+      { id: "exercises", short: "Current exercises" }
+    ];
+    const BODY_FIELDS = [["age", "Age"], ["height", "Height, cm"], ["weight", "Weight, kg"]];
+    const DRAFT_ORDER = ["experience", "goal", "kind", "level", "exercises", "sessions", "length", "days"];
+    /* Facts that need one sport when two sports are selected. */
+    const PER_SPORT = ["goal", "kind", "sessions"];
+    const SPORTS = [["climbing", "Climbing"], ["gym", "Gym"], ["out", "Leave out"]];
+
+    /* ---------- Scenarios: same list, tasks and endpoints in both variants. Results are fixed samples. ---------- */
+    const SCENARIOS = {
+      novice: {
+        task: "Task: you are new to the gym. Set up without typing anything.",
+        sample: "I'm new to the gym and I don't know where to start.",
+        placeholder: "For example: I'm new and want to feel confident in the gym",
+        results: { experience: ["new", "I'm new to the gym"] }
+      },
+      lifter: {
+        task: "Task: you are back after a year off. You used to deadlift 125 kg on push pull legs, want 150 kg and train two hours a session.",
+        sample: "Back after a year off. I used to deadlift 125 kg on push pull legs, and I want 150 kg. Two hours a session.",
+        placeholder: "For example: what you did before and what you want next",
+        results: {
+          experience: ["back", "Back after a year off"],
+          goal: ["Deadlift 150 kg", "I want 150 kg"],
+          kind: ["strength", "I want 150 kg"],
+          level: ["Used to deadlift 125 kg", "I used to deadlift 125 kg"],
+          exercises: ["Push pull legs", "on push pull legs"],
+          length: ["120", "Two hours a session"]
+        }
+      },
+      weekend: {
+        task: "Task: you might train at weekends, but you are not sure.",
+        sample: "maybe weekends",
+        placeholder: "For example: when you might be able to train",
+        results: {},
+        offer: { quote: "maybe weekends", days: ["Sat", "Sun"] }
+      },
+      overlap: {
+        task: "Task: you climb and lift. You want stronger fingers and can train twice a week.",
+        sample: "stronger fingers, twice a week",
+        placeholder: "For example: what you want and how often",
+        results: {},
+        unassigned: { goal: ["Stronger fingers", "stronger fingers"], sessions: ["2", "twice a week"] }
+      },
+      unavailable: {
+        task: "Task: you train three evenings a week, about an hour. The AI is not available.",
+        sample: "Three evenings a week, about an hour.",
+        placeholder: "For example: how often you train and for how long",
+        results: { sessions: ["3", "Three evenings a week"], length: ["60", "about an hour"] },
+        fails: true
+      }
+    };
+    const LONG_TEXT = {
+      goal: "Deadlift 150 kg by next autumn without my lower back complaining, keep climbing twice a week at the local wall, and feel steady enough to carry a heavy pack on long mountain days",
+      level: "Used to deadlift 125 kg for three reps and squat about 100 kg before a year off with a new job, a house move and very little sleep",
+      exercises: "Push pull legs with Romanian deadlifts, incline dumbbell press, chest supported rows, split squats and a short block of hangboard work at the end"
+    };
+    const STATES = ["default", "empty", "loading", "save-error", "long-text", "missing-icon"];
+
+    const view = {
+      variant: params.get("variant") === "ai" ? "ai" : "tap",
+      scenario: SCENARIOS[params.get("scenario")] ? params.get("scenario") : "novice",
+      state: STATES.includes(params.get("state")) ? params.get("state") : "default"
+    };
+    let state;
+    /* Every pending simulated read is owned here, so Reset and switching can cancel it. */
+    const reads = new Set();
+
+    function cancelReads() {
+      reads.forEach(clearTimeout);
+      reads.clear();
+    }
+
+    function freshState() {
+      cancelReads();
+      return {
+        stage: "flow", step: 0, answers: { days: [] }, source: {}, touched: new Set(), skipped: new Set(),
+        tell: "", sent: [], failures: [], tapOnly: false, readDone: false, offer: null, offerClosed: false,
+        pending: {}, stash: {}, sport: {}, saveError: false, moreOpen: false, draftOpen: false,
+        endpoint: "none", actions: 0, typed: 0, filling: ""
+      };
+    }
+
+    const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" }[c]));
+    const icon = (name, cls = "size-4") => `<studio-icon name="${name}" class="${cls} shrink-0" aria-hidden="true"></studio-icon>`;
+    const isAI = () => view.variant === "ai";
+    const isOverlap = () => view.scenario === "overlap";
+    const isReading = () => reads.size > 0;
+    const question = (id) => QUESTIONS.find((q) => q.id === id);
+    const fieldOf = (id) => question(id) || TEXT_FIELDS.find((f) => f.id === id);
+    const optionLabel = (q, value) => (q.options.find(([v]) => v === value) || ["", value])[1];
+    const valueLabel = (id, value) => question(id) ? [].concat(value).map((v) => optionLabel(question(id), v)).join(", ") : value;
+
+    function hasValue(id) {
+      const value = state.answers[id];
+      if (Array.isArray(value)) return value.some((v) => v !== "unsure");
+      return Boolean(value) && value !== "unsure";
+    }
+    const unassigned = (id) => state.pending[id] || state.stash[id];
+    function hasAnswer() {
+      return state.sent.length > 0 || DRAFT_ORDER.some(hasValue) || BODY_FIELDS.some(([id]) => hasValue(id));
+    }
+    function labelFor(id) {
+      const base = fieldOf(id).short;
+      if (!isOverlap() || !state.sport[id]) return base;
+      return `${base} · ${state.sport[id] === "out" ? "left out" : SPORTS.find(([v]) => v === state.sport[id])[1]}`;
+    }
+
+    /* ---------- Sport marks: icon plus label; a neutral initial stands in for a missing icon. ---------- */
+    function sportMark(name, label) {
+      if (view.state === "missing-icon") {
+        return `<span data-icon-fallback aria-hidden="true" class="grid size-5 shrink-0 place-items-center rounded-md bg-base-content/15 text-[11px] font-semibold">${label[0]}</span>`;
+      }
+      return icon(name, "size-4 text-primary");
+    }
+    function sportsLine(suffix = "") {
+      const marks = isOverlap()
+        ? `${sportMark("dumbbell", "Gym")}${sportMark("mountain", "Climbing")}<span>Gym and Climbing${suffix}</span>`
+        : `${sportMark("dumbbell", "Gym")}<span>Gym${suffix}</span>`;
+      return `<p class="lbl-2 flex min-w-0 items-center gap-2 text-sm font-medium">${marks}</p>`;
+    }
+
+    /* ---------- Shared tap-control renderer (both variants, cards and review). ---------- */
+    function chips(q, inReview = false) {
+      const value = state.answers[q.id];
+      const options = inReview ? q.options.filter(([v]) => v !== "unsure") : q.options;
+      return `
+        <div class="flex flex-wrap gap-2" role="group" aria-label="${esc(q.short)}">
+          ${options.map(([v, label]) => {
+            const on = q.multi ? value.includes(v) : value === v;
+            return `<button type="button" class="lg ${on ? "lg-tinted" : "lg-clear"} min-w-11" data-q="${q.id}" data-v="${v}" aria-pressed="${on}">${on ? icon("check", "size-3.5") : ""}${esc(label)}</button>`;
+          }).join("")}
+        </div>`;
+    }
+
+    function sourceLine(id) {
+      const source = state.source[id];
+      if (!source) return "";
+      if (source.type === "ai") {
+        return `<p data-source="ai" class="flex items-start gap-1.5 text-xs leading-5">${icon("sparkles", "size-3.5 mt-0.5 text-primary")}<span class="lbl-2 min-w-0"><strong class="font-semibold text-base-content">Simulated</strong> suggestion from “${esc(source.quote)}”. Change or remove it.</span></p>`;
+      }
+      return `<p data-source="you" class="lbl-2 text-xs leading-5">${source.type === "tap" ? "You tapped this" : "You typed this"}</p>`;
+    }
+
+    /* Overlapping sports: one concrete choice per unclear fact, nothing preselected. */
+    function overlapBox(id) {
+      if (!isOverlap() || !(hasValue(id) || unassigned(id))) return "";
+      const open = state.pending[id];
+      const said = open && (id === "sessions" ? `${valueLabel(id, open.value)} sessions a week` : valueLabel(id, open.value));
+      const fact = open
+        ? `<p data-source="ai" class="text-sm"><strong class="font-semibold">Simulated</strong> suggestion: “${esc(said)}”. Which sport is it for?</p>`
+        : `<p class="text-sm">${esc(fieldOf(id).short)}: which sport is it for?</p>`;
+      return `
+        <div data-overlap="${id}" class="flex flex-col gap-2 rounded-2xl bg-base-content/5 p-3">
+          ${fact}
+          <div class="flex flex-wrap gap-2" role="group" aria-label="Sport for ${esc(fieldOf(id).short)}">
+            ${SPORTS.map(([v, label]) => {
+              const on = state.sport[id] === v;
+              return `<button type="button" class="lg ${on ? "lg-tinted" : "lg-clear"}" data-pick-sport="${v}" data-for="${id}" aria-pressed="${on}">${on ? icon("check", "size-3.5") : ""}${label}</button>`;
+            }).join("")}
+          </div>
+          ${state.sport[id] ? "" : `<p class="lbl-2 text-xs">Left out unless you choose a sport.</p>`}
+        </div>`;
+    }
+
+    /* A tentative mention picks no day: an open choice the athlete can take or leave. */
+    function offerBox() {
+      if (!state.offer) return "";
+      return `
+        <div data-offer="weekend" class="flex flex-col gap-2 rounded-2xl bg-base-content/5 p-3">
+          <p data-source="ai" class="text-sm"><strong class="font-semibold">Simulated:</strong> “${esc(state.offer.quote)}” sounds unsure, so no day is picked. Add one if it suits.</p>
+          <div class="flex flex-wrap gap-2">
+            ${state.offer.days.map((day) => `<button type="button" class="lg lg-clear" data-offer-pick="${day}">Add ${day}</button>`).join("")}
+            <button type="button" class="lg lg-ghost" data-offer-pick="out">Leave out</button>
+          </div>
+        </div>`;
+    }
+
+    /* ---------- AI status: reading, arrival, failure, draft so far. ---------- */
+    function draftRows() {
+      return DRAFT_ORDER.filter((id) => hasValue(id) || unassigned(id) || (id === "days" && state.offer));
+    }
+
+    function draftDisclosure() {
+      if (!isAI()) return "";
+      const rows = draftRows();
+      const body = rows.length ? `<dl class="flex flex-col gap-2.5 pb-3">${rows.map((id) => {
+        const source = state.source[id];
+        let value = "Open choice: Sat or Sun";
+        let note = "Simulated suggestion";
+        if (hasValue(id)) {
+          value = valueLabel(id, state.answers[id]);
+          note = source.type === "ai" ? "Simulated suggestion" : source.type === "tap" ? "You tapped this" : "You typed this";
+        } else if (state.pending[id]) {
+          value = `${valueLabel(id, state.pending[id].value)} · needs a sport`;
+        } else if (state.stash[id]) {
+          value = "Left out";
+          note = "Your choice";
+        }
+        return `<div data-draft-row="${id}" class="min-w-0"><dt class="lbl-2 text-xs">${esc(labelFor(id))}</dt><dd class="break-words text-sm font-medium">${esc(value)}</dd><dd class="lbl-2 text-xs">${note}</dd></div>`;
+      }).join("")}</dl>` : `<p class="lbl-2 pb-3 text-sm">Nothing yet. Tap a choice or send a few words.</p>`;
+      return `
+        <details data-draft class="rounded-2xl bg-base-content/5 px-3.5" ${state.draftOpen ? "open" : ""}>
+          <summary class="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 text-sm font-medium"><span class="flex items-center gap-2">${icon("file-text", "size-4 text-primary")}Draft so far · ${rows.length}</span>${icon("chevron-down")}</summary>
+          ${body}
+        </details>`;
+    }
+
+    function readingLine() {
+      if (isReading()) return `<p role="status" class="flex items-center gap-2 rounded-xl bg-primary/15 px-3 py-2 text-sm"><span class="loading loading-dots loading-xs shrink-0" aria-hidden="true"></span>Simulated reading. Carry on, suggestions appear when ready.</p>`;
+      return state.readDone && state.stage === "flow"
+        ? `<p role="status" class="flex items-center gap-2 rounded-xl bg-base-content/5 px-3 py-2 text-sm">${icon("check", "size-4 text-primary")}Simulated suggestions arrived. You check them all at the end.</p>`
+        : "";
+    }
+
+    function failureBox() {
+      if (!state.failures.length) return "";
+      const names = state.failures.map((f) => question(f.at).short).join(", ");
+      return `
+        <div data-ai-error class="flex flex-col gap-2 rounded-2xl bg-error/10 p-3">
+          <p role="alert" class="flex items-start gap-2 text-sm font-semibold">${icon("triangle-alert", "size-4 mt-0.5 text-error")}<span class="min-w-0">Simulated: reading your ${esc(names)} answer failed twice.</span></p>
+          ${state.failures.map((f, i) => `
+            <label class="lbl-2 text-xs" for="failed-${i}">Your words, kept until you confirm</label>
+            <textarea id="failed-${i}" data-tell readonly class="lg-field h-auto min-h-11 field-sizing-content w-full resize-none py-2.5 leading-6">${esc(f.text)}</textarea>`).join("")}
+          <div class="flex flex-wrap gap-2">
+            <button type="button" class="lg lg-clear" data-retry ${isReading() ? "disabled" : ""}>${icon("refresh-cw")}Retry</button>
+            ${state.tapOnly ? "" : `<button type="button" class="lg lg-clear" data-continue-tap>Continue by tapping</button>`}
+          </div>
+          <p class="lbl-2 text-xs leading-5">Prototype: Retry works this time. It never changes what you tapped or edited.</p>
+        </div>`;
+    }
+
+    function tapUnavailableNote() {
+      return !isAI() && view.scenario === "unavailable"
+        ? `<p class="flex items-start gap-2 rounded-xl bg-base-content/5 px-3 py-2 text-sm">${icon("info", "size-4 mt-0.5")}<span class="min-w-0">AI is unavailable, and nothing changes here. This variant uses no AI.</span></p>`
+        : "";
+    }
+
+    function tellBox() {
+      if (!isAI() || state.tapOnly || state.failures.length) return "";
+      const scenario = SCENARIOS[view.scenario];
+      return `
+        <div class="flex flex-col gap-2">
+          <label for="tell" class="flex items-center gap-2 text-sm font-semibold">${icon("sparkles", "size-4 text-primary")}Or tell it in your own words</label>
+          <textarea id="tell" data-tell class="lg-field h-24 w-full resize-none py-2.5 leading-6" placeholder="${esc(scenario.placeholder)}">${esc(state.tell)}</textarea>
+          <p class="lbl-2 text-xs leading-5">The AI can also suggest details for other questions. You check them all before anything is saved. Submitted answers are deleted when you confirm.</p>
+          <p class="lbl-2 text-xs leading-5">Prototype: your text is not read. Send shows a fixed, simulated sample. Sample text counts as typed.</p>
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <button type="button" class="lg lg-ghost" data-sample>Use sample text</button>
+            <button type="button" class="lg lg-clear" data-send ${state.tell.trim() ? "" : "disabled"}>${icon("arrow-up")}Send</button>
+          </div>
+        </div>`;
+    }
+
+    /* ---------- One question per card. ---------- */
+    function renderFlow() {
+      const q = QUESTIONS[state.step];
+      const last = state.step === QUESTIONS.length - 1;
+      const chosen = q.multi ? state.answers.days.length : state.answers[q.id];
+      return `
+        <section id="current" class="mat-content mx-auto flex w-full max-w-[560px] flex-col gap-4 rounded-[28px] p-4 sm:p-6">
+          <div class="flex items-center justify-between gap-2">
+            ${sportsLine(` · ${state.step + 1} of ${QUESTIONS.length}`)}
+            <button type="button" class="lg lg-ghost shrink-0" data-skip-remaining>Skip remaining</button>
+          </div>
+          <progress class="progress progress-primary h-1" value="${state.step + 1}" max="${QUESTIONS.length}" aria-label="Question ${state.step + 1} of ${QUESTIONS.length}"></progress>
+          ${draftDisclosure()}
+          ${readingLine()}
+          ${failureBox()}
+          ${tapUnavailableNote()}
+          <div class="flex flex-col gap-1">
+            <h1 class="text-[22px]/[28px] font-semibold tracking-[-0.02em]">${esc(q.title)}</h1>
+            <p class="lbl-2 text-sm">${q.multi ? "Pick any that suit, or skip." : "Pick one, or skip. Everything here is optional."}</p>
+          </div>
+          ${chips(q)}
+          ${sourceLine(q.id)}
+          ${q.id === "kind" ? overlapBox("goal") : ""}
+          ${overlapBox(q.id)}
+          ${q.id === "days" ? offerBox() : ""}
+          ${tellBox()}
+          <div class="flex items-center gap-2 pt-1">
+            <button type="button" class="lg lg-ghost" data-back ${state.step ? "" : "disabled"}>${icon("chevron-left")}Back</button>
+            <span class="flex-1"></span>
+            <button type="button" class="lg lg-ghost" data-skip>Skip</button>
+            <button type="button" class="lg lg-tinted" data-next ${chosen ? "" : "disabled"}>${last ? "Review" : "Next"}</button>
+          </div>
+        </section>`;
+    }
+
+    /* ---------- Shared finish: review, empty start, loading, done. ---------- */
+    function textField(field) {
+      const hint = state.pending[field.id] ? "Choose a sport below" : "Empty";
+      return `
+        <div class="flex min-w-0 flex-col gap-1.5" data-field="${field.id}">
+          <label data-field-label class="lbl-2 text-xs font-medium" for="f-${field.id}">${esc(labelFor(field.id))}</label>
+          <textarea id="f-${field.id}" rows="1" class="lg-field h-auto min-h-11 field-sizing-content w-full resize-none py-2.5 leading-6" data-input="${field.id}" placeholder="${hint}">${esc(state.answers[field.id] || "")}</textarea>
+          ${sourceLine(field.id)}
+          ${overlapBox(field.id)}
+        </div>`;
+    }
+
+    function chipField(q) {
+      const empty = !hasValue(q.id) && !unassigned(q.id);
+      return `
+        <div class="flex min-w-0 flex-col gap-1.5" data-field="${q.id}">
+          <p data-field-label class="lbl-2 text-xs font-medium">${esc(labelFor(q.id))}${empty ? ` · ${state.skipped.has(q.id) ? "Skipped" : "Empty"}` : ""}</p>
+          ${chips(q, true)}
+          ${sourceLine(q.id)}
+          ${overlapBox(q.id)}
+          ${q.id === "days" ? offerBox() : ""}
+        </div>`;
+    }
+
+    function renderReview() {
+      const inMain = (f) => Boolean(state.source[f.id] || unassigned(f.id));
+      const shown = TEXT_FIELDS.filter(inMain);
+      const extra = TEXT_FIELDS.filter((f) => !inMain(f));
+      const saveError = state.saveError
+        ? `<p role="alert" class="flex items-start gap-2 rounded-2xl bg-error/10 p-3 text-sm">${icon("triangle-alert", "size-4 mt-0.5 text-error")}<span class="min-w-0"><strong class="font-semibold">We couldn't save.</strong> Your answers are kept. Try again.</span></p>`
+        : "";
+      return `
+        <section id="current" class="mat-content mx-auto flex w-full max-w-[640px] flex-col gap-4 rounded-[28px] p-4 sm:p-6">
+          <div class="flex flex-col gap-1">
+            ${sportsLine()}
+            <h1 class="text-[22px]/[28px] font-semibold tracking-[-0.02em]">Check your details</h1>
+            <p class="lbl-2 text-sm">Change anything. Empty fields stay empty.</p>
+          </div>
+          ${readingLine()}
+          ${failureBox()}
+          ${tapUnavailableNote()}
+          ${chipField(question("experience"))}
+          ${shown.filter((f) => f.id === "goal").map(textField).join("")}
+          ${chipField(question("kind"))}
+          ${shown.filter((f) => f.id !== "goal").map(textField).join("")}
+          ${chipField(question("sessions"))}
+          ${chipField(question("length"))}
+          ${chipField(question("days"))}
+          <details class="rounded-2xl bg-base-content/5 px-3.5 py-1" ${state.moreOpen ? "open" : ""}>
+            <summary data-more class="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 text-sm font-medium"><span class="flex items-center gap-2">${icon("plus", "size-4 text-primary")}More details (optional)</span>${icon("chevron-down")}</summary>
+            <div class="flex flex-col gap-3 pb-3 pt-1">
+              ${extra.map(textField).join("")}
+              <div class="grid grid-cols-3 gap-2">
+                ${BODY_FIELDS.map(([id, label]) => `
+                  <label class="flex min-w-0 flex-col gap-1.5"><span class="lbl-2 text-xs">${label}</span><input id="f-${id}" class="lg-field" type="text" inputmode="numeric" data-input="${id}" value="${esc(state.answers[id] || "")}" placeholder="Empty"></label>`).join("")}
+              </div>
+            </div>
+          </details>
+          <p class="lbl-2 flex items-start gap-1.5 text-xs leading-5">${icon("info", "size-3.5 mt-0.5")}<span class="min-w-0">Nothing is saved to your profile until you confirm. Submitted answers are deleted when you confirm.</span></p>
+          ${saveError}
+          <div class="flex items-center gap-2">
+            <button type="button" class="lg lg-ghost" data-back>${icon("chevron-left")}Back</button>
+            <button type="button" class="lg lg-tinted flex-1" data-confirm ${isReading() ? "disabled" : ""}>Confirm and open chat</button>
+          </div>
+        </section>`;
+    }
+
+    function renderEmpty() {
+      return `
+        <section id="current" class="mat-content mx-auto flex w-full max-w-[560px] flex-col gap-4 rounded-[28px] p-4 sm:p-6">
+          ${sportsLine()}
+          <h1 class="text-[22px]/[28px] font-semibold tracking-[-0.02em]">Ready when you are</h1>
+          <p class="lbl-2 text-sm">You left everything empty, so there is nothing to check. You can add details later in chat.</p>
+          <div class="flex items-center gap-2">
+            <button type="button" class="lg lg-ghost" data-back>${icon("chevron-left")}Back</button>
+            <button type="button" class="lg lg-tinted flex-1" data-confirm>Start without details</button>
+          </div>
+        </section>`;
+    }
+
+    function renderLoading() {
+      return `
+        <div class="mx-auto flex w-full max-w-[560px] flex-col py-2">
+          <div class="lg-sheet" role="status" aria-label="Loading your answers">
+            <span class="lg-sheet-floor"></span>
+            <span class="lg-sheet-slab"></span>
+            <div class="lg-sheet-face">
+              <span class="lg-sheet-light" aria-hidden="true"><span class="lg-sheet-ox"><span class="lg-sheet-oy"><span class="lg-sheet-photon"></span></span></span></span>
+              <span class="lg-sheet-caustic" aria-hidden="true"></span>
+              <span class="lg-sheet-spec" aria-hidden="true"></span>
+              <div class="lg-sheet-content flex flex-col gap-4 p-5">
+                <div class="flex flex-col gap-1">
+                  <span class="text-[20px] font-semibold tracking-tight">Getting your details ready</span>
+                  <span class="lbl-2 text-sm">Your answers are kept.</span>
+                </div>
+                ${[1, 2, 3].map(() => `<div class="grid grid-cols-2 gap-2" aria-hidden="true"><span class="lg-sheet-well col-span-2 h-4"></span><span class="lg-sheet-well h-11"></span><span class="lg-sheet-well h-11"></span></div>`).join("")}
+              </div>
+            </div>
+          </div>
+        </div>`;
+    }
+
+    function renderDone() {
+      return `
+        <section id="current" class="mat-content mx-auto flex w-full max-w-[560px] flex-col items-center gap-3 rounded-[28px] p-6 text-center">
+          ${icon("circle-check", "size-10 text-primary")}
+          <h1 class="text-[22px]/[28px] font-semibold tracking-[-0.02em]">Gym chat opens here</h1>
+          <p class="lbl-2 text-sm">${state.endpoint === "confirmed" ? "Your checked details would be saved." : "Nothing would be saved to your profile."} This prototype stops at this point.</p>
+        </section>`;
+    }
+
+    const counts = () => `Prototype · endpoint: ${state.endpoint} · ${state.actions} ${state.actions === 1 ? "action" : "actions"} · ${state.typed} typed ${state.typed === 1 ? "character" : "characters"}`;
+
+    function renderStatus() {
+      return `
+        <div class="mat-content mx-auto flex w-full max-w-[640px] flex-wrap items-center justify-between gap-2 rounded-2xl px-4 py-2">
+          <p data-status data-endpoint="${state.endpoint}" data-actions="${state.actions}" data-typed="${state.typed}" class="lbl-2 min-w-0 text-xs tabular-nums">${counts()}</p>
+          <button type="button" class="lg lg-ghost" data-reset>${icon("refresh-cw")}Reset</button>
+        </div>`;
+    }
+
+    function updateStatus() {
+      const node = app.querySelector("[data-status]");
+      node.dataset.actions = state.actions;
+      node.dataset.typed = state.typed;
+      node.textContent = counts();
+    }
+
+    let card = "";
+    function render() {
+      /* A late arrival re-renders the page: keep the field being filled, its caret and its fill. */
+      const active = app.contains(document.activeElement) ? document.activeElement : null;
+      const focus = active && active.matches("textarea, input") ? [active.id, active.selectionStart, active.selectionEnd, state.filling] : null;
+      const pressed = active && JSON.stringify(active.dataset);
+      const body = { flow: renderFlow, review: renderReview, empty: renderEmpty, loading: renderLoading, done: renderDone }[state.stage];
+      app.innerHTML = body() + renderStatus();
+      if (focus) {
+        const field = document.getElementById(focus[0]);
+        if (field) {
+          field.focus({ preventScroll: true });
+          field.setSelectionRange(focus[1], focus[2]);
+          state.filling = focus[3];
+        }
+      } else if (active) {
+        /* Keep keyboard focus on the pressed control; if it is gone or the card changed, start at the heading. */
+        const same = [...app.querySelectorAll(active.tagName)].find((node) => JSON.stringify(node.dataset) === pressed && !node.disabled);
+        const heading = app.querySelector("h1");
+        const target = card === state.stage + state.step ? same || heading : heading;
+        heading?.setAttribute("tabindex", "-1");
+        target?.focus({ preventScroll: true });
+      }
+      card = state.stage + state.step;
+      app.dataset.stage = state.stage;
+      app.dataset.step = state.stage === "flow" ? QUESTIONS[state.step].id : "";
+      app.dataset.reading = String(isReading());
+      app.dataset.screenLabel = `${view.variant} · ${view.scenario} · ${view.state}`;
+      document.getElementById("task").textContent = SCENARIOS[view.scenario].task;
+      chrome.querySelectorAll("[data-set]").forEach((button) => {
+        const on = view[button.dataset.set] === button.dataset.value;
+        button.classList.toggle("lg-tinted", on);
+        button.classList.toggle("lg-clear", !on);
+        button.setAttribute("aria-pressed", String(on));
+      });
+    }
+
+    /* ---------- Behaviour. ---------- */
+    function finish() {
+      if (hasAnswer()) {
+        state.stage = "review";
+        state.endpoint = "review-opened";
+      } else {
+        state.stage = "empty";
+      }
+    }
+
+    /* Only an unanswered question is skipped; "Not sure" is an answer. */
+    function skip(questions) {
+      questions.filter(({ id }) => !state.answers[id]?.length).forEach(({ id }) => state.skipped.add(id));
+    }
+
+    function advance() {
+      if (state.step < QUESTIONS.length - 1) state.step += 1;
+      else finish();
+    }
+
+    function setValue(id, value) {
+      const q = question(id);
+      if (q.multi) {
+        const current = state.answers.days;
+        if (current.includes(value)) state.answers.days = current.filter((v) => v !== value);
+        else if (value === "unsure") state.answers.days = ["unsure"];
+        else state.answers.days = q.options.map(([v]) => v).filter((v) => v === value || (v !== "unsure" && current.includes(v)));
+        state.offer = null;
+        state.offerClosed = true;
+      } else {
+        state.answers[id] = state.answers[id] === value ? "" : value;
+      }
+      edited(id, "tap");
+    }
+
+    /* The athlete's own choice or edit wins over every read, including a clear. */
+    function edited(id, type) {
+      state.touched.add(id);
+      state.skipped.delete(id);
+      delete state.pending[id];
+      delete state.stash[id];
+      /* A new value replaces an earlier "Leave out". */
+      if (state.sport[id] === "out") delete state.sport[id];
+      if (hasValue(id)) state.source[id] = { type };
+      else {
+        delete state.source[id];
+        delete state.sport[id];
+      }
+    }
+
+    function chooseSport(id, sport) {
+      if (sport === "out") {
+        if (hasValue(id)) state.stash[id] = { value: state.answers[id], source: state.source[id] };
+        else if (state.pending[id]) state.stash[id] = state.pending[id];
+        delete state.answers[id];
+        delete state.source[id];
+      } else {
+        const kept = state.stash[id] || state.pending[id];
+        if (!hasValue(id) && kept) {
+          state.answers[id] = kept.value;
+          state.source[id] = kept.source;
+        }
+        delete state.stash[id];
+      }
+      delete state.pending[id];
+      state.sport[id] = sport;
+      state.touched.add(id);
+    }
+
+    /* A read lands later and never overwrites what the athlete tapped or edited. */
+    function applyReading() {
+      const scenario = SCENARIOS[view.scenario];
+      for (const [id, [value, quote]] of Object.entries(scenario.results)) {
+        if (state.touched.has(id)) continue;
+        state.answers[id] = value;
+        state.source[id] = { type: "ai", quote };
+      }
+      for (const [id, [value, quote]] of Object.entries(scenario.unassigned || {})) {
+        if (!state.touched.has(id)) state.pending[id] = { value, source: { type: "ai", quote } };
+      }
+      if (scenario.offer && !state.offerClosed) state.offer = scenario.offer;
+      state.failures = [];
+      state.readDone = true;
+    }
+
+    function later(delay, then) {
+      const timer = setTimeout(() => {
+        reads.delete(timer);
+        then();
+        if (state.stage === "empty" && hasAnswer()) finish();
+        render();
+      }, delay);
+      reads.add(timer);
+    }
+
+    function sendText() {
+      const text = state.tell.trim();
+      if (!text) return;
+      const at = QUESTIONS[state.step].id;
+      state.sent.push(at);
+      state.tell = "";
+      state.readDone = false;
+      /* The failing sample stands for two failed reads: the send and one automatic retry. */
+      if (SCENARIOS[view.scenario].fails) later(900, () => state.failures.push({ at, text }));
+      else later(700, applyReading);
+      advance();
+    }
+
+    function onClick(data) {
+      if ("q" in data) setValue(data.q, data.v);
+      else if ("pickSport" in data) chooseSport(data.for, data.pickSport);
+      else if ("offerPick" in data) {
+        if (data.offerPick === "out") {
+          state.offer = null;
+          state.offerClosed = true;
+          state.touched.add("days");
+        } else setValue("days", data.offerPick);
+      } else if ("skip" in data) {
+        skip([QUESTIONS[state.step]]);
+        advance();
+      } else if ("next" in data) advance();
+      else if ("back" in data) {
+        if (state.stage === "flow") state.step = Math.max(0, state.step - 1);
+        else state.stage = "flow";
+      } else if ("skipRemaining" in data) {
+        skip(QUESTIONS.slice(state.step));
+        finish();
+      } else if ("confirm" in data) {
+        state.saveError = false;
+        state.endpoint = state.stage === "empty" ? "started-without-details" : "confirmed";
+        state.stage = "done";
+      } else if ("sample" in data) {
+        const { sample } = SCENARIOS[view.scenario];
+        if (state.tell !== sample) state.typed += sample.length;
+        state.tell = sample;
+      } else if ("send" in data) sendText();
+      else if ("retry" in data) later(700, applyReading);
+      else if ("continueTap" in data) {
+        state.tapOnly = true;
+        state.stage = "flow";
+        state.step = QUESTIONS.findIndex((q) => q.id === state.failures[0].at);
+      }
+    }
+
+    /* ---------- Preview states, filled from the scenario's own sample. ---------- */
+    function prefill() {
+      const scenario = SCENARIOS[view.scenario];
+      const filled = { experience: ["some", "some experience"], ...scenario.results };
+      for (const [id, [value, quote]] of Object.entries(filled)) {
+        state.answers[id] = value;
+        state.source[id] = isAI() && !scenario.fails ? { type: "ai", quote } : { type: question(id) ? "tap" : "you" };
+      }
+    }
+
+    function start() {
+      state = freshState();
+      if (view.state === "empty") state.stage = "empty";
+      else if (view.state === "loading") state.stage = "loading";
+      else if (view.state === "save-error" || view.state === "long-text") {
+        prefill();
+        if (view.state === "long-text") {
+          for (const [id, value] of Object.entries(LONG_TEXT)) {
+            state.answers[id] = value;
+            state.source[id] = { type: "you" };
+          }
+        } else state.saveError = true;
+        finish();
+      }
+      render();
+    }
+
+    app.addEventListener("click", (event) => {
+      const target = event.target.closest("button, summary");
+      if (!target || target.disabled) return;
+      const data = target.dataset;
+      if ("reset" in data) {
+        view.state = "default";
+        start();
+        window.scrollTo(0, 0);
+        return;
+      }
+      state.actions += 1;
+      state.filling = "";
+      if (target.tagName === "SUMMARY") {
+        const open = !target.parentElement.open;
+        if ("more" in data) state.moreOpen = open;
+        else state.draftOpen = open;
+        updateStatus();
+        return;
+      }
+      const before = state.stage + state.step;
+      onClick(data);
+      render();
+      if (before !== state.stage + state.step) document.getElementById("current")?.scrollIntoView({ block: "start" });
+    });
+
+    app.addEventListener("input", (event) => {
+      const field = event.target;
+      /* One action per text fill (onboarding-baseline.md section 3), characters separately. */
+      if (state.filling !== field.id) state.actions += 1;
+      state.filling = field.id;
+      state.typed += (event.data ?? "").length;
+      if ("tell" in field.dataset) {
+        state.tell = field.value;
+        app.querySelector("[data-send]").disabled = !field.value.trim();
+      } else if (field.dataset.input) {
+        const id = field.dataset.input;
+        state.answers[id] = field.value;
+        /* A typed goal stays unassigned until a sport is chosen; a chosen sport survives editing, "Leave out" does not. */
+        const sport = state.sport[id];
+        edited(id, "you");
+        if (sport && sport !== "out" && field.value) state.sport[id] = sport;
+        const line = field.closest("[data-field]")?.querySelector('[data-source="ai"], [data-source="you"]');
+        if (line && !line.closest("[data-overlap]")) {
+          line.dataset.source = "you";
+          line.textContent = field.value ? "You typed this" : "";
+        }
+        /* Patched in place: a full re-draw here would drop the caret or the next click. */
+        const holder = field.closest("[data-field]");
+        if (holder && PER_SPORT.includes(id)) {
+          holder.querySelector("[data-overlap]")?.remove();
+          holder.insertAdjacentHTML("beforeend", overlapBox(id));
+          holder.querySelector("[data-field-label]").textContent = labelFor(id);
+        }
+      }
+      updateStatus();
+    });
+
+    app.addEventListener("focusout", () => { state.filling = ""; });
+
+    chrome.addEventListener("click", (event) => {
+      const button = event.target.closest("[data-set]");
+      if (!button) return;
+      view[button.dataset.set] = button.dataset.value;
+      if (button.dataset.set !== "state") view.state = "default";
+      start();
+    });
+
+    if (params.get("chrome") === "0") chrome.hidden = true;
+    start();
+  </script>
+</body>
+</html>
