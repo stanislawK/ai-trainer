@@ -15,16 +15,22 @@ from ai_trainer.application.reply import (
     ClarificationAnswered,
     ReplyDone,
     RetriedDraft,
+    SessionSettled,
     answer_clarification,
     change_draft_sport,
     retry_draft,
     start_reply,
 )
 from ai_trainer.application.reply.shared import ReplyServices
+from ai_trainer.application.venue_settling import ClimbingVenueSettler
 from ai_trainer.domain.chat import ChatRole
-from ai_trainer.domain.clarification import READING_PURPOSE
+from ai_trainer.domain.clarification import (
+    NEW_SESSION_OPTION,
+    READING_PURPOSE,
+    SAME_SESSION_PURPOSE,
+)
 from ai_trainer.domain.conversation import Intent
-from ai_trainer.domain.sports.climbing.payload import ClimbingPayload
+from ai_trainer.domain.sports.climbing.payload import CLIMBING_SPORT_ID, ClimbingPayload
 from ai_trainer.domain.training import DRAFT_FAILED_TEMPLATE_ID, StoredDraft
 from ai_trainer.domain.venues import (
     ColoursGrading,
@@ -88,6 +94,7 @@ class _Climber:
             max_clarification_options=4,
             recent_sessions=5,
             gyms=base.gyms,
+            venue_settlers={CLIMBING_SPORT_ID: ClimbingVenueSettler(base.gyms)},
         )
 
     @classmethod
@@ -347,3 +354,113 @@ async def test_a_named_gym_deleted_before_the_save_leaves_no_gym(
     assert (draft.athlete_venue_id, draft.draft.new_gym_name) == (None, None)
     assert _grade(draft) == ("6", None)
     assert answer.template == TemplateRef(id="climbing.extract", version=5)
+
+
+# AC 1 (#980)
+async def test_new_climbing_draft_fills_only_gym_as_gym_grade_without_question(
+    db_session_factory: Factory,
+) -> None:
+    ada = await _Climber.create(db_session_factory, "only-gym-ac1", _MURALL)
+
+    draft, done = await ada.log("one 6", _one_6(None))
+
+    assert draft.athlete_venue_id == (await ada.gym("Murall")).id
+    assert _grade(draft) == ("6", "gym")
+    assert done.clarifications == ()
+
+
+# AC 2 (#980)
+async def test_new_session_pick_fills_only_gym_and_rereads_grade(
+    db_session_factory: Factory,
+) -> None:
+    ada = await _Climber.create(db_session_factory, "only-gym-ac2", _MURALL)
+    await ada.session_at_murall()
+
+    draft, done = await ada.log("one 6", _one_6(None), minutes=180)
+    [question] = done.clarifications
+    assert question.purpose == SAME_SESSION_PURPOSE
+    # While the same-session question is open, nothing is filled yet.
+    assert draft.athlete_venue_id is None
+    assert _grade(draft) == ("6", None)
+
+    settled = await answer_clarification(
+        ada.user_id,
+        question.id,
+        [NEW_SESSION_OPTION],
+        timezone="Europe/Warsaw",
+        services=ada.services,
+    )
+
+    assert isinstance(settled, SessionSettled)
+    assert settled.draft.athlete_venue_id == (await ada.gym("Murall")).id
+    assert _grade(settled.draft) == ("6", "gym")
+
+
+# AC 3 (#980)
+async def test_new_draft_with_unsaved_gym_name_keeps_it(
+    db_session_factory: Factory,
+) -> None:
+    ada = await _Climber.create(db_session_factory, "only-gym-ac3", _MURALL)
+
+    draft, done = await ada.log("At Bloc, one 6", _one_6("Bloc"))
+
+    assert (draft.athlete_venue_id, draft.draft.new_gym_name) == (None, "Bloc")
+    assert _grade(draft) == ("6", None)
+    assert done.clarifications == ()
+
+
+# AC 1 (#980) — retry & sport-switch parity with save.py
+async def test_retried_climbing_draft_fills_only_gym_as_gym_grade(
+    db_session_factory: Factory,
+) -> None:
+    ada = await _Climber.create(db_session_factory, "only-gym-retry", _MURALL)
+    ada.gateway.run_output = _one_6(None)
+    log = await ada.base.chat.add(
+        ada.user_id, ada.base.conversation_id, ChatRole.USER, "one 6", _START
+    )
+    failed = await ada.base.chat.add(
+        ada.user_id,
+        log.conversation_id,
+        ChatRole.ASSISTANT,
+        "That one didn't come through.",
+        _START + timedelta(microseconds=1),
+        sports=("climbing",),
+        template_id=DRAFT_FAILED_TEMPLATE_ID,
+        template_version=1,
+    )
+
+    retried = await retry_draft(
+        ada.user_id, failed.id, timezone="Europe/Warsaw", services=ada.services
+    )
+
+    assert isinstance(retried, RetriedDraft)
+    assert retried.draft.athlete_venue_id == (await ada.gym("Murall")).id
+    assert _grade(retried.draft) == ("6", "gym")
+
+
+async def test_draft_switched_to_climbing_fills_only_gym_as_gym_grade(
+    db_session_factory: Factory,
+) -> None:
+    ada = await _Climber.create(db_session_factory, "only-gym-switch", _MURALL)
+    ada.gateway.run_output = _one_6(None)
+    log = await ada.base.chat.add(
+        ada.user_id, ada.base.conversation_id, ChatRole.USER, "one 6", _START
+    )
+    climbed = await ada.base.draft(ClimbingPayload.model_validate(_PLAIN_CLIMB))
+    ride = await ada.base.drafts.add(
+        ada.user_id,
+        log.conversation_id,
+        log.id,
+        "cycling",
+        climbed.draft,
+        payload_version=1,
+        created_at=_START,
+    )
+
+    switched = await change_draft_sport(
+        ada.user_id, ride.id, "climbing", timezone="Europe/Warsaw", services=ada.services
+    )
+
+    assert isinstance(switched, StoredDraft)
+    assert switched.athlete_venue_id == (await ada.gym("Murall")).id
+    assert _grade(switched) == ("6", "gym")

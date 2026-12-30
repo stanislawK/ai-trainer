@@ -649,6 +649,7 @@ class InMemoryDraftRepository:
         extends_session_id: UUID | None,
         answered_at: datetime,
         asks: Clarification | None = None,
+        pick_only_gym: Callable[[SessionDraft, Sequence[Venue]], Venue | None] | None = None,
     ) -> StoredDraft:
         for index, (owner, stored) in enumerate(self.rows):
             if owner != user_id or stored.id != draft_id:
@@ -673,15 +674,20 @@ class InMemoryDraftRepository:
                 stored.athlete_venue_id, stored.draft.outdoors, span.athlete_venue_id
             ):
                 span = None
-            athlete_venue_id = (
-                span.athlete_venue_id
-                if span is not None
-                and stored.athlete_venue_id is None
-                and span.athlete_venue_id is not None
-                else stored.athlete_venue_id
-            )
+            resolved_venue_id = stored.athlete_venue_id
+            if span is not None and resolved_venue_id is None and span.athlete_venue_id is not None:
+                resolved_venue_id = span.athlete_venue_id
+            elif (
+                extends_session_id is None
+                and pick_only_gym is not None
+                and resolved_venue_id is None
+                and not stored.draft.outdoors
+                and stored.draft.new_gym_name is None
+            ):
+                picked = pick_only_gym(stored.draft, ())
+                resolved_venue_id = None if picked is None else picked.id
             stored = stored.model_copy(
-                update={"extends": span, "athlete_venue_id": athlete_venue_id}
+                update={"extends": span, "athlete_venue_id": resolved_venue_id}
             )
             self.rows[index] = (owner, stored)
             self.extends_ids[draft_id] = None if span is None else extends_session_id

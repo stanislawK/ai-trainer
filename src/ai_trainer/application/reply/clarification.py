@@ -263,12 +263,18 @@ async def _settle_session(
     if question.draft_id is None:
         raise ClarificationNotFoundError(question.id)
     stored = await services.drafts.get(user_id, question.draft_id)
+    venue_settler = (
+        services.venue_settlers.get(stored.sport_id)
+        if picked == NEW_SESSION_OPTION and stored.athlete_venue_id is None
+        else None
+    )
     draft = await services.drafts.settle_session(
         user_id,
         question.draft_id,
         question.id,
         picked,
         extends_session_id=None if picked == NEW_SESSION_OPTION else UUID(picked),
+        pick_only_gym=None if venue_settler is None else venue_settler.pick_only_gym,
         answered_at=services.clock.now(),
         asks=await _next_on_card(user_id, stored, services),
     )

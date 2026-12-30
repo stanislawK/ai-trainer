@@ -128,3 +128,18 @@ async def reread_for_gym(
     venue = next((gym for gym in saved_gyms if gym.id == athlete_venue_id), None)
     reread = spec.reread_for_venue(draft.payload, venue)
     return draft.model_copy(update={"payload": reread.model_dump(mode="json")})
+
+
+async def only_gym_for_draft(
+    user_id: UUID,
+    sport_id: str,
+    draft: SessionDraft,
+    services: ReplyServices,
+) -> UUID | None:
+    """Returns the athlete's only gym that fits `draft` via its sport's settler (#980)."""
+    if draft.outdoors or draft.new_gym_name is not None:
+        return None
+    settler = services.venue_settlers.get(sport_id)
+    if settler is None:
+        return None
+    return await settler.only_gym(user_id, draft)

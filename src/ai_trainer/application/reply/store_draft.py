@@ -8,6 +8,7 @@ from ai_trainer.application.ports.conversation import TemplateRef
 from ai_trainer.application.reply.photo_fill import try_fill_photo_draft
 from ai_trainer.application.reply.settle import (
     draft_gym,
+    only_gym_for_draft,
     reread_for_gym,
     same_session_question,
     session_continuity,
@@ -62,6 +63,8 @@ async def store_draft(
         )
     extends_id = latest.id if kind == "join" and latest is not None else None
     athlete_venue_id = draft_gym(draft, named=venue_id, kind=kind, latest=latest)
+    if athlete_venue_id is None and kind == "new":
+        athlete_venue_id = await only_gym_for_draft(user_id, sport_id, settled, services)
     settled = await reread_for_gym(user_id, sport_id, settled, athlete_venue_id, services)
     stored = await services.drafts.add(
         user_id,

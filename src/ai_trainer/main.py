@@ -191,10 +191,12 @@ from ai_trainer.application.session_history import (
     SessionHistory,
 )
 from ai_trainer.application.training_history import ExerciseTrainingHistory, TrainingHistory
+from ai_trainer.application.venue_settling import ClimbingVenueSettler
 from ai_trainer.application.venues import MyGyms
 from ai_trainer.application.wger_picture_import import ImportWgerPictures, ShortlistLimits
 from ai_trainer.domain.media_generation import PictureSpendLimits
 from ai_trainer.domain.pmc import PMC_JATS_MAX_BYTES
+from ai_trainer.domain.sports.climbing.payload import CLIMBING_SPORT_ID
 from ai_trainer.domain.sports.gym.names import GYM_SPORT_ID
 from ai_trainer.domain.sports.registry import SportRegistry, default_sport_registry
 from ai_trainer.domain.training import RIDES_IMPORTED_TEMPLATE_ID
@@ -1334,6 +1336,7 @@ def create_app(  # noqa: PLR0915 -- composition root: objects are built only her
         ),
         turn_locks=ReplyTurnLocks(),
         gyms=gyms,
+        venue_settlers={CLIMBING_SPORT_ID: ClimbingVenueSettler(gyms)},
     )
     card_media = ExerciseCardMedia(
         media=SqlAlchemyExerciseMediaRepository(session_factory),
