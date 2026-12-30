@@ -143,6 +143,7 @@ class DraftTracker:
     def call(self, data: dict[str, Any]) -> None:
         if match := WRAPPED.fullmatch(data.get("input", "")):
             if issue := shell_draft_ticket(match[1]):
+                self.calls[data["call_id"]] = issue
                 self.wrapped[data["call_id"]] = issue
             return
         command = shell_command(data)
@@ -177,6 +178,7 @@ class DraftTracker:
         ticket = self.calls.pop(data["call_id"], None)
         if ticket is None or (result := command_result(data.get("output"))) is None:
             return None
+        self.wrapped.pop(data["call_id"], None)
         output = str(result.get("output", ""))
         pr = PR.fullmatch(output.strip().splitlines()[-1]) if output.strip() else None
         if result.get("exit_code") == 0 and pr and len(PR.findall(output)) == 1:

@@ -622,3 +622,18 @@ def test_guard_usage(
     monkeypatch.setattr(sys, "argv", ["audit", "--verified-pr", "55"])
     with pytest.raises(SystemExit):
         mod.main()
+
+
+def test_structured_wrapper() -> None:
+    from scripts.audit_codex_usage import Draft, DraftTracker
+
+    tracker = DraftTracker()
+    for code in (0, 1):
+        command = """await eval(load('x'))(`gh pr create --draft --title "Fix (#42)"`,'Publish?')"""
+        tracker.call({"call_id": "publish", "input": command, "name": "exec"})
+        outcome = json.dumps(
+            {"exit_code": code, "output": "https://github.com/stanislawK/ai-trainer/pull/55"}
+        )
+        response = result(4, "publish", outcome)[2]
+        assert tracker.result(response, START) == (Draft(42, 55, START) if code == 0 else None)
+        assert tracker.candidate(response, START) is None
