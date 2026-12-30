@@ -363,12 +363,16 @@ def read_metadata(path: Path, gaps: Counter[str]) -> Session | None:
     parent = parent_id(meta)
     source = meta.get("source")
     role = meta.get("agent_role")
+    revision = (meta.get("git") or {}).get("commit_hash")
+    if revision is not None and not isinstance(revision, str):
+        gaps["invalid commit metadata"] += 1
+        revision = None
     return Session(
         meta["id"],
         parent,
         Path(meta["cwd"]).resolve(),
         timestamp(first),
-        revision=(meta.get("git") or {}).get("commit_hash"),
+        revision=revision,
         tool_role=role
         if role in ("worker", "builder", "code-reviewer", "ac-skeptic", "plan-critic")
         else "unknown",

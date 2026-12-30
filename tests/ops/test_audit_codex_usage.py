@@ -637,3 +637,17 @@ def test_structured_wrapper() -> None:
         response = result(4, "publish", outcome)[2]
         assert tracker.result(response, START) == (Draft(42, 55, START) if code == 0 else None)
         assert tracker.candidate(response, START) is None
+
+
+def test_bad_revision(tmp_path: Path) -> None:
+    from scripts.audit_codex_usage import GuardIndex
+
+    session = tmp_path / "other.jsonl"
+    write_session(session, "other", tmp_path, [])
+    record = json.loads(session.read_text())
+    record["payload"]["git"] = {"commit_hash": ["invalid"]}
+    session.write_text(json.dumps(record))
+    index: GuardIndex = {}
+    _, gaps = audit([session], [tmp_path], START, guard_index=index)
+    assert not index
+    assert gaps.total() == 1
