@@ -471,3 +471,158 @@ async def test_store_draft_joining_murall_session_reads_bare_number_as_gym_grade
     grade = ClimbingPayload.model_validate(stored.draft.payload).activities[0].grade
     assert grade is not None
     assert (grade.original, grade.scale, grade.french, grade.ordinal) == ("6", "gym", None, None)
+
+
+# AC 2 (#980)
+async def test_settle_session_new_session_sets_venue_and_rereads_grade(
+    db_session_factory: Factory,
+) -> None:
+    ada = await _GymClimber.create(db_session_factory, "only-gym-settle-new")
+    murall = await ada.add_gym(_MURALL_DETAILS)
+    morning = await ada.draft(_boulder_payload("6A", venue=murall), athlete_venue_id=murall.id)
+    confirmed = await ada.drafts.confirm(ada.user_id, morning.id, confirmed_at=_START)
+    assert confirmed.session_id is not None
+
+    asks = Clarification(
+        question="Was this part of your earlier session?",
+        options=(
+            ChoiceOption(id=str(confirmed.session_id), copy_key=SAME_SESSION_ADD_COPY_KEY),
+            ChoiceOption(id="new", copy_key="same_session_new"),
+        ),
+        allow_free_text=False,
+        pending=LOG_KIND,
+    )
+    draft = await ada.draft(_boulder_payload("6"), asks=asks)
+    [question] = await ada.clarifications.list_shown(ada.user_id, ada.conversation_id)
+
+    settled = await ada.drafts.settle_session(
+        ada.user_id,
+        draft.id,
+        question.id,
+        "new",
+        extends_session_id=None,
+        athlete_venue_id=murall.id,
+        answered_at=_START + timedelta(minutes=5),
+    )
+
+    assert settled.extends is None
+    assert settled.athlete_venue_id == murall.id
+    grade = ClimbingPayload.model_validate(settled.draft.payload).activities[0].grade
+    assert grade is not None
+    assert (grade.original, grade.scale, grade.french, grade.ordinal) == ("6", "gym", None, None)
+
+
+# AC 5 (#980)
+async def test_settle_session_ignores_other_users_venue(
+    db_session_factory: Factory,
+) -> None:
+    ada = await _GymClimber.create(db_session_factory, "only-gym-settle-ada")
+    ben = await _GymClimber.create(db_session_factory, "only-gym-settle-ben")
+    bens_gym = await ben.add_gym(_MURALL_DETAILS)
+    morning = await ada.draft(_boulder_payload("6A"))
+    confirmed = await ada.drafts.confirm(ada.user_id, morning.id, confirmed_at=_START)
+    assert confirmed.session_id is not None
+
+    asks = Clarification(
+        question="Was this part of your earlier session?",
+        options=(ChoiceOption(id="new", copy_key="same_session_new"),),
+        allow_free_text=True,
+        pending=LOG_KIND,
+    )
+    draft = await ada.draft(_boulder_payload("6"), asks=asks)
+    [question] = await ada.clarifications.list_shown(ada.user_id, ada.conversation_id)
+
+    settled = await ada.drafts.settle_session(
+        ada.user_id,
+        draft.id,
+        question.id,
+        "new",
+        extends_session_id=None,
+        athlete_venue_id=bens_gym.id,
+        answered_at=_START + timedelta(minutes=5),
+    )
+
+    assert settled.athlete_venue_id is None
+    grade = ClimbingPayload.model_validate(settled.draft.payload).activities[0].grade
+    assert grade is not None
+    assert grade.scale is None
+
+
+async def test_settle_session_ignores_venue_when_joining_or_already_set_or_missing(
+    db_session_factory: Factory,
+) -> None:
+    from uuid import uuid4
+
+    ada = await _GymClimber.create(db_session_factory, "only-gym-settle-edges")
+    murall = await ada.add_gym(_MURALL_DETAILS)
+    makak = await ada.add_gym(_COLOURS_DETAILS)
+    morning = await ada.draft(_boulder_payload("6A"))
+    confirmed = await ada.drafts.confirm(ada.user_id, morning.id, confirmed_at=_START)
+    assert confirmed.session_id is not None
+
+    # Joining a session with no gym ignores athlete_venue_id.
+    join_asks = Clarification(
+        question="Same session?",
+        options=(ChoiceOption(id=str(confirmed.session_id), copy_key=SAME_SESSION_ADD_COPY_KEY),),
+        allow_free_text=True,
+        pending=LOG_KIND,
+    )
+    join_draft = await ada.draft(_boulder_payload("6"), asks=join_asks)
+    join_q = next(
+        q
+        for q in await ada.clarifications.list_shown(ada.user_id, ada.conversation_id)
+        if q.draft_id == join_draft.id
+    )
+    joined = await ada.drafts.settle_session(
+        ada.user_id,
+        join_draft.id,
+        join_q.id,
+        str(confirmed.session_id),
+        extends_session_id=confirmed.session_id,
+        athlete_venue_id=murall.id,
+        answered_at=_START + timedelta(minutes=5),
+    )
+    assert joined.extends is not None
+    assert joined.athlete_venue_id is None
+
+    # Draft already at Makak keeps Makak.
+    new_asks = Clarification(
+        question="Same session?",
+        options=(ChoiceOption(id="new", copy_key="same_session_new"),),
+        allow_free_text=True,
+        pending=LOG_KIND,
+    )
+    at_makak = await ada.draft(_boulder_payload("6"), athlete_venue_id=makak.id, asks=new_asks)
+    makak_q = next(
+        q
+        for q in await ada.clarifications.list_shown(ada.user_id, ada.conversation_id)
+        if q.draft_id == at_makak.id
+    )
+    kept = await ada.drafts.settle_session(
+        ada.user_id,
+        at_makak.id,
+        makak_q.id,
+        "new",
+        extends_session_id=None,
+        athlete_venue_id=murall.id,
+        answered_at=_START + timedelta(minutes=5),
+    )
+    assert kept.athlete_venue_id == makak.id
+
+    # Missing venue ID leaves None cleanly without FK error.
+    missing_draft = await ada.draft(_boulder_payload("6"), asks=new_asks)
+    missing_q = next(
+        q
+        for q in await ada.clarifications.list_shown(ada.user_id, ada.conversation_id)
+        if q.draft_id == missing_draft.id
+    )
+    settled_missing = await ada.drafts.settle_session(
+        ada.user_id,
+        missing_draft.id,
+        missing_q.id,
+        "new",
+        extends_session_id=None,
+        athlete_venue_id=uuid4(),
+        answered_at=_START + timedelta(minutes=5),
+    )
+    assert settled_missing.athlete_venue_id is None

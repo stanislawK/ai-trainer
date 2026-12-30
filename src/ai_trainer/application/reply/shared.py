@@ -34,6 +34,7 @@ from ai_trainer.application.ports.training import TrainingSessionRepositoryPort
 from ai_trainer.application.reply.locks import InFlightTurn as InFlightTurn
 from ai_trainer.application.reply.locks import ReplyTurnLocks as ReplyTurnLocks
 from ai_trainer.application.routing_decisions import RoutingDecisionLog
+from ai_trainer.application.venue_settling import VenueSettlerPort
 from ai_trainer.application.venues import MyGyms
 from ai_trainer.domain.chat import ChatMessage, ChatRole
 from ai_trainer.domain.clarification import (
@@ -152,6 +153,8 @@ class ReplyServices:
     decisions: RoutingDecisionLog | None = None
     # The athlete's gyms, for rereading venue-dependent grade scales on join (ADR-0027, #974).
     gyms: MyGyms | None = None
+    # Sport-specific only-fitting-gym settlers, by sport ID (ADR-0027, #980).
+    venue_settlers: Mapping[str, VenueSettlerPort] = field(default_factory=dict)
 
 
 @dataclass(frozen=True, slots=True)

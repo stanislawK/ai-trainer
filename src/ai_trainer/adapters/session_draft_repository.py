@@ -319,6 +319,7 @@ class SqlAlchemySessionDraftRepository:
         extends_session_id: UUID | None,
         answered_at: datetime,
         asks: Clarification | None = None,
+        athlete_venue_id: UUID | None = None,
     ) -> StoredDraft:
         async with self._session_factory() as session:
             return await lifecycle.settle_session(
@@ -331,6 +332,7 @@ class SqlAlchemySessionDraftRepository:
                 answered_at=answered_at,
                 asks=asks,
                 spec_of=self._spec,
+                athlete_venue_id=athlete_venue_id,
             )
 
     async def settle_name(

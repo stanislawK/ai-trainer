@@ -26,6 +26,7 @@ from ai_trainer.adapters.session_draft_rows import (
     reread_draft_payload,
     with_span,
 )
+from ai_trainer.adapters.venue_repository import _to_domain as venue_to_domain
 from ai_trainer.domain.clarification import (
     NEW_SESSION_OPTION,
     SAME_SESSION_PURPOSE,
@@ -129,6 +130,64 @@ async def set_gym(
     picked = await with_span(session, user_id, row)
     await session.commit()
     return picked
+
+
+async def apply_only_gym(
+    session: AsyncSession,
+    user_id: UUID,
+    row: SessionDraftOrm,
+    athlete_venue_id: UUID,
+    *,
+    spec_of: Callable[[str], ExtractionSpec] | None = None,
+) -> None:
+    """Applies `athlete_venue_id` on a "New session" settle when the locked draft still has no
+    gym, is not outdoors and names no new gym (#980). Takes `FOR KEY SHARE` scoped to `user_id`;
+    caller must already hold `users` (`FOR KEY SHARE`) before `session_drafts` (`FOR UPDATE`)."""
+    draft = SessionDraft.model_validate(row.draft)
+    if row.athlete_venue_id is not None or draft.outdoors or draft.new_gym_name is not None:
+        return
+    with session.no_autoflush:
+        venue_row = await session.scalar(
+            select(AthleteVenueOrm)
+            .where(AthleteVenueOrm.id == athlete_venue_id, AthleteVenueOrm.user_id == user_id)
+            .with_for_update(key_share=True)
+        )
+    if venue_row is None:
+        return
+    row.athlete_venue_id = venue_row.id
+    if spec_of is not None:
+        spec = spec_of(row.sport_id)
+        updated = reread_draft_payload(row.draft, venue_to_domain(venue_row), spec)
+        if updated is not None:
+            row.draft = updated
+            row.payload_version = spec.payload_version
+
+
+async def apply_joined_gym(
+    session: AsyncSession,
+    user_id: UUID,
+    row: SessionDraftOrm,
+    draft: SessionDraft,
+    session_venue_id: UUID | None,
+    *,
+    spec_of: Callable[[str], ExtractionSpec] | None = None,
+) -> None:
+    """Inherits the joined session's gym when the draft has none and names no new gym (#976)."""
+    if (
+        row.athlete_venue_id is not None
+        or draft.new_gym_name is not None
+        or session_venue_id is None
+    ):
+        return
+    row.athlete_venue_id = session_venue_id
+    if spec_of is not None:
+        spec = spec_of(row.sport_id)
+        if spec.reread_for_venue is not None and not draft.outdoors:
+            venue = await load_venue(session, user_id, row.athlete_venue_id)
+            updated = reread_draft_payload(row.draft, venue, spec)
+            if updated is not None:
+                row.draft = updated
+                row.payload_version = spec.payload_version
 
 
 async def fits_session_gym(

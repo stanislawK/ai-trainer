@@ -21,7 +21,12 @@ from ai_trainer.adapters.orm import (
     TrainingSessionSourceOrm,
     UserOrm,
 )
-from ai_trainer.adapters.session_draft_gym import fits_session_gym, resolve_new_gym
+from ai_trainer.adapters.session_draft_gym import (
+    apply_joined_gym,
+    apply_only_gym,
+    fits_session_gym,
+    resolve_new_gym,
+)
 from ai_trainer.adapters.session_draft_rows import (
     CONFIRMED as CONFIRMED,
 )
@@ -280,12 +285,15 @@ async def settle_session(
     answered_at: datetime,
     asks: Clarification | None = None,
     spec_of: Callable[[str], ExtractionSpec] | None = None,
+    athlete_venue_id: UUID | None = None,
 ) -> StoredDraft:
-    """One transaction (ticket #166): the draft row is locked first, as in a confirm, then
-    the question moves from `open` to `answered` with one conditional UPDATE, so two taps
-    at once settle it once, and the draft extends the picked session while it is the
-    user's, in the draft's sport and at a gym that fits the draft's (#970). The card's next
-    question goes in with it (ticket #397)."""
+    """One transaction (ticket #166): locks `users` (`FOR KEY SHARE`) before `session_drafts`
+    (`FOR UPDATE`), matching `confirm` and `users.delete`. Moves the question from `open` to
+    `answered` with one conditional UPDATE, extends the picked session when it fits (#970), or
+    on "New session" applies `athlete_venue_id` when given (#980)."""
+    await session.scalar(
+        select(UserOrm.id).where(UserOrm.id == user_id).with_for_update(key_share=True)
+    )
     row = await locked_pending(session, user_id, draft_id)
     await close_question(
         session, user_id, draft_id, clarification_id, option_id, closed_at=answered_at
@@ -308,18 +316,11 @@ async def settle_session(
             session, user_id, row.athlete_venue_id, draft, picked.athlete_venue_id
         ):
             extended = picked.id
-            # A new gym's name stays on the draft until the confirm resolves it (#976).
-            unnamed = row.athlete_venue_id is None and draft.new_gym_name is None
-            if unnamed and picked.athlete_venue_id is not None:
-                row.athlete_venue_id = picked.athlete_venue_id
-                if spec_of is not None:
-                    spec = spec_of(row.sport_id)
-                    if spec.reread_for_venue is not None and not draft.outdoors:
-                        venue = await load_venue(session, user_id, row.athlete_venue_id)
-                        updated = reread_draft_payload(row.draft, venue, spec)
-                        if updated is not None:
-                            row.draft = updated
-                            row.payload_version = spec.payload_version
+            await apply_joined_gym(
+                session, user_id, row, draft, picked.athlete_venue_id, spec_of=spec_of
+            )
+    elif athlete_venue_id is not None:
+        await apply_only_gym(session, user_id, row, athlete_venue_id, spec_of=spec_of)
     row.extends_session_id = extended
     await session.flush()
     settled = await with_span(session, user_id, row)
