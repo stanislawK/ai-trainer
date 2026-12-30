@@ -241,6 +241,15 @@ async def test_form_without_a_version_stays_refused(db_session_factory: Factory)
 # --- AC 5: nobody else's session ---------------------------------------------------------------
 
 
+async def test_another_athletes_climbing_edit_form_is_404(db_session_factory: Factory) -> None:
+    _, _, theirs = await _at_murall(db_session_factory)
+    stranger = await _user(db_session_factory)
+
+    page = _client(db_session_factory, stranger).get(f"/history/{theirs}/edit")
+
+    assert page.status_code == 404
+
+
 async def test_another_athletes_climbing_session_is_404_and_unchanged(
     db_session_factory: Factory,
 ) -> None:
@@ -248,11 +257,10 @@ async def test_another_athletes_climbing_session_is_404_and_unchanged(
     stranger = await _user(db_session_factory)
     before = await _stored(db_session_factory, theirs)
     form = _form(_client(db_session_factory, owner), theirs) | {"activities.0.count": "9"}
-    client = _client(db_session_factory, stranger)
 
-    assert client.get(f"/history/{theirs}/edit").status_code == 404
-    assert client.post(f"/history/{theirs}/edit", data=form).status_code == 404
+    response = _client(db_session_factory, stranger).post(f"/history/{theirs}/edit", data=form)
 
+    assert response.status_code == 404
     assert await _stored(db_session_factory, theirs) == before
 
 
