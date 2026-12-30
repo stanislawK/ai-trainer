@@ -67,7 +67,8 @@ def test_several_requests_is_a_probability_question() -> None:
     assert _questions()["multi_request"]["kind"] == "probability"
 
 
-def test_a_multi_sport_athlete_is_asked_the_sport_among_their_own_sports_only() -> None:
+def test_a_multi_sport_athlete_is_asked_the_sport_among_every_described_sport() -> None:
+    """Not among their own only: a foreign sport's log must be recognisable as one (#1022)."""
     decision_set = router_fast_set(
         ["gym", "climbing"], loader=DecisionSetLoader(), sport_questions=SPORT_QUESTIONS
     )
@@ -75,13 +76,11 @@ def test_a_multi_sport_athlete_is_asked_the_sport_among_their_own_sports_only() 
 
     assert (decision_set.id, decision_set.version) == (ROUTER_FAST_ID, ROUTER_FAST_VERSION)
     assert list(fields) == ["multi_request", "intent", "sport", "drill"]
-    decision_set.output_type.model_validate(
-        {"multi_request": 0.1, "intent": "chitchat", "sport": "gym", "drill": 0.1}
-    )
+    answer = {"multi_request": 0.1, "intent": "chitchat", "drill": 0.1}
+    for sport in ALL_SPORTS:
+        decision_set.output_type.model_validate({**answer, "sport": sport})
     with pytest.raises(ValueError, match="sport"):
-        decision_set.output_type.model_validate(
-            {"multi_request": 0.1, "intent": "chitchat", "sport": "cycling"}
-        )
+        decision_set.output_type.model_validate({**answer, "sport": "rowing"})
 
 
 def test_the_set_loads_at_the_version_asked_for_and_the_apps_by_default(tmp_path: Path) -> None:

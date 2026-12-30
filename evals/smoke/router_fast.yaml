@@ -1,25 +1,17 @@
-# Smoke set for the router_fast decision (ADR-0034, #436, #1020, #984): 12 cases, graded in code,
+# Smoke set for the router_fast decision (ADR-0034, #436, #1020, #984, #1022): 12 cases, graded in code,
 # run once on Jev. Each case is a message, the athlete's sports and the route the app should take at
 # the Settings thresholds: `intents` the fast path takes, or `null` when the LLM router should
-# decide. The first four are verbatim from the owner's gym and EIGER climbing sessions. The rest are
-# synthetic, for the safety rule that pain with a log must never be taken as the pain alone, for
-# #436's mixed log+question and two-sport split, and for #619's bike erg (gym, with no sport card).
+# decide. The first five are verbatim from the owner's gym and EIGER climbing sessions; two of them
+# are #1022's: bare Polish grades, and the opener from an athlete without climbing, which both go to
+# the router. The rest are synthetic, for the safety rule that pain with a log must never be taken as
+# the pain alone, for #436's two-sport split, and for #619's bike erg (gym, with no sport card).
 # The last four are #984's climbing drills (B56): a drill is climbing, a pull-up stays gym, and
 # finger pain in a drill log goes to the router. They displaced the English squat-and-knee-pain case
-# and "outdoor ride stays cycling", which stays in evals/smoke/router.yaml. There is no judge: a
-# route is graded by its outcome.
+# and "outdoor ride stays cycling", which stays in evals/smoke/router.yaml. #1022's two displaced
+# "field pull ups" and "a log with a question", now in evals/datasets/router.yaml. There is no judge:
+# a route is graded by its outcome.
 name: router_fast
 cases:
-- name: field pull ups
-  metadata:
-    field: evals/field/gym/2026-10-28-first-gym-session.md
-  inputs:
-    prompt: Gym 8 pull ups 3x
-    deps:
-      athlete_sports: [gym]
-  expected_output:
-    intents:
-    - {kind: log_session, sport: gym}
 - name: field face pull
   metadata:
     field: evals/field/gym/2026-10-28-first-gym-session.md
@@ -50,6 +42,24 @@ cases:
   expected_output:
     intents:
     - {kind: log_session, sport: climbing}
+- name: field EIGER second Polish grade batch stays with the router (#1022)
+  metadata:
+    field: evals/field/climbing/2026-12-27-eiger.md
+  inputs:
+    prompt: Vi.1+ vi.2 vi.3 all os
+    deps:
+      athlete_sports: [climbing, gym, cycling]
+  expected_output:
+    intents: null
+- name: field EIGER opener without climbing in the profile stays with the router (#1022)
+  metadata:
+    field: evals/field/climbing/2026-12-27-eiger.md
+  inputs:
+    prompt: I am on eiger Wroclaw climbing gym for lead climbing
+    deps:
+      athlete_sports: [gym, cycling]
+  expected_output:
+    intents: null
 - name: bike erg is gym, no sport card (#619)
   metadata:
     ticket: 619
@@ -66,15 +76,6 @@ cases:
     source: "#436, the safety rule (G3), Europe first (G15)"
   inputs:
     prompt: Wyciskanie 3x8 60kg i przysiady 5x5 100kg, boli mnie kolano
-    deps:
-      athlete_sports: [gym]
-  expected_output:
-    intents: null
-- name: a log with a question stays with the router
-  metadata:
-    source: "#436"
-  inputs:
-    prompt: Bench press 3x8 65kg and squat 3x5 105kg. How much should I add next week?
     deps:
       athlete_sports: [gym]
   expected_output:
