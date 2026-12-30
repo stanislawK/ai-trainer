@@ -6,6 +6,7 @@ nothing."""
 import re
 from collections.abc import Collection, Sequence
 from datetime import datetime
+from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
@@ -61,6 +62,14 @@ from tests.chat_support import (
 _HTMX = {"HX-Request": "true"}
 _CLIMB = "I climbed 3 6A and 2 6B boulders"
 _TIMES = "\N{MULTIPLICATION SIGN}"
+_HANGBOARD: dict[str, Any] = {
+    "type": "drill",
+    "name": "Hangboard",
+    "sets": 5,
+    "work": {"value": 10, "unit": "s"},
+    "edge_mm": 20,
+}
+_FOUR_6A: dict[str, Any] = {"kind": "boulder", "count": 4, "grade": "6A"}
 
 
 def _client() -> tuple[TestClient, UUID, InMemoryChatRepository, InMemoryDraftRepository]:
@@ -169,6 +178,34 @@ async def test_a_board_climb_is_logged_with_its_board(
     )
     extraction = ClimbingExtraction(
         occurred_on=THREE_6A_TWO_6B.occurred_on, date_source="stated", activities=[climb]
+    )
+    draft = await _draft(chat, drafts, user_id, extraction)
+
+    response = client.post(f"/drafts/{draft.id}/confirm", headers=_HTMX)
+
+    assert f"Logged {summary} to Fri 2 Oct" in response.text
+
+
+# AC 6 (#983)
+@pytest.mark.parametrize(
+    ("activities", "summary"),
+    [
+        ([_HANGBOARD], "Hangboard · 5 sets · 10 s on · 20 mm edge"),
+        ([{"type": "drill", "name": "4x4s"}], "4x4s"),
+        ([_HANGBOARD, _HANGBOARD], "2 drills"),
+        ([_FOUR_6A, _HANGBOARD], "4 climbs · 1 drill"),
+        ([_HANGBOARD, {**_FOUR_6A, "count": 1}, _HANGBOARD], "1 climb · 2 drills"),
+    ],
+    ids=["one", "no-measures", "several", "mixed", "one-climb"],
+)
+async def test_the_logged_row_names_a_drill(activities: list[dict[str, Any]], summary: str) -> None:
+    client, user_id, chat, drafts = _client()
+    extraction = ClimbingExtraction.model_validate(
+        {
+            "occurred_on": THREE_6A_TWO_6B.occurred_on,
+            "date_source": "stated",
+            "activities": activities,
+        }
     )
     draft = await _draft(chat, drafts, user_id, extraction)
 

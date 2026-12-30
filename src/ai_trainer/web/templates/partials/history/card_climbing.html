@@ -1,15 +1,19 @@
-{#- A climbing session's card (#977, mock `docs/design/mocks/history-climbs.html`): compact text rows. Gym name sits beside the sport line when known; unreadable payloads show a short note. -#}
+{#- A climbing session's card (#977, mock `docs/design/mocks/history-climbs.html`): compact text rows, the climbs and then the drills (B56, #983). Gym name sits beside the sport line when known; unreadable payloads show a short note. -#}
 {% extends "partials/history/card.html" %}
-{% from "components/climbing_copy.html" import board_text, climbing_kinds as kinds %}
+{% from "components/climbing_copy.html" import board_text, climbing_kinds as kinds, drill_text %}
 {% block sport %}Climbing{% if session.venue %} · {{ session.venue.name }}{% endif %}{% endblock %}
 {% block lines %}
     {%- if session.unreadable %}
     <span class="text-[13px] leading-[18px] lbl-2">Details can't be read</span>
     {%- else %}
-    {%- for activity in session.climbs %}
+    {%- for activity in session.activities | selectattr("type", "equalto", "climb") %}
     {%- set board = board_text(activity) %}
     {%- set extra = activity.route.name if activity.route else kinds[activity.kind] %}
     <span class="text-[13px] leading-[18px] tabular-nums"><span class="font-medium">{{ activity.count }} × {{ activity.grade.original if activity.grade else kinds[activity.kind] }}</span>{% if board %}<span class="lbl-2"> · {{ board }}</span>{% endif %}{% if activity.grade or activity.route %}<span class="lbl-2"> · {{ extra }}</span>{% endif %}</span>
+    {%- endfor %}
+    {%- for drill in session.activities | selectattr("type", "equalto", "drill") %}
+    {%- set measures = drill_text(drill) %}
+    <span class="text-[13px] leading-[18px] tabular-nums"><span class="font-medium">{{ drill.name }}</span>{% if measures %}<span class="lbl-2"> · {{ measures }}</span>{% endif %}</span>
     {%- endfor %}
     {%- endif %}
 {% endblock %}

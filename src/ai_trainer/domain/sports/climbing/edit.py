@@ -1,16 +1,22 @@
 """The athlete's edit of a climbing draft (PRD-0004 F2, ticket #158) or of a saved climbing session
 in History (PRD 0015 B4, ticket #978): each activity's count, grade, style, board and angle, by
 position. What the edit leaves out stays as it was, and `ClimbingPayload` validates the result. A
-changed grade's scale comes from code, the activity's kind and the session's gym, as in an
-extraction; an unchanged one keeps the scale it was saved with, unless the climb moved on or off a
-training board, whose grades are never the gym's (B55, ticket #982)."""
+drill has no edit fields yet, so what the form posts for one is ignored (B56, #983). A changed
+grade's scale comes from code, the activity's kind and the session's gym, as in an extraction; an
+unchanged one keeps the scale it was saved with, unless the climb moved on or off a training board,
+whose grades are never the gym's (B55, ticket #982)."""
 
 from collections.abc import Mapping
 
-from pydantic import JsonValue
+from pydantic import JsonValue, ValidationError
+from pydantic_core import InitErrorDetails
 
 from ai_trainer.domain.sports.climbing.normalize import normalize_grade
-from ai_trainer.domain.sports.climbing.payload import ClimbingKind, ClimbingPayload
+from ai_trainer.domain.sports.climbing.payload import (
+    ClimbingActivity,
+    ClimbingKind,
+    ClimbingPayload,
+)
 from ai_trainer.domain.venues import Venue
 
 _EDITABLE = ("count", "style", "board", "angle")
@@ -29,11 +35,31 @@ def apply_climbing_edit(
     activities = [activity.model_dump(mode="json") for activity in current.activities]
     edits = changes.get("activities")
     if isinstance(edits, list):
-        for activity, edit, climb in zip(activities, edits, current.activities, strict=False):
-            if isinstance(edit, dict):
-                _apply(activity, edit, climb.kind, venue=venue)
-    return ClimbingPayload.model_validate(
-        {**current.model_dump(mode="json"), "activities": activities}
+        for activity, edit, entry in zip(activities, edits, current.activities, strict=False):
+            if isinstance(edit, dict) and isinstance(entry, ClimbingActivity):
+                _apply(activity, edit, entry.kind, venue=venue)
+    try:
+        return ClimbingPayload.model_validate(
+            {**current.model_dump(mode="json"), "activities": activities}
+        )
+    except ValidationError as error:
+        raise _at_form_fields(error) from None
+
+
+def _at_form_fields(error: ValidationError) -> ValidationError:
+    """The same errors without the activity's type in their location, which Pydantic adds after
+    its position, so each names its form field: `activities.1.count`."""
+    return ValidationError.from_exception_data(
+        error.title,
+        [
+            InitErrorDetails(
+                type=detail["type"],
+                loc=(*detail["loc"][:2], *detail["loc"][3:]),
+                input=detail["input"],
+                ctx=detail.get("ctx", {}),
+            )
+            for detail in error.errors()
+        ],
     )
 
 

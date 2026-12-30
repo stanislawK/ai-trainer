@@ -121,7 +121,7 @@ def _climb_session(
     return StoredClimbingSession(
         span=_span(day, logged_at, venue_id=venue.id if venue else None),
         updated_at=logged_at,
-        climbs=climbs,
+        activities=climbs,
         venue=venue,
         unreadable=unreadable,
         duration_min=90,
@@ -174,7 +174,7 @@ async def test_unreadable_climbing_session_preserves_flag_and_is_not_editable() 
 
     assert isinstance(listed, HistoryClimbing)
     assert listed.unreadable is True
-    assert listed.climbs == ()
+    assert listed.activities == ()
     assert listed.editable is False
 
 

@@ -28,15 +28,15 @@ def test_editing_a_grade_from_6b_to_6c_keeps_scale_font() -> None:
     edited = apply_climbing_edit(_PAYLOAD, _activities(("3", "6A", ""), ("2", "6C", "")))
 
     assert isinstance(edited, ClimbingPayload)
-    assert edited.activities[1].grade == Grade(original="6C", scale="font")
+    assert edited.climbs[1].grade == Grade(original="6C", scale="font")
 
 
 def test_an_edited_grade_gets_its_scale_from_what_was_typed_and_the_kind() -> None:
     """A boulder's grade typed in lowercase is still Font (ticket #164)."""
     edited = apply_climbing_edit(_PAYLOAD, _activities(("3", " 6a+ ", ""), ("2", "7-", "")))
 
-    assert edited.activities[0].grade == Grade(original="6a+", scale="font")
-    assert edited.activities[1].grade == Grade(original="7-", scale=None)
+    assert edited.climbs[0].grade == Grade(original="6a+", scale="font")
+    assert edited.climbs[1].grade == Grade(original="7-", scale=None)
 
 
 def test_an_edited_route_grade_typed_in_capitals_is_french() -> None:
@@ -47,7 +47,7 @@ def test_an_edited_route_grade_typed_in_capitals_is_french() -> None:
 
     edited = apply_climbing_edit(payload, _activities(("1", "7A", "")))
 
-    assert edited.activities[0].grade == Grade(original="7A", scale="french")
+    assert edited.climbs[0].grade == Grade(original="7A", scale="french")
 
 
 def test_an_unchanged_grade_is_kept_as_it_was_stored() -> None:
@@ -64,19 +64,17 @@ def test_an_unchanged_grade_is_kept_as_it_was_stored() -> None:
 
     edited = apply_climbing_edit(payload, _activities(("2", "8a", "redpoint")))
 
-    assert edited.activities[0].grade == Grade(
-        original="8a", scale="french", french="8a", ordinal=30
-    )
-    assert edited.activities[0].count == 2
-    assert edited.activities[0].style == "redpoint"
+    assert edited.climbs[0].grade == Grade(original="8a", scale="french", french="8a", ordinal=30)
+    assert edited.climbs[0].count == 2
+    assert edited.climbs[0].style == "redpoint"
 
 
 def test_a_blank_grade_or_style_means_none() -> None:
     edited = apply_climbing_edit(_PAYLOAD, _activities(("3", "  ", ""), ("2", "6B", "flash")))
 
-    assert edited.activities[0].grade is None
-    assert edited.activities[0].style is None
-    assert edited.activities[1].style == "flash"
+    assert edited.climbs[0].grade is None
+    assert edited.climbs[0].style is None
+    assert edited.climbs[1].style == "flash"
 
 
 def test_what_the_edit_leaves_out_stays_as_it_was() -> None:
@@ -90,11 +88,11 @@ def test_what_the_edit_leaves_out_stays_as_it_was() -> None:
 
     edited = apply_climbing_edit(payload, {"activities": [{"count": "2"}]})
 
-    assert edited.activities[0].kind == "lead"
-    assert (edited.activities[0].count, edited.activities[0].attempts) == (2, 3)
-    assert edited.activities[0].route is not None
-    assert edited.activities[0].route.name == "Hades"
-    assert (edited.activities[1].kind, edited.activities[1].count) == ("boulder", 4)
+    assert edited.climbs[0].kind == "lead"
+    assert (edited.climbs[0].count, edited.climbs[0].attempts) == (2, 3)
+    assert edited.climbs[0].route is not None
+    assert edited.climbs[0].route.name == "Hades"
+    assert (edited.climbs[1].kind, edited.climbs[1].count) == ("boulder", 4)
 
 
 def test_no_activities_in_the_edit_changes_nothing() -> None:
@@ -173,7 +171,7 @@ def test_adding_or_removing_a_board_rereads_the_grade(
         venue=murall,
     )
 
-    [climb] = edited.activities
+    [climb] = edited.climbs
     assert climb.board == (after.strip() or None)
     assert climb.grade is not None
     assert climb.grade.scale == scale
@@ -192,7 +190,7 @@ def test_a_changed_grade_on_a_board_is_not_the_gyms() -> None:
         _on_board("MoonBoard", None), {"activities": [{"grade": "7"}]}, venue=murall
     )
 
-    assert edited.activities[0].grade == Grade(original="7", scale=None)
+    assert edited.climbs[0].grade == Grade(original="7", scale=None)
 
 
 def test_an_edited_angle_is_read_and_a_blank_one_is_none() -> None:
@@ -201,4 +199,4 @@ def test_an_edited_angle_is_read_and_a_blank_one_is_none() -> None:
         for typed in (" 25 ", " ")
     ]
 
-    assert [payload.activities[0].angle for payload in edited] == [25, None]
+    assert [payload.climbs[0].angle for payload in edited] == [25, None]

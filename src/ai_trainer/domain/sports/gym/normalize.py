@@ -5,8 +5,8 @@ The original text of a load is kept with only surrounding whitespace trimmed."""
 from typing import Literal
 
 from ai_trainer.domain.sports.gym.payload import Load, LoadUnit
+from ai_trainer.domain.sports.session_fields import KG_PER_LB
 
-KG_PER_LB = 0.45359237
 METRES_PER_KM = 1000
 
 type DistanceUnit = Literal["m", "km"]

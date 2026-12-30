@@ -156,6 +156,26 @@ async def test_a_form_too_long_to_read_is_refused_and_unchanged(
     assert await _stored(db_session_factory, session_id) == before
 
 
+# AC 3 (#983)
+async def test_a_saved_climb_edit_keeps_the_drill(db_session_factory: Factory) -> None:
+    user = await _user(db_session_factory)
+    drill = {"type": "drill", "name": "Hangboard", "sets": 5, "work_s": 10}
+    session_id = await _save(db_session_factory, user, drill, _climb(2, "6A", "font"))
+    client = _client(db_session_factory, user)
+    form = _form(client, session_id)
+    assert {name.rpartition(".")[0] for name in form if name != "version"} == {"activities.1"}
+
+    rejected = client.post(f"/history/{session_id}/edit", data=form | {"activities.1.count": "0"})
+    assert 'aria-label="Boulder 1"' in rejected.text  # numbered among the climbs shown
+    saved = client.post(f"/history/{session_id}/edit", data=form | {"activities.1.count": "3"})
+
+    assert (rejected.status_code, saved.status_code) == (422, 200)
+    assert "Enter a count of at least 1." in rejected.text
+    [kept, climb] = (await _stored(db_session_factory, session_id)).payload["activities"]
+    assert {name: kept[name] for name in drill} == drill
+    assert (kept["rest_s"], climb["count"], climb["grade"]["original"]) == (None, 3, "6A")
+
+
 # --- AC 2: an unchanged grade keeps its scale --------------------------------------------------
 
 
@@ -369,11 +389,11 @@ async def test_an_unreadable_climbing_session_offers_no_edit(db_session_factory:
 
 
 # AC 5 (#982)
-@pytest.mark.parametrize("version", [1, 2])
-async def test_an_older_session_opens_and_is_saved_as_version_3(
+@pytest.mark.parametrize("version", [1, 2, 3])
+async def test_an_older_session_opens_and_is_saved_as_version_4(
     db_session_factory: Factory, version: int
 ) -> None:
-    """Versions 1 and 2 had no board or angle, so their fields open blank."""
+    """None of them has a `type`, and versions 1 and 2 had no board or angle: both open blank."""
     user = await _user(db_session_factory)
     murall = await _venue(db_session_factory, user)
     old = await _save(
@@ -390,7 +410,7 @@ async def test_an_older_session_opens_and_is_saved_as_version_3(
     [climb] = stored.payload["activities"]
     assert climb["grade"]["scale"] == "gym"
     assert (climb["board"], climb["angle"]) == (None, None)
-    assert stored.payload_version == 3
+    assert stored.payload_version == 4
 
 
 # --- The board and wall angle (#982) -----------------------------------------------------------

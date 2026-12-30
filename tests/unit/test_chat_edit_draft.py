@@ -190,7 +190,7 @@ async def test_editing_a_grade_from_6b_to_6c_keeps_scale_font() -> None:
     assert "6C" in _card(saved.text)
     (stored,) = drafts.all_of(user_id)
     payload = ClimbingPayload.model_validate(stored.draft.payload)
-    assert payload.activities[1].grade == Grade(original="6C", scale="font")
+    assert payload.climbs[1].grade == Grade(original="6C", scale="font")
     assert stored.status == "pending"
 
 
@@ -268,7 +268,7 @@ async def test_a_board_and_angle_added_to_a_draft_show_on_its_card() -> None:
     assert saved.status_code == 200
     assert "Kilter · 45° · Boulder" in _card(saved.text)
     (stored,) = drafts.all_of(user_id)
-    climbs = ClimbingPayload.model_validate(stored.draft.payload).activities
+    climbs = ClimbingPayload.model_validate(stored.draft.payload).climbs
     assert [(climb.board, climb.angle) for climb in climbs] == [(None, None), ("Kilter", 45)]
 
 

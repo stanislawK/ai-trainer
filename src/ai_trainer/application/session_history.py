@@ -36,6 +36,7 @@ from ai_trainer.domain.sports.climbing.payload import (
     CLIMBING_PAYLOAD_VERSION,
     CLIMBING_SPORT_ID,
     ClimbingPayload,
+    climbs_of,
 )
 from ai_trainer.domain.sports.cycling.edit import apply_cycling_edit
 from ai_trainer.domain.sports.cycling.imports import CYCLING_SPORT_ID
@@ -86,7 +87,7 @@ def _local_climbing(stored: StoredClimbingSession, timezone: ZoneInfo) -> Histor
         time=_clock_time(start, timezone),
         start=start,
         updated_at=stored.updated_at,
-        climbs=stored.climbs,
+        activities=stored.activities,
         venue=stored.venue,
         unreadable=stored.unreadable,
         duration_min=stored.duration_min,
@@ -333,13 +334,14 @@ class ClimbingSessionEdit:
         changed grade is read with the session's own gym, whatever the form posts, and an
         unchanged one keeps its scale (ADR-0014, ADR-0027). An older payload is saved as the
         current version, whose scales the edit may use. `version` and the errors are
-        `GymSessionEdit`'s, with `SessionNotEditableError` for a payload that no longer reads."""
+        `GymSessionEdit`'s, with `SessionNotEditableError` for a payload that no longer reads or
+        holds only drills, which have no edit fields yet (#983)."""
         stored = await self._reader.get_session(user_id, session_id)
         if stored is None:
             raise SessionNotFoundError(session_id)
-        if not stored.climbs:
+        if not climbs_of(stored.activities):
             raise SessionNotEditableError(session_id)
-        current = ClimbingPayload(activities=list(stored.climbs))
+        current = ClimbingPayload(activities=list(stored.activities))
         try:
             edited = apply_climbing_edit(
                 current.model_dump(mode="json"), changes, venue=stored.venue

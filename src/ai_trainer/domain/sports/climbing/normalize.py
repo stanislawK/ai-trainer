@@ -12,6 +12,7 @@ from collections.abc import Mapping
 from pydantic import JsonValue
 
 from ai_trainer.domain.sports.climbing.payload import (
+    ClimbingActivity,
     ClimbingKind,
     ClimbingPayload,
     Grade,
@@ -94,7 +95,8 @@ def reread_climbing_grades(
     payload: Mapping[str, JsonValue], venue: Venue | None
 ) -> ClimbingPayload:
     """Recompute every non-null grade's scale against `venue` without inventing equivalents. A
-    climb on a training board isn't the gym's, so its grade is read without the venue (B55)."""
+    climb on a training board isn't the gym's, so its grade is read without the venue (B55). A
+    drill has no grade."""
     current = ClimbingPayload.model_validate(payload)
     activities = [
         activity.model_copy(
@@ -106,7 +108,7 @@ def reread_climbing_grades(
                 )
             }
         )
-        if activity.grade is not None
+        if isinstance(activity, ClimbingActivity) and activity.grade is not None
         else activity
         for activity in current.activities
     ]

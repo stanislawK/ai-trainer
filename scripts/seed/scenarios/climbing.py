@@ -14,7 +14,7 @@ from ai_trainer.domain.venues import (
     VenueDetails,
 )
 from scripts.seed.builders.chat import ZONE, at, just_now, local_day, session
-from scripts.seed.builders.climbing import climb, climbing_session
+from scripts.seed.builders.climbing import climb, climbing_session, drill
 from scripts.seed.scenario import Scenario, SeedData, SeedDraft, SeedSession
 
 # How each gym grades its walls, for My gyms in Settings (#967) and History (#977).
@@ -56,14 +56,25 @@ _VISITS = (
         ),
     ),
     (8, "Lead: 2x 6a+ redpoint", None, (climb("lead", "6a+", count=2, style="redpoint"),)),
-    # On training boards, whose bare "6" is not Murall's (#982).
+    # Only drills: no kind, no gym and nothing to edit yet (#983).
+    (
+        7,
+        "Hangboard 6x 7 s on 15 mm with 5 kg, 3 min rest, then campus board 5 sets of 4",
+        None,
+        (
+            drill("Hangboard", sets=6, work_s=7, rest_s=180, edge_mm=15, added_load_kg=5),
+            drill("Campus board", sets=5, reps=4),
+        ),
+    ),
+    # On training boards, whose bare "6" is not Murall's (#982), then a drill (#983).
     (
         6,
-        "Murall: MoonBoard at 40°, 3x 6B+, then 2x 6 on the Kilter",
+        "Murall: MoonBoard at 40°, 3x 6B+, then 2x 6 on the Kilter. Hangboard 5x 10 s on 20 mm",
         "Murall",
         (
             climb("boulder", "6B+", count=3, board="MoonBoard", angle=40),
             climb("boulder", "6", count=2, board="Kilter"),
+            drill("Hangboard", sets=5, work_s=10, edge_mm=20),
         ),
     ),
     (
@@ -132,10 +143,10 @@ def _build(anchor: datetime) -> SeedData:
                 "climbing",
                 text,
                 at(anchor, days_ago, time(19)),
-                climbing_session(local_day(anchor, days_ago), *climbs, timezone=ZONE.key),
+                climbing_session(local_day(anchor, days_ago), *activities, timezone=ZONE.key),
                 gym=gym_name,
             )
-            for days_ago, text, gym_name, climbs in _VISITS
+            for days_ago, text, gym_name, activities in _VISITS
         ),
         drafts=(SeedDraft(draft),),
         gyms=_GYMS,
@@ -172,9 +183,9 @@ def _gym_question(anchor: datetime) -> SeedData:
 SCENARIOS = (
     Scenario(
         "climbing",
-        "6 climbing sessions over the last two weeks (standard, gym-graded at Murall and "
-        "Avatar, and on training boards), a goal, a profile, two gyms and a pending draft to "
-        "pick one on.",
+        "7 climbing sessions over the last two weeks (standard, gym-graded at Murall and "
+        "Avatar, on training boards, and hangboard and campus board drills), a goal, a profile, "
+        "two gyms and a pending draft to pick one on.",
         "training",
         _build,
     ),

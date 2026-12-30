@@ -152,7 +152,7 @@ class _Climber:
 
 
 def _grade(draft: StoredDraft) -> tuple[str, str | None]:
-    grade = ClimbingPayload.model_validate(draft.draft.payload).activities[0].grade
+    grade = ClimbingPayload.model_validate(draft.draft.payload).climbs[0].grade
     assert grade is not None
     return grade.original, grade.scale
 
@@ -353,7 +353,7 @@ async def test_a_named_gym_deleted_before_the_save_leaves_no_gym(
     [draft] = done.drafts
     assert (draft.athlete_venue_id, draft.draft.new_gym_name) == (None, None)
     assert _grade(draft) == ("6", None)
-    assert answer.template == TemplateRef(id="climbing.extract", version=6)
+    assert answer.template == TemplateRef(id="climbing.extract", version=7)
 
 
 # AC 1 (#980)

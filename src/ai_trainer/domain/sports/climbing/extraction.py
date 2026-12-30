@@ -1,17 +1,20 @@
 """What `climbing.extract` returns (ADR-0008, ADR-0014): an absolute date, how it was found,
 each activity with its grade exactly as typed, the session's length and effort (B41, ticket
-#964), the gym the log names (B29, #976), and a climb's board and wall angle (B55, #982).
+#964), the gym the log names (B29, #976), a climb's board and wall angle (B55, #982), and drills
+beside the climbs (B56, #983).
 Code, not the model, decides the scale. A log it can't read safely is a question instead: its
 readings, likeliest first (B17, ticket #164)."""
 
 from collections.abc import Mapping, Sequence
 from datetime import date
-from typing import Self, get_args
+from typing import Annotated, Literal, Self, get_args
 
 from pydantic import (
     BaseModel,
+    Discriminator,
     Field,
     JsonValue,
+    Tag,
     ValidationError,
     ValidatorFunctionWrapHandler,
     field_validator,
@@ -29,20 +32,27 @@ from ai_trainer.domain.sports.climbing.payload import (
     MAX_WALL_ANGLE,
     AscentStyle,
     ClimbingActivity,
+    ClimbingDrill,
     ClimbingKind,
     ClimbingPayload,
+    DrillName,
     RouteRef,
+    activity_type,
 )
 from ai_trainer.domain.sports.session_fields import (
+    KG_PER_LB,
     MAX_RPE,
     Effort,
     ExtractedDuration,
     duration_of,
     read_envelope,
+    to_seconds,
 )
 
 
 class ExtractedClimb(BaseModel):
+    # Optional, so v1 to v6 outputs still read (#983).
+    type: Literal["climb"] = "climb"
     kind: ClimbingKind
     count: int = Field(ge=1)
     grade: str | None = None
@@ -71,8 +81,83 @@ class ExtractedClimb(BaseModel):
         return value if value is None or value.strip() else None
 
 
+class ExtractedLoad(BaseModel):
+    value: float = Field(gt=0, allow_inf_nan=False)
+    unit: Literal["kg", "lb"] = "kg"
+
+    @field_validator("unit", mode="before")
+    @classmethod
+    def _kg_when_unsaid(cls, value: object) -> object:
+        return "kg" if value is None else value
+
+    def kg(self) -> float:
+        return round(self.value * (KG_PER_LB if self.unit == "lb" else 1), 2)
+
+
+class ExtractedDrill(BaseModel):
+    type: Literal["drill"]
+    name: DrillName
+    sets: int | None = Field(default=None, ge=1)
+    reps: int | None = Field(default=None, ge=1)
+    work: ExtractedDuration | None = None
+    rest: ExtractedDuration | None = None
+    edge_mm: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+    added_load: ExtractedLoad | None = None
+
+    @field_validator("sets", "reps", "work", "rest", "edge_mm", "added_load", mode="wrap")
+    @classmethod
+    def _unusable_is_unstated(cls, value: object, handler: ValidatorFunctionWrapHandler) -> object:
+        """One odd measure never fails the whole draft, as with a climb's angle."""
+        try:
+            return handler(value)
+        except ValidationError:
+            return None
+
+    def to_drill(self) -> ClimbingDrill:
+        """A measure too small to keep, such as 0.2 s, is left out."""
+        return ClimbingDrill(
+            type="drill",
+            name=self.name,
+            sets=self.sets,
+            reps=self.reps,
+            work_s=_seconds(self.work),
+            rest_s=_seconds(self.rest),
+            edge_mm=self.edge_mm,
+            added_load_kg=(self.added_load.kg() or None) if self.added_load else None,
+        )
+
+    @classmethod
+    def from_drill(cls, drill: ClimbingDrill) -> Self:
+        return cls(
+            type="drill",
+            name=drill.name,
+            sets=drill.sets,
+            reps=drill.reps,
+            work=_duration(drill.work_s),
+            rest=_duration(drill.rest_s),
+            edge_mm=drill.edge_mm,
+            added_load=None
+            if drill.added_load_kg is None
+            else ExtractedLoad(value=drill.added_load_kg),
+        )
+
+
+def _seconds(duration: ExtractedDuration | None) -> int | None:
+    return None if duration is None else to_seconds(duration.value, duration.unit) or None
+
+
+def _duration(seconds: int | None) -> ExtractedDuration | None:
+    return None if seconds is None else ExtractedDuration(value=seconds, unit="s")
+
+
+type ExtractedActivity = Annotated[
+    Annotated[ExtractedClimb, Tag("climb")] | Annotated[ExtractedDrill, Tag("drill")],
+    Discriminator(activity_type),
+]
+
+
 class ClimbingExtraction(SessionExtraction):
-    activities: list[ExtractedClimb] = Field(min_length=1)
+    activities: list[ExtractedActivity] = Field(min_length=1)
     # The whole session's, never one climb's; optional, so v1 to v3 outputs still read.
     session_duration: ExtractedDuration | None = None
     effort: Effort | None = None
@@ -89,7 +174,7 @@ class ClimbingExtraction(SessionExtraction):
     def answered(self, answer: ChoiceOption) -> Self:
         """The climbs the reading question was about, those at the grade its option shows,
         take the picked kind; every other climb stays as the message said, and one on a
-        training board is always a boulder (#982). The option shows the
+        training board is always a boulder (#982). A drill has no kind. The option shows the
         grade in its kind's scale, so letter case is not compared. An option that is no
         reading changes nothing."""
         grade = answer.params.get("grade")
@@ -99,7 +184,8 @@ class ClimbingExtraction(SessionExtraction):
             update={
                 "activities": [
                     climb.model_copy(update={"kind": answer.id})
-                    if climb.board is None
+                    if isinstance(climb, ExtractedClimb)
+                    and climb.board is None
                     and climb.grade is not None
                     and climb.grade.strip().lower() == grade.lower()
                     else climb
@@ -111,7 +197,9 @@ class ClimbingExtraction(SessionExtraction):
     def to_payload(self) -> ClimbingPayload:
         return ClimbingPayload(
             activities=[
-                ClimbingActivity(
+                climb.to_drill()
+                if isinstance(climb, ExtractedDrill)
+                else ClimbingActivity(
                     kind=climb.kind,
                     count=climb.count,
                     grade=normalize_grade(climb.grade, climb.kind)
@@ -140,7 +228,9 @@ class ClimbingExtraction(SessionExtraction):
             occurred_on=occurred_on,
             date_source=date_source,
             activities=[
-                ExtractedClimb(
+                ExtractedDrill.from_drill(climb)
+                if isinstance(climb, ClimbingDrill)
+                else ExtractedClimb(
                     kind=climb.kind,
                     count=climb.count,
                     grade=climb.grade.original if climb.grade is not None else None,
@@ -193,9 +283,9 @@ class ClimbingQuestion(ExtractionQuestion):
 
 def recent_kinds(payloads: Sequence[Mapping[str, JsonValue]]) -> tuple[str, ...]:
     """The climbing kinds of the athlete's recent sessions, each once, from the most recent
-    session first (ticket #164)."""
+    session first (ticket #164). A drill has none, so a drill-only session adds none."""
     kinds: dict[str, None] = {}
     for payload in payloads:
-        for activity in ClimbingPayload.model_validate(payload).activities:
+        for activity in ClimbingPayload.model_validate(payload).climbs:
             kinds.setdefault(activity.kind)
     return tuple(kinds)

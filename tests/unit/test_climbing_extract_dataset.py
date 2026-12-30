@@ -64,11 +64,11 @@ def test_the_dataset_covers_relative_dates_several_activities_and_every_scale() 
 def test_three_6a_and_two_6b_boulders_are_two_font_activities() -> None:
     payload = _expected("multi-activity: font boulders (AC)").to_payload()
 
-    assert [(a.kind, a.count, a.grade) for a in payload.activities] == [
-        ("boulder", 3, payload.activities[0].grade),
-        ("boulder", 2, payload.activities[1].grade),
+    assert [(a.kind, a.count, a.grade) for a in payload.climbs] == [
+        ("boulder", 3, payload.climbs[0].grade),
+        ("boulder", 2, payload.climbs[1].grade),
     ]
-    assert [(a.grade.original, a.grade.scale) for a in payload.activities if a.grade] == [
+    assert [(a.grade.original, a.grade.scale) for a in payload.climbs if a.grade] == [
         ("6A", "font"),
         ("6B", "font"),
     ]
@@ -96,7 +96,7 @@ def test_an_unrecognised_grade_is_kept_as_typed_with_no_scale() -> None:
     name = "scale: unrecognised colour grade (AC)"
     payload = _expected(name).to_payload()
 
-    grades = [activity.grade for activity in payload.activities if activity.grade is not None]
+    grades = [activity.grade for activity in payload.climbs if activity.grade is not None]
     assert len(grades) == len(payload.activities)
     assert [grade.scale for grade in grades] == [None] * len(grades)
     assert all(grade.original in _cases()[name].inputs.prompt for grade in grades)
@@ -105,7 +105,7 @@ def test_an_unrecognised_grade_is_kept_as_typed_with_no_scale() -> None:
 def test_a_log_without_a_grade_expects_no_invented_grade() -> None:
     expected = _expected("no grade: none invented")
 
-    assert all(activity.grade is None for activity in expected.activities)
+    assert all(activity.grade is None for activity in expected.to_payload().climbs)
 
 
 def test_the_baseline_is_committed() -> None:
@@ -130,7 +130,7 @@ def test_the_same_log_from_a_lead_only_athlete_expects_a_lead() -> None:
 
     assert case.inputs.prompt == "Did 3 7a"
     assert case.inputs.deps["recent"] == ["lead"]
-    assert [a.kind for a in _expected(case.name).activities] == ["lead"]
+    assert [a.kind for a in _expected(case.name).to_payload().climbs] == ["lead"]
 
 
 def test_the_reading_cases_ask_less_often_than_they_draft() -> None:
@@ -151,7 +151,7 @@ def test_an_answered_case_always_expects_a_draft_with_the_answered_kind() -> Non
     assert len(answered) >= 3
     for case in answered:
         [kind] = case.inputs.deps["answers"]
-        assert kind in {a.kind for a in _expected(case.name).activities}, case.name
+        assert kind in {a.kind for a in _expected(case.name).to_payload().climbs}, case.name
 
 
 def test_the_cases_before_the_question_carry_no_recent_kinds_and_still_draft() -> None:

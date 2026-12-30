@@ -1,7 +1,10 @@
-{#- What a confirmed climbing draft logged, for its "Logged … to <date>" row (ticket #155, owner-chosen at its plan gate): one activity is named as on the mock, its route and grade ("Hades 8a"), or its count and grade or kind ("3 × 6A"), then its board and wall angle ("3 × 6B+ · MoonBoard 40°", #982); several activities are their total count ("5 climbs"). -#}
-{%- from "components/climbing_copy.html" import board_text, climbing_kinds as kinds, grade_label -%}
+{#- What a confirmed climbing draft logged, for its "Logged … to <date>" row (ticket #155, owner-chosen at its plan gate): one climb entry is named as on the mock, its route and grade ("Hades 8a"), or its count and grade or kind ("3 × 6A"), then its board and wall angle ("3 × 6B+ · MoonBoard 40°", #982); one drill is its name and measures ("Hangboard · 5 sets · 10 s on", #983); anything more is counted ("5 climbs", "2 drills", "4 climbs · 1 drill"). -#}
+{%- from "components/climbing_copy.html" import board_text, climbing_kinds as kinds, drill_text, grade_label -%}
 {%- set activities = card.payload.activities -%}
-{%- if activities | length == 1 -%}
+{%- if activities | length == 1 and activities[0].type == "drill" -%}
+{%- set measures = drill_text(activities[0]) -%}
+{{ activities[0].name }}{% if measures %} · {{ measures }}{% endif %}
+{%- elif activities | length == 1 -%}
 {%- set activity = activities[0] -%}
 {%- if activity.route -%}
 {{ activity.route.name }}{% if activity.grade %} {{ grade_label(activity.grade, card.gym, activity.kind) }}{% endif %}
@@ -11,5 +14,8 @@
 {%- set board = board_text(activity) -%}
 {%- if board %} · {{ board }}{% endif -%}
 {%- else -%}
-{{ activities | sum(attribute="count") }} climbs
+{%- set climbs = card.payload.climbs | sum(attribute="count") -%}
+{%- set drills = activities | length - card.payload.climbs | length -%}
+{%- if climbs %}{{ climbs }} {{ "climb" if climbs == 1 else "climbs" }}{% endif -%}
+{%- if drills %}{{ " · " if climbs }}{{ drills }} {{ "drill" if drills == 1 else "drills" }}{% endif -%}
 {%- endif -%}
