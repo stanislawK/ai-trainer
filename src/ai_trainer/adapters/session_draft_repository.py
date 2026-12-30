@@ -16,28 +16,19 @@ from ai_trainer.adapters.orm import (
 )
 from ai_trainer.adapters.session_draft_gym import set_gym
 from ai_trainer.adapters.session_draft_lifecycle import (
-    CONFIRMED,
-    DISCARDED,
     OPEN,
     PENDING,
     to_domain,
     with_span,
 )
-from ai_trainer.adapters.session_draft_rows import flush_with_venue_fallback
+from ai_trainer.adapters.session_draft_rows import flush_with_venue_fallback, locked_pending
 from ai_trainer.adapters.training_session_repository import spans_of
-from ai_trainer.application.ports.drafts import ReplyLine
+from ai_trainer.application.ports.drafts import GymAnswer, GymSettle, ReplyLine
 from ai_trainer.domain.chat import ChatMessage, ChatRole
 from ai_trainer.domain.clarification import Clarification
 from ai_trainer.domain.sports.base import ExtractionSpec
 from ai_trainer.domain.sports.registry import SportRegistry, default_sport_registry
-from ai_trainer.domain.training import (
-    DraftConfirmedError,
-    DraftDiscardedError,
-    DraftNotFoundError,
-    SessionDraft,
-    StoredDraft,
-)
-from ai_trainer.domain.venues import Venue
+from ai_trainer.domain.training import DraftNotFoundError, SessionDraft, StoredDraft
 
 
 class SqlAlchemySessionDraftRepository:
@@ -190,17 +181,7 @@ class SqlAlchemySessionDraftRepository:
         either goes first, and the confirm saves the edit, or finds the draft resolved and is
         refused."""
         async with self._session_factory() as session:
-            row = await session.scalar(
-                select(SessionDraftOrm)
-                .where(SessionDraftOrm.id == draft_id, SessionDraftOrm.user_id == user_id)
-                .with_for_update()
-            )
-            if row is None:
-                raise DraftNotFoundError(draft_id)
-            if row.status == CONFIRMED:
-                raise DraftConfirmedError(draft_id)
-            if row.status == DISCARDED:
-                raise DraftDiscardedError(draft_id)
+            row = await locked_pending(session, user_id, draft_id)
             row.draft = draft.model_dump(mode="json")
             row.payload_version = payload_version
             await session.flush()
@@ -216,6 +197,7 @@ class SqlAlchemySessionDraftRepository:
         *,
         outdoors: bool,
         new_gym_name: str | None = None,
+        answers: GymAnswer | None = None,
     ) -> StoredDraft:
         async with self._session_factory() as session:
             return await set_gym(
@@ -225,6 +207,7 @@ class SqlAlchemySessionDraftRepository:
                 venue_id,
                 outdoors=outdoors,
                 new_gym_name=new_gym_name,
+                answers=answers,
                 spec_of=self._spec,
             )
 
@@ -247,21 +230,12 @@ class SqlAlchemySessionDraftRepository:
         first, and the confirm saves the new sport, or finds the draft resolved and is
         refused. The draft's open same-session question is abandoned with it (ticket #166)."""
         async with self._session_factory() as session:
-            if athlete_venue_id is not None:
+            # Both the gym and a question's row need `users`, which a deletion locks first.
+            if athlete_venue_id is not None or asks is not None:
                 await session.scalar(
                     select(UserOrm.id).where(UserOrm.id == user_id).with_for_update(key_share=True)
                 )
-            row = await session.scalar(
-                select(SessionDraftOrm)
-                .where(SessionDraftOrm.id == draft_id, SessionDraftOrm.user_id == user_id)
-                .with_for_update()
-            )
-            if row is None:
-                raise DraftNotFoundError(draft_id)
-            if row.status == CONFIRMED:
-                raise DraftConfirmedError(draft_id)
-            if row.status == DISCARDED:
-                raise DraftDiscardedError(draft_id)
+            row = await locked_pending(session, user_id, draft_id)
             row.sport_id = sport_id
             row.draft = draft.model_dump(mode="json")
             row.proposed_draft = draft.model_dump(mode="json")
@@ -320,7 +294,7 @@ class SqlAlchemySessionDraftRepository:
         extends_session_id: UUID | None,
         answered_at: datetime,
         asks: Clarification | None = None,
-        pick_only_gym: Callable[[SessionDraft, Sequence[Venue]], Venue | None] | None = None,
+        settle_gym: GymSettle | None = None,
     ) -> StoredDraft:
         async with self._session_factory() as session:
             return await lifecycle.settle_session(
@@ -333,7 +307,7 @@ class SqlAlchemySessionDraftRepository:
                 answered_at=answered_at,
                 asks=asks,
                 spec_of=self._spec,
-                pick_only_gym=pick_only_gym,
+                settle_gym=settle_gym,
             )
 
     async def settle_name(

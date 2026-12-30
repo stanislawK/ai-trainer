@@ -150,6 +150,11 @@ class ConversationModelPort(Protocol):
         #397)."""
         ...
 
+    def venue_question(self) -> FixedReply:
+        """The question on a climbing draft's card that asks which of the athlete's gyms it was
+        at (B29, ADR-0015, ticket #981)."""
+        ...
+
     def machine_question(self) -> FixedReply:
         """The question above the choice card that asks which of the athlete's machines a photo
         shows (B48, ADR-0037, ticket #681)."""

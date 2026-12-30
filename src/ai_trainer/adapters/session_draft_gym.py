@@ -2,12 +2,12 @@
 #970). One transaction on the `AsyncSession` it is given, locked draft first as every draft
 change is (`session_draft_lifecycle`)."""
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable
 from datetime import datetime
 from uuid import UUID
 
 import psycopg
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -16,25 +16,29 @@ from ai_trainer.adapters.orm import (
     ClarificationOrm,
     SessionDraftOrm,
     TrainingSessionOrm,
+    UserOrm,
 )
 from ai_trainer.adapters.orm.training import DRAFT_VENUE_KEY
 from ai_trainer.adapters.orm.venues import VENUE_NAME_KEY
 from ai_trainer.adapters.session_draft_rows import (
     OPEN,
+    close_question,
     load_venue,
     locked_pending,
     reread_draft_payload,
     with_span,
 )
 from ai_trainer.adapters.venue_repository import _to_domain as venue_to_domain
+from ai_trainer.application.ports.drafts import GymAnswer, GymSettle
 from ai_trainer.domain.clarification import (
     NEW_SESSION_OPTION,
     SAME_SESSION_PURPOSE,
+    VENUE_PURPOSE,
     Clarification,
 )
 from ai_trainer.domain.sports.base import ExtractionSpec
 from ai_trainer.domain.training import SessionDraft, StoredDraft, gym_fits
-from ai_trainer.domain.venues import Venue, VenueNotFoundError
+from ai_trainer.domain.venues import VenueNotFoundError
 
 
 async def resolve_new_gym(
@@ -81,6 +85,7 @@ async def set_gym(
     *,
     outdoors: bool,
     new_gym_name: str | None = None,
+    answers: GymAnswer | None = None,
     spec_of: Callable[[str], ExtractionSpec] | None = None,
 ) -> StoredDraft:
     """A join the pick made wrong ends in the same transaction, so the card never offers to add
@@ -88,8 +93,14 @@ async def set_gym(
     session no longer fits is abandoned too (#973). When the sport rereads grades by venue
     (#974), the draft's payload is reread against the picked gym (or `None` outdoors / pending
     new gym). A `new_gym_name` matching a saved gym (ignoring case) reuses it immediately
-    (#975)."""
+    (#975). The draft's open gym question closes with the pick, answered by the tap it
+    `answers` or abandoned (#981). `users` is locked first, as in `confirm`: closing the question
+    rewrites a row under the draft's lock, and `users.delete` goes the other way."""
+    await session.scalar(
+        select(UserOrm.id).where(UserOrm.id == user_id).with_for_update(key_share=True)
+    )
     row = await locked_pending(session, user_id, draft_id)
+    await _close_gym_question(session, user_id, draft_id, answers)
     pending_name: str | None = None
     if new_gym_name is not None:
         existing = await _find_by_name(session, user_id, new_gym_name)
@@ -132,20 +143,46 @@ async def set_gym(
     return picked
 
 
-async def apply_only_gym(
+async def _close_gym_question(
+    session: AsyncSession, user_id: UUID, draft_id: UUID, answers: GymAnswer | None
+) -> None:
+    if answers is not None:
+        await close_question(
+            session,
+            user_id,
+            draft_id,
+            answers.clarification_id,
+            answers.option_id,
+            closed_at=answers.answered_at,
+        )
+        return
+    await session.execute(
+        update(ClarificationOrm)
+        .where(
+            ClarificationOrm.user_id == user_id,
+            ClarificationOrm.draft_id == draft_id,
+            ClarificationOrm.purpose == VENUE_PURPOSE,
+            ClarificationOrm.status == OPEN,
+        )
+        .values(status="abandoned", answered_at=None)
+    )
+
+
+async def apply_settled_gym(
     session: AsyncSession,
     user_id: UUID,
     row: SessionDraftOrm,
-    pick_only_gym: Callable[[SessionDraft, Sequence[Venue]], Venue | None],
+    settle_gym: GymSettle,
     *,
     spec_of: Callable[[str], ExtractionSpec] | None = None,
-) -> None:
-    """Re-runs `pick_only_gym` on the locked draft and current `athlete_venues` rows on a
-    "New session" settle (#980). Takes `FOR KEY SHARE` scoped to `user_id` ordered by `id`;
-    caller must already hold `users` (`FOR KEY SHARE`) before `session_drafts` (`FOR UPDATE`)."""
+) -> Clarification | None:
+    """Runs `settle_gym` on the locked draft and current `athlete_venues` rows on a "New session"
+    settle: sets the only gym that fits (#980), or returns the question to ask (#981). Takes
+    `FOR KEY SHARE` scoped to `user_id` ordered by `id`; caller must already hold `users`
+    (`FOR KEY SHARE`) before `session_drafts` (`FOR UPDATE`)."""
     draft = SessionDraft.model_validate(row.draft)
     if row.athlete_venue_id is not None or draft.outdoors or draft.new_gym_name is not None:
-        return
+        return None
     with session.no_autoflush:
         venue_rows = (
             await session.scalars(
@@ -155,9 +192,9 @@ async def apply_only_gym(
                 .with_for_update(key_share=True)
             )
         ).all()
-    venue = pick_only_gym(draft, [venue_to_domain(venue_row) for venue_row in venue_rows])
-    if venue is None:
-        return
+    venue = settle_gym(draft, [venue_to_domain(venue_row) for venue_row in venue_rows])
+    if venue is None or isinstance(venue, Clarification):
+        return venue
     row.athlete_venue_id = venue.id
     if spec_of is not None:
         spec = spec_of(row.sport_id)
@@ -165,6 +202,7 @@ async def apply_only_gym(
         if updated is not None:
             row.draft = updated
             row.payload_version = spec.payload_version
+    return None
 
 
 async def apply_joined_gym(

@@ -4,7 +4,7 @@ and undo. Each function runs one transaction on the `AsyncSession` it is given a
 function locks the draft row first, then the training session, so two of them on one draft or
 one session wait for each other."""
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable
 from datetime import datetime
 from uuid import UUID
 
@@ -23,7 +23,7 @@ from ai_trainer.adapters.orm import (
 )
 from ai_trainer.adapters.session_draft_gym import (
     apply_joined_gym,
-    apply_only_gym,
+    apply_settled_gym,
     fits_session_gym,
     resolve_new_gym,
 )
@@ -60,6 +60,7 @@ from ai_trainer.adapters.session_draft_rows import (
 )
 from ai_trainer.adapters.session_draft_undo import undo as undo
 from ai_trainer.application.ports.activities import LoggedActivities
+from ai_trainer.application.ports.drafts import GymSettle
 from ai_trainer.domain.clarification import Clarification
 from ai_trainer.domain.sports.base import ExtractionSpec
 from ai_trainer.domain.training import (
@@ -71,7 +72,6 @@ from ai_trainer.domain.training import (
     gym_fits,
     joins_day,
 )
-from ai_trainer.domain.venues import Venue
 
 _CHAT_SOURCE = "chat"
 # The envelope fields an addition to a session fills when the session has none (ticket #165).
@@ -286,12 +286,13 @@ async def settle_session(
     answered_at: datetime,
     asks: Clarification | None = None,
     spec_of: Callable[[str], ExtractionSpec] | None = None,
-    pick_only_gym: Callable[[SessionDraft, Sequence[Venue]], Venue | None] | None = None,
+    settle_gym: GymSettle | None = None,
 ) -> StoredDraft:
     """One transaction (ticket #166): locks `users` (`FOR KEY SHARE`) before `session_drafts`
     (`FOR UPDATE`), matching `confirm` and `users.delete`. Moves the question from `open` to
     `answered` with one conditional UPDATE, extends the picked session when it fits (#970), or
-    on "New session" applies `pick_only_gym` under lock when given (#980)."""
+    on "New session" applies `settle_gym` under lock when given: the only gym that fits (#980),
+    or the question which one it was at (#981)."""
     await session.scalar(
         select(UserOrm.id).where(UserOrm.id == user_id).with_for_update(key_share=True)
     )
@@ -299,7 +300,6 @@ async def settle_session(
     await close_question(
         session, user_id, draft_id, clarification_id, option_id, closed_at=answered_at
     )
-    ask(session, row, asks, answered_at)
     extended = None
     if extends_session_id is not None:
         found = await session.execute(
@@ -320,8 +320,10 @@ async def settle_session(
             await apply_joined_gym(
                 session, user_id, row, draft, picked.athlete_venue_id, spec_of=spec_of
             )
-    elif pick_only_gym is not None:
-        await apply_only_gym(session, user_id, row, pick_only_gym, spec_of=spec_of)
+    elif settle_gym is not None:
+        gym_question = await apply_settled_gym(session, user_id, row, settle_gym, spec_of=spec_of)
+        asks = gym_question if asks is None else asks
+    ask(session, row, asks, answered_at)
     row.extends_session_id = extended
     await session.flush()
     settled = await with_span(session, user_id, row)

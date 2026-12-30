@@ -1,15 +1,16 @@
-{#- Where a climbing draft was climbed (PRD 0015 B29, ADR-0027, #970, #975, mock `draft-gym.html`): the bar names the gym, a pending new gym, "Outdoors" or neither, and opens the picker in place, a native `<details>`, so no script. A pick swaps in the settled card; the bar's text is a skeleton of the same size while it runs. A gym that is no longer in the athlete's list (`gym_gone`, a 422) or an invalid new gym name (`new_gym_error`, a 422) brings the card back as it was with a note and the picker open. `card.gym` is a `DraftGymView`. -#}
+{#- Where a climbing draft was climbed (PRD 0015 B29, ADR-0027, #970, #975, mock `draft-gym.html`): the bar names the gym, a pending new gym, "Outdoors" or neither, and opens the picker in place, a native `<details>`, so no script. A pick swaps in the settled card; the bar's text is a skeleton of the same size while it runs. A gym that is no longer in the athlete's list (`gym_gone`, a 422) or an invalid new gym name (`new_gym_error`, a 422) brings the card back as it was with a note and the picker open. "Another gym" on the card's gym question (`new_gym_open`, #981) opens the picker and its new gym field, with no note. `card.gym` is a `DraftGymView`. -#}
 {%- from "components/icon.html" import icon -%}
 {%- from "components/venue_summary.html" import summary_line -%}
 {%- set gym = card.gym -%}
 {%- set is_gone = gym_gone is defined and gym_gone -%}
 {%- set is_invalid = new_gym_error is defined and new_gym_error -%}
+{%- set opens_new = is_invalid or (new_gym_open is defined and new_gym_open) -%}
 {%- set pick %}hx-post="/drafts/{{ card.draft.id }}/gym" hx-target="closest article" hx-swap="outerHTML" hx-disable="[data-draft-id='{{ card.draft.id }}'] button:not([disabled])" hx-indicator="closest [data-venue-picker]" hx-status:4xx="swap:none" hx-status:422="swap:outerHTML" hx-status:5xx="swap:none"{% endset -%}
 {%- set err_id = "new-gym-err-" ~ card.draft.id -%}
 {%- if is_gone %}
 <p class="flex items-center gap-2 rounded-2xl bg-error/10 px-3 py-2 text-[13px] text-error" role="alert">{{ icon("circle-alert", "size-4 shrink-0") }}<span>That gym is no longer in your list.</span></p>
 {%- endif %}
-<details class="group/venue" data-venue-picker{{ " open" if is_gone or is_invalid }}>
+<details class="group/venue" data-venue-picker{{ " open" if is_gone or opens_new }}>
   <summary class="w-full min-h-11 rounded-2xl bg-base-content/5 hover:bg-base-content/10 px-3 py-2 flex items-center justify-between gap-2 text-left transition-colors cursor-pointer list-none [&::-webkit-details-marker]:hidden" data-venue-bar>
     <span class="hidden group-[.htmx-request]/venue:flex flex-col gap-1.5 py-0.5" aria-hidden="true" data-venue-loading><span class="skeleton h-4 w-24 rounded"></span><span class="skeleton h-3 w-36 rounded"></span></span>
     <span class="flex group-[.htmx-request]/venue:hidden flex-col min-w-0">
@@ -48,8 +49,8 @@
       <span class="flex items-center gap-2 text-[15px]/[20px] font-medium">{{ icon("route", "size-4 shrink-0") }}Outdoors</span>
       {{ icon("check", "ml-auto size-4 shrink-0") if gym.outdoors else icon("chevron-right", "ml-auto size-4 lbl-3 shrink-0") }}
     </button>
-    <details class="group/new-gym"{{ " open" if is_invalid }}>
-      <summary class="lg {{ "lg-clear" if is_invalid else "lg-ghost" }} lg-row justify-between cursor-pointer list-none [&::-webkit-details-marker]:hidden" data-gym-new-toggle>
+    <details class="group/new-gym"{{ " open" if opens_new }}>
+      <summary class="lg {{ "lg-clear" if opens_new else "lg-ghost" }} lg-row justify-between cursor-pointer list-none [&::-webkit-details-marker]:hidden" data-gym-new-toggle>
         <span class="flex items-center gap-2 text-[15px]/[20px] font-medium text-primary">{{ icon("plus", "size-4 shrink-0") }}New gym</span>
         {{ icon("chevron-right", "ml-auto size-4 lbl-3 shrink-0 transition-transform motion-reduce:transition-none group-open/new-gym:rotate-90") }}
       </summary>
@@ -69,6 +70,7 @@
             autocomplete="off"
             aria-label="New gym name"
             {%- if is_invalid %} aria-invalid="true" aria-describedby="{{ err_id }}"{% endif %}
+            {%- if opens_new %} data-focus-on-swap{% endif %}
           >
         </label>
         {%- if is_invalid %}

@@ -31,6 +31,15 @@ SAME_SESSION_NEW_COPY_KEY = "same_session_new"
 EXERCISE_PURPOSE = "exercise"
 # The exercise question's "Keep my name" option; its others' IDs are the candidate exercises'.
 KEEP_NAME_OPTION = "keep"
+# Which of the athlete's gyms a climbing draft was at (B29, ADR-0015, ticket #981). It blocks a
+# stored draft and is asked on the draft's own card; a gym's option ID is the gym's.
+VENUE_PURPOSE = "venue"
+VENUE_QUESTION_TEMPLATE_ID = "venue_question"
+OUTDOORS_OPTION = "outdoors"
+ANOTHER_GYM_OPTION = "another"
+VENUE_GYM_COPY_KEY = "venue_gym"
+VENUE_OUTDOORS_COPY_KEY = "venue_outdoors"
+VENUE_ANOTHER_GYM_COPY_KEY = "venue_another_gym"
 # Where a new resistance band colour ranks among the athlete's bands (B39, ADR-0032, ticket
 # #431). It blocks nothing: the log is saved, and the band shows by its label until it is placed.
 BAND_PURPOSE = "band"
@@ -82,7 +91,9 @@ class Clarification(BaseModel):
     `sport` is the sport whose extraction asked, for a question its tap resumes in that sport
     (ticket #164). `subject` is the name as typed that an exercise question asks about, and
     `typed_name` the name the athlete gave it in the card's name field (ticket #402): text the
-    answered row shows, never read by a model. The answer is still the `keep` option's ID."""
+    answered row shows, never read by a model. The answer is still the `keep` option's ID.
+    `on_card` is the purpose of a question on a draft's card that says it itself, as the gym's
+    does (ticket #981)."""
 
     model_config = ConfigDict(frozen=True)
 
@@ -96,6 +107,7 @@ class Clarification(BaseModel):
     sport: str | None = None
     subject: str | None = None
     typed_name: str | None = None
+    on_card: str | None = None
     # Structured context kept across a choice card reload (e.g. a machine reading, ADR-0037).
     context: dict[str, JsonValue] = Field(default_factory=dict)
 
@@ -107,8 +119,10 @@ class Clarification(BaseModel):
 
     @property
     def card_purpose(self) -> str:
-        """What this question is, when it is asked on a draft's card: one about a typed name is
-        an exercise question, any other the same-session one."""
+        """What this question is, when it is asked on a draft's card: what it says it is, else
+        one about a typed name is an exercise question, any other the same-session one."""
+        if self.on_card is not None:
+            return self.on_card
         return SAME_SESSION_PURPOSE if self.subject is None else EXERCISE_PURPOSE
 
 

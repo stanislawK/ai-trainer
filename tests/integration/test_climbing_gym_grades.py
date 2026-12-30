@@ -504,7 +504,7 @@ async def test_settle_session_new_session_sets_venue_and_rereads_grade(
         question.id,
         "new",
         extends_session_id=None,
-        pick_only_gym=settler.pick_only_gym,
+        settle_gym=settler.pick_only_gym,
         answered_at=_START + timedelta(minutes=5),
     )
 
@@ -544,7 +544,7 @@ async def test_settle_session_ignores_other_users_venue(
         question.id,
         "new",
         extends_session_id=None,
-        pick_only_gym=settler.pick_only_gym,
+        settle_gym=settler.pick_only_gym,
         answered_at=_START + timedelta(minutes=5),
     )
 
@@ -567,7 +567,7 @@ async def test_settle_session_ignores_venue_when_joining_or_already_set_or_missi
     assert confirmed.session_id is not None
     settler = ClimbingVenueSettler(ada.gyms)
 
-    # Joining a session with no gym ignores pick_only_gym.
+    # Joining a session with no gym ignores settle_gym.
     join_asks = Clarification(
         question="Same session?",
         options=(ChoiceOption(id=str(confirmed.session_id), copy_key=SAME_SESSION_ADD_COPY_KEY),),
@@ -586,7 +586,7 @@ async def test_settle_session_ignores_venue_when_joining_or_already_set_or_missi
         join_q.id,
         str(confirmed.session_id),
         extends_session_id=confirmed.session_id,
-        pick_only_gym=lambda _draft, _venues: murall,
+        settle_gym=lambda _draft, _venues: murall,
         answered_at=_START + timedelta(minutes=5),
     )
     assert joined.extends is not None
@@ -611,7 +611,7 @@ async def test_settle_session_ignores_venue_when_joining_or_already_set_or_missi
         makak_q.id,
         "new",
         extends_session_id=None,
-        pick_only_gym=lambda _draft, _venues: murall,
+        settle_gym=lambda _draft, _venues: murall,
         answered_at=_START + timedelta(minutes=5),
     )
     assert kept.athlete_venue_id == makak.id
@@ -629,7 +629,7 @@ async def test_settle_session_ignores_venue_when_joining_or_already_set_or_missi
         two_gyms_q.id,
         "new",
         extends_session_id=None,
-        pick_only_gym=settler.pick_only_gym,
+        settle_gym=settler.pick_only_gym,
         answered_at=_START + timedelta(minutes=5),
     )
     assert settled_two.athlete_venue_id is None
@@ -647,12 +647,12 @@ async def test_settle_session_ignores_venue_when_joining_or_already_set_or_missi
         font_q.id,
         "new",
         extends_session_id=None,
-        pick_only_gym=settler.pick_only_gym,
+        settle_gym=settler.pick_only_gym,
         answered_at=_START + timedelta(minutes=5),
     )
     assert settled_font.athlete_venue_id is None
 
-    # Outdoors draft ignores pick_only_gym under lock.
+    # Outdoors draft ignores settle_gym under lock.
     outdoors_draft = await ada.draft(_boulder_payload("6"), asks=new_asks)
     await ada.drafts.update(
         ada.user_id,
@@ -671,13 +671,13 @@ async def test_settle_session_ignores_venue_when_joining_or_already_set_or_missi
         outdoors_q.id,
         "new",
         extends_session_id=None,
-        pick_only_gym=lambda _draft, _venues: murall,
+        settle_gym=lambda _draft, _venues: murall,
         answered_at=_START + timedelta(minutes=5),
     )
     assert settled_outdoors.athlete_venue_id is None
     assert settled_outdoors.draft.outdoors is True
 
-    # Draft with pending new_gym_name keeps it and ignores pick_only_gym under lock.
+    # Draft with pending new_gym_name keeps it and ignores settle_gym under lock.
     new_gym_draft = await ada.draft(_boulder_payload("6"), asks=new_asks)
     await ada.drafts.update(
         ada.user_id,
@@ -696,7 +696,7 @@ async def test_settle_session_ignores_venue_when_joining_or_already_set_or_missi
         new_gym_q.id,
         "new",
         extends_session_id=None,
-        pick_only_gym=lambda _draft, _venues: murall,
+        settle_gym=lambda _draft, _venues: murall,
         answered_at=_START + timedelta(minutes=5),
     )
     assert settled_new_gym.athlete_venue_id is None
