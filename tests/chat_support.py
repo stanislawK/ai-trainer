@@ -347,7 +347,13 @@ class InMemoryVenues:
         return venue
 
     async def edit(
-        self, user_id: UUID, venue_id: UUID, details: VenueDetails, *, when: datetime
+        self,
+        user_id: UUID,
+        venue_id: UUID,
+        details: VenueDetails,
+        *,
+        when: datetime,
+        keep_equivalents: bool = True,
     ) -> Venue:
         raise NotImplementedError
 

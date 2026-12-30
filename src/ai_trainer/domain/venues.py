@@ -1,6 +1,7 @@
 """The athlete's own climbing gyms and how each grades (ADR-0027, B27). A gym's grading is its
 own scale: nothing here reads a gym's "6" as a Font or French grade."""
 
+import re
 from abc import ABC, abstractmethod
 from collections.abc import Mapping
 from enum import StrEnum
@@ -24,6 +25,10 @@ MAX_NUMBER = 100
 MIN_COLOURS, MAX_COLOURS = 2, 30
 
 type StandardScale = Literal["french", "font", "kurtyka", "uiaa", "v", "yds"]
+
+# Mirrors `domain/sports/climbing/normalize.py` without importing it (avoids circular import).
+_FONT_GRADE = re.compile(r"[3-9][ABC]\+?")
+_FRENCH_GRADE = re.compile(r"[3-9][abc]\+?")
 
 
 class DuplicateVenueNameError(Exception):
@@ -146,6 +151,40 @@ class VenueDetails(_Frozen):
 
 class Venue(VenueDetails):
     id: UUID
+
+    @property
+    def has_mapping(self) -> bool:
+        return any(
+            isinstance(grading, _StepGrading) and bool(grading.equivalents)
+            for grading in (self.boulder_grading, self.route_grading)
+        )
+
+    def equivalent_for(self, kind: str | None, original: str) -> StepEquivalent | None:
+        if kind == "boulder":
+            grading = self.boulder_grading
+        elif kind in {"lead", "top_rope"}:
+            grading = self.route_grading
+        else:
+            return None
+        if not isinstance(grading, _StepGrading) or not grading.equivalents:
+            return None
+        target = original.casefold()
+        for step, equivalent in grading.equivalents.items():
+            if step.casefold() == target:
+                return equivalent
+        return None
+
+
+def parse_step_equivalent(raw: str) -> StepEquivalent | None:
+    """Parses a Font or French equivalent grade; blank returns None, else raises ValueError."""
+    cleaned = raw.replace("\x00", "").strip()
+    if not cleaned:
+        return None
+    if _FONT_GRADE.fullmatch(cleaned):
+        return StepEquivalent(original=cleaned, scale="font")
+    if _FRENCH_GRADE.fullmatch(cleaned):
+        return StepEquivalent(original=cleaned, scale="french")
+    raise ValueError("Use a Font or French grade (e.g. 6B or 6b).")
 
 
 def validate_venue_name(raw: str) -> str:

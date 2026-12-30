@@ -4,9 +4,9 @@
 {%- if activities | length == 1 -%}
 {%- set activity = activities[0] -%}
 {%- if activity.route -%}
-{{ activity.route.name }}{% if activity.grade %} {{ grade_label(activity.grade, card.gym) }}{% endif %}
+{{ activity.route.name }}{% if activity.grade %} {{ grade_label(activity.grade, card.gym, activity.kind) }}{% endif %}
 {%- else -%}
-{{ activity.count }} × {{ grade_label(activity.grade, card.gym) if activity.grade else kinds[activity.kind] }}
+{{ activity.count }} × {{ grade_label(activity.grade, card.gym, activity.kind) if activity.grade else kinds[activity.kind] }}
 {%- endif -%}
 {%- else -%}
 {{ activities | sum(attribute="count") }} climbs

@@ -82,7 +82,13 @@ class SqlAlchemyVenueRepository:
             return _to_domain(row)
 
     async def edit(
-        self, user_id: UUID, venue_id: UUID, details: VenueDetails, *, when: datetime
+        self,
+        user_id: UUID,
+        venue_id: UUID,
+        details: VenueDetails,
+        *,
+        when: datetime,
+        keep_equivalents: bool = True,
     ) -> Venue:
         async with self._session_factory() as session:
             # Locked, so a mapping saved in another tab meanwhile is carried over too.
@@ -93,16 +99,21 @@ class SqlAlchemyVenueRepository:
             )
             if row is None:
                 raise VenueNotFoundError
-            old = _to_domain(row)
-            carried = details.model_copy(
-                update={
-                    "boulder_grading": carry_equivalents(
-                        old.boulder_grading, details.boulder_grading
-                    ),
-                    "route_grading": carry_equivalents(old.route_grading, details.route_grading),
-                }
-            )
-            _fill(row, carried, when)
+            if keep_equivalents:
+                old = _to_domain(row)
+                saved = details.model_copy(
+                    update={
+                        "boulder_grading": carry_equivalents(
+                            old.boulder_grading, details.boulder_grading
+                        ),
+                        "route_grading": carry_equivalents(
+                            old.route_grading, details.route_grading
+                        ),
+                    }
+                )
+            else:
+                saved = details
+            _fill(row, saved, when)
             await _commit(session)
             await session.refresh(row)
             return _to_domain(row)

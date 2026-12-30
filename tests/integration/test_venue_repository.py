@@ -132,3 +132,20 @@ async def test_another_broken_constraint_is_not_a_duplicate(
 ) -> None:
     with pytest.raises(IntegrityError, match="athlete_venues_user_id_fkey"):
         await repository.add(uuid4(), MURALL, when=WHEN)
+
+
+async def test_an_edit_with_keep_equivalents_false_clears_removed_mappings(
+    db_session_factory: Factory, repository: SqlAlchemyVenueRepository
+) -> None:
+    ada = await _user(db_session_factory, "ven-clear-eq")
+    murall = await repository.add(ada, MURALL, when=WHEN)
+    cleared = VenueDetails(
+        name="Murall",
+        disciplines=(Discipline.BOULDER, Discipline.LEAD),
+        boulder_grading=NumbersGrading(min=1, max=9),
+        route_grading=StandardGrading(scale="french"),
+    )
+
+    edited = await repository.edit(ada, murall.id, cleared, when=LATER, keep_equivalents=False)
+
+    assert edited.boulder_grading == NumbersGrading(min=1, max=9, equivalents={})

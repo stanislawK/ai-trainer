@@ -26,7 +26,7 @@
     {%- if activity.attempts %}{% set _ = meta.append(activity.attempts ~ (" try" if activity.attempts == 1 else " tries")) %}{% endif %}
     {%- if activity.route %}{% set _ = meta.append(activity.route.name) %}{% endif %}
     <li class="flex items-baseline justify-between gap-3 py-2.5 border-b border-base-content/10">
-      <span class="text-[15px] font-medium tabular-nums">{{ activity.count }} × {{ grade_text(activity.grade, open.venue) if activity.grade else kinds[activity.kind] }}</span>
+      <span class="text-[15px] font-medium tabular-nums">{{ activity.count }} × {{ grade_text(activity.grade, open.venue, activity.kind) if activity.grade else kinds[activity.kind] }}</span>
       <span class="text-[12px] lbl-2 text-right">{{ meta | join(" · ") }}</span>
     </li>
     {%- endfor %}

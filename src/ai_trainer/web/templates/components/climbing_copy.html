@@ -7,9 +7,12 @@
   "climbing_reading_top_rope": {"label": "Top rope", "hint": "French {grade}"},
 } %}
 {% set climbing_styles = {"onsight": "Onsight", "flash": "Flash", "redpoint": "Redpoint", "repeat": "Repeat", "attempt": "Attempt"} %}
-{% macro grade_text(grade, venue) -%}
-{%- if grade.scale == "gym" and venue -%}{{ grade.original }} ({{ venue.name }}){%- else -%}{{ grade.original }}{%- endif -%}
+{% macro grade_text(grade, venue, kind=none) -%}
+{%- if grade.scale == "gym" and venue -%}
+{%- set eq = venue.equivalent_for(kind, grade.original) -%}
+{{ grade.original }} ({{ venue.name }}){% if eq %} ≈ {{ eq.original }}{% endif -%}
+{%- else -%}{{ grade.original }}{%- endif -%}
 {%- endmacro %}
-{% macro grade_label(grade, gym) -%}
-{{ grade_text(grade, gym.current if gym else none) }}
+{% macro grade_label(grade, gym, kind=none) -%}
+{{ grade_text(grade, gym.current if gym else none, kind) }}
 {%- endmacro %}
