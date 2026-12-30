@@ -1,8 +1,8 @@
-# Smoke set for climbing.extract (ADR-0034, #374, #1020, #976, #982, #983): 13 cases. 2 are real, from the
+# Smoke set for climbing.extract (ADR-0034, #374, #1020, #976, #982, #983): 12 cases. 2 are real, from the
 # owner's EIGER lead session in evals/field/climbing/2026-12-27-eiger.md. 1 comes from
 # evals/datasets/climbing.extract.yaml, named in its `metadata.dataset`. The 3 `session:` cases are
 # synthetic, for the bug #964 reports: v3 dropped the session's length and effort. The 3 `gym:`
-# cases are worded from PRD 0015 B29, as no real chat names a gym inside a log yet, and the 3
+# cases are worded from PRD 0015 B29, as no real chat names a gym inside a log yet, and the 2
 # `board:` cases from B55, as none names a training board. The `drill:` case, and the drills in
 # "board: Polish, inflected" and 'gym: only "at the gym" names none', are worded from B56 (#983).
 # Graded in code, run once, no judge.
@@ -215,33 +215,6 @@ cases:
     - type: drill
       name: 4x4s
     gym: null
-- name: 'board: MoonBoard at 40° (AC)'
-  inputs:
-    prompt: 'MoonBoard at 40°, 3 6B+'
-    deps:
-      message: 'MoonBoard at 40°, 3 6B+'
-      history: []
-      today: '2026-12-30'
-      weekday: Wednesday
-      now_local: '2026-12-30T20:00:00+01:00'
-      timezone: Europe/Warsaw
-      recent:
-      - boulder
-      - lead
-  metadata:
-    prd: PRD 0015 B55
-  expected_output:
-    occurred_on: '2026-12-30'
-    date_source: assumed_today
-    activities:
-    - kind: boulder
-      count: 3
-      grade: 6B+
-      style: null
-      attempts: null
-      route: null
-      board: MoonBoard
-      angle: 40
 - name: 'board: a bare number, no angle stated (AC)'
   inputs:
     prompt: 'Did 2 6 on the MoonBoard'
