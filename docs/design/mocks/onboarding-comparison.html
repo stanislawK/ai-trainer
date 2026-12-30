@@ -366,7 +366,7 @@
       const empty = !hasValue(q.id) && !unassigned(q.id);
       return `
         <div class="flex min-w-0 flex-col gap-1.5" data-field="${q.id}">
-          <p data-field-label class="lbl-2 text-xs font-medium">${esc(labelFor(q.id))}${empty ? " · Empty" : ""}</p>
+          <p data-field-label class="lbl-2 text-xs font-medium">${esc(labelFor(q.id))}${empty ? ` · ${state.skipped.has(q.id) ? "Skipped" : "Empty"}` : ""}</p>
           ${chips(q, true)}
           ${sourceLine(q.id)}
           ${overlapBox(q.id)}
@@ -515,6 +515,11 @@
       }
     }
 
+    /* Only an unanswered question is skipped; "Not sure" is an answer. */
+    function skip(questions) {
+      questions.filter(({ id }) => !state.answers[id]?.length).forEach(({ id }) => state.skipped.add(id));
+    }
+
     function advance() {
       if (state.step < QUESTIONS.length - 1) state.step += 1;
       else finish();
@@ -618,15 +623,16 @@
           state.touched.add("days");
         } else setValue("days", data.offerPick);
       } else if ("skip" in data) {
-        const id = QUESTIONS[state.step].id;
-        if (!state.source[id]) state.skipped.add(id);
+        skip([QUESTIONS[state.step]]);
         advance();
       } else if ("next" in data) advance();
       else if ("back" in data) {
         if (state.stage === "flow") state.step = Math.max(0, state.step - 1);
         else state.stage = "flow";
-      } else if ("skipRemaining" in data || "review" in data) finish();
-      else if ("confirm" in data) {
+      } else if ("skipRemaining" in data) {
+        skip(QUESTIONS.slice(state.step));
+        finish();
+      } else if ("confirm" in data) {
         state.saveError = false;
         state.endpoint = state.stage === "empty" ? "started-without-details" : "confirmed";
         state.stage = "done";
