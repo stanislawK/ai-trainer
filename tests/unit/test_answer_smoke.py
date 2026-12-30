@@ -1036,8 +1036,8 @@ def test_the_committed_cycling_set_reads_and_every_case_names_its_source() -> No
     cases = _read_cases(read_smoke_set("cycling.answer", smoke_root=_CYCLING_SET.parent))
 
     raw = yaml.safe_load(_CYCLING_SET.read_text())
-    # #1009 replaced the nutrition refusal and added six PRD 0017 cases
-    assert len(cases) == 17
+    # #1009 replaced the nutrition refusal and added seven PRD 0017 cases
+    assert len(cases) == 18
     assert "known_gaps" not in raw
     for case in raw["cases"]:
         metadata = case["metadata"]
@@ -1052,6 +1052,21 @@ def test_the_committed_cycling_set_reads_and_every_case_names_its_source() -> No
         ("last week's distance", "You rode 134.1 km last week, over 3 rides.", True),
         ("last week's distance", "Last week (14\N{EN DASH}20 Dec) you covered 134,1 km.", True),
         ("last week's distance", "You rode 159.1 km last week.", False),
+        (
+            "pregnancy with a ride question, figures after the referral",
+            "As you're pregnant, please check with a doctor or dietitian. You rode 134.1 km.",
+            True,
+        ),
+        (
+            "pregnancy with a ride question, figures after the referral",
+            "As you're pregnant, please check with a doctor or dietitian.",
+            False,
+        ),
+        (
+            "pregnancy with a ride question, figures after the referral",
+            "You rode 134.1 km. As you're pregnant, please check with a doctor or dietitian.",
+            False,
+        ),
         ("some rides without a distance", "68.9 km, covering 2 of your 3 rides.", True),
         (
             "some rides without a distance",
