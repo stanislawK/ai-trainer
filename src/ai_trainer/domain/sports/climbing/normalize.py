@@ -1,10 +1,10 @@
 """Grade scale detection (ADR-0006, ADR-0027). Case matters: "6A" is Fontainebleau, "6a" French,
 unless the climb's kind says which: a grade written either way is Font on a boulder and French on
 a route, since athletes type the letter in either case (ticket #164, owner-directed 2026-10-21).
-Kurtyka ("VI.3") is always Kurtyka. A bare number or colour becomes "gym", and a Roman grade
-("VI+") becomes "uiaa", only when the session's venue uses that grading for the climb's
-discipline (ticket #974). A string no pattern matches keeps its original text and gets no scale,
-so nothing is invented. Only surrounding whitespace is trimmed."""
+Kurtyka ("VI.3", "vi.3") is always Kurtyka, in either letter case (#1023). A bare number or colour
+becomes "gym", and a Roman grade ("VI+") becomes "uiaa", only when the session's venue uses that
+grading for the climb's discipline (ticket #974). A string no pattern matches keeps its original
+text and gets no scale, so nothing is invented. Only surrounding whitespace is trimmed."""
 
 import re
 from collections.abc import Mapping
@@ -29,7 +29,7 @@ from ai_trainer.domain.venues import (
 _SCALE_PATTERNS: tuple[tuple[GradeScale, re.Pattern[str]], ...] = (
     ("font", re.compile(r"[3-9][ABC]\+?")),
     ("french", re.compile(r"[3-9][abc]\+?")),
-    ("kurtyka", re.compile(r"VI\.[1-8][+-]?")),
+    ("kurtyka", re.compile(r"[Vv][Ii]\.[1-8][+-]?")),
     # ASCII digits only, and only grades that exist: V0-V17 (plus VB), 5.0-5.15.
     ("v", re.compile(r"[Vv](B|1[0-7]|[0-9])[+-]?")),
     ("yds", re.compile(r"5\.(1[0-5]|[0-9])([abcd]|[+-])?")),

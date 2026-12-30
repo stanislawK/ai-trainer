@@ -12,6 +12,7 @@ from ai_trainer.domain.sports.climbing.payload import (
     CLIMBING_PAYLOAD_VERSION,
     ClimbingPayload,
     Grade,
+    GradeScale,
 )
 from ai_trainer.domain.sports.registry import default_sport_registry
 from ai_trainer.domain.venues import (
@@ -127,16 +128,23 @@ def test_payload_v1_still_reads_under_v4() -> None:
         ("VI.3+", "kurtyka"),
         ("VI.1-", "kurtyka"),
         ("VI.8", "kurtyka"),
+        ("vi.1", "kurtyka"),
+        ("Vi.1+", "kurtyka"),
+        ("vi.2", "kurtyka"),
+        ("vi.3", "kurtyka"),
     ],
 )
-def test_kurtyka_always_detected_and_uiaa_only_at_uiaa_venue(raw: str, expected_scale: str) -> None:
-    """AC2: 'VI.3' is always Kurtyka; 'VI+' is UIAA only at a gym whose routes use UIAA."""
+def test_kurtyka_always_detected_and_uiaa_only_at_uiaa_venue(
+    raw: str, expected_scale: GradeScale
+) -> None:
+    """AC2: 'VI.3' is always Kurtyka, in either letter case (#1023); 'VI+' is UIAA only at a gym
+    whose routes use UIAA."""
     uiaa_gym = _uiaa_crag_gym()
     french_gym = _french_route_gym()
     murall = _murall()
 
     assert detect_scale(raw) == expected_scale
-    assert normalize_grade(raw, "lead", venue=None).scale == expected_scale
+    assert normalize_grade(raw, "lead", venue=None) == Grade(original=raw, scale=expected_scale)
     assert normalize_grade(raw, "lead", venue=french_gym).scale == expected_scale
     assert normalize_grade(raw, "boulder", venue=murall).scale == expected_scale
 
