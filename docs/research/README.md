@@ -7,6 +7,7 @@ Cited findings that tickets and ADRs build on (ADR-0001, amended 2026-10-31). A 
 | Document | Covers | Read it before |
 |---|---|---|
 | [onboarding-baseline.md](onboarding-baseline.md) | Six synthetic onboarding paths, repeated Gym answers, chat tasks and verified logs | Onboarding and first-useful-action tickets after #1011 (ADR-0028, PRD 0015 F1, F2, F6, F20, F21) |
+| [onboarding-comparison.md](onboarding-comparison.md) | Counterbalanced tap vs tap + AI onboarding study protocol, scripted prototype counts (#1018), AC 4 rubric, and open human-cohort blocker (#1019) | Deciding on a tap-only vs optional-AI onboarding pilot or revising onboarding requirements (PRD 0018 / PRD 0015 F1, F2, F6, F20, F21; ADR-0042 / ADR-0028) |
 | [mcp.md](mcp.md) | MCP tool design, server patterns, FastMCP and Pydantic AI versions | Building the MCP server or a tool (ADR-0010) |
 | [knowledge-base.md](knowledge-base.md) | Ingestion, parsers, chunking, citation locators, evidence handling | Knowledge storage or ingestion (ADR-0011, ADR-0033) |
 | [knowledge-ingestion-at-scale.md](knowledge-ingestion-at-scale.md) | Thousands of sources: bulk and bucket import, an admin token or MCP server for an agent pipeline, open-access supply (PMC, Europe PMC), licences, one document model and source template, enrichment, chunking by input type, ingestion load | Any ingestion, upload or chunking ticket after #422 (ADR-0033, #423–#427) |
