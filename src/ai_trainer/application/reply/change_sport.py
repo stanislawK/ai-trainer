@@ -12,7 +12,7 @@ from ai_trainer.application.reply.extract import (
     session_continuity,
     settle_draft,
 )
-from ai_trainer.application.reply.settle import draft_gym, reread_for_gym
+from ai_trainer.application.reply.settle import draft_gym, only_gym_for_draft, reread_for_gym
 from ai_trainer.application.reply.shared import (
     ReplyFailed,
     ReplyServices,
@@ -115,6 +115,8 @@ async def change_draft_sport(
             user_id, sport_id, draft, kind=kind, latest=latest, services=services
         )
         athlete_venue_id = draft_gym(draft, named=answer.venue_id, kind=kind, latest=latest)
+        if athlete_venue_id is None and kind == "new":
+            athlete_venue_id = await only_gym_for_draft(user_id, sport_id, settled, services)
         settled = await reread_for_gym(user_id, sport_id, settled, athlete_venue_id, services)
         return await services.drafts.change_sport(
             user_id,
