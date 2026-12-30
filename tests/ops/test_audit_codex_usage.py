@@ -502,8 +502,9 @@ def test_usage_warnings(capsys: pytest.CaptureFixture[str]) -> None:
     assert "33.3%" in output
 
 
+@pytest.mark.parametrize("case", ["status"])
 def test_guard_usage(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    case: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     import sys
 
@@ -511,7 +512,8 @@ def test_guard_usage(
 
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("CODEX_HOME", str(tmp_path))
-    monkeypatch.setattr(mod, "workspace_roots", lambda: [tmp_path / "repo"])
+    roots = [tmp_path / "repo"]
+    monkeypatch.setattr(mod, "workspace_roots", lambda: roots)
     files = tmp_path / "sessions"
     files.mkdir()
     ticket = tmp_path / ".acceptance/42"
@@ -568,6 +570,7 @@ def test_guard_usage(
         revision,
     ]
     monkeypatch.setattr(sys, "argv", args)
+    args.insert(1, "--diagnostics")
     mod.main()
     output = capsys.readouterr().out
     assert "| #42 | #55 | 1 | 2 | 30 |" in output
@@ -589,6 +592,7 @@ def test_guard_usage(
     args.pop()
     args.pop()
     for body in [
+        "Process exited with code 1\n" + url,
         "fatal: failed\n" + url,
         url + "\n" + url,
         '{"exit_code":1,"output":"' + url + '"}',

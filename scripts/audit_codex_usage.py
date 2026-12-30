@@ -162,10 +162,10 @@ class DraftTracker:
         if ticket and isinstance(blocks, list) and len(blocks) == 2:
             header, body = (block["text"] for block in blocks)
             if re.fullmatch(r"Script completed\nWall time [0-9.]+ seconds\nOutput:\n", header):
-                if re.search(
-                    r"(?im)^(?:error:|fatal:|failed:|exit_code[=:]|"
-                    r"a pull request .*already exists)",
-                    body,
+                prefix = body.strip().splitlines()[:-1]
+                if not all(
+                    line.startswith(("remote:", "To ", " * [new branch]", "branch "))
+                    for line in prefix
                 ):
                     return None
                 urls = PR.findall(body)
