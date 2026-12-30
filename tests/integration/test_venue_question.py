@@ -6,7 +6,7 @@ from collections.abc import Callable
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from ai_trainer.adapters.db import build_engine
@@ -180,6 +180,44 @@ async def test_two_answers_at_once_set_one_gym() -> None:
         user = await users.get_by_sub(sub)
         assert user is not None
         await users.delete(user.id)
+        await engine.dispose()
+
+
+async def test_deleting_an_account_during_a_sport_change_that_asks_does_not_deadlock() -> None:
+    # The deletion holds `users` and cascades to the draft, so the change must not hold the draft
+    # while its question's foreign key waits for `users`.
+    engine = build_engine(str(Settings().database_url))
+    factory = async_sessionmaker(engine, expire_on_commit=False)
+    users = SqlAlchemyUsersRepository(factory)
+    sub = f"venue-q-delete-{uuid4()}"
+    try:
+        ada, draft, question = await _asking(factory, sub)
+        async with factory() as deletion:
+            await deletion.execute(
+                text("SELECT id FROM users WHERE id = :id FOR UPDATE"), {"id": ada.user_id}
+            )
+            change = asyncio.create_task(
+                ada.base.drafts.change_sport(
+                    ada.user_id,
+                    draft.id,
+                    draft.sport_id,
+                    draft.draft,
+                    payload_version=1,
+                    extends_session_id=None,
+                    asks=question.clarification,
+                )
+            )
+            # Long enough for the change to reach the lock it waits on.
+            await asyncio.wait({change}, timeout=0.5)
+            await deletion.execute(text("DELETE FROM users WHERE id = :id"), {"id": ada.user_id})
+            await deletion.commit()
+
+        with pytest.raises(DraftNotFoundError):
+            await change
+    finally:
+        user = await users.get_by_sub(sub)
+        if user is not None:
+            await users.delete(user.id)
         await engine.dispose()
 
 

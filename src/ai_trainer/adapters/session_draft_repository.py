@@ -230,7 +230,8 @@ class SqlAlchemySessionDraftRepository:
         first, and the confirm saves the new sport, or finds the draft resolved and is
         refused. The draft's open same-session question is abandoned with it (ticket #166)."""
         async with self._session_factory() as session:
-            if athlete_venue_id is not None:
+            # Both the gym and a question's row need `users`, which a deletion locks first.
+            if athlete_venue_id is not None or asks is not None:
                 await session.scalar(
                     select(UserOrm.id).where(UserOrm.id == user_id).with_for_update(key_share=True)
                 )
