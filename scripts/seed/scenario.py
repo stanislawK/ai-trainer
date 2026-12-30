@@ -54,10 +54,12 @@ class SeedSession:
 @dataclass(frozen=True)
 class SeedDraft:
     """A log left pending. With `asks_about`, an earlier session of the same day saved first, its
-    card asks whether this log belongs to it (B16)."""
+    card asks whether this log belongs to it (B16). With `asks_gym`, names of the athlete's gyms,
+    its card asks which of them it was at (B29); a card asks one question at a time."""
 
     session: SeedSession
     asks_about: SeedSession | None = None
+    asks_gym: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -161,7 +163,8 @@ def combine(chosen: Sequence[Scenario], anchor: datetime) -> tuple[Account, Seed
         sessions=tuple(session for part in parts for session in part.sessions),
         drafts=tuple(draft for part in parts for draft in part.drafts),
         chats=tuple(chat for part in parts for chat in part.chats),
-        gyms=tuple(gym for part in parts for gym in part.gyms),
+        # An athlete's gym names are unique, and two scenarios may bring the same gym.
+        gyms=tuple({gym.name.casefold(): gym for part in parts for gym in part.gyms}.values()),
         knowledge=any(part.knowledge for part in parts),
         catalogue=any(part.catalogue for part in parts),
     )

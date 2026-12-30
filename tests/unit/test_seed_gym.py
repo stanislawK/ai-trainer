@@ -81,6 +81,7 @@ async def test_list_shows_each_scenario_and_what_it_combines_with(
         "chats (training)",
         "circuit-draft (training)",
         "climbing (training)",
+        "climbing-gym-question (training)",
         "copied-session-draft (training)",
         "cycling (training)",
         "draft (training)",
@@ -97,14 +98,14 @@ async def test_list_shows_each_scenario_and_what_it_combines_with(
     assert "no training" in blocks["athlete (account, default)"]
     assert "8 gym sessions" in blocks["gym (training)"]
     assert (
-        "Combines with: catalogue, chats, circuit-draft, climbing, copied-session-draft, cycling, "
-        "draft, draft-question, fitness, fitness-draft, gym, knowledge, stats, two-names"
-        in blocks["admin (account)"]
+        "Combines with: catalogue, chats, circuit-draft, climbing, climbing-gym-question, "
+        "copied-session-draft, cycling, draft, draft-question, fitness, fitness-draft, "
+        "gym, knowledge, stats, two-names" in blocks["admin (account)"]
     )
     assert (
         "Combines with: admin, athlete, catalogue, chats, circuit-draft, climbing, "
-        "copied-session-draft, cycling, draft, draft-question, fitness, fitness-draft, knowledge, "
-        "stats, two-names" in blocks["gym (training)"]
+        "climbing-gym-question, copied-session-draft, cycling, draft, draft-question, fitness, "
+        "fitness-draft, knowledge, stats, two-names" in blocks["gym (training)"]
     )
     assert "Combines with: catalogue, knowledge" in blocks["fresh (account)"]
     assert "Combines with: catalogue, knowledge" in blocks["pending (account)"]

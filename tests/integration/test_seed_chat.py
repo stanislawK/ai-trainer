@@ -1,6 +1,7 @@
-"""The `chats`, `draft` and `draft-question` seed scenarios on PostgreSQL (ADR-0013, ADR-0015,
-#883): seeded through `make seed`'s own `main`, then used through the real app's routes. In the
-`seed_users` group, as every test creates the same seed users."""
+"""The `chats`, `draft`, `draft-question` and `climbing-gym-question` seed scenarios on
+PostgreSQL (ADR-0013, ADR-0015, #883, #981): seeded through `make seed`'s own `main`, then used
+through the real app's routes. In the `seed_users` group, as every test creates the same seed
+users."""
 
 import re
 from datetime import timedelta
@@ -23,7 +24,10 @@ from ai_trainer.adapters.orm import (
     TrainingSessionOrm,
 )
 from ai_trainer.adapters.training_session_repository import SqlAlchemyTrainingSessionRepository
-from ai_trainer.application.reply.settle import same_session_question
+from ai_trainer.adapters.venue_repository import SqlAlchemyVenueRepository
+from ai_trainer.application.reply.settle import same_session_question, venue_question
+from ai_trainer.application.venue_settling import ClimbingVenueSettler
+from ai_trainer.application.venues import MyGyms
 from ai_trainer.domain.sports.registry import default_sport_registry
 from ai_trainer.domain.training import SessionDraft, continuity
 from ai_trainer.llm.conversation import LlmConversation, build_prompt_registry
@@ -148,6 +152,41 @@ async def test_draft_question_card_can_be_answered(
     assert len(await rows_of(db_session_factory, CyclingRideOrm, user.id)) == 2
 
 
+async def test_climbing_gym_question_asks_what_the_app_would(
+    db_session_factory: Factory, tmp_path: Path
+) -> None:
+    user, app = await seeded(db_session_factory, tmp_path, "climbing-gym-question")
+    questions = {
+        row.purpose: row for row in await rows_of(db_session_factory, ClarificationOrm, user.id)
+    }
+    assert set(questions) == {"same_session", "venue"}
+    gyms = await SqlAlchemyVenueRepository(db_session_factory).list(user.id)
+    drafts = await rows_of(db_session_factory, SessionDraftOrm, user.id)
+    asking = next(draft for draft in drafts if draft.id == questions["venue"].draft_id)
+
+    # The question the app itself would have asked of this log, with these gyms.
+    settler = ClimbingVenueSettler(cast(MyGyms, None))  # the pure check reads no list
+    fitting = settler.fitting_gyms(SessionDraft.model_validate(asking.draft), gyms)
+    registry = build_prompt_registry(_PROMPTS, default_sport_registry())
+    reply = LlmConversation.venue_question(
+        cast(LlmConversation, SimpleNamespace(_registry=registry))
+    )
+    services = SimpleNamespace(
+        conversation=SimpleNamespace(venue_question=lambda: reply),
+        max_clarification_options=Settings().max_clarification_options,
+    )
+    expected = venue_question(fitting, services)  # type: ignore[arg-type]  # all it reads
+    assert expected is not None
+    assert questions["venue"].clarification == expected.model_dump(mode="json")
+
+    # "New session" on the other draft asks the same of it.
+    settled = app.post(
+        f"/clarifications/{questions['same_session'].id}/answer", {"option_ids": "new"}
+    )
+    offered = re.findall(r'data-choice-option="([^"]+)"', settled)
+    assert offered == [option.id for option in expected.options]
+
+
 async def test_seeding_every_scenario_makes_no_model_call(
     db_session_factory: Factory, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -165,6 +204,7 @@ async def test_seeding_every_scenario_makes_no_model_call(
         "chats",
         "draft",
         "draft-question",
+        "climbing-gym-question",
         "fitness",
         "fitness-draft",
         "stats",

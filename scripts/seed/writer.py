@@ -1,7 +1,7 @@
 """Saves one run's data as the app would: through its own repositories, and each workout by the
 chat's path of message, reply, draft and confirm, with no model call (ADR-0013, #881)."""
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from datetime import datetime, timedelta
 from pathlib import Path
 from uuid import UUID
@@ -107,6 +107,8 @@ class _SessionWriter:
             asks = self._same_session_question(
                 earlier.session_id, pending.asks_about.logged_at, pending.session.draft.timezone
             )
+        elif pending.asks_gym:
+            asks = self._venue_question(pending.asks_gym)
         await self._log(user, pending.session, asks=asks)
 
     async def save_chat(self, user: User, chat: SeedChat) -> None:
@@ -146,6 +148,33 @@ class _SessionWriter:
             ),
             allow_free_text=False,
             pending=LOG_KIND,
+        )
+
+    def _venue_question(self, gyms: Sequence[str]) -> Clarification:
+        """The question `application/reply/settle.py` asks, in the app's own words."""
+        text = llm_conversation.build_prompt_registry(_PROMPTS, self._sports).load_fixed_reply(
+            llm_conversation.VENUE_QUESTION_REPLY_ID, 1
+        )
+        return Clarification(
+            question=text,
+            options=(
+                *(
+                    ChoiceOption(
+                        id=str(self._gym_ids[name]), copy_key=clarification.VENUE_GYM_COPY_KEY
+                    )
+                    for name in gyms
+                ),
+                ChoiceOption(
+                    id=clarification.OUTDOORS_OPTION,
+                    copy_key=clarification.VENUE_OUTDOORS_COPY_KEY,
+                ),
+                ChoiceOption(
+                    id=clarification.ANOTHER_GYM_OPTION,
+                    copy_key=clarification.VENUE_ANOTHER_GYM_COPY_KEY,
+                ),
+            ),
+            pending=LOG_KIND,
+            on_card=clarification.VENUE_PURPOSE,
         )
 
     async def _log(
