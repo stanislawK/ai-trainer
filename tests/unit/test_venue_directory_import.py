@@ -1,11 +1,13 @@
 from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta, timezone
+from io import StringIO
 from uuid import uuid4
 
 import pytest
 from pydantic import ValidationError
 
 from ai_trainer.application.venue_directory import import_venues, validate_country_code
+from ai_trainer.cli_venues import import_venues_command
 from ai_trainer.domain.venue_directory import (
     DirectoryVenue,
     DirectoryVenueEntry,
@@ -136,3 +138,40 @@ def test_directory_venue_model_requires_utc_aware_fetched_at() -> None:
     venue = DirectoryVenue(id=uuid4(), fetched_at=non_utc, **base)
     assert venue.fetched_at.tzinfo is not None
     assert venue.fetched_at.utcoffset() == timedelta(0)
+
+
+async def test_import_venues_cli_reports_ok_and_exits_zero() -> None:
+    out = StringIO()
+    source = _FakeSource([_entry()])
+    repository = _FakeRepository()
+    clock = _FakeClock(datetime(2026, 12, 30, 12, 0, tzinfo=UTC))
+
+    code = await import_venues_command(
+        country="pl",
+        source=source,
+        repository=repository,
+        clock=clock,
+        output=out,
+    )
+
+    assert code == 0
+    assert out.getvalue() == "import-venues: result=ok country=PL fetched=1 upserted=1\n"
+
+
+async def test_import_venues_cli_reports_failure_and_exits_nonzero() -> None:
+    out = StringIO()
+    source = _FakeSource(error=VenueDirectoryError("overpass HTTP 504"))
+    repository = _FakeRepository()
+    clock = _FakeClock(datetime(2026, 12, 30, 12, 0, tzinfo=UTC))
+
+    code = await import_venues_command(
+        country="PL",
+        source=source,
+        repository=repository,
+        clock=clock,
+        output=out,
+    )
+
+    assert code == 1
+    assert out.getvalue() == "import-venues: result=failed reason=overpass HTTP 504\n"
+    assert repository.calls == []

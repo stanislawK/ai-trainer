@@ -56,8 +56,9 @@ from typing import TextIO
 
 import httpx2
 from opentelemetry.sdk.trace.export import SpanExporter
+from sqlalchemy.ext.asyncio import AsyncEngine
 
-from ai_trainer import cli_media, cli_media_wger
+from ai_trainer import cli_media, cli_media_wger, cli_venues
 from ai_trainer.adapters.admin_api_read_repository import SqlAlchemyAdminApiReadsRepository
 from ai_trainer.adapters.catalogue_knowledge_repository import SqlAlchemyCatalogueSources
 from ai_trainer.adapters.clock import UtcClock
@@ -170,6 +171,7 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
     )
     cli_media.add_parser(commands)
     cli_media_wger.add_parser(commands)
+    cli_venues.add_parser(commands)
     return parser.parse_args(argv)
 
 
@@ -265,10 +267,10 @@ async def run(
     span_exporter: SpanExporter | None = None,
     picture: cli_media.PictureHooks | None = None,
     wger: cli_media_wger.WgerHooks | None = None,
+    overpass_transport: httpx2.AsyncBaseTransport | None = None,
 ) -> int:
-    """Runs one command and returns its exit code. `dataset_transport`, `sleep`,
-    `embedding_transport`, `pmc_transport`, `span_exporter`, `picture` and `wger` are for
-    tests."""
+    """Runs one command and returns its exit code. Transport, `sleep`, `span_exporter`,
+    `picture` and `wger` hooks are for tests."""
     args = parse_args(argv)
     settings = Settings()
     if args.command == LLM_DEBUG_REPORT:
@@ -277,74 +279,106 @@ async def run(
         return await storage_check(settings, sleep=sleep, output=output)
     engine = build_engine(str(settings.database_url))
     try:
-        if args.command == IMPORT_EXERCISES:
-            return await import_exercises(
-                source=PinnedDatasetCatalogueSource(
-                    commit=settings.exercise_dataset_commit,
-                    fetched_on=settings.exercise_dataset_fetched_on,
-                    directory=settings.exercise_catalogue_dir,
-                    transport=dataset_transport,
-                ),
-                exercises=SqlAlchemyExerciseRepository(build_session_factory(engine)),
-                knowledge=CatalogueQueueing(
-                    sources=SqlAlchemyCatalogueSources(build_session_factory(engine)),
-                    admin_emails=settings.admin_emails,
-                    clock=UtcClock(),
-                ),
-                output=output,
-            )
-        if args.command == BACKFILL_GYM_SESSIONS:
-            return await backfill_gym_sessions(
-                store=SqlAlchemyGymBackfillStore(build_session_factory(engine)), output=output
-            )
-        if args.command == INGEST_WORKER:
-            return await run_ingest_worker(
+        if args.command == cli_venues.IMPORT_VENUES:
+            return await cli_venues.run_import_venues(
                 settings,
                 build_session_factory(engine),
-                once=args.once,
+                country=args.country,
                 output=output,
+                transport=overpass_transport,
                 sleep=sleep,
-                embedding_transport=embedding_transport,
-                pmc_transport=pmc_transport,
-                span_exporter=span_exporter,
             )
-        if args.command == REBUILD_KNOWLEDGE_INDEX:
-            return await rebuild_knowledge_index(
-                PostgresKnowledgeIndex(engine),
-                memory_mb=args.memory_mb or settings.knowledge_index_build_memory_mb,
-                output=output,
-            )
-        if args.command == cli_media.GENERATE_EXERCISE_PICTURE:
-            return await cli_media.generate_exercise_picture(
-                settings, build_session_factory(engine), args, output=output, hooks=picture
-            )
-        if args.command == cli_media_wger.IMPORT_WGER_PICTURES:
-            return await cli_media_wger.import_wger_pictures(
-                settings, build_session_factory(engine), args, output=output, hooks=wger
-            )
-        if args.command == FEEDBACK_REPORT:
-            return await feedback_report(
-                events=SqlAlchemyFeedbackEventsRepository(build_session_factory(engine)),
-                since=args.since,
-                output=output,
-            )
-        session_factory = build_session_factory(engine)
-        clock = UtcClock()
-        return await purge_conversations(
-            clock=clock,
-            conversations=SqlAlchemyConversationRepository(
-                session_factory,
-                clock=clock,
-                retention_days=settings.conversation_retention_days,
-            ),
-            retention_days=settings.conversation_retention_days,
-            admin_api_reads=SqlAlchemyAdminApiReadsRepository(session_factory),
-            admin_api_read_retention_days=settings.admin_api_read_retention_days,
-            routing_decisions=build_routing_decisions(settings, session_factory),
+        return await _dispatch_db_command(
+            args,
+            settings,
+            engine,
             output=output,
+            dataset_transport=dataset_transport,
+            sleep=sleep,
+            embedding_transport=embedding_transport,
+            pmc_transport=pmc_transport,
+            span_exporter=span_exporter,
+            picture=picture,
+            wger=wger,
         )
     finally:
         await engine.dispose()
+
+
+async def _dispatch_db_command(
+    args: argparse.Namespace,
+    settings: Settings,
+    engine: AsyncEngine,
+    *,
+    output: TextIO,
+    dataset_transport: httpx2.AsyncBaseTransport | None,
+    sleep: Callable[[float], Awaitable[None]],
+    embedding_transport: httpx2.AsyncBaseTransport | None,
+    pmc_transport: httpx2.AsyncBaseTransport | None,
+    span_exporter: SpanExporter | None,
+    picture: cli_media.PictureHooks | None,
+    wger: cli_media_wger.WgerHooks | None,
+) -> int:
+    factory = build_session_factory(engine)
+    clock = UtcClock()
+    if args.command == IMPORT_EXERCISES:
+        return await import_exercises(
+            source=PinnedDatasetCatalogueSource(
+                commit=settings.exercise_dataset_commit,
+                fetched_on=settings.exercise_dataset_fetched_on,
+                directory=settings.exercise_catalogue_dir,
+                transport=dataset_transport,
+            ),
+            exercises=SqlAlchemyExerciseRepository(factory),
+            knowledge=CatalogueQueueing(
+                sources=SqlAlchemyCatalogueSources(factory),
+                admin_emails=settings.admin_emails,
+                clock=clock,
+            ),
+            output=output,
+        )
+    if args.command == BACKFILL_GYM_SESSIONS:
+        return await backfill_gym_sessions(store=SqlAlchemyGymBackfillStore(factory), output=output)
+    if args.command == INGEST_WORKER:
+        return await run_ingest_worker(
+            settings,
+            factory,
+            once=args.once,
+            output=output,
+            sleep=sleep,
+            embedding_transport=embedding_transport,
+            pmc_transport=pmc_transport,
+            span_exporter=span_exporter,
+        )
+    if args.command == REBUILD_KNOWLEDGE_INDEX:
+        return await rebuild_knowledge_index(
+            PostgresKnowledgeIndex(engine),
+            memory_mb=args.memory_mb or settings.knowledge_index_build_memory_mb,
+            output=output,
+        )
+    if args.command == cli_media.GENERATE_EXERCISE_PICTURE:
+        return await cli_media.generate_exercise_picture(
+            settings, factory, args, output=output, hooks=picture
+        )
+    if args.command == cli_media_wger.IMPORT_WGER_PICTURES:
+        return await cli_media_wger.import_wger_pictures(
+            settings, factory, args, output=output, hooks=wger
+        )
+    if args.command == FEEDBACK_REPORT:
+        return await feedback_report(
+            events=SqlAlchemyFeedbackEventsRepository(factory), since=args.since, output=output
+        )
+    return await purge_conversations(
+        clock=clock,
+        conversations=SqlAlchemyConversationRepository(
+            factory, clock=clock, retention_days=settings.conversation_retention_days
+        ),
+        retention_days=settings.conversation_retention_days,
+        admin_api_reads=SqlAlchemyAdminApiReadsRepository(factory),
+        admin_api_read_retention_days=settings.admin_api_read_retention_days,
+        routing_decisions=build_routing_decisions(settings, factory),
+        output=output,
+    )
 
 
 def main(argv: Sequence[str] | None = None) -> int:

@@ -13,6 +13,9 @@ class IntegrationSettings(BaseModel):
     intervals_client_secret: SecretStr | None = None
     # A Fernet key. There is one, with no rotation: after it changes, athletes reconnect.
     external_token_encryption_key: SecretStr | None = None
+    # Public Overpass API endpoint and timeout for bulk gym directory imports (ADR-0027).
+    overpass_api_url: str = "https://overpass-api.de/api/interpreter"
+    overpass_timeout_s: float = 90.0
 
     @field_validator(
         "intervals_client_id",
