@@ -232,3 +232,16 @@ def test_different_gym_gets_no_offer_or_question() -> None:
         )
         == "ask"
     )
+
+
+# AC 3 (#976)
+@pytest.mark.parametrize("after", [timedelta(minutes=5), timedelta(hours=3)])
+def test_a_pending_new_gym_never_joins_a_gyms_session(after: timedelta) -> None:
+    """The name matched none of the athlete's gyms, so it is not the session's (ADR-0014's
+    2026-12-26 table). A session with no gym can still take it."""
+    at_bloc = _draft().model_copy(update={"new_gym_name": "Bloc"})
+    murall_session = _SESSION.model_copy(update={"athlete_venue_id": _MURALL})
+
+    assert not joins_session(at_bloc, _LAST_LOG + after, murall_session, _WINDOW)
+    assert continuity(at_bloc, _LAST_LOG + after, murall_session, _WINDOW) == "new"
+    assert continuity(at_bloc, _LAST_LOG + after, _SESSION, _WINDOW) != "new"

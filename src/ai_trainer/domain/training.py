@@ -100,6 +100,14 @@ def gym_fits(venue_id: UUID | None, outdoors: bool, session_venue_id: UUID | Non
     return not outdoors and venue_id in (None, session_venue_id)
 
 
+def _gym_allows(draft: SessionDraft, venue_id: UUID | None, session: SessionSpan) -> bool:
+    """`gym_fits` for a draft, whose new gym's name matched none of the athlete's, so it is no
+    session's gym (#976)."""
+    if draft.new_gym_name is not None and session.athlete_venue_id is not None:
+        return False
+    return gym_fits(venue_id, draft.outdoors, session.athlete_venue_id)
+
+
 def joins_session(
     draft: SessionDraft,
     logged_at: datetime,
@@ -114,7 +122,7 @@ def joins_session(
     return (
         abs(logged_at - session.last_logged_at) <= window
         and joins_day(draft, session.occurred_on)
-        and gym_fits(venue_id, draft.outdoors, session.athlete_venue_id)
+        and _gym_allows(draft, venue_id, session)
     )
 
 
@@ -136,7 +144,7 @@ def continuity(
     new session (ADR-0014, #973). Beyond the window the day is the draft's resolved
     `occurred_on`, with no allowance for an assumed date, so a log sent at 00:10 about the
     evening before counts as that evening's day, and an unstated one as the new day."""
-    if not gym_fits(venue_id, draft.outdoors, session.athlete_venue_id):
+    if not _gym_allows(draft, venue_id, session):
         return "new"
     if joins_session(draft, logged_at, session, window, venue_id=venue_id):
         return "join"
