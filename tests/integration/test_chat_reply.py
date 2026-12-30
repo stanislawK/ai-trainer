@@ -796,9 +796,10 @@ async def test_a_fast_routed_message_writes_a_router_fast_row_and_no_router_row(
     )
 
 
-async def test_a_fast_routed_log_takes_its_sport_from_the_athletes_own_sports(
+async def test_a_fast_routed_log_takes_an_own_sport_out_of_every_described_one(
     db_session_factory: Callable[[], AsyncSession],
 ) -> None:
+    """Jev is offered every sport, so a foreign log is not taken for an own one (#1022)."""
     user = await _user(db_session_factory, "fast-b")
     await SqlAlchemyOnboardingRepository(db_session_factory).replace_sports(
         user.id, ["climbing", "gym"]
@@ -808,7 +809,7 @@ async def test_a_fast_routed_log_takes_its_sport_from_the_athletes_own_sports(
     await _send_and_stream(db_session_factory, user, _CLIMB, ScriptedChitchat(), jev=jev)
 
     assert jev.fast_asked == [
-        {"state": _CLIMB, "intent": list(INTENT_KINDS), "sport": ["climbing", "gym"]}
+        {"state": _CLIMB, "intent": list(INTENT_KINDS), "sport": ["climbing", "gym", "cycling"]}
     ]
     [_, reply] = await _history(db_session_factory, user.id)
     assert (reply.template_id, reply.sports) == ("climbing.extract", ("climbing",))
