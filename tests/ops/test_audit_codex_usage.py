@@ -502,7 +502,7 @@ def test_usage_warnings(capsys: pytest.CaptureFixture[str]) -> None:
     assert "33.3%" in output
 
 
-@pytest.mark.parametrize("case", ["status"])
+@pytest.mark.parametrize("case", ["status", "registered"])
 def test_guard_usage(
     case: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -513,6 +513,8 @@ def test_guard_usage(
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("CODEX_HOME", str(tmp_path))
     roots = [tmp_path / "repo"]
+    if case == "registered":
+        roots.append(tmp_path / "clean")
     monkeypatch.setattr(mod, "workspace_roots", lambda: roots)
     files = tmp_path / "sessions"
     files.mkdir()
@@ -573,6 +575,9 @@ def test_guard_usage(
     args.insert(1, "--diagnostics")
     mod.main()
     output = capsys.readouterr().out
+    if case == "registered":
+        assert "| #42 | #55 | 1 | 2 | 30 |" in output
+        return
     assert "| #42 | #55 | 1 | 2 | 30 |" in output
     assert str(tmp_path) not in output
     for mutation in ("wrong-event", "wrong-provider", "corrupt"):

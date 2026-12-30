@@ -427,11 +427,7 @@ def audit(
     scoped = read_scoped_events(sessions, files, roots, cutoff, gaps)
     if guard_index is not None:
         for key, candidate in sessions.items():
-            if (
-                key not in scoped
-                and candidate.revision
-                and root_of(candidate, sessions) is candidate
-            ):
+            if candidate.revision and root_of(candidate, sessions) is candidate:
                 guard_index.setdefault((str(candidate.cwd), candidate.revision), []).append(
                     (files[key], candidate)
                 )
@@ -692,7 +688,7 @@ def matches_guard(path: Path, evidence: dict[str, Any]) -> bool:
 
 
 def link_guards(root: Session, index: GuardIndex, revision: str, ticket: int) -> None:
-    seen: set[str] = set()
+    seen = {root.identifier}
     for name in ("clean", "linked"):
         try:
             proof = json.loads((Path(".acceptance") / str(ticket) / f"{name}.json").read_text())
@@ -706,8 +702,9 @@ def link_guards(root: Session, index: GuardIndex, revision: str, ticket: int) ->
             if guard.identifier in seen:
                 raise ValueError
             seen.add(guard.identifier)
-            with path.open(encoding="utf-8") as stream:
-                read_events(stream, guard, guard.start, Counter())
+            if not guard.rows:
+                with path.open(encoding="utf-8") as stream:
+                    read_events(stream, guard, guard.start, Counter())
             for row in guard.rows:
                 root.rows.append(
                     Usage(row.stamp, "guard", row.model, row.input, row.cached, row.output, row.gap)
