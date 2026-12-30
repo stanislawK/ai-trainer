@@ -56,7 +56,7 @@
         <span class="text-[16px] font-medium truncate">{{ gym.name if gym else option_label(option) }}</span>
         <span class="text-[13px] lbl-2 truncate">{{ summary_line(gym) if gym else option_hint(option) }}</span>
       </span>
-      {{ icon("chevron-right", "size-4 lbl-2 shrink-0") }}
+      {{ icon("chevron-right", "ml-auto size-4 lbl-2 shrink-0") }}
     </button>
     {%- endif %}
     {%- endfor %}

@@ -193,6 +193,8 @@ async def test_the_card_shows_each_gym_with_its_grading_hint_and_the_two_other_o
         assert 'class="lg lg-clear lg-row justify-between"' in row
         assert f'hx-post="/clarifications/{question.id}/answer"' in row
         assert 'hx-status:422="swap:outerHTML"' in row
+    # `lg-row` starts its content on the left, so each arrow is pushed to the right edge.
+    assert len(re.findall(r'<svg[^>]*class="[^"]*ml-auto', block)) == len(rows)
     [escape] = re.findall(r"<button[^>]*lg-ghost[^>]*>", block)
     assert f'hx-post="/clarifications/{question.id}/abandon"' in escape
     # It sits under the venue bar, which stays usable, and holds the Confirm back.
