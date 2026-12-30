@@ -174,6 +174,8 @@ _XDIST_GROUPS = {
         "tests/integration/test_seed_chat.py",
         "tests/integration/test_seed_fitness_stats.py",
         "tests/integration/test_seed_sports.py",
+        "tests/integration/test_seed_venues.py",
+        "tests/integration/test_venue_directory_import.py",
     ),
     # `test_xdist_groups` runs this group in a subprocess, so it must not overlap the outer one.
     "src_tree": (
