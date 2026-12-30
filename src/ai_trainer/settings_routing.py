@@ -31,6 +31,7 @@ class RouterFastSettings(BaseModel):
     router_fast_plausible_sport_floor: float = Field(default=0.1, ge=0, le=1)
     # P(yes) at or above this on a sport's own question (`SportPlugin.sure_log_question`, e.g.
     # climbing's drills, B56) makes a sure log that sport's (#984). A miss costs only the sport
-    # question, a wrong pick a session filed under the wrong sport. Provisional until measured;
-    # change it only through `/tune-prompt router_fast`.
+    # question, a wrong pick a session filed under the wrong sport. At #984 eight of nine drills
+    # scored 0.91 or more, a Polish hangboard log 0.44, and the highest near miss 0.20; 0.8 leans
+    # to asking. Change it only through `/tune-prompt router_fast`.
     router_fast_sport_question_threshold: float = Field(default=0.8, ge=0, le=1)
