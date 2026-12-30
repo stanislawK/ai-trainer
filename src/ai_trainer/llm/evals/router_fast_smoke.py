@@ -55,12 +55,15 @@ async def run_router_fast_smoke(
     model: Model,
     *,
     thresholds: RouterFastThresholds,
+    sport_questions: Mapping[str, str],
 ) -> list[SmokeCaseResult]:
     """Asks each case once, in order. A case whose call fails fails alone."""
     results: list[SmokeCaseResult] = []
     for case, sports in _read(smoke_set):
         try:
-            got = await _route(case, sports, model, thresholds=thresholds)
+            got = await _route(
+                case, sports, model, thresholds=thresholds, sport_questions=sport_questions
+            )
         except Exception as error:
             results.append(_result(smoke_set, case.name, False, f"the call failed: {error}"))
             continue
@@ -78,17 +81,26 @@ async def _route(
     model: Model,
     *,
     thresholds: RouterFastThresholds,
+    sport_questions: Mapping[str, str],
 ) -> _Route:
     """The intents the fast path would dispatch; `_ONE_LOG` for a log Jev is sure of whose sport
     it left split, which `route_message` gives the conversation's sport or a sport question, never
     the LLM router; or `None` when the LLM router must decide."""
-    decision_set = router_fast_set(sports, loader=DecisionSetLoader())
+    decision_set = router_fast_set(
+        sports, loader=DecisionSetLoader(), sport_questions=sport_questions
+    )
     agent: Agent[None, BaseModel] = Agent(model, output_type=decision_set.output_type)
     result = await agent.run(case.inputs.prompt)
     distributions: Mapping[str, Mapping[str, float]] = (result.response.provider_details or {}).get(
         "probabilities", {}
     )
-    route = fast_route(result.output, distributions, athlete_sports=sports, thresholds=thresholds)
+    route = fast_route(
+        result.output,
+        distributions,
+        athlete_sports=sports,
+        thresholds=thresholds,
+        sport_questions=sport_questions,
+    )
     if route.intents is not None:
         return list(route.intents)
     return _ONE_LOG if route.single_intent is not None else None

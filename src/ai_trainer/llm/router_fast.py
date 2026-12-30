@@ -14,7 +14,9 @@ from ai_trainer.domain.llm_calls import LlmCallOutcome
 from ai_trainer.llm.decisions.loader import DecisionSet, DecisionSetLoader
 
 ROUTER_FAST_ID = "router_fast"
-ROUTER_FAST_VERSION = 3
+ROUTER_FAST_VERSION = 4
+# From this version the set holds the questions sports declare (`sure_log_question`, #984).
+_SPORT_QUESTIONS_VERSION = 4
 _MULTI_REQUEST = "multi_request"
 _INTENT = "intent"
 _SPORT = "sport"
@@ -27,26 +29,41 @@ class RouterFastThresholds:
     """From `Settings`, calibrated on the router dataset: P(several requests) at or below
     `multi_request`, and the picked intent's and a log's sport's probability at or above
     `intent` and `sport`. `plausible_floor`, calibrated on the same cases, is the P(sport) at
-    or above which an athlete's sport stays plausible (B23)."""
+    or above which an athlete's sport stays plausible (B23). `sport_question` is the P(yes) at or
+    above which a sport's own question makes a log that sport's (#984)."""
 
     multi_request: float
     intent: float
     sport: float
     plausible_floor: float
+    sport_question: float
 
 
 def router_fast_set(
     athlete_sports: Collection[str],
     *,
     loader: DecisionSetLoader,
+    sport_questions: Mapping[str, str],
     version: int = ROUTER_FAST_VERSION,
 ) -> DecisionSet:
     """The sport is asked among the athlete's own sports, and not at all when they have one
-    or none: one sport is theirs without a question (B23). The app asks the active version; an
+    or none: one sport is theirs without a question (B23). `sport_questions` maps each question
+    a sport declares to that sport (`SportRegistry.sure_log_questions`); one is asked only beside
+    the sport question, of an athlete who does its sport. The app asks the active version; an
     eval may ask another (#208)."""
-    if len(athlete_sports) >= 2:
-        return loader.load(ROUTER_FAST_ID, version, options={_SPORT: athlete_sports})
-    return loader.load(ROUTER_FAST_ID, version, questions={_MULTI_REQUEST, _INTENT})
+    if len(athlete_sports) < 2:
+        return loader.load(ROUTER_FAST_ID, version, questions={_MULTI_REQUEST, _INTENT})
+    own = {
+        question
+        for question, sport in sport_questions.items()
+        if sport in athlete_sports and version >= _SPORT_QUESTIONS_VERSION
+    }
+    return loader.load(
+        ROUTER_FAST_ID,
+        version,
+        options={_SPORT: athlete_sports},
+        questions={_MULTI_REQUEST, _INTENT, _SPORT, *own},
+    )
 
 
 def fast_intents(
@@ -55,20 +72,39 @@ def fast_intents(
     *,
     athlete_sports: Sequence[str],
     thresholds: RouterFastThresholds,
+    sport_questions: Mapping[str, str],
 ) -> list[Intent] | None:
     """The one intent Jev's answer holds, or `None` when the LLM router must decide. Choices
     are read from their distribution by option name, never from the library's pick alone."""
-    kind = _confident_intent(output, probabilities, thresholds=thresholds)
+    kind = _confident_intent(
+        output, probabilities, thresholds=thresholds, sport_questions=sport_questions
+    )
     if kind is None:
         return None
     if kind != _SPORT_INTENT:
         return [Intent.model_validate({"kind": kind})]
     if len(athlete_sports) == 1:
         return [Intent(kind=_SPORT_INTENT, sport=athlete_sports[0])]
+    declared = _declared_sport(output, sport_questions, threshold=thresholds.sport_question)
+    if declared is not None:
+        return [Intent(kind=_SPORT_INTENT, sport=declared)]
     sport: str | None = getattr(output, _SPORT, None)
     if sport is None or _picked(probabilities, _SPORT, sport) < thresholds.sport:
         return None
     return [Intent(kind=_SPORT_INTENT, sport=sport)]
+
+
+def _declared_sport(
+    output: BaseModel, sport_questions: Mapping[str, str], *, threshold: float
+) -> str | None:
+    """The sport whose own question Jev is sure of (#984). A question it was not asked is no
+    answer, and two sure sports cancel out: one log can't be both."""
+    sure = {
+        sport
+        for question, sport in sport_questions.items()
+        if hasattr(output, question) and float(getattr(output, question)) >= threshold
+    }
+    return sure.pop() if len(sure) == 1 else None
 
 
 def _confident_intent(
@@ -76,13 +112,21 @@ def _confident_intent(
     probabilities: Mapping[str, Mapping[str, float]],
     *,
     thresholds: RouterFastThresholds,
+    sport_questions: Mapping[str, str],
 ) -> IntentKind | None:
-    """The intent Jev picked when the message holds one request and Jev is sure of it."""
+    """The intent Jev picked when the message holds one request and Jev is sure of it. A log
+    whose `sport` answer is sure of one sport while another's own question is sure too holds two
+    logs, which P(several) can miss (#984)."""
     if float(getattr(output, _MULTI_REQUEST)) > thresholds.multi_request:
         return None
     kind: IntentKind = getattr(output, _INTENT)
     if kind == _UNCLEAR or _picked(probabilities, _INTENT, kind) < thresholds.intent:
         return None
+    if kind == _SPORT_INTENT:
+        declared = _declared_sport(output, sport_questions, threshold=thresholds.sport_question)
+        sport: str | None = getattr(output, _SPORT, None)
+        if declared is not None and sport is not None and sport != declared:
+            return None if _picked(probabilities, _SPORT, sport) >= thresholds.sport else kind
     return kind
 
 
@@ -111,24 +155,38 @@ def fast_route(
     *,
     athlete_sports: Sequence[str],
     thresholds: RouterFastThresholds,
+    sport_questions: Mapping[str, str],
 ) -> FastRoute:
     """The route and the plausible sports of one answer. The route is `fast_intents` as
     calibrated at #122. Plausible sports ride along whenever Jev is sure of one single request,
     even for a log whose sport is too split to route on: that message goes to the LLM router
     still carrying exactly the sports left in play. Several requests blur a sport
     distribution, so then the router's own sports stand in, unless the athlete has no sport
-    to choose between. The confident intent rides along as `single_intent`."""
-    single = _confident_intent(output, probabilities, thresholds=thresholds)
+    to choose between. A log a sport's own question settled leaves that sport alone in play. The
+    confident intent rides along as `single_intent`."""
+    single = _confident_intent(
+        output, probabilities, thresholds=thresholds, sport_questions=sport_questions
+    )
     sure_of_sport = single is not None or len(athlete_sports) <= 1
+    declared = (
+        _declared_sport(output, sport_questions, threshold=thresholds.sport_question)
+        if single == _SPORT_INTENT
+        else None
+    )
+    in_play = (
+        plausible_sports(probabilities, athlete_sports, floor=thresholds.plausible_floor)
+        if sure_of_sport
+        else None
+    )
     return FastRoute(
         intents=fast_intents(
-            output, probabilities, athlete_sports=athlete_sports, thresholds=thresholds
+            output,
+            probabilities,
+            athlete_sports=athlete_sports,
+            thresholds=thresholds,
+            sport_questions=sport_questions,
         ),
-        plausible_sports=(
-            plausible_sports(probabilities, athlete_sports, floor=thresholds.plausible_floor)
-            if sure_of_sport
-            else None
-        ),
+        plausible_sports=in_play if declared is None else (declared,),
         single_intent=single,
     )
 
@@ -153,10 +211,12 @@ class JevFastRouter:
         decisions: DecisionGatewayPort,
         *,
         thresholds: RouterFastThresholds,
+        sport_questions: Mapping[str, str],
         loader: DecisionSetLoader | None = None,
     ) -> None:
         self._decisions = decisions
         self._thresholds = thresholds
+        self._sport_questions = sport_questions
         self._loader = loader or DecisionSetLoader()
         self._sets: dict[tuple[str, ...], DecisionSet] = {}
 
@@ -182,9 +242,12 @@ class JevFastRouter:
             result.probabilities,
             athlete_sports=sports,
             thresholds=self._thresholds,
+            sport_questions=self._sport_questions,
         )
 
     def _set_for(self, sports: tuple[str, ...]) -> DecisionSet:
         if sports not in self._sets:
-            self._sets[sports] = router_fast_set(sports, loader=self._loader)
+            self._sets[sports] = router_fast_set(
+                sports, loader=self._loader, sport_questions=self._sport_questions
+            )
         return self._sets[sports]

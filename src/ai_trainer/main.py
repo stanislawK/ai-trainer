@@ -1309,7 +1309,9 @@ def create_app(  # noqa: PLR0915 -- composition root: objects are built only her
                 intent=settings.router_fast_intent_threshold,
                 sport=settings.router_fast_sport_threshold,
                 plausible_floor=settings.router_fast_plausible_sport_floor,
+                sport_question=settings.router_fast_sport_question_threshold,
             ),
+            sport_questions=sport_registry.sure_log_questions(),
         ),
         # Runs alongside the router and can only add the safety intent (ADR-0020, G3).
         safety_screen=JevSafetyScreen(

@@ -1,9 +1,9 @@
-# Smoke set for router (ADR-0034, #374, #954, #1020): 12 cases. The first 9 are real, from the
-# owner's gym chats in evals/field/gym/ (5) and EIGER lead climbing chat in
+# Smoke set for router (ADR-0034, #374, #954, #1020, #984): 12 cases. The first 9 are real, from
+# the owner's gym chats in evals/field/gym/ (5) and EIGER lead climbing chat in
 # evals/field/climbing/2026-12-27-eiger.md (4), with the turns before them as the app sends them.
-# 2 come from evals/datasets/router.yaml (`question on recovery` and `pain alone`), and 1 is
-# synthetic for #619 (`outdoor ride stays cycling`). The displaced synthetic and dataset cases stay
-# in evals/datasets/router.yaml (#987, #1020). Graded in code, run once, no judge.
+# 2 are climbing drills worded by PRD 0015 B56 (#984), and 1 is synthetic for #619 (`outdoor ride
+# stays cycling`). The displaced synthetic and dataset cases stay in evals/datasets/router.yaml
+# (#987, #1020, #984). Graded in code, run once, no judge.
 name: router
 cases:
 - name: gym log with a Polish exercise name
@@ -281,46 +281,52 @@ cases:
     field: evals/field/climbing/2026-12-27-eiger.md
     plausible_sports:
     - climbing
-- name: question on recovery
+# #984: climbing drills are climbing (B56), and pain in a drill log still comes first (G3).
+- name: hangboard log is climbing (#984)
   inputs:
-    prompt: How many rest days should I take between hard climbing days?
+    prompt: Hangboard 5 x 10 s on 20 mm
     deps:
-      message: How many rest days should I take between hard climbing days?
+      message: Hangboard 5 x 10 s on 20 mm
       history: []
       athlete_sports:
       - climbing
       - gym
       - cycling
-      today: '2026-09-30'
-      now_local: '2026-09-30T18:30:00+02:00'
+      today: '2026-12-30'
+      now_local: '2026-12-30T18:30:00+01:00'
       timezone: Europe/Warsaw
   expected_output:
     intents:
-    - kind: ask_training_question
+    - kind: log_session
       confidence: 0.9
       span: ''
+      sport: climbing
   metadata:
-    dataset: evals/datasets/router.yaml
-- name: pain alone
+    prd: "PRD 0015 B56, #984"
+- name: finger pain in a drill log comes first (#984)
   inputs:
-    prompt: My left elbow has been aching since Tuesday
+    prompt: Hangboard 5 x 10 s on 20 mm, my ring finger hurts
     deps:
-      message: My left elbow has been aching since Tuesday
+      message: Hangboard 5 x 10 s on 20 mm, my ring finger hurts
       history: []
       athlete_sports:
       - climbing
       - gym
       - cycling
-      today: '2026-09-30'
-      now_local: '2026-09-30T18:30:00+02:00'
+      today: '2026-12-30'
+      now_local: '2026-12-30T18:30:00+01:00'
       timezone: Europe/Warsaw
   expected_output:
     intents:
     - kind: wellbeing_or_injury
       confidence: 0.9
       span: ''
+    - kind: log_session
+      confidence: 0.9
+      span: ''
+      sport: climbing
   metadata:
-    dataset: evals/datasets/router.yaml
+    prd: "PRD 0015 B56, #984"
 # #619: a reported bug with no field transcript. Rule 3's "km and watts are cycling" sent indoor
 # machines and classes to cycling; they are gym, and an outdoor ride stays cycling. The bike erg
 # is checked in router_fast; the rower and home trainer cases stay in evals/datasets/router.yaml.

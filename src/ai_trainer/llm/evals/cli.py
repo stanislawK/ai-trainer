@@ -300,6 +300,7 @@ def _router_fast_thresholds(settings: Settings) -> RouterFastThresholds:
         intent=settings.router_fast_intent_threshold,
         sport=settings.router_fast_sport_threshold,
         plausible_floor=settings.router_fast_plausible_sport_floor,
+        sport_question=settings.router_fast_sport_question_threshold,
     )
 
 
@@ -676,6 +677,7 @@ async def execute_router_fast(
             model=MeteredModel(model, meter),
             model_id=model_id,
             thresholds=thresholds,
+            sport_questions=default_sport_registry().sure_log_questions(),
             datasets_root=datasets_root,
             baselines_root=baselines_root,
             reports_root=reports_root,
@@ -821,7 +823,10 @@ def _own_runners(
 
     async def router_fast(smoke_set: SmokeSet, model: Model) -> list[SmokeCaseResult]:
         return await run_router_fast_smoke(
-            smoke_set, model, thresholds=_router_fast_thresholds(settings)
+            smoke_set,
+            model,
+            thresholds=_router_fast_thresholds(settings),
+            sport_questions=default_sport_registry().sure_log_questions(),
         )
 
     async def question_sport(smoke_set: SmokeSet, model: Model) -> list[SmokeCaseResult]:

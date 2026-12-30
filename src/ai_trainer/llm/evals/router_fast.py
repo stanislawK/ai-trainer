@@ -13,6 +13,7 @@ matching (`kinds_match`, `sport_hits`).
   whether or not the case was taken. The score is a regression-checked baseline score.
 """
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -131,6 +132,7 @@ async def run_router_fast_eval(
     model: Model,
     model_id: str,
     thresholds: RouterFastThresholds,
+    sport_questions: Mapping[str, str],
     datasets_root: Path,
     baselines_root: Path,
     reports_root: Path,
@@ -150,14 +152,20 @@ async def run_router_fast_eval(
         # `deps` is the case's free-form dict that Pydantic Evals types as `object`, so
         # mypy cannot see `.get` (attr-defined).
         sports = [str(sport) for sport in inputs.deps.get("athlete_sports", [])]  # type: ignore[attr-defined]  # `deps` is typed `object`
-        decision_set = router_fast_set(sports, loader=loader, version=version)
+        decision_set = router_fast_set(
+            sports, loader=loader, version=version, sport_questions=sport_questions
+        )
         result = await agent.run(inputs.prompt, output_type=decision_set.output_type)
         distributions: dict[str, dict[str, float]] = (result.response.provider_details or {}).get(
             "probabilities", {}
         )
         answers = result.output.model_dump(mode="json")
         route = fast_route(
-            result.output, distributions, athlete_sports=sports, thresholds=thresholds
+            result.output,
+            distributions,
+            athlete_sports=sports,
+            thresholds=thresholds,
+            sport_questions=sport_questions,
         )
         return FastRouteEvalOutput(
             answers=answers,
@@ -180,11 +188,13 @@ async def run_router_fast_eval(
         "intent": thresholds.intent,
         "sport": thresholds.sport,
         "plausible_floor": thresholds.plausible_floor,
+        "sport_question": thresholds.sport_question,
     }
     print(
         f"graded at thresholds: multi_request <= {thresholds.multi_request:g}, "
         f"intent >= {thresholds.intent:g}, sport >= {thresholds.sport:g}, "
-        f"plausible sport >= {thresholds.plausible_floor:g}"
+        f"plausible sport >= {thresholds.plausible_floor:g}, "
+        f"a sport's own question >= {thresholds.sport_question:g}"
     )
     report = await dataset.evaluate(
         task,

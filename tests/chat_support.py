@@ -31,7 +31,7 @@ from ai_trainer.application.ports.conversation import (
 )
 from ai_trainer.application.ports.draft_settling import DecisionRef, DraftSettlerPort
 from ai_trainer.application.ports.drafts import GymAnswer, GymSettle, ReplyLine
-from ai_trainer.application.ports.fast_router import FastRoute
+from ai_trainer.application.ports.fast_router import FastRoute, FastRouterPort
 from ai_trainer.application.ports.llm_gateway import (
     LlmGatewayResult,
     LlmStreamEvent,
@@ -1234,7 +1234,7 @@ def reply_services(
     sessions: InMemoryTrainingSessions | None = None,
     profile: InMemoryProfile | None = None,
     conversation: ScriptedConversation | None = None,
-    fast_router: ScriptedFastRouter | None = None,
+    fast_router: FastRouterPort | None = None,
     safety_screen: ScriptedSafetyScreen | None = None,
     question_sport: ScriptedQuestionSport | None = None,
     history_turns: int = 10,

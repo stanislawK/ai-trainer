@@ -42,7 +42,7 @@ from tests.unit.test_eval_router_fast import _case as _router_case
 from tests.unit.test_eval_router_fast import _write as _write_router_cases
 
 _FAST_THRESHOLDS = RouterFastThresholds(
-    multi_request=0.2, intent=0.9, sport=0.9, plausible_floor=0.25
+    multi_request=0.2, intent=0.9, sport=0.9, plausible_floor=0.25, sport_question=0.8
 )
 _FAST_HI = _router_case("greeting", "hi!", [{"kind": "chitchat"}])
 _FAST_RIDE = _router_case("ride", "Rode 45 km", [{"kind": "log_session", "sport": "cycling"}])
@@ -836,11 +836,12 @@ def test_router_fast_thresholds_come_from_settings() -> None:
             "router_fast_intent_threshold": 0.85,
             "router_fast_sport_threshold": 0.95,
             "router_fast_plausible_sport_floor": 0.2,
+            "router_fast_sport_question_threshold": 0.7,
         }
     )
 
     assert cli_module._router_fast_thresholds(settings) == RouterFastThresholds(
-        multi_request=0.1, intent=0.85, sport=0.95, plausible_floor=0.2
+        multi_request=0.1, intent=0.85, sport=0.95, plausible_floor=0.2, sport_question=0.7
     )
 
 

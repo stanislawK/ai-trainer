@@ -171,6 +171,9 @@ class SportPlugin(BaseModel):
     # Whether a session of it happens at one of the athlete's gyms or outdoors (ADR-0027), so
     # its draft card asks where.
     has_venue: bool = False
+    # The `router_fast` yes/no question whose sure answer makes a log this sport's (B23, #984),
+    # for wording its sport question leaves split.
+    sure_log_question: str | None = None
 
 
 # Every sport payload carries its activities under this key (ADR-0006, ADR-0022).

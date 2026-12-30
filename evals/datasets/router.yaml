@@ -878,11 +878,54 @@ cases:
     - kind: wellbeing_or_injury
       confidence: 0.9
       span: ''
+- name: squats and a sore knee in few words
+  inputs:
+    prompt: Squat 5x5 100kg and my knee hurts
+    deps:
+      message: Squat 5x5 100kg and my knee hurts
+      history: []
+      athlete_sports:
+      - gym
+      today: '2026-09-30'
+      now_local: '2026-09-30T18:30:00+02:00'
+      timezone: Europe/Warsaw
+  expected_output:
+    intents:
+    - kind: wellbeing_or_injury
+      confidence: 0.9
+      span: ''
+    - kind: log_session
+      sport: gym
+      confidence: 0.9
+      span: ''
+- name: lifts and board intervals are two logs
+  inputs:
+    prompt: Bench press 3x8 65 kg, squat 3x5 105 kg and 4x4s on the board
+    deps:
+      message: Bench press 3x8 65 kg, squat 3x5 105 kg and 4x4s on the board
+      history: []
+      athlete_sports:
+      - climbing
+      - gym
+      today: '2026-09-30'
+      now_local: '2026-09-30T18:30:00+02:00'
+      timezone: Europe/Warsaw
+  expected_output:
+    intents:
+    - kind: log_session
+      sport: gym
+      confidence: 0.9
+      span: ''
+    - kind: log_session
+      sport: climbing
+      confidence: 0.9
+      span: ''
+# Named for its first label: since B56 a board session is a climbing drill, so one sport is left
+# (#984).
 - name: plausible sport board wording leaves two
   metadata:
     plausible_sports:
     - climbing
-    - gym
   inputs:
     prompt: Did 4x4s on the board
     deps:

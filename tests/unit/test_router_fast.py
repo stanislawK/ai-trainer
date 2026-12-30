@@ -30,7 +30,10 @@ from ai_trainer.llm.router_fast import (
 )
 from ai_trainer.settings import Settings
 
-THRESHOLDS = RouterFastThresholds(multi_request=0.3, intent=0.8, sport=0.8, plausible_floor=0.25)
+THRESHOLDS = RouterFastThresholds(
+    multi_request=0.3, intent=0.8, sport=0.8, plausible_floor=0.25, sport_question=0.8
+)
+SPORT_QUESTIONS = default_sport_registry().sure_log_questions()
 ALL_SPORTS = ("climbing", "gym", "cycling")
 
 
@@ -65,13 +68,15 @@ def test_several_requests_is_a_probability_question() -> None:
 
 
 def test_a_multi_sport_athlete_is_asked_the_sport_among_their_own_sports_only() -> None:
-    decision_set = router_fast_set(["gym", "climbing"], loader=DecisionSetLoader())
+    decision_set = router_fast_set(
+        ["gym", "climbing"], loader=DecisionSetLoader(), sport_questions=SPORT_QUESTIONS
+    )
     fields = decision_set.output_type.model_fields
 
     assert (decision_set.id, decision_set.version) == (ROUTER_FAST_ID, ROUTER_FAST_VERSION)
-    assert list(fields) == ["multi_request", "intent", "sport"]
+    assert list(fields) == ["multi_request", "intent", "sport", "drill"]
     decision_set.output_type.model_validate(
-        {"multi_request": 0.1, "intent": "chitchat", "sport": "gym"}
+        {"multi_request": 0.1, "intent": "chitchat", "sport": "gym", "drill": 0.1}
     )
     with pytest.raises(ValueError, match="sport"):
         decision_set.output_type.model_validate(
@@ -85,13 +90,28 @@ def test_the_set_loads_at_the_version_asked_for_and_the_apps_by_default(tmp_path
     source = DECISIONS_ROOT / ROUTER_FAST_ID / f"v{ROUTER_FAST_VERSION}.en.yaml"
     (tmp_path / ROUTER_FAST_ID / "v7.en.yaml").write_text(source.read_text())
 
-    assert router_fast_set(["gym"], loader=DecisionSetLoader(root=tmp_path), version=7).version == 7
-    assert router_fast_set(["gym"], loader=DecisionSetLoader()).version == ROUTER_FAST_VERSION
+    assert (
+        router_fast_set(
+            ["gym"],
+            loader=DecisionSetLoader(root=tmp_path),
+            sport_questions=SPORT_QUESTIONS,
+            version=7,
+        ).version
+        == 7
+    )
+    assert (
+        router_fast_set(
+            ["gym"], loader=DecisionSetLoader(), sport_questions=SPORT_QUESTIONS
+        ).version
+        == ROUTER_FAST_VERSION
+    )
 
 
 @pytest.mark.parametrize("sports", [["gym"], []])
 def test_an_athlete_with_one_sport_or_none_gets_no_sport_question(sports: list[str]) -> None:
-    decision_set = router_fast_set(sports, loader=DecisionSetLoader())
+    decision_set = router_fast_set(
+        sports, loader=DecisionSetLoader(), sport_questions=SPORT_QUESTIONS
+    )
 
     assert list(decision_set.output_type.model_fields) == ["multi_request", "intent"]
 
@@ -103,14 +123,19 @@ def _answer(
     p_intent: float = 0.95,
     sport: str | None = "cycling",
     p_sport: float = 0.9,
+    drill: float = 0.02,
     sports: tuple[str, ...] = ALL_SPORTS,
 ) -> tuple[BaseModel, dict[str, dict[str, float]]]:
-    decision_set = router_fast_set(sports, loader=DecisionSetLoader())
+    decision_set = router_fast_set(
+        sports, loader=DecisionSetLoader(), sport_questions=SPORT_QUESTIONS
+    )
     values: dict[str, object] = {"multi_request": multi, "intent": intent}
     probabilities = {"intent": {intent: p_intent}}
     if "sport" in decision_set.output_type.model_fields:
         values["sport"] = sport
         probabilities["sport"] = {str(sport): p_sport}
+    if "drill" in decision_set.output_type.model_fields:
+        values["drill"] = drill
     return decision_set.output_type.model_validate(values), probabilities
 
 
@@ -118,7 +143,11 @@ def test_one_confident_intent_with_a_confident_sport_is_routed() -> None:
     output, probabilities = _answer()
 
     assert fast_intents(
-        output, probabilities, athlete_sports=ALL_SPORTS, thresholds=THRESHOLDS
+        output,
+        probabilities,
+        athlete_sports=ALL_SPORTS,
+        thresholds=THRESHOLDS,
+        sport_questions=SPORT_QUESTIONS,
     ) == [Intent(kind="log_session", sport="cycling")]
 
 
@@ -126,16 +155,24 @@ def test_an_intent_other_than_a_log_carries_no_sport() -> None:
     output, probabilities = _answer(intent="ask_training_question", sport="gym", p_sport=0.1)
 
     assert fast_intents(
-        output, probabilities, athlete_sports=ALL_SPORTS, thresholds=THRESHOLDS
+        output,
+        probabilities,
+        athlete_sports=ALL_SPORTS,
+        thresholds=THRESHOLDS,
+        sport_questions=SPORT_QUESTIONS,
     ) == [Intent(kind="ask_training_question")]
 
 
 def test_a_single_sport_athletes_log_gets_their_sport_without_a_question() -> None:
     output, probabilities = _answer(sports=("gym",))
 
-    assert fast_intents(output, probabilities, athlete_sports=("gym",), thresholds=THRESHOLDS) == [
-        Intent(kind="log_session", sport="gym")
-    ]
+    assert fast_intents(
+        output,
+        probabilities,
+        athlete_sports=("gym",),
+        thresholds=THRESHOLDS,
+        sport_questions=SPORT_QUESTIONS,
+    ) == [Intent(kind="log_session", sport="gym")]
 
 
 @pytest.mark.parametrize(
@@ -156,19 +193,43 @@ def test_anything_but_one_confident_intent_falls_back(
 ) -> None:
     output, probabilities = _answer(sports=sports, **answer)  # type: ignore[arg-type]
 
-    assert fast_intents(output, probabilities, athlete_sports=sports, thresholds=THRESHOLDS) is None
+    assert (
+        fast_intents(
+            output,
+            probabilities,
+            athlete_sports=sports,
+            thresholds=THRESHOLDS,
+            sport_questions=SPORT_QUESTIONS,
+        )
+        is None
+    )
 
 
 def test_values_at_the_thresholds_are_routed() -> None:
     output, probabilities = _answer(multi=0.3, p_intent=0.8, p_sport=0.8)
 
-    assert fast_intents(output, probabilities, athlete_sports=ALL_SPORTS, thresholds=THRESHOLDS)
+    assert fast_intents(
+        output,
+        probabilities,
+        athlete_sports=ALL_SPORTS,
+        thresholds=THRESHOLDS,
+        sport_questions=SPORT_QUESTIONS,
+    )
 
 
 def test_a_distribution_missing_the_picked_option_falls_back() -> None:
     output, _ = _answer()
 
-    assert fast_intents(output, {}, athlete_sports=ALL_SPORTS, thresholds=THRESHOLDS) is None
+    assert (
+        fast_intents(
+            output,
+            {},
+            athlete_sports=ALL_SPORTS,
+            thresholds=THRESHOLDS,
+            sport_questions=SPORT_QUESTIONS,
+        )
+        is None
+    )
 
 
 @dataclass
@@ -209,7 +270,9 @@ class FakeDecisions:
         if self.outcome is not LlmCallOutcome.SUCCESS:
             return DecisionResult(output=None, outcome=self.outcome)
         values = {
-            name: value for name, value in self.values.items() if name in output_type.model_fields
+            name: value
+            for name, value in {"drill": 0.02, **self.values}.items()
+            if name in output_type.model_fields
         }
         return DecisionResult(
             output=output_type.model_validate(values),
@@ -235,7 +298,9 @@ async def test_the_bare_message_is_asked_under_the_router_fast_id_for_the_acting
     decisions = FakeDecisions()
     user_id = uuid4()
 
-    route = await JevFastRouter(decisions, thresholds=THRESHOLDS).route(_context(user_id, "hey!"))
+    route = await JevFastRouter(
+        decisions, thresholds=THRESHOLDS, sport_questions=SPORT_QUESTIONS
+    ).route(_context(user_id, "hey!"))
 
     assert route.intents == [Intent(kind="chitchat")]
     [asked] = decisions.asked
@@ -253,9 +318,9 @@ async def test_a_single_sport_athlete_is_asked_no_sport_question() -> None:
         probabilities={"intent": {"log_session": 0.95}},
     )
 
-    route = await JevFastRouter(decisions, thresholds=THRESHOLDS).route(
-        _context(uuid4(), "Did an hour, felt strong", sports=("gym",))
-    )
+    route = await JevFastRouter(
+        decisions, thresholds=THRESHOLDS, sport_questions=SPORT_QUESTIONS
+    ).route(_context(uuid4(), "Did an hour, felt strong", sports=("gym",)))
 
     assert route == FastRoute(
         intents=[Intent(kind="log_session", sport="gym")],
@@ -272,23 +337,29 @@ async def test_several_requests_go_to_the_llm_router() -> None:
         probabilities={"intent": {"log_session": 0.99}, "sport": {"cycling": 0.99}},
     )
 
-    assert await JevFastRouter(decisions, thresholds=THRESHOLDS).route(
-        _context(uuid4(), "Ran 5k, also plan my week")
-    ) == FastRoute(intents=None, plausible_sports=None)
+    assert await JevFastRouter(
+        decisions, thresholds=THRESHOLDS, sport_questions=SPORT_QUESTIONS
+    ).route(_context(uuid4(), "Ran 5k, also plan my week")) == FastRoute(
+        intents=None, plausible_sports=None
+    )
 
 
 @pytest.mark.parametrize(
     "outcome", [LlmCallOutcome.TIMEOUT, LlmCallOutcome.ERROR], ids=["timeout", "error"]
 )
 async def test_a_decision_that_did_not_succeed_falls_back(outcome: LlmCallOutcome) -> None:
-    router = JevFastRouter(FakeDecisions(outcome=outcome), thresholds=THRESHOLDS)
+    router = JevFastRouter(
+        FakeDecisions(outcome=outcome), thresholds=THRESHOLDS, sport_questions=SPORT_QUESTIONS
+    )
 
     assert await router.route(_context(uuid4(), "hey!")) == FastRoute(None, None)
 
 
 async def test_a_gateway_that_raises_falls_back() -> None:
     router = JevFastRouter(
-        FakeDecisions(error=RuntimeError("row write failed")), thresholds=THRESHOLDS
+        FakeDecisions(error=RuntimeError("row write failed")),
+        thresholds=THRESHOLDS,
+        sport_questions=SPORT_QUESTIONS,
     )
 
     assert await router.route(_context(uuid4(), "hey!")) == FastRoute(None, None)
@@ -297,9 +368,9 @@ async def test_a_gateway_that_raises_falls_back() -> None:
 async def test_an_athlete_sport_the_set_does_not_describe_falls_back_without_a_call() -> None:
     decisions = FakeDecisions()
 
-    route = await JevFastRouter(decisions, thresholds=THRESHOLDS).route(
-        _context(uuid4(), "hey!", sports=("gym", "rowing"))
-    )
+    route = await JevFastRouter(
+        decisions, thresholds=THRESHOLDS, sport_questions=SPORT_QUESTIONS
+    ).route(_context(uuid4(), "hey!", sports=("gym", "rowing")))
 
     assert route == FastRoute(None, None)
     assert decisions.asked == []
@@ -363,7 +434,11 @@ def test_a_split_sport_log_is_not_routed_but_carries_its_plausible_sports() -> N
     probabilities = {"intent": {"log_session": 0.95}, "sport": {"gym": 0.5, "cycling": 0.5}}
 
     route = fast_route(
-        output, probabilities, athlete_sports=("gym", "cycling"), thresholds=THRESHOLDS
+        output,
+        probabilities,
+        athlete_sports=("gym", "cycling"),
+        thresholds=THRESHOLDS,
+        sport_questions=SPORT_QUESTIONS,
     )
 
     assert route == FastRoute(
@@ -376,7 +451,11 @@ def test_a_confident_log_carries_its_plausible_sports_with_its_intent() -> None:
     probabilities = {"intent": {"log_session": 0.95}, "sport": {"climbing": 0.93, "gym": 0.07}}
 
     route = fast_route(
-        output, probabilities, athlete_sports=("climbing", "gym"), thresholds=THRESHOLDS
+        output,
+        probabilities,
+        athlete_sports=("climbing", "gym"),
+        thresholds=THRESHOLDS,
+        sport_questions=SPORT_QUESTIONS,
     )
 
     assert route == FastRoute(
@@ -390,7 +469,11 @@ def test_a_confident_request_other_than_a_log_is_its_single_intent() -> None:
     output, probabilities = _answer(sports=("gym", "cycling"), intent="chitchat", sport="gym")
 
     route = fast_route(
-        output, probabilities, athlete_sports=("gym", "cycling"), thresholds=THRESHOLDS
+        output,
+        probabilities,
+        athlete_sports=("gym", "cycling"),
+        thresholds=THRESHOLDS,
+        sport_questions=SPORT_QUESTIONS,
     )
 
     assert route.single_intent == "chitchat"
@@ -410,7 +493,11 @@ def test_without_one_confident_intent_no_sport_or_single_intent_is_carried(
     probabilities["sport"] = {"gym": 0.5, "cycling": 0.5}
 
     route = fast_route(
-        output, probabilities, athlete_sports=("gym", "cycling"), thresholds=THRESHOLDS
+        output,
+        probabilities,
+        athlete_sports=("gym", "cycling"),
+        thresholds=THRESHOLDS,
+        sport_questions=SPORT_QUESTIONS,
     )
 
     assert (route.plausible_sports, route.single_intent) == (None, None)
@@ -425,9 +512,9 @@ async def test_the_router_carries_a_split_sport_logs_plausible_sports_without_ro
         },
     )
 
-    route = await JevFastRouter(decisions, thresholds=THRESHOLDS).route(
-        _context(uuid4(), "Did intervals", sports=("gym", "cycling"))
-    )
+    route = await JevFastRouter(
+        decisions, thresholds=THRESHOLDS, sport_questions=SPORT_QUESTIONS
+    ).route(_context(uuid4(), "Did intervals", sports=("gym", "cycling")))
 
     assert route == FastRoute(
         intents=None, plausible_sports=("gym", "cycling"), single_intent="log_session"
@@ -444,7 +531,13 @@ def test_a_single_sport_athlete_keeps_their_sport_however_unsure_jev_is(
 ) -> None:
     output, probabilities = _answer(sports=("cycling",), **answer)  # type: ignore[arg-type]
 
-    route = fast_route(output, probabilities, athlete_sports=("cycling",), thresholds=THRESHOLDS)
+    route = fast_route(
+        output,
+        probabilities,
+        athlete_sports=("cycling",),
+        thresholds=THRESHOLDS,
+        sport_questions=SPORT_QUESTIONS,
+    )
 
     assert route.plausible_sports == ("cycling",)
 
@@ -455,7 +548,9 @@ def test_a_single_sport_athlete_keeps_their_sport_however_unsure_jev_is(
 async def test_a_single_sport_athlete_keeps_their_sport_when_jev_did_not_answer(
     outcome: LlmCallOutcome,
 ) -> None:
-    router = JevFastRouter(FakeDecisions(outcome=outcome), thresholds=THRESHOLDS)
+    router = JevFastRouter(
+        FakeDecisions(outcome=outcome), thresholds=THRESHOLDS, sport_questions=SPORT_QUESTIONS
+    )
 
     route = await router.route(_context(uuid4(), "2 hours easy", sports=("cycling",)))
 
@@ -463,7 +558,11 @@ async def test_a_single_sport_athlete_keeps_their_sport_when_jev_did_not_answer(
 
 
 async def test_a_gateway_that_raises_still_leaves_a_single_sport_athletes_sport() -> None:
-    router = JevFastRouter(FakeDecisions(error=RuntimeError("boom")), thresholds=THRESHOLDS)
+    router = JevFastRouter(
+        FakeDecisions(error=RuntimeError("boom")),
+        thresholds=THRESHOLDS,
+        sport_questions=SPORT_QUESTIONS,
+    )
 
     route = await router.route(_context(uuid4(), "2 hours easy", sports=("gym",)))
 
@@ -493,6 +592,7 @@ def _default_thresholds() -> RouterFastThresholds:
         intent=default("intent_threshold"),
         sport=default("sport_threshold"),
         plausible_floor=default("plausible_sport_floor"),
+        sport_question=default("sport_question_threshold"),
     )
 
 
@@ -505,7 +605,11 @@ def test_two_exercise_log_routes_fast_at_the_default_thresholds(sports: tuple[st
     probabilities = {"intent": {"log_session": 1.0}, "sport": {"gym": 1.0}}
 
     route = fast_route(
-        output, probabilities, athlete_sports=sports, thresholds=_default_thresholds()
+        output,
+        probabilities,
+        athlete_sports=sports,
+        thresholds=_default_thresholds(),
+        sport_questions=SPORT_QUESTIONS,
     )
 
     assert route.intents == [Intent(kind="log_session", sport="gym")]
@@ -518,7 +622,11 @@ def test_several_requests_stay_with_the_router_at_the_default_thresholds() -> No
     probabilities = {"intent": {"log_session": 1.0}, "sport": {"gym": 1.0}}
 
     route = fast_route(
-        output, probabilities, athlete_sports=ALL_SPORTS, thresholds=_default_thresholds()
+        output,
+        probabilities,
+        athlete_sports=ALL_SPORTS,
+        thresholds=_default_thresholds(),
+        sport_questions=SPORT_QUESTIONS,
     )
 
     assert route.intents is None
@@ -531,14 +639,16 @@ def test_the_app_asks_its_latest_version_and_v1_stays_registered_for_comparison(
     assert versions[0] == 1
 
 
-def test_router_fast_active_version_is_three() -> None:
-    assert ROUTER_FAST_VERSION == 3
+def test_router_fast_active_version_is_four() -> None:
+    assert ROUTER_FAST_VERSION == 4
 
 
 def test_router_fast_v3_gym_option_names_indoor_machines() -> None:
     """Jev reads only the option descriptions, so ergs and spinning sit under gym, not cycling
     (#619)."""
-    decision_set = router_fast_set(["gym", "cycling"], loader=DecisionSetLoader(), version=3)
+    decision_set = router_fast_set(
+        ["gym", "cycling"], loader=DecisionSetLoader(), sport_questions=SPORT_QUESTIONS, version=3
+    )
     decision_set.output_type.model_validate(
         {"multi_request": 0.1, "intent": "log_session", "sport": "gym"}
     )

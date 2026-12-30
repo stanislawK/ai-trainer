@@ -127,7 +127,7 @@ def test_the_plausible_sport_cases_label_the_sports_left_in_play() -> None:
             deps: Any = case.inputs.deps
             labelled[case.inputs.prompt] = (deps["athlete_sports"], metadata["plausible_sports"])
 
-    assert labelled["Did 4x4s on the board"] == (["climbing", "gym"], ["climbing", "gym"])
+    assert labelled["Did 4x4s on the board"] == (["climbing", "gym"], ["climbing"])
     assert labelled["2 hours easy"] == (["cycling"], ["cycling"])
     assert labelled["Did intervals"] == (["gym", "cycling"], ["gym", "cycling"])
     for athlete_sports, plausible in labelled.values():
@@ -149,3 +149,11 @@ def test_displaced_router_smoke_cases_are_retained_in_dataset() -> None:
         assert _kinds(case.expected_output) == ["log_session"]
         assert case.expected_output is not None
         assert case.expected_output.intents[0].sport == sport
+
+
+def test_the_two_cases_the_drill_smoke_cases_replaced_stay_in_the_dataset() -> None:
+    """#984 swapped them out of `evals/smoke/router.yaml` to keep it at 12."""
+    cases = _cases()
+
+    assert cases["question on recovery"] == ["ask_training_question"]
+    assert cases["pain alone"] == ["wellbeing_or_injury"]
