@@ -70,6 +70,7 @@
             autocomplete="off"
             aria-label="New gym name"
             {%- if is_invalid %} aria-invalid="true" aria-describedby="{{ err_id }}"{% endif %}
+            {%- if opens_new %} data-focus-on-swap{% endif %}
           >
         </label>
         {%- if is_invalid %}

@@ -208,6 +208,8 @@ async def test_another_gym_opens_the_new_gym_field_and_is_not_asked_again() -> N
 
     assert _details(html) == [True, True]
     assert 'aria-invalid="true"' not in html
+    # `chat.js` puts the cursor in the field, not in the composer.
+    assert re.search(r'<input[^>]*name="new_gym_name"[^>]*data-focus-on-swap', html)
     assert "data-choice-card" not in html
     assert app.stored().athlete_venue_id is None
     assert (app.asked().status, app.asked().answer_option_ids) == ("answered", ("another",))
@@ -215,6 +217,7 @@ async def test_another_gym_opens_the_new_gym_field_and_is_not_asked_again() -> N
     later = app.card(draft)
     assert "data-choice-card" not in later
     assert _details(later) == [False, False]
+    assert "data-focus-on-swap" not in later
 
 
 # AC 4 (#981)
