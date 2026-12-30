@@ -678,7 +678,7 @@ class InMemoryDraftRepository:
             if span is not None and resolved_venue_id is None and span.athlete_venue_id is not None:
                 resolved_venue_id = span.athlete_venue_id
             elif (
-                span is None
+                extends_session_id is None
                 and pick_only_gym is not None
                 and resolved_venue_id is None
                 and not stored.draft.outdoors
