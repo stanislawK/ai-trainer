@@ -18,6 +18,7 @@ Cited findings that tickets and ADRs build on (ADR-0001, amended 2026-10-31). A 
 | [workflow-orchestration.md](workflow-orchestration.md) | Plain async, `pydantic-graph`, LangGraph (Graph & Functional API), and Pydantic AI durable execution (`DBOS`, `Temporal`, `Prefect`): tables, migrators, saved state, crash replay, streaming, `uv.lock` footprint, ADR checks, and M4 measurement slice | Designing or building M4 planning-flow orchestration (PRD 0014 B9–B11, F4; #818) |
 | [cycling-intervals-icu.md](cycling-intervals-icu.md) | Auuki ↔ Intervals.icu API bridge, OAuth 2.0 scopes, workout DSL, webhooks, Strava caveat, and orchestrator-agnostic design | Designing or building cycling platform sync and workout push (ADR-0040, PRD-0015) |
 | [model-swap-2026-12.md](model-swap-2026-12.md) | `deepseek/deepseek-v4.1-flash-1214` against `z-ai/glm-5.3-flash`, and Jev 1.14 and 1.16 against 1.13, on our own evals: accuracy, effort, call times, what was not measured | Changing a text model default or `DECISION_MODEL` (ADR-0020, ADR-0026) |
+| [osm-polish-climbing-gyms.md](osm-polish-climbing-gyms.md) | OpenStreetMap coverage of 34 active Polish climbing gyms, Eiger (Wrocław, Fabryczna 10) tag verification, token-safe Overpass QL filter, missing `indoor=yes` handling, Overpass vs Geofabrik fallback, and ODbL attribution | Building M2b `VenueDirectorySource` / `import-venues` (ADR-0027, PRD 0015 B32, G10; #1024) |
 
 A link here may point at a document its research ticket hasn't written yet.
 
