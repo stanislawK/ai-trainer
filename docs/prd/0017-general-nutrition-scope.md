@@ -4,7 +4,7 @@
 |---|---|
 | Product | ai-trainer |
 | Version | 1.9 (nutrition scope) |
-| Status | Approved |
+| Status | Superseded by [PRD 0018](0018-onboarding-consent.md) |
 | Date | 2026-12-29 |
 | Related | #1006 · Supersedes [PRD 0015](0015-ai-training-companion.md) and [PRD 0016](0016-onboarding.md). See [ADR 0036](../adr/0036-knowledge-ingestion-at-scale.md) (`#701` and accepted `#1006` amendment). |
 

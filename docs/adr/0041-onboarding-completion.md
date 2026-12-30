@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Accepted |
+| Status | Superseded by [ADR 0042](0042-onboarding-consent.md) |
 | Date | 2026-12-28 |
 | Related | #1012 · [PRD 0016](../prd/0016-onboarding.md) B33–B36, F6, F18–F21 · Supersedes [ADR 0028](0028-athlete-profile-and-ai-onboarding.md), carrying forward all unaffected decisions and invariants. |
 

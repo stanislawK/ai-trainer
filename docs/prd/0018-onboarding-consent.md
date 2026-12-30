@@ -4,13 +4,13 @@
 |---|---|
 | Product | ai-trainer |
 | Version | 1.10 (onboarding consent revision) |
-| Status | Draft |
+| Status | Approved |
 | Date | 2026-12-29 |
-| Related | #1014 · Would supersede [PRD 0017](0017-general-nutrition-scope.md) and [PRD 0016](0016-onboarding.md) on approval. Carry forward the approved nutrition scope, unaffected onboarding rules and inherited [PRD 0015](0015-ai-training-companion.md) requirements. See [ADR 0042](../adr/0042-onboarding-consent.md). |
+| Related | #1014 · Supersedes [PRD 0017](0017-general-nutrition-scope.md) and [PRD 0016](0016-onboarding.md). Carry forward the approved nutrition scope, unaffected onboarding rules and inherited [PRD 0015](0015-ai-training-companion.md) requirements. See [ADR 0042](../adr/0042-onboarding-consent.md). |
 
-The [owner’s decision on #1012](https://github.com/stanislawK/ai-trainer/issues/1012#issuecomment-8179767732) settles all five rows of PRD 0016. Preserve the empty start, partial review, climbing options, progress and finish actions, and chat starters. This proposal changes how volunteered details reach review.
+The [owner’s decision on #1012](https://github.com/stanislawK/ai-trainer/issues/1012#issuecomment-8179767732) settles all five rows of PRD 0016. Preserve the empty start, partial review, climbing options, progress and finish actions, and chat starters. This revision changes how volunteered details reach review.
 
-**Decision pending.** PRD 0017 and [ADR 0028](../adr/0028-athlete-profile-and-ai-onboarding.md) still govern. Keep current behaviour until a human approves the requirements and accepts each affected ADR, including [0041](../adr/0041-onboarding-completion.md) and 0042. Merging grants neither. Block rejected or undecided paths and rescope partial decisions and dependent tickets before implementation.
+**Approved 2026-12-30 (owner, at `/apply-ticket 1017` blocker gate).** The owner separately approved PRD 0018 and accepted [ADR 0042](../adr/0042-onboarding-consent.md) (superseding PRD 0017 and ADR 0041). All unaffected requirements from PRD 0017 (including nutrition scope) and PRD 0015 carry forward.
 
 ## Problem
 
