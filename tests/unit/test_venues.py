@@ -10,9 +10,11 @@ from ai_trainer.domain.venues import (
     NumbersGrading,
     StandardGrading,
     StepEquivalent,
+    Venue,
     VenueDetails,
     VenueGrading,
     carry_equivalents,
+    parse_step_equivalent,
     validate_venue_name,
 )
 
@@ -127,3 +129,74 @@ def test_validate_venue_name_accepts_and_normalizes(raw: str, expected: str) -> 
 def test_validate_venue_name_rejects_empty_and_too_long(raw: str) -> None:
     with pytest.raises(InvalidVenueNameError):
         validate_venue_name(raw)
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("", None),
+        ("   ", None),
+        ("6B", StepEquivalent(original="6B", scale="font")),
+        (" 7C+ ", StepEquivalent(original="7C+", scale="font")),
+        ("6b", StepEquivalent(original="6b", scale="french")),
+        ("7a+", StepEquivalent(original="7a+", scale="french")),
+    ],
+    ids=["empty", "blank", "font", "font-plus-padded", "french", "french-plus"],
+)
+def test_parse_step_equivalent_validates_font_and_french(
+    raw: str, expected: StepEquivalent | None
+) -> None:
+    assert parse_step_equivalent(raw) == expected
+
+
+@pytest.mark.parametrize(
+    "raw",
+    ["6", "V5", "VI.2", "5.10a", "2B", "6B++", "6D", "hard"],
+    ids=[
+        "bare-number",
+        "v-scale",
+        "kurtyka",
+        "yds",
+        "too-low",
+        "double-plus",
+        "invalid-letter",
+        "word",
+    ],
+)
+def test_parse_step_equivalent_rejects_non_font_or_french(raw: str) -> None:
+    with pytest.raises(ValueError, match="Font or French"):
+        parse_step_equivalent(raw)
+
+
+def test_venue_equivalent_for_matches_discipline_and_case() -> None:
+    from uuid import uuid4
+
+    venue = Venue(
+        id=uuid4(),
+        name="Murall",
+        disciplines=(Discipline.BOULDER, Discipline.LEAD),
+        boulder_grading=NumbersGrading(min=1, max=9, equivalents={"6": _6B}),
+        route_grading=ColoursGrading(
+            colours=("Yellow", "Blue"),
+            equivalents={"Yellow": StepEquivalent(original="6a", scale="french")},
+        ),
+    )
+
+    assert venue.has_mapping is True
+    assert venue.equivalent_for("boulder", "6") == _6B
+    assert venue.equivalent_for("lead", "yellow") == StepEquivalent(original="6a", scale="french")
+    assert venue.equivalent_for("top_rope", "YELLOW") == StepEquivalent(
+        original="6a", scale="french"
+    )
+    assert venue.equivalent_for("boulder", "7") is None
+    assert venue.equivalent_for(None, "6") is None
+    assert venue.equivalent_for("lead", "6") is None
+
+    unmapped = Venue(
+        id=uuid4(),
+        name="Skarpa",
+        disciplines=(Discipline.BOULDER,),
+        boulder_grading=StandardGrading(scale="font"),
+    )
+    assert unmapped.has_mapping is False
+    assert unmapped.equivalent_for("boulder", "6B") is None

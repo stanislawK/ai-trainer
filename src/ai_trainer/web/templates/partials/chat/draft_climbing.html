@@ -4,7 +4,7 @@
 <ul class="flex flex-col gap-2" aria-label="Activities">
   {%- for activity in card.payload.activities %}
   <li class="flex items-baseline justify-between gap-4">
-    <span class="text-[16px] font-medium tabular-nums">{{ activity.count }} × {{ grade_label(activity.grade, card.gym) if activity.grade else kinds[activity.kind] }}</span>
+    <span class="text-[16px] font-medium tabular-nums">{{ activity.count }} × {{ grade_label(activity.grade, card.gym, activity.kind) if activity.grade else kinds[activity.kind] }}</span>
     <span class="text-[12px] text-base-content/70 text-right">{{ kinds[activity.kind] }}{% if activity.style %} · {{ styles[activity.style] }}{% endif %}{% if activity.attempts %} · {{ activity.attempts }} {{ "try" if activity.attempts == 1 else "tries" }}{% endif %}{% if activity.route %} · {{ activity.route.name }}{% endif %}</span>
   </li>
   {%- endfor %}

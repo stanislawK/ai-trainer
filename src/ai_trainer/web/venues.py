@@ -17,14 +17,17 @@ from starlette.templating import Jinja2Templates
 from ai_trainer.application.venues import MyGyms
 from ai_trainer.domain.users import User
 from ai_trainer.domain.venues import (
+    MAX_NUMBER,
     ColoursGrading,
     Discipline,
     DuplicateVenueNameError,
     NumbersGrading,
+    StepEquivalent,
     Venue,
     VenueDetails,
     VenueGrading,
     VenueNotFoundError,
+    parse_step_equivalent,
 )
 from ai_trainer.web.chat.context import NOT_FOUND, UNPROCESSABLE, parse_id
 
@@ -42,6 +45,27 @@ SCALES: Mapping[Group, tuple[str, ...]] = {
 }
 
 
+def _parse_equivalents(
+    group: Group, typed: GradingForm
+) -> tuple[dict[str, StepEquivalent], dict[str, str]]:
+    """Validates typed equivalents for the group's current steps, ignoring dropped steps."""
+    typed_cf = {step.casefold(): raw for step, raw in typed.equivalents.items()}
+    valid: dict[str, StepEquivalent] = {}
+    problems: dict[str, str] = {}
+    for step in typed.steps:
+        raw = typed_cf.get(step.casefold(), "")
+        if not raw.strip():
+            continue
+        try:
+            parsed = parse_step_equivalent(raw)
+        except ValueError:
+            problems[f"{group}_eq:{step}"] = "grade"
+        else:
+            if parsed is not None:
+                valid[step] = parsed
+    return valid, problems
+
+
 @dataclass(frozen=True)
 class GradingForm:
     """One group's grading fields as typed. An empty `type` is "not set"."""
@@ -50,15 +74,53 @@ class GradingForm:
     min: str = ""
     max: str = ""
     colours: str = ""
+    equivalents: Mapping[str, str] = field(default_factory=dict)
+    mapping_sent: bool = False
+
+    @property
+    def steps(self) -> tuple[str, ...]:
+        """The steps implied by the currently typed range or colour list."""
+        if self.type == "numbers":
+            try:
+                low, high = int(self.min), int(self.max)
+            except ValueError:
+                return ()
+            if 0 <= low < high <= MAX_NUMBER:
+                return tuple(str(step) for step in range(low, high + 1))
+            return ()
+        if self.type == "colours":
+            return tuple(
+                " ".join(colour.replace("\x00", "").split())
+                for colour in self.colours.split(",")
+                if colour.strip()
+            )
+        return ()
+
+    def equivalent_text(self, step: str) -> str:
+        """The typed equivalent for `step`, matching case-insensitively across re-renders."""
+        folded = step.casefold()
+        for key, value in self.equivalents.items():
+            if key.casefold() == folded:
+                return value
+        return ""
 
     @classmethod
     def of(cls, grading: VenueGrading | None) -> Self:
         if grading is None:
             return cls()
         if isinstance(grading, NumbersGrading):
-            return cls("numbers", min=str(grading.min), max=str(grading.max))
+            return cls(
+                "numbers",
+                min=str(grading.min),
+                max=str(grading.max),
+                equivalents={step: eq.original for step, eq in grading.equivalents.items()},
+            )
         if isinstance(grading, ColoursGrading):
-            return cls("colours", colours=", ".join(grading.colours))
+            return cls(
+                "colours",
+                colours=", ".join(grading.colours),
+                equivalents={step: eq.original for step, eq in grading.equivalents.items()},
+            )
         return cls(grading.scale)
 
     def raw(self, group: Group) -> dict[str, object] | None:
@@ -68,7 +130,14 @@ class GradingForm:
         if self.type in SCALES[group]:
             return {"type": "standard", "scale": self.type}
         colours = [colour for colour in self.colours.split(",") if colour.strip()]
-        return {"type": self.type, "min": self.min, "max": self.max, "colours": colours}
+        equivalents, _ = _parse_equivalents(group, self)
+        return {
+            "type": self.type,
+            "min": self.min,
+            "max": self.max,
+            "colours": colours,
+            "equivalents": equivalents,
+        }
 
 
 @dataclass(frozen=True)
@@ -94,8 +163,19 @@ class GymForm:
             return value if isinstance(value, str) else ""
 
         def grading(group: Group) -> GradingForm:
+            prefix = f"{group}_eq:"
+            equivalents = {
+                key.removeprefix(prefix): value
+                for key, value in form.items()
+                if key.startswith(prefix) and isinstance(value, str)
+            }
             return GradingForm(
-                *(text(f"{group}_{part}") for part in ("type", "min", "max", "colours"))
+                type=text(f"{group}_type"),
+                min=text(f"{group}_min"),
+                max=text(f"{group}_max"),
+                colours=text(f"{group}_colours"),
+                equivalents=equivalents,
+                mapping_sent=text(f"{group}_mapping_sent") == "1",
             )
 
         return cls(
@@ -104,6 +184,18 @@ class GymForm:
             boulder=grading("boulder"),
             route=grading("route"),
         )
+
+    def mapping_problems(self) -> dict[str, str]:
+        problems: dict[str, str] = {}
+        pairs: tuple[tuple[Group, GradingForm], ...] = (
+            ("boulder", self.boulder),
+            ("route", self.route),
+        )
+        for group, typed in pairs:
+            if GROUPS[group].intersection(self.disciplines):
+                _, found = _parse_equivalents(group, typed)
+                problems |= found
+        return problems
 
     def details(self) -> VenueDetails:
         """Raises `ValidationError`. A group with none of its disciplines ticked is hidden, so
@@ -195,20 +287,22 @@ async def save_gym_form(
 ) -> tuple[GymsSection, int]:
     """Validates and saves a gym form, returning `(section, status_code)` shared by Settings
     and onboarding."""
-    async with request.form(max_files=0, max_fields=20) as posted:
+    async with request.form(max_files=0, max_fields=300) as posted:
         form = GymForm.posted(posted)
-    problems: dict[str, str] = {}
+    problems: dict[str, str] = form.mapping_problems()
     try:
         details = form.details()
-        if venue_id is None:
-            await gyms.add(user_id, details)
-        else:
-            await gyms.edit(user_id, venue_id, details)
+        if not problems:
+            if venue_id is None:
+                await gyms.add(user_id, details)
+            else:
+                keep_eq = not (form.boulder.mapping_sent or form.route.mapping_sent)
+                await gyms.edit(user_id, venue_id, details, keep_equivalents=keep_eq)
     except ValidationError as error:
         for found in error.errors():
             problems |= form_problem(found)
     except DuplicateVenueNameError:
-        problems = {"name": "taken"}
+        problems["name"] = "taken"
     except VenueNotFoundError:
         return gyms_section(await gyms.list(user_id), gone=True), NOT_FOUND
     venues = await gyms.list(user_id)

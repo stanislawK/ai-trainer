@@ -2,7 +2,7 @@
 {%- set discipline_labels = {"boulder": "Boulder", "lead": "Lead", "top_rope": "Top rope"} %}
 {%- set scale_labels = {"font": "Font", "v": "V scale", "french": "French", "kurtyka": "Kurtyka", "uiaa": "UIAA", "yds": "YDS"} %}
 {%- macro grading_text(grading) -%}
-{% if grading is none %}not set{% elif grading.type == "numbers" %}{{ grading.min }}–{{ grading.max }}{% elif grading.type == "colours" %}{{ grading.colours | join(" → ") }}{% else %}{{ scale_labels[grading.scale] }}{% endif %}
+{% if grading is none %}not set{% elif grading.type == "numbers" %}{{ grading.min }}–{{ grading.max }}{{ ", mapped" if grading.equivalents }}{% elif grading.type == "colours" %}{{ grading.colours | join(" → ") }}{{ ", mapped" if grading.equivalents }}{% else %}{{ scale_labels[grading.scale] }}{% endif %}
 {%- endmacro %}
 {%- macro summary_line(venue) -%}
 {%- set names = discipline_labels.items() | selectattr(0, "in", venue.disciplines) | map(attribute=1) | list -%}

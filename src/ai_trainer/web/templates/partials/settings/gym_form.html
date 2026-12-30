@@ -85,6 +85,43 @@ alone. The server ignores what is hidden. -#}
       {%- endfor %}
     </div>
   </div>
+  <div class="flex flex-col gap-3">
+    {{ step(3, "Optional grade mapping") }}
+    {%- set has_step_group = (card.form.boulder.steps and "boulder" in card.form.disciplines) or (card.form.route.steps and ("lead" in card.form.disciplines or "top_rope" in card.form.disciplines)) %}
+    {%- if has_step_group %}
+    <div class="flex flex-col gap-3">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <p class="lbl-2 text-[13px] leading-[18px]">Shown beside the typed grade (e.g. “6 ({{ card.venue.name if card.venue else "Murall" }}) ≈ 6B”).</p>
+        <p class="lbl-3 hidden text-[12px] lg:block">Applied on read, never overwrites logged grades.</p>
+      </div>
+      {%- for group, label in labels.items() %}
+      {%- set typed = card.form[group] %}
+      {%- if typed.steps and (group == "boulder" and "boulder" in card.form.disciplines or group == "route" and ("lead" in card.form.disciplines or "top_rope" in card.form.disciplines)) %}
+      <div class="flex flex-col gap-2.5 rounded-2xl bg-base-content/10 p-3.5">
+        <input type="hidden" name="{{ group }}_mapping_sent" value="1">
+        <p class="text-[14px] font-medium">{{ label }} → {{ "Font" if group == "boulder" else "French" }}</p>
+        <div class="grid grid-cols-1 gap-2 lg:grid-cols-4 lg:gap-3">
+          {%- for eq_step in typed.steps %}
+          {%- set eq_name = group ~ "_eq:" ~ eq_step %}
+          {%- set eq_error = group ~ "_eq_" ~ loop.index %}
+          <div class="flex flex-col gap-1">
+            <div class="grid grid-cols-[52px_auto_1fr] items-center gap-2 lg:grid-cols-[auto_auto_minmax(0,1fr)] lg:gap-1.5">
+              <span class="lbl-1 text-[13px] font-semibold tabular-nums">{{ eq_step }}</span>
+              <span class="lbl-3 text-xs" aria-hidden="true">≈</span>
+              <input class="lg-field text-[14px]" type="text" name="{{ eq_name }}" value="{{ typed.equivalent_text(eq_step) }}" autocomplete="off" placeholder="{{ "6B" if group == "boulder" else "6b" }}" aria-label="Map step {{ eq_step }}"{{ invalid(eq_name, eq_error) }}>
+            </div>
+            {%- if eq_name in card.problems %}{{ problem(eq_error, "Use a Font or French grade.") }}{% endif %}
+          </div>
+          {%- endfor %}
+        </div>
+      </div>
+      {%- endif %}
+      {%- endfor %}
+    </div>
+    {%- else %}
+    <p class="lbl-3 text-[13px] leading-[18px]">Standard scales need no step mapping. Save numbers or colours first to map steps here.</p>
+    {%- endif %}
+  </div>
   <div class="flex flex-wrap items-center justify-end gap-2">
     {%- if card.venue %}
     <button type="button" class="lg lg-quiet mr-auto" data-gym-remove="{{ id }}-remove">{{ icon("trash-2", "size-4") }}Remove</button>
