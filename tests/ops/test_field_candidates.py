@@ -206,6 +206,7 @@ def test_a_confirmed_draft_yields_one_candidate_and_a_turn_without_one_none(
         "timezone": "Europe/Warsaw",
         "recent": [],
         "answers": [],
+        "gyms": [],
     }
     assert case["metadata"] == {
         "field": f"evals/field/gym/{STEM}.md",

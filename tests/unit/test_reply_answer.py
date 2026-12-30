@@ -23,6 +23,7 @@ from ai_trainer.domain.knowledge import EvidenceTier, SourceType
 from ai_trainer.domain.knowledge_document import PageLocator
 from ai_trainer.domain.knowledge_search import CitedSource
 from ai_trainer.domain.llm_calls import LlmCallOutcome
+from ai_trainer.domain.venues import Venue
 from tests.chat_support import (
     FROZEN_NOW,
     NOT_YET_TEXT,
@@ -306,10 +307,11 @@ class _Stalling(ScriptedConversation):
         recent: Sequence[str] = (),
         answers: Sequence[str] = (),
         may_ask: bool = True,
+        gyms: Sequence[Venue] = (),
     ) -> Extraction:
         try:
             return await super().extract(
-                context, sport_id, recent=recent, answers=answers, may_ask=may_ask
+                context, sport_id, recent=recent, answers=answers, may_ask=may_ask, gyms=gyms
             )
         except asyncio.CancelledError:
             self.cancelled.append(sport_id)

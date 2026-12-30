@@ -32,6 +32,7 @@ from ai_trainer.domain.llm_calls import ProviderPreferences, ReasoningEffort
 from ai_trainer.domain.sports.base import AnswerSpec
 from ai_trainer.domain.sports.registry import SportRegistry
 from ai_trainer.domain.training import DRAFT_FAILED_TEMPLATE_ID
+from ai_trainer.domain.venues import Venue
 from ai_trainer.llm.answer import answer_template as build_answer_template
 from ai_trainer.llm.answer import answer_templates, build_answer_deps
 from ai_trainer.llm.chitchat import build_chitchat_deps, chitchat_template
@@ -279,6 +280,7 @@ class LlmConversation:
         recent: Sequence[str] = (),
         answers: Sequence[str] = (),
         may_ask: bool = True,
+        gyms: Sequence[Venue] = (),
     ) -> Extraction:
         spec = self._sports.get(sport_id).extraction
         if spec is None:
@@ -292,6 +294,7 @@ class LlmConversation:
             history_turns=self._history_turns,
             recent=recent,
             answers=answers,
+            gyms=gyms,
         )
         result = await self._gateway.run(
             user_id=context.user_id,

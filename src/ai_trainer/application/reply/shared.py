@@ -163,6 +163,8 @@ class Answer:
     sports: tuple[str, ...]
     # The draft an extraction part made, with its sport and payload version.
     draft: tuple[str, SessionDraft, int] | None = None
+    # The athlete's own gym the log names (#976); an unsaved one waits in the draft instead.
+    venue_id: UUID | None = None
     # The question an extraction or photo part asked instead of a draft (tickets #164, #686).
     question: Clarification | None = None
     # The knowledge sources an answer part cited (PRD B8, ADR-0036 #428).

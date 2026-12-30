@@ -530,7 +530,7 @@ def _check_origin(smoke_id: str, case: SmokeCase) -> None:
         # Worded by the Approved PRD until field chats replace it (ADR-0034, #421), or
         # by a requirement's acceptance criteria for new scope (ADR-0034's #622
         # amendment, first used here at #624).
-        assert str(case.metadata["prd"]).startswith(("PRD 0011", "PRD 0013 B")), (
+        assert str(case.metadata["prd"]).startswith(("PRD 0011", "PRD 0013 B", "PRD 0015 B")), (
             smoke_id,
             case.name,
         )
@@ -752,6 +752,28 @@ def test_eiger_climbing_extract_cases_expect_three_lead_onsights() -> None:
             }
             for grade in grades
         ]
+
+
+# AC 6 (#976): the set grades the gym a log names, with one saved gym in each case's deps.
+def test_the_climbing_smoke_set_grades_the_gym_a_log_names() -> None:
+    dataset = read_smoke_set("climbing.extract", smoke_root=ROOT / "evals" / "smoke").dataset
+    cases: list[dict[str, Any]] = dataset["cases"]  # type: ignore[assignment]
+    named = {
+        case["name"]: (
+            [gym["name"] for gym in case["inputs"]["deps"]["gyms"]],
+            case["expected_output"].get("gym"),
+        )
+        for case in cases
+        if "gyms" in case["inputs"]["deps"]
+    }
+
+    assert named == {
+        "gym: a saved gym is named (AC)": (["Murall"], "Murall"),
+        "gym: an unsaved gym, as typed (AC)": (["Murall"], "Bloc"),
+        'gym: only "at the gym" names none (AC)': (["Murall"], None),
+        "session: Polish length and effort": (["Murall"], "Murall"),
+    }
+    assert "SessionMatch" in dataset["evaluators"]  # type: ignore[operator]
 
 
 def test_wrong_grades_fail_climbing_activity_matching() -> None:

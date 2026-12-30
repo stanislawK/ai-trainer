@@ -23,6 +23,7 @@ from ai_trainer.application.ports.conversation import Extraction, ReplyContext, 
 from ai_trainer.application.ports.llm_gateway import LlmStreamEvent
 from ai_trainer.domain.conversation import Intent
 from ai_trainer.domain.llm_calls import LlmCall, LlmCallOutcome
+from ai_trainer.domain.venues import Venue
 from ai_trainer.web.chat import build_chat_router
 from ai_trainer.web.templating import build_templates
 from scripts.dev_session import DEV_SESSION_SUB
@@ -119,9 +120,10 @@ class AccountedConversation(ScriptedConversation):
         recent: Sequence[str] = (),
         answers: Sequence[str] = (),
         may_ask: bool = True,
+        gyms: Sequence[Venue] = (),
     ) -> Extraction:
         extraction = await super().extract(
-            context, sport_id, recent=recent, answers=answers, may_ask=may_ask
+            context, sport_id, recent=recent, answers=answers, may_ask=may_ask, gyms=gyms
         )
         self._row(f"{sport_id}.extract", extraction.outcome)
         return extraction

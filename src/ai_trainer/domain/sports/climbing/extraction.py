@@ -1,7 +1,8 @@
 """What `climbing.extract` returns (ADR-0008, ADR-0014): an absolute date, how it was found,
-and each activity with its grade exactly as typed, and the session's length and effort (B41,
-ticket #964). Code, not the model, decides the scale. A log it can't read safely is a question
-instead: its readings, likeliest first (B17, ticket #164)."""
+each activity with its grade exactly as typed, the session's length and effort (B41, ticket
+#964) and the gym the log names (B29, #976). Code, not the model, decides
+the scale. A log it can't read safely is a question instead: its readings, likeliest first (B17,
+ticket #164)."""
 
 from collections.abc import Mapping, Sequence
 from datetime import date
@@ -53,9 +54,14 @@ class ClimbingExtraction(SessionExtraction):
     session_duration: ExtractedDuration | None = None
     effort: Effort | None = None
     rpe: int | None = Field(default=None, ge=1, le=MAX_RPE)
+    # The gym the log names; optional, so v1 to v4 outputs still read (#976).
+    gym: str | None = None
 
     def envelope(self) -> SessionEnvelope:
         return read_envelope(self.session_duration, self.effort, self.rpe)
+
+    def gym_name(self) -> str | None:
+        return self.gym
 
     def answered(self, answer: ChoiceOption) -> Self:
         """The climbs the reading question was about, those at the grade its option shows,

@@ -53,6 +53,11 @@ class SessionExtraction(BaseModel):
         (ticket #622); empty for a sport whose template reports neither."""
         return SessionEnvelope()
 
+    def gym_name(self) -> str | None:
+        """The gym the log names (ADR-0027, #976), which code matches to the athlete's own;
+        `None` for a sport whose template reads none."""
+        return None
+
     def answered(self, answer: ChoiceOption) -> Self:
         """This extraction as the option the athlete picked on its sport's question reads it
         (ticket #164), enforced in code rather than trusted to the model; unchanged for a sport
