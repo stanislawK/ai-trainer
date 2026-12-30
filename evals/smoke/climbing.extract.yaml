@@ -28,11 +28,11 @@ cases:
       grade: 7a
     - kind: lead
       grade: 7a
-- name: 'session: stated RPE beside an effort word (AC)'
+- name: 'session: yesterday, stated RPE beside an effort word (AC)'
   inputs:
-    prompt: '4 boulders 6B, 90 min, felt easy, RPE 6'
+    prompt: '4 boulders 6B yesterday, 90 min, felt easy, RPE 6'
     deps:
-      message: '4 boulders 6B, 90 min, felt easy, RPE 6'
+      message: '4 boulders 6B yesterday, 90 min, felt easy, RPE 6'
       history: []
       today: '2026-12-26'
       weekday: Saturday
@@ -42,8 +42,8 @@ cases:
     synthetic: reported bug
     ticket: 964
   expected_output:
-    occurred_on: '2026-12-26'
-    date_source: assumed_today
+    occurred_on: '2026-12-25'
+    date_source: relative
     activities:
     - kind: boulder
       count: 4
