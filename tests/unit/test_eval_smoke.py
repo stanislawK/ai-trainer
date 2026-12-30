@@ -754,6 +754,26 @@ def test_eiger_climbing_extract_cases_expect_three_lead_onsights() -> None:
         ]
 
 
+def test_eiger_batches_become_six_lead_onsights_with_kurtyka_dotted_grades() -> None:
+    """ACs 1 to 3 (#1023): each batch drafts its own three grades once each, as typed. A dotted
+    grade is Kurtyka in either letter case; an undotted one has no scale without a UIAA venue."""
+    expected_batches = (
+        (_EIGER_TURNS[2], [("vi", None), ("vi+", None), ("vi.1", "kurtyka")]),
+        (_EIGER_TURNS[3], [("Vi.1+", "kurtyka"), ("vi.2", "kurtyka"), ("vi.3", "kurtyka")]),
+    )
+
+    for prompt, grades in expected_batches:
+        case = _smoke_case_by_prompt("climbing.extract", prompt)
+        payload = ClimbingExtraction.model_validate(case["expected_output"]).to_payload()
+
+        assert len(payload.activities) == len(payload.climbs)
+        assert [
+            (climb.kind, climb.count, climb.style, climb.grade.original, climb.grade.scale)
+            for climb in payload.climbs
+            if climb.grade is not None
+        ] == [("lead", 1, "onsight", original, scale) for original, scale in grades]
+
+
 # AC 6 (#976): the set grades the gym a log names, with one saved gym in each case's deps.
 def test_the_climbing_smoke_set_grades_the_gym_a_log_names() -> None:
     dataset = read_smoke_set("climbing.extract", smoke_root=ROOT / "evals" / "smoke").dataset
