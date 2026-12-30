@@ -486,3 +486,26 @@ async def test_eiger_arrival_first_batch_read_again_still_inherits(
 
     assert isinstance(moved, StoredDraft)
     assert (moved.athlete_venue_id, _kinds(moved)) == (venue_id, ["lead"] * 3)
+
+
+@pytest.mark.parametrize(
+    ("saved", "typed", "matched"),
+    [
+        (("Murall",), "the Murall", "Murall"),
+        (("The Arch",), "the arch", "The Arch"),
+        (("Arch",), "The Arch", "Arch"),
+        (("Arch", "The Arch"), "The Arch", "The Arch"),
+    ],
+    ids=["article-typed", "article-lowercase", "article-not-saved", "both-saved"],
+)
+async def test_eiger_arrival_matches_a_saved_gym_whatever_its_article(
+    db_session_factory: Factory, saved: tuple[str, ...], typed: str, matched: str
+) -> None:
+    ada = await _arriving(
+        db_session_factory, f"eiger-article-{uuid4()}", *(VenueDetails(name=name) for name in saved)
+    )
+
+    done = await _open(ada, f"I'm at {typed} climbing gym for lead climbing")
+
+    [question] = done.clarifications
+    assert question.clarification.context["venue_id"] == str((await ada.gym(matched)).id)

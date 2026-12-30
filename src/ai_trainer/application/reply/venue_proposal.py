@@ -77,11 +77,11 @@ async def propose_venue(
     services: ReplyServices,
 ) -> ReplyDone:
     """The question as the reply to the arrival, and its open `clarifications` row, which name the
-    athlete's own gym when one has that name in any letter case. No gym, draft or session is
-    written before the tap (ADR-0015 invariant 3). An earlier proposal still open in the chat is
-    abandoned, so only the latest can be confirmed."""
+    athlete's own gym when one has that name in any letter case, "The" before it or not.
+    No gym, draft or session is written before the tap (ADR-0015 invariant 3). An earlier
+    proposal still open in the chat is abandoned, so only the latest can be confirmed."""
     gyms = await services.gyms.list(user_id) if services.gyms is not None else ()
-    own = next((gym for gym in gyms if gym.name.casefold() == arrival.name.casefold()), None)
+    own = _own_gym(arrival.name, gyms)
     await _abandon_open(user_id, message.conversation_id, services)
     fixed = services.conversation.venue_proposal()
     saved = await services.chat.add(
@@ -103,6 +103,15 @@ async def propose_venue(
     )
     await services.conversations.touch(user_id, message.conversation_id, services.clock.now())
     return ReplyDone(messages=[saved], clarifications=(asked,))
+
+
+def _own_gym(name: str, gyms: Sequence[Venue]) -> Venue | None:
+    typed = name.casefold()
+    exact = next((gym for gym in gyms if gym.name.casefold() == typed), None)
+    if exact is not None:
+        return exact
+    bare = typed.removeprefix("the ")
+    return next((gym for gym in gyms if gym.name.casefold().removeprefix("the ") == bare), None)
 
 
 async def answer_proposal(

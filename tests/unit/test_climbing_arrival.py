@@ -16,7 +16,9 @@ from ai_trainer.domain.venues import Discipline, VenueArrival
         ("I am on eiger Wroclaw climbing gym for lead climbing", "eiger Wroclaw"),
         ("I'm at Murall gym for lead climbing.", "Murall"),
         ("im in  Camp4   Praga climbing gym for lead", "Camp4 Praga"),
-        ("I\u2019m now at the Arena gym for some lead climbing!", "the Arena"),
+        ("I\u2019m now at the Arena gym for some lead climbing!", "Arena"),
+        ("I am at my Murall climbing gym for lead climbing", "Murall"),
+        ("I am at The Arch climbing gym for lead climbing", "The Arch"),
     ],
 )
 def test_an_arrival_is_the_gym_as_typed_and_lead(message: str, name: str) -> None:

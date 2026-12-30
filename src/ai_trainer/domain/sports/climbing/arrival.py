@@ -36,6 +36,8 @@ _SENTENCE = re.compile(
     r"|routes?|need|search|looking|with|and|not)\b",
     re.IGNORECASE,
 )
+# "the Murall" is Murall; a capital, as in "The Arch", is the name's own.
+_ARTICLE = re.compile(r"^(?:the|an?|my|our)\s+(?=\S)")
 # A name that ends on one of these names no gym: "at the climbing gym", "in a new climbing gym".
 _NAMELESS_ENDS = frozenset(
     {"a", "an", "the", "my", "our", "this", "that", "some", "any", "new", "local", "climbing"}
@@ -43,15 +45,17 @@ _NAMELESS_ENDS = frozenset(
 
 
 def read_arrival(message: str) -> VenueArrival | None:
-    """The gym as typed and lead, when that is all the message says."""
+    """The gym as typed, without an article before it, and lead, when that is all the message
+    says."""
     found = _ARRIVAL.fullmatch(message.strip())
     if found is None:
         return None
+    typed = _ARTICLE.sub("", found["name"].strip())
     try:
-        name = validate_venue_name(found["name"])
+        name = validate_venue_name(typed)
     except InvalidVenueNameError:
         return None
-    if not _could_be_a_gym(found["name"]):
+    if not _could_be_a_gym(typed):
         return None
     return VenueArrival(name=name, discipline=Discipline.LEAD)
 
