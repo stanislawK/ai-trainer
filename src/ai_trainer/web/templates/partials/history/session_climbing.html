@@ -1,4 +1,4 @@
-{#- A saved climbing session (#977, mock `docs/design/mocks/history-climbs.html`): gym name beside the sport line when known, border-separated climb rows with `grade_text(activity.grade, open.venue)`, and the unreadable state when the payload cannot be read. Edit is hidden until climbing editing lands. -#}
+{#- A saved climbing session (#977, mock `docs/design/mocks/history-climbs.html`): gym name beside the sport line when known, border-separated climb rows with `grade_text(activity.grade, open.venue)`, and the unreadable state when the payload cannot be read. Edit `lg-clear` opens the edit form in the same sheet or panel (#978), unless the session no longer reads. -#}
 {% extends "partials/history/session.html" %}
 {% from "components/icon.html" import icon %}
 {% from "components/climbing_copy.html" import climbing_kinds as kinds, climbing_styles as styles, grade_text %}
@@ -7,7 +7,18 @@
       <span class="flex items-center gap-1 text-[14px] lbl-2 tabular-nums">{{ open.time.strftime("%H:%M") }} · {{ icon(sport_icons[open.sport_id], "size-4") }}<span>Climbing{% if open.venue %} · {{ open.venue.name }}{% endif %}</span></span>
       {{ session_meta(open.duration_min, open.rpe) }}
 {% endblock %}
-{% block edit %}{% endblock %}
+{% block edit %}
+    {%- if open.editable %}
+    <a
+      href="/history/{{ open.id }}/edit"
+      hx-get="/history/{{ open.id }}/edit"
+      hx-target="#history-content"
+      hx-swap="outerHTML"
+      hx-push-url="true"
+      class="lg lg-clear flex-1"
+    >{{ icon("pencil", "size-4") }}Edit</a>
+    {%- endif %}
+{% endblock %}
 {% block body %}
   {%- if open.unreadable %}
   <div role="status" class="flex items-start gap-3 rounded-2xl bg-base-content/5 p-3.5 border border-base-content/10">

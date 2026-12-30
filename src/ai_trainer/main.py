@@ -182,6 +182,7 @@ from ai_trainer.application.reply import ReplyServices
 from ai_trainer.application.reply.shared import ReplyTurnLocks
 from ai_trainer.application.routing_decisions import RoutingDecisionLog
 from ai_trainer.application.session_history import (
+    ClimbingSessionEdit,
     GymSessionDelete,
     GymSessionEdit,
     GymSessionHistory,
@@ -1456,6 +1457,7 @@ def create_app(  # noqa: PLR0915 -- composition root: objects are built only her
             editing=SessionEdit(
                 GymSessionEdit(gym_sessions, session_editor),
                 RideSessionEdit(ride_sessions, session_editor),
+                ClimbingSessionEdit(climbing_sessions, session_editor),
             ),
             deleting=GymSessionDelete(SqlAlchemySessionDeleter(session_factory, clock=clock)),
         )

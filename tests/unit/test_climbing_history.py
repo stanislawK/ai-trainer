@@ -1,20 +1,32 @@
-"""Unit tests for climbing sessions in History (PRD 0015 B4, F3, ticket #977)."""
+"""Unit tests for climbing sessions in History (PRD 0015 B4, F3, tickets #977 and #978)."""
 
 from collections.abc import Sequence
 from datetime import UTC, date, datetime
 from uuid import UUID, uuid4
 
-from ai_trainer.application.session_history import GymSessionHistory, SessionHistory
+import pytest
+
+from ai_trainer.application.session_history import (
+    ClimbingSessionEdit,
+    GymSessionHistory,
+    SessionHistory,
+)
 from ai_trainer.domain.history import (
     HistoryClimbing,
+    SessionNotEditableError,
     StoredClimbingSession,
     StoredGymSession,
     StoredRideSession,
 )
-from ai_trainer.domain.sports.climbing.payload import ClimbingActivity, Grade
+from ai_trainer.domain.sports.climbing.payload import (
+    CLIMBING_PAYLOAD_VERSION,
+    ClimbingActivity,
+    Grade,
+)
 from ai_trainer.domain.sports.gym.payload import Exercise, GymSet
 from ai_trainer.domain.training import SessionSpan
 from ai_trainer.domain.venues import Discipline, NumbersGrading, Venue
+from tests.unit.test_session_history import FakeEditor
 
 
 def _span(day: date, logged_at: datetime, *, venue_id: UUID | None = None) -> SessionSpan:
@@ -144,7 +156,7 @@ async def test_session_history_merges_climbing_gym_and_cycling_newest_first() ->
     assert isinstance(first, HistoryClimbing)
     assert first.time.isoformat() == "18:10:00"
     assert first.venue == murall
-    assert first.editable is False
+    assert first.editable is True
     assert first.unreadable is False
     assert climbing.asked_for == [user_id]
 
@@ -164,3 +176,40 @@ async def test_unreadable_climbing_session_preserves_flag_and_is_not_editable() 
     assert listed.unreadable is True
     assert listed.climbs == ()
     assert listed.editable is False
+
+
+async def test_climbing_edit_reads_a_changed_grade_with_the_sessions_gym() -> None:
+    logged_at = datetime(2026, 12, 25, 17, 10, tzinfo=UTC)
+    stored = _climb_session(date(2026, 12, 25), logged_at, venue=_murall())
+    editor = FakeEditor()
+
+    await ClimbingSessionEdit(_FakeClimbing(stored), editor).save(
+        uuid4(),
+        stored.span.id,
+        {"activities": [{"count": "3", "grade": "7", "style": "flash"}]},
+        version=logged_at.isoformat(),
+    )
+
+    [(session_id, sport_id, payload)] = editor.saved
+    assert (session_id, sport_id) == (stored.span.id, "climbing")
+    assert payload["activities"] == [
+        ClimbingActivity(
+            kind="boulder", count=3, grade=Grade(original="7", scale="gym"), style="flash"
+        ).model_dump(mode="json")
+    ]
+    assert editor.versions == [logged_at]
+    assert editor.payload_versions == [CLIMBING_PAYLOAD_VERSION]
+    assert editor.lengths == [None]
+
+
+async def test_unreadable_climbing_session_is_refused_before_the_editor() -> None:
+    logged_at = datetime(2026, 12, 19, 14, 20, tzinfo=UTC)
+    stored = _climb_session(date(2026, 12, 19), logged_at, unreadable=True)
+    editor = FakeEditor()
+
+    with pytest.raises(SessionNotEditableError):
+        await ClimbingSessionEdit(_FakeClimbing(stored), editor).save(
+            uuid4(), stored.span.id, {}, version=logged_at.isoformat()
+        )
+
+    assert editor.saved == []

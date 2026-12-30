@@ -3200,7 +3200,7 @@
     },
     "/history/{session_id}/edit": {
       "get": {
-        "description": "The session's Edit: its exercises and sets, or its rides, as a form in the same\nsheet or panel.",
+        "description": "The session's Edit: its exercises and sets, its rides, or its climbs, as a form\nin the same sheet or panel.",
         "operationId": "history_edit_history__session_id__edit_get",
         "parameters": [
           {
@@ -3238,7 +3238,7 @@
         "summary": "History Edit"
       },
       "post": {
-        "description": "The edit form's Save (B4): replaces the session's sets or rides and answers with its\nview, pushing its URL. The form's hidden `version` is the session's `updated_at` as\nrendered. A session whose rows no longer read, or that changed since (or a form without its\n`version`), is a 409 and nothing is written.",
+        "description": "The edit form's Save (B4): replaces the session's sets, rides or climbs and answers\nwith its view, pushing its URL. The form's hidden `version` is the session's `updated_at`\nas rendered. A session that changed since (or a form without its `version`) is a 409 with\nthe form as typed, and one whose rows no longer read a 409 with its view; nothing is\nwritten.",
         "operationId": "history_save_history__session_id__edit_post",
         "parameters": [
           {

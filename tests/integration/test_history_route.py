@@ -28,6 +28,7 @@ from ai_trainer.adapters.training_session_editor import (
 )
 from ai_trainer.adapters.users_repository import SqlAlchemyUsersRepository
 from ai_trainer.application.session_history import (
+    ClimbingSessionEdit,
     GymSessionDelete,
     GymSessionEdit,
     GymSessionHistory,
@@ -153,7 +154,11 @@ def _client(factory: Callable[[], AsyncSession], user: User) -> TestClient:
             build_templates(),
             sports=default_sport_registry(),
             history=SessionHistory(GymSessionHistory(reader), rides, climbing),
-            editing=SessionEdit(GymSessionEdit(reader, editor), RideSessionEdit(rides, editor)),
+            editing=SessionEdit(
+                GymSessionEdit(reader, editor),
+                RideSessionEdit(rides, editor),
+                ClimbingSessionEdit(climbing, editor),
+            ),
             deleting=GymSessionDelete(SqlAlchemySessionDeleter(factory, clock=FixedClock())),
         )
     )

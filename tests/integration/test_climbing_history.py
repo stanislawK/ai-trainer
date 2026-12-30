@@ -23,6 +23,7 @@ from ai_trainer.adapters.training_session_editor import (
 from ai_trainer.adapters.users_repository import SqlAlchemyUsersRepository
 from ai_trainer.adapters.venue_repository import SqlAlchemyVenueRepository
 from ai_trainer.application.session_history import (
+    ClimbingSessionEdit,
     GymSessionDelete,
     GymSessionEdit,
     GymSessionHistory,
@@ -128,7 +129,11 @@ def _client(factory: Callable[[], AsyncSession], user: User) -> TestClient:
             templates,
             sports=default_sport_registry(),
             history=SessionHistory(GymSessionHistory(gym), rides, climbing),
-            editing=SessionEdit(GymSessionEdit(gym, editor), RideSessionEdit(rides, editor)),
+            editing=SessionEdit(
+                GymSessionEdit(gym, editor),
+                RideSessionEdit(rides, editor),
+                ClimbingSessionEdit(climbing, editor),
+            ),
             deleting=GymSessionDelete(SqlAlchemySessionDeleter(factory, clock=FixedClock())),
         )
     )
@@ -208,7 +213,7 @@ async def test_lists_pre_gym_and_gym_graded_climbs_with_grades_as_typed(
     assert "95 min" in opened_gym.text
     assert "RPE 7" in opened_gym.text
     assert "Flash" in opened_gym.text
-    assert f"/history/{gym_id}/edit" not in opened_gym.text
+    assert f'hx-get="/history/{gym_id}/edit"' in opened_gym.text
 
     opened_pre = client.get(f"/history/{pre_gym_id}")
     assert opened_pre.status_code == 200

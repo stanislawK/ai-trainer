@@ -147,7 +147,7 @@ class StoredClimbingSession(BaseModel):
 
 class HistoryClimbing(BaseModel):
     """A stored climbing session for the athlete, as `HistorySession` is for the gym (ticket
-    #977). Climbing editing is not built yet, so `editable` is always `False`."""
+    #977). `updated_at` is the edit form's version token (ticket #978)."""
 
     model_config = ConfigDict(frozen=True)
 
@@ -165,7 +165,8 @@ class HistoryClimbing(BaseModel):
 
     @property
     def editable(self) -> bool:
-        return False
+        """A session whose payload no longer reads has nothing to edit (ticket #978)."""
+        return bool(self.climbs)
 
 
 # One item of History's list; each sport brings its own shape.

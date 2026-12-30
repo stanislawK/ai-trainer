@@ -1,0 +1,29 @@
+{#- A saved climbing session's edit form (#978, mock `docs/design/mocks/history-climbs.html`, states `edit` and `conflict`): the ride form's sheet and panel, as tall as its fields, with the session's gym named as text, since a session keeps its gym. A 409 is swapped in: with `conflict`, the form as typed under a banner whose Reload session goes back to the session as it is now. -#}
+{% extends "partials/history/edit.html" %}
+{% from "components/icon.html" import icon %}
+{% from "components/climbing_edit_fields.html" import climbing_edit_fields %}
+{% block sheet_height %}max-h-[calc(100dvh-48px)] {% endblock %}
+{% block panel_height %}lg:max-h-[calc(100dvh-124px)]{% endblock %}
+{% block refused %}hx-status:409="swap:outerHTML"{% endblock %}
+{% block summary %}{{ icon(sport_icons[open.sport_id], "size-4") }}Climbing{% if open.venue %} · {{ open.venue.name }}{% endif %}{% endblock %}
+{% block banner %}
+  {%- if conflict %}
+  <div role="alert" class="flex flex-col gap-2 rounded-2xl bg-error/10 p-3 text-[13px] shrink-0">
+    <div class="flex items-start gap-2">
+      {{ icon("triangle-alert", "size-4 shrink-0 text-error mt-0.5") }}
+      <span class="min-w-0 break-words">This session was changed somewhere else. Reload it before saving so you don't overwrite those changes.</span>
+    </div>
+    <div>
+      <a
+        href="/history/{{ open.id }}"
+        hx-get="/history/{{ open.id }}"
+        hx-target="#history-content"
+        hx-swap="outerHTML"
+        hx-push-url="true"
+        class="relative lg lg-clear lg-sm"
+      ><span class="absolute -inset-y-1.5 inset-x-0" aria-hidden="true"></span>{{ icon("refresh-cw", "size-3.5") }}Reload session</a>
+    </div>
+  </div>
+  {%- endif %}
+{% endblock %}
+{% block fields %}{{ climbing_edit_fields(open.climbs, values, errors, open.id) }}{% endblock %}

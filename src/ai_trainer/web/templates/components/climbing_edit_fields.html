@@ -1,0 +1,37 @@
+{#- A climbing payload's climbs as edit fields (tickets #158 and #978, mock `docs/design/mocks/history-climbs.html`, states `edit` and `draft-edit`), shared by the chat's draft edit and History's: one row per climb, captioned with its kind and route, with its count, grade and style. A grade is typed as the athlete writes it; its scale comes from code, and one left as shown keeps its own. `values` is what was typed, `errors` the rejected field names, `prefix` the draft's or session's ID, which starts each hint's ID. -#}
+{%- from "components/climbing_copy.html" import climbing_kinds as kinds, climbing_styles as styles -%}
+{%- from "components/draft_field.html" import field_value, field_error, error_hint -%}
+{% macro climbing_edit_fields(climbs, values, errors, prefix) -%}
+<fieldset class="flex flex-col gap-3">
+  <legend class="sr-only">Climbs</legend>
+  {%- for climb in climbs %}
+  {%- set row = "activities." ~ loop.index0 ~ "." %}
+  {%- set typed_style = field_value(row ~ "style", values, climb.style) %}
+  <div class="flex flex-col gap-2" role="group" aria-label="{{ kinds[climb.kind] }} {{ loop.index }}">
+    <span class="text-[12px] font-medium lbl-2">{{ kinds[climb.kind] }}{% if climb.route %} · {{ climb.route.name }}{% endif %}</span>
+    <div class="grid grid-cols-[4rem_1fr_1fr] gap-2">
+      <label class="flex flex-col gap-1 min-w-0">
+        <span class="text-[11px] lbl-2">Count</span>
+        <input type="number" name="{{ row }}count" inputmode="numeric" min="1" class="lg-field tabular-nums" value="{{ field_value(row ~ 'count', values, climb.count) }}"{{ field_error(row ~ 'count', errors, prefix) }}>
+      </label>
+      <label class="flex flex-col gap-1 min-w-0">
+        <span class="text-[11px] lbl-2">Grade</span>
+        <input type="text" name="{{ row }}grade" autocapitalize="off" autocomplete="off" class="lg-field tabular-nums" value="{{ field_value(row ~ 'grade', values, climb.grade.original if climb.grade else none) }}"{{ field_error(row ~ 'grade', errors, prefix) }}>
+      </label>
+      <label class="flex flex-col gap-1 min-w-0">
+        <span class="text-[11px] lbl-2">Style</span>
+        <select name="{{ row }}style" class="lg-field lg-select"{{ field_error(row ~ 'style', errors, prefix) }}>
+          <option value=""{% if not typed_style %} selected{% endif %}>No style</option>
+          {%- for value, label in styles.items() %}
+          <option value="{{ value }}"{% if typed_style == value %} selected{% endif %}>{{ label }}</option>
+          {%- endfor %}
+        </select>
+      </label>
+    </div>
+    {% call error_hint(row ~ "count", errors, prefix) %}Enter a count of at least 1.{% endcall %}
+    {% call error_hint(row ~ "grade", errors, prefix) %}Enter the grade as you'd write it.{% endcall %}
+    {% call error_hint(row ~ "style", errors, prefix) %}Pick a style from the list.{% endcall %}
+  </div>
+  {%- endfor %}
+</fieldset>
+{%- endmacro %}
