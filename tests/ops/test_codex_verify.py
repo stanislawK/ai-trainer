@@ -256,3 +256,39 @@ def test_no_fallback(
     assert checkout == [["make", "check"]] * 2
     assert [log.read_text() for log in LOGS.glob("*.log")] == [message] * 2
     assert not list(LOGS.glob("*.pass"))
+
+
+def test_codex_preflight(checkout: list[list[str]], capsys: pytest.CaptureFixture[str]) -> None:
+    LOGS.parent.mkdir(parents=True)
+    (LOGS.parent / "state.md").write_text("private checkpoint")
+    for n in range(25):
+        Path(f"change{n:02}.py").touch()
+    assert verify.main(["42", "resume"]) == 0
+    summary = capsys.readouterr().out
+    assert "state.md sha256=" in summary
+    assert "private checkpoint" not in summary
+    assert "change00.py" in summary
+    assert "change24.py" not in summary
+    assert verify.git("rev-parse", "HEAD").decode().strip() in summary
+    assert not checkout
+    for _ in range(2):
+        assert verify.main(["42", "preflight"]) == 0
+    assert (
+        checkout
+        == [
+            [
+                "docker",
+                "compose",
+                "exec",
+                "-T",
+                "db",
+                "pg_isready",
+                "-U",
+                "ai_trainer",
+                "-d",
+                "ai_trainer",
+            ]
+        ]
+        * 2
+    )
+    assert len(list(LOGS.glob("*.json"))) == 2
