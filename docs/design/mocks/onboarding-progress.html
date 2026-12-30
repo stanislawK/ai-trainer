@@ -204,7 +204,7 @@
     }
 
     function backTarget() {
-      if (state.screen === "chat") return { screen: "review" };
+      if (state.screen === "chat") return hasAnyAnswer() ? { screen: "review" } : { screen: "decision" };
       if (state.screen === "review" || state.screen === "parsing" || state.screen === "error") return { screen: "decision" };
       if (state.screen === "loading") return null;
       if (state.screen === "decision") {
