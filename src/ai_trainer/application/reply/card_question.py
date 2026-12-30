@@ -8,7 +8,7 @@ from uuid import UUID
 
 from ai_trainer.application.ports.drafts import GymAnswer, GymSettle
 from ai_trainer.application.reply.machine_question import record_choice
-from ai_trainer.application.reply.settle import venue_question
+from ai_trainer.application.reply.settle import gym_answered, venue_question
 from ai_trainer.application.reply.shared import ReplyServices
 from ai_trainer.domain.clarification import (
     ANOTHER_GYM_OPTION,
@@ -132,11 +132,12 @@ async def _settle_session(
     if question.draft_id is None:
         raise ClarificationNotFoundError(question.id)
     stored = await services.drafts.get(user_id, question.draft_id)
-    settle_gym = (
-        _gym_or_question(stored.sport_id, services)
-        if picked == NEW_SESSION_OPTION and stored.athlete_venue_id is None
-        else None
-    )
+    settle_gym = None
+    if picked == NEW_SESSION_OPTION and stored.athlete_venue_id is None:
+        asked = await services.clarifications.list_shown(user_id, stored.conversation_id)
+        settle_gym = _gym_or_question(
+            stored.sport_id, services, may_ask=not gym_answered(asked, stored.id)
+        )
     draft = await services.drafts.settle_session(
         user_id,
         question.draft_id,
@@ -150,16 +151,16 @@ async def _settle_session(
     return SessionSettled(draft=draft)
 
 
-def _gym_or_question(sport_id: str, services: ReplyServices) -> GymSettle | None:
+def _gym_or_question(sport_id: str, services: ReplyServices, *, may_ask: bool) -> GymSettle | None:
     """What a session of its own makes of its draft's gym, over gyms read under lock: the only one
-    that fits (#980), else the question between the several that do (#981)."""
+    that fits (#980), else, when it `may_ask`, the question between the several that do (#981)."""
     settler = services.venue_settlers.get(sport_id)
     if settler is None:
         return None
 
     def settle(draft: SessionDraft, venues: Sequence[Venue]) -> Venue | Clarification | None:
         only = settler.pick_only_gym(draft, venues)
-        if only is not None:
+        if only is not None or not may_ask:
             return only
         return venue_question(settler.fitting_gyms(draft, venues), services)
 

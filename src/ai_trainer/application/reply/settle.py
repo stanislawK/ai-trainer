@@ -2,7 +2,7 @@
 its card asks: the same-session question (ticket #166), a name's (ticket #397) or which gym it
 was at (#981), and the gym it is at (#976)."""
 
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
@@ -20,6 +20,7 @@ from ai_trainer.domain.clarification import (
     VENUE_PURPOSE,
     ChoiceOption,
     Clarification,
+    StoredClarification,
 )
 from ai_trainer.domain.conversation import LOG_KIND
 from ai_trainer.domain.training import (
@@ -119,6 +120,17 @@ def venue_question(gyms: Sequence[Venue], services: ReplyServices) -> Clarificat
         ),
         pending=LOG_KIND,
         on_card=VENUE_PURPOSE,
+    )
+
+
+def gym_answered(questions: Iterable[StoredClarification], draft_id: UUID) -> bool:
+    """Whether the athlete closed a gym question on this draft's card, which isn't asked again
+    (ADR-0015, #981). One dropped by an edit or a sport change has no answer, so it may be."""
+    return any(
+        question.draft_id == draft_id
+        and question.purpose == VENUE_PURPOSE
+        and question.answer_option_ids is not None
+        for question in questions
     )
 
 

@@ -12,7 +12,7 @@ from ai_trainer.application.reply.extract import (
     session_continuity,
     settle_draft,
 )
-from ai_trainer.application.reply.settle import settle_gym
+from ai_trainer.application.reply.settle import gym_answered, settle_gym
 from ai_trainer.application.reply.shared import (
     ReplyFailed,
     ReplyServices,
@@ -20,7 +20,7 @@ from ai_trainer.application.reply.shared import (
     find_message,
     reply_context,
 )
-from ai_trainer.domain.clarification import READING_PURPOSE, VENUE_PURPOSE, StoredClarification
+from ai_trainer.domain.clarification import READING_PURPOSE, StoredClarification
 from ai_trainer.domain.sports.registry import SportRegistry
 from ai_trainer.domain.training import (
     RIDES_IMPORTED_TEMPLATE_ID,
@@ -108,14 +108,6 @@ async def change_draft_sport(
     assert answer.draft is not None  # an extraction that may not ask always drafts
     _, draft, payload_version = answer.draft
 
-    # A gym question the athlete closed on this card isn't asked again (ADR-0015, #981).
-    gym_answered = any(
-        question.draft_id == draft_id
-        and question.purpose == VENUE_PURPOSE
-        and question.answer_option_ids is not None
-        for question in asked
-    )
-
     async def replace_draft() -> StoredDraft:
         kind, latest = await session_continuity(
             user_id, message, sport_id, draft, services, venue_id=answer.venue_id
@@ -132,7 +124,7 @@ async def change_draft_sport(
             latest=latest,
             asks=asks,
             services=services,
-            may_ask=not gym_answered,
+            may_ask=not gym_answered(asked, draft_id),
         )
         return await services.drafts.change_sport(
             user_id,

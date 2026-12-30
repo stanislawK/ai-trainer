@@ -256,3 +256,21 @@ async def test_an_answered_question_is_not_asked_again_after_a_sport_change(
 
     assert [q.status for q in await _questions(ada, back)] == ["answered"]
     assert back.athlete_venue_id is None
+
+
+async def test_an_answered_question_is_not_asked_again_after_another_new_session(
+    db_session_factory: Factory,
+) -> None:
+    ada = await _Climber.create(db_session_factory, "venue-q-new-twice", _MURALL, _AVATAR)
+    await ada.session_at_murall()
+    draft, done = await ada.log("one 6 boulder", _one_6(None), minutes=180)
+    await _answer(ada, done.clarifications[0], "new")
+    await _answer(ada, await _open(ada, draft), "another")
+
+    back = await _ridden_and_back(ada, draft)
+    [same_session] = [q for q in await _questions(ada, back) if q.status == "open"]
+    assert same_session.purpose == "same_session"
+    settled = await _answer(ada, same_session, "new")
+
+    assert [q.status for q in await _questions(ada, back)] == ["answered"] * 3
+    assert settled.athlete_venue_id is None
