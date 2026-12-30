@@ -175,3 +175,23 @@ async def test_import_venues_cli_reports_failure_and_exits_nonzero() -> None:
     assert code == 1
     assert out.getvalue() == "import-venues: result=failed reason=overpass HTTP 504\n"
     assert repository.calls == []
+
+
+def test_integration_settings_validates_overpass_url_and_timeout() -> None:
+    from pydantic import ValidationError
+
+    from ai_trainer.settings_integrations import IntegrationSettings
+
+    ok = IntegrationSettings(
+        overpass_api_url="  https://overpass-api.de/api/interpreter  ",
+        overpass_timeout_s=60.0,
+    )
+    assert ok.overpass_api_url == "https://overpass-api.de/api/interpreter"
+    with pytest.raises(ValidationError, match="http\\(s\\) URL"):
+        IntegrationSettings(overpass_api_url="ftp://example.com/api")
+    with pytest.raises(ValidationError, match="credentials"):
+        IntegrationSettings(overpass_api_url="https://user:pass@example.com/api")
+    with pytest.raises(ValidationError):
+        IntegrationSettings(overpass_timeout_s=0)
+    with pytest.raises(ValidationError):
+        IntegrationSettings(overpass_timeout_s=301)
