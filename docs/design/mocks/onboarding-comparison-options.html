@@ -1,0 +1,539 @@
+<!doctype html>
+<html lang="en" data-theme="trainer-dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Onboarding comparison options · ai-trainer</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/studio.css">
+  <script src="/mocks/studio-shell.js" defer></script>
+</head>
+<body class="wallpaper min-h-screen overflow-x-hidden text-base-content">
+  <!-- Options mock for #1018: Tap vs Tap + AI in three layouts (390×844 & 1440×900, trainer-dark & trainer-light).
+       Comparison prototype only. Nothing is stored or sent; AI results are fixed, simulated samples. -->
+  <header id="chrome" class="mx-auto flex w-full max-w-[1040px] flex-col gap-2 px-4 pt-4">
+    <p class="text-sm font-semibold">Onboarding comparison · options for #1018</p>
+    <div class="flex flex-wrap gap-2" role="group" aria-label="Layout option">
+      <button type="button" class="lg lg-clear" data-set="option" data-value="A">A · One card</button>
+      <button type="button" class="lg lg-clear" data-set="option" data-value="B">B · One board</button>
+      <button type="button" class="lg lg-clear" data-set="option" data-value="C">C · Guided chat</button>
+    </div>
+    <div class="flex flex-wrap gap-x-4 gap-y-2">
+      <div class="flex flex-wrap gap-2" role="group" aria-label="Variant">
+        <button type="button" class="lg lg-clear" data-set="variant" data-value="tap">Tap</button>
+        <button type="button" class="lg lg-clear" data-set="variant" data-value="ai">Tap + AI</button>
+      </div>
+      <div class="flex flex-wrap gap-2" role="group" aria-label="Scenario">
+        <button type="button" class="lg lg-clear" data-set="scenario" data-value="novice">Novice</button>
+        <button type="button" class="lg lg-clear" data-set="scenario" data-value="lifter">Returning lifter</button>
+      </div>
+    </div>
+    <p id="summary" class="lbl-2 text-sm"></p>
+  </header>
+
+  <main id="app" class="mx-auto flex w-full max-w-[1040px] flex-col gap-3 px-4 pb-20 pt-4" data-screen-label="Onboarding comparison"></main>
+
+  <script>
+    const app = document.getElementById("app");
+    const params = new URLSearchParams(location.search);
+
+    /* ---------- Shared question data: identical in both variants and all options. ---------- */
+    const QUESTIONS = [
+      { id: "experience", icon: "user-round", title: "How much have you trained in a gym?", short: "Experience",
+        options: [["new", "New to the gym"], ["some", "Some experience"], ["regular", "Training regularly"], ["back", "Back after a break"], ["unsure", "Not sure"]] },
+      { id: "kind", icon: "target", title: "What do you want from the gym?", short: "Goal kind",
+        options: [["strength", "Strength"], ["muscle", "Muscle"], ["endurance", "Endurance"], ["weight_loss", "Weight loss"], ["mobility", "Mobility"], ["general", "General fitness"], ["unsure", "Not sure"]] },
+      { id: "sessions", icon: "calendar-check", title: "How many sessions a week?", short: "Sessions a week",
+        options: [["1", "1"], ["2", "2"], ["3", "3"], ["4", "4"], ["5", "5 or more"], ["unsure", "Not sure"]] },
+      { id: "length", icon: "clock", title: "How long is one session?", short: "Session length",
+        options: [["30", "30 min"], ["45", "45 min"], ["60", "60 min"], ["90", "90 min"], ["120", "120 min"], ["unsure", "Not sure"]] },
+      { id: "days", icon: "calendar", title: "Which days suit you?", short: "Preferred days", multi: true,
+        options: [["Mon", "Mon"], ["Tue", "Tue"], ["Wed", "Wed"], ["Thu", "Thu"], ["Fri", "Fri"], ["Sat", "Sat"], ["Sun", "Sun"], ["unsure", "Not sure"]] }
+    ];
+    const TEXT_FIELDS = [
+      { id: "goal", label: "Goal in your words", hint: "Not mentioned" },
+      { id: "level", label: "Past best or current level", hint: "Not mentioned" },
+      { id: "exercises", label: "Current exercises", hint: "Not mentioned" }
+    ];
+    const BODY_FIELDS = [["age", "Age"], ["height", "Height, cm"], ["weight", "Weight, kg"]];
+
+    /* ---------- Fixed, simulated reading results per scenario. Typed text is never read. ---------- */
+    const SCENARIOS = {
+      novice: {
+        label: "Novice",
+        sample: "I'm new to the gym and I don't know where to start.",
+        placeholder: "For example: I'm new and want to feel confident in the gym",
+        results: { experience: ["new", "I'm new to the gym"] }
+      },
+      lifter: {
+        label: "Returning lifter",
+        sample: "Back after a year off. I used to deadlift 125 kg on push pull legs, and I want 150 kg. Two hours a session.",
+        placeholder: "For example: what you did before and what you want next",
+        results: {
+          experience: ["back", "Back after a year off"],
+          goal: ["Deadlift 150 kg", "I want 150 kg"],
+          kind: ["strength", "I want 150 kg"],
+          level: ["Used to deadlift 125 kg", "I used to deadlift 125 kg"],
+          exercises: ["Push pull legs", "on push pull legs"],
+          length: ["120", "Two hours a session"]
+        }
+      }
+    };
+    const OPTIONS = {
+      A: "A · One question per card: the current flow. With AI, a text box sits under the tap choices.",
+      B: "B · One board: every choice on one page. With AI, one text box at the top fills the groups below.",
+      C: "C · Guided chat: questions arrive as messages with tap replies. With AI, a composer and a draft panel."
+    };
+
+    const view = {
+      option: OPTIONS[params.get("option")] ? params.get("option") : "A",
+      variant: params.get("variant") === "ai" ? "ai" : "tap",
+      scenario: SCENARIOS[params.get("scenario")] ? params.get("scenario") : "novice"
+    };
+    let state;
+    let readTimer;
+
+    function freshState() {
+      clearTimeout(readTimer);
+      return {
+        stage: "flow", step: 0, answers: { days: [] }, source: {}, touched: new Set(), skipped: new Set(),
+        tell: "", messages: [], reading: false, readDone: false, moreOpen: false, draftOpen: false,
+        endpoint: "none", actions: 0, typed: 0, announce: ""
+      };
+    }
+
+    const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" }[c]));
+    const icon = (name, cls = "size-4") => `<studio-icon name="${name}" class="${cls} shrink-0" aria-hidden="true"></studio-icon>`;
+    const isAI = () => view.variant === "ai";
+    const question = (id) => QUESTIONS.find((q) => q.id === id);
+    const optionLabel = (q, value) => (q.options.find(([v]) => v === value) || ["", value])[1];
+
+    function hasValue(id) {
+      const value = state.answers[id];
+      if (Array.isArray(value)) return value.some((v) => v !== "unsure");
+      return Boolean(value) && value !== "unsure";
+    }
+    function hasAnswer() {
+      return state.reading || [...QUESTIONS, ...TEXT_FIELDS].some((f) => hasValue(f.id)) || BODY_FIELDS.some(([id]) => hasValue(id));
+    }
+    function answerText(q) {
+      const value = state.answers[q.id];
+      if (q.multi) return value.length ? value.map((v) => optionLabel(q, v)).join(", ") : "";
+      return value ? optionLabel(q, value) : "";
+    }
+
+    /* ---------- Shared tap-control renderer (both variants, all options, and the review). ---------- */
+    function chips(q, inReview = false) {
+      const value = state.answers[q.id];
+      const options = inReview ? q.options.filter(([v]) => v !== "unsure") : q.options;
+      return `
+        <div class="flex flex-wrap gap-2" role="group" aria-label="${esc(q.short)}">
+          ${options.map(([v, label]) => {
+            const on = q.multi ? value.includes(v) : value === v;
+            return `<button type="button" class="lg ${on ? "lg-tinted" : "lg-clear"} min-w-11" data-q="${q.id}" data-v="${v}" aria-pressed="${on}">${on ? icon("check", "size-3.5") : ""}${esc(label)}</button>`;
+          }).join("")}
+        </div>`;
+    }
+
+    function sourceLine(id) {
+      const source = state.source[id];
+      if (!source) return "";
+      if (source.type === "ai") {
+        return `<p data-source="ai" class="flex items-start gap-1.5 text-xs leading-5">${icon("sparkles", "size-3.5 mt-0.5 text-primary")}<span class="lbl-2 min-w-0"><strong class="font-semibold text-base-content">Simulated</strong> suggestion from “${esc(source.quote)}”. Change or remove it.</span></p>`;
+      }
+      return `<p data-source="you" class="lbl-2 text-xs leading-5">${source.type === "tap" ? "You tapped this" : "You typed this"}</p>`;
+    }
+
+    function readingLine() {
+      if (state.reading) return `<p role="status" class="flex items-center gap-2 rounded-xl bg-primary/15 px-3 py-2 text-sm"><span class="loading loading-dots loading-xs" aria-hidden="true"></span>Simulated reading. Carry on, suggestions appear when ready.</p>`;
+      return state.readDone && state.stage === "flow"
+        ? `<p role="status" class="flex items-center gap-2 rounded-xl bg-base-content/5 px-3 py-2 text-sm">${icon("check", "size-4 text-primary")}Simulated suggestions are ready. You check them all at the end.</p>`
+        : "";
+    }
+
+    function tellBox(label, rows = "h-24") {
+      if (!isAI()) return "";
+      const scenario = SCENARIOS[view.scenario];
+      return `
+        <div class="flex flex-col gap-2">
+          <label for="tell" class="flex items-center gap-2 text-sm font-semibold">${icon("sparkles", "size-4 text-primary")}${esc(label)}</label>
+          <textarea id="tell" data-tell class="lg-field ${rows} w-full resize-none py-2.5 leading-6" placeholder="${esc(scenario.placeholder)}">${esc(state.tell)}</textarea>
+          <p class="lbl-2 text-xs leading-5">The AI can also suggest details for other questions. You check them all before anything is saved. Submitted answers are deleted when you confirm.</p>
+          <p class="lbl-2 text-xs leading-5">Prototype: your text is not read. Send shows a fixed, simulated sample. Sample text counts as typed.</p>
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <button type="button" class="lg lg-ghost" data-sample>Use sample text</button>
+            <button type="button" class="lg lg-clear" data-send ${state.tell.trim() ? "" : "disabled"}>${icon("arrow-up")}Send</button>
+          </div>
+        </div>`;
+    }
+
+    function finishButton(label = "Review answers") {
+      return hasAnswer()
+        ? `<button type="button" class="lg lg-tinted w-full" data-review>${label}</button>`
+        : `<button type="button" class="lg lg-clear w-full" data-skip-remaining>Skip remaining</button>`;
+    }
+
+    /* ---------- Option A: one question per card. ---------- */
+    function renderA() {
+      const q = QUESTIONS[state.step];
+      const last = state.step === QUESTIONS.length - 1;
+      const chosen = q.multi ? state.answers.days.length : state.answers[q.id];
+      return `
+        <section class="mat-content mx-auto flex w-full max-w-[560px] flex-col gap-4 rounded-[28px] p-4 sm:p-6">
+          <div class="flex items-center justify-between gap-2">
+            <p class="lbl-2 flex items-center gap-2 text-sm font-medium">${icon("dumbbell", "size-4 text-primary")}Gym · ${state.step + 1} of ${QUESTIONS.length}</p>
+            <button type="button" class="lg lg-ghost" data-skip-remaining>Skip remaining</button>
+          </div>
+          <progress class="progress progress-primary h-1" value="${state.step + 1}" max="${QUESTIONS.length}" aria-label="Question ${state.step + 1} of ${QUESTIONS.length}"></progress>
+          <div class="flex flex-col gap-1">
+            <h1 class="text-[22px]/[28px] font-semibold tracking-[-0.02em]">${esc(q.title)}</h1>
+            <p class="lbl-2 text-sm">${q.multi ? "Pick any that suit, or skip." : "Pick one, or skip. Everything here is optional."}</p>
+          </div>
+          ${chips(q)}
+          ${sourceLine(q.id)}
+          ${readingLine()}
+          ${tellBox("Or tell it in your own words")}
+          <div class="flex items-center gap-2 pt-1">
+            <button type="button" class="lg lg-ghost" data-back ${state.step ? "" : "disabled"}>${icon("chevron-left")}Back</button>
+            <span class="flex-1"></span>
+            <button type="button" class="lg lg-ghost" data-skip>Skip</button>
+            <button type="button" class="lg lg-tinted" data-next ${chosen ? "" : "disabled"}>${last ? "Review" : "Next"}</button>
+          </div>
+        </section>`;
+    }
+
+    /* ---------- Option B: one board. ---------- */
+    function renderB() {
+      return `
+        <div class="flex flex-col gap-1">
+          <h1 class="text-[22px]/[28px] font-semibold tracking-[-0.02em]">Set up Gym</h1>
+          <p class="lbl-2 text-sm">Answer any, in any order. Everything here is optional.</p>
+        </div>
+        ${isAI() ? `<section class="mat-content rounded-[28px] p-4 sm:p-5">${tellBox("Tell it in your own words", "h-24")}</section>` : ""}
+        ${readingLine()}
+        <div class="grid gap-3 lg:grid-cols-2">
+          ${QUESTIONS.map((q) => `
+            <section class="mat-content flex flex-col gap-3 rounded-3xl p-4">
+              <div class="flex items-center justify-between gap-2">
+                <h2 class="flex min-w-0 items-center gap-2 text-base font-semibold">${icon(q.icon, "size-4 text-primary")}${esc(q.title)}</h2>
+                <button type="button" class="lg lg-ghost" data-skip="${q.id}">${state.skipped.has(q.id) ? "Skipped" : "Skip"}</button>
+              </div>
+              ${chips(q)}
+              ${sourceLine(q.id)}
+            </section>`).join("")}
+        </div>
+        ${TEXT_FIELDS.some((f) => state.source[f.id]) ? `<section class="mat-content flex flex-col gap-3 rounded-3xl p-4"><h2 class="flex items-center gap-2 text-base font-semibold">${icon("file-text", "size-4 text-primary")}Also picked up</h2>${draftPanel(TEXT_FIELDS)}<p class="lbl-2 text-xs">Edit these on the next screen.</p></section>` : ""}
+        <div class="mx-auto w-full max-w-[560px]">${finishButton()}</div>`;
+    }
+
+    /* ---------- Option C: guided chat. ---------- */
+    function draftPanel(fields = [...QUESTIONS, ...TEXT_FIELDS]) {
+      const rows = fields.filter((f) => state.source[f.id] && hasValue(f.id));
+      if (!rows.length) return `<p class="lbl-2 text-sm">Nothing yet. Tap a reply or send a few words.</p>`;
+      return `<dl class="flex flex-col gap-2.5">${rows.map((f) => `
+        <div class="min-w-0">
+          <dt class="lbl-2 text-xs">${esc(f.short || f.label)}</dt>
+          <dd class="break-words text-sm font-medium">${esc(f.options ? answerText(f) : state.answers[f.id])}</dd>
+          ${state.source[f.id].type === "ai" ? `<dd data-source="ai" class="lbl-2 text-xs">Simulated suggestion</dd>` : ""}
+        </div>`).join("")}</dl>`;
+    }
+
+    function bubble(html) {
+      return `<div class="mat-content max-w-[85%] self-start rounded-3xl rounded-bl-md px-4 py-3 text-sm">${html}</div>`;
+    }
+    function reply(html) {
+      return `<div class="mat-bubble max-w-[85%] self-end break-words rounded-3xl rounded-br-md px-4 py-2.5 text-sm">${html}</div>`;
+    }
+
+    function pastReply(q) {
+      const messages = state.messages.filter((m) => m.at === q.id).map((m) => reply(esc(m.text))).join("");
+      if (state.source[q.id]?.type === "ai") {
+        return messages || `<p data-source="ai" class="lbl-2 self-end px-2 text-xs">Kept simulated suggestion: ${esc(answerText(q))}</p>`;
+      }
+      if (answerText(q)) return messages + reply(esc(answerText(q)));
+      return messages || (state.skipped.has(q.id) ? reply(`<span class="lbl-2">Skipped</span>`) : "");
+    }
+
+    function renderC() {
+      const q = QUESTIONS[state.step];
+      const history = QUESTIONS.slice(0, state.step).map((past) => bubble(esc(past.title)) + pastReply(past)).join("");
+      const chosen = q.multi ? state.answers.days.length : state.answers[q.id];
+      const count = [...QUESTIONS, ...TEXT_FIELDS].filter((f) => state.source[f.id] && hasValue(f.id)).length;
+      return `
+        <div class="grid items-start gap-4 ${isAI() ? "lg:grid-cols-[minmax(0,1fr)_320px]" : "mx-auto w-full max-w-[640px]"}">
+          <div class="flex min-w-0 flex-col gap-2.5">
+            ${bubble("Gym it is. A few quick taps, all optional.")}
+            ${history}
+            <section id="current" class="mat-content flex flex-col gap-3 rounded-3xl rounded-bl-md p-4">
+              <div class="flex items-center justify-between gap-2">
+                <p class="lbl-2 text-xs font-medium">Gym · ${state.step + 1} of ${QUESTIONS.length}</p>
+                <button type="button" class="lg lg-ghost" data-skip-remaining>Skip remaining</button>
+              </div>
+              <h1 class="text-[17px] font-semibold">${esc(q.title)}</h1>
+              ${chips(q)}
+              ${sourceLine(q.id)}
+              <div class="flex flex-wrap items-center gap-2">
+                <button type="button" class="lg lg-ghost" data-back ${state.step ? "" : "disabled"}>${icon("chevron-left")}Back</button>
+                <button type="button" class="lg lg-ghost" data-skip>Skip</button>
+                <span class="flex-1"></span>
+                ${q.multi || chosen ? `<button type="button" class="lg lg-tinted" data-next ${chosen ? "" : "disabled"}>${q.multi ? "Done" : "Keep"}</button>` : ""}
+              </div>
+            </section>
+            ${readingLine()}
+            ${isAI() ? `
+              <details class="mat-content rounded-2xl px-4 py-1 lg:hidden" data-draft ${state.draftOpen ? "open" : ""}>
+                <summary class="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 text-sm font-medium"><span class="flex items-center gap-2">${icon("file-text", "size-4 text-primary")}Draft so far · ${count}</span>${icon("chevron-down")}</summary>
+                <div class="pb-3">${draftPanel()}</div>
+              </details>
+              <section class="mat-content rounded-3xl p-4">${tellBox("Message", "h-20")}</section>` : ""}
+          </div>
+          ${isAI() ? `<aside class="mat-content hidden flex-col gap-3 rounded-3xl p-4 lg:flex"><h2 class="flex items-center gap-2 text-base font-semibold">${icon("file-text", "size-4 text-primary")}Draft so far</h2>${draftPanel()}<p class="lbl-2 text-xs">Nothing is saved until you confirm.</p></aside>` : ""}
+        </div>`;
+    }
+
+    /* ---------- Shared finish: review, empty start, done. ---------- */
+    function textField(field) {
+      return `
+        <div class="flex min-w-0 flex-col gap-1.5" data-field="${field.id}">
+          <label class="lbl-2 text-xs font-medium" for="f-${field.id}">${esc(field.label)}</label>
+          <input id="f-${field.id}" class="lg-field" type="text" data-input="${field.id}" value="${esc(state.answers[field.id] || "")}" placeholder="${esc(field.hint)}">
+          ${sourceLine(field.id)}
+        </div>`;
+    }
+
+    function chipField(q) {
+      return `
+        <div class="flex min-w-0 flex-col gap-1.5" data-field="${q.id}">
+          <p class="lbl-2 text-xs font-medium">${esc(q.short)}${hasValue(q.id) ? "" : " · Not mentioned"}</p>
+          ${chips(q, true)}
+          ${sourceLine(q.id)}
+        </div>`;
+    }
+
+    function renderReview() {
+      const shown = TEXT_FIELDS.filter((f) => state.source[f.id]);
+      const extra = TEXT_FIELDS.filter((f) => !state.source[f.id]);
+      return `
+        <section class="mat-content mx-auto flex w-full max-w-[640px] flex-col gap-4 rounded-[28px] p-4 sm:p-6">
+          <div class="flex flex-col gap-1">
+            <h1 class="text-[22px]/[28px] font-semibold tracking-[-0.02em]">Check your details</h1>
+            <p class="lbl-2 text-sm">Change anything. Empty fields stay empty.</p>
+          </div>
+          ${readingLine()}
+          ${chipField(question("experience"))}
+          ${shown.filter((f) => f.id === "goal").map(textField).join("")}
+          ${chipField(question("kind"))}
+          ${shown.filter((f) => f.id !== "goal").map(textField).join("")}
+          ${chipField(question("sessions"))}
+          ${chipField(question("length"))}
+          ${chipField(question("days"))}
+          <details class="rounded-2xl bg-base-content/5 px-3.5 py-1" ${state.moreOpen ? "open" : ""}>
+            <summary data-more class="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 text-sm font-medium"><span class="flex items-center gap-2">${icon("plus", "size-4 text-primary")}More details (optional)</span>${icon("chevron-down")}</summary>
+            <div class="flex flex-col gap-3 pb-3 pt-1">
+              ${extra.map(textField).join("")}
+              <div class="grid grid-cols-3 gap-2">
+                ${BODY_FIELDS.map(([id, label]) => `
+                  <label class="flex min-w-0 flex-col gap-1.5"><span class="lbl-2 text-xs">${label}</span><input class="lg-field" type="text" inputmode="numeric" data-input="${id}" value="${esc(state.answers[id] || "")}" placeholder="Empty"></label>`).join("")}
+              </div>
+            </div>
+          </details>
+          <p class="lbl-2 flex items-start gap-1.5 text-xs leading-5">${icon("info", "size-3.5 mt-0.5")}<span>Nothing is saved to your profile until you confirm. Submitted answers are deleted when you confirm.</span></p>
+          <div class="flex items-center gap-2">
+            <button type="button" class="lg lg-ghost" data-back>${icon("chevron-left")}Back</button>
+            <button type="button" class="lg lg-tinted flex-1" data-confirm ${state.reading ? "disabled" : ""}>Confirm and open chat</button>
+          </div>
+        </section>`;
+    }
+
+    function renderEmpty() {
+      return `
+        <section class="mat-content mx-auto flex w-full max-w-[560px] flex-col gap-4 rounded-[28px] p-4 sm:p-6">
+          <h1 class="text-[22px]/[28px] font-semibold tracking-[-0.02em]">Ready when you are</h1>
+          <p class="lbl-2 text-sm">You left everything empty, so there is nothing to check. You can add details later in chat.</p>
+          <div class="flex items-center gap-2">
+            <button type="button" class="lg lg-ghost" data-back>${icon("chevron-left")}Back</button>
+            <button type="button" class="lg lg-tinted flex-1" data-confirm>Start without details</button>
+          </div>
+        </section>`;
+    }
+
+    function renderDone() {
+      return `
+        <section class="mat-content mx-auto flex w-full max-w-[560px] flex-col items-center gap-3 rounded-[28px] p-6 text-center">
+          ${icon("circle-check", "size-10 text-primary")}
+          <h1 class="text-[22px]/[28px] font-semibold tracking-[-0.02em]">Gym chat opens here</h1>
+          <p class="lbl-2 text-sm">${state.endpoint === "confirmed" ? "Your checked details would be saved." : "Nothing would be saved to your profile."} This prototype stops at this point.</p>
+        </section>`;
+    }
+
+    const counts = () => `Prototype · endpoint: ${state.endpoint} · ${state.actions} ${state.actions === 1 ? "action" : "actions"} · ${state.typed} typed ${state.typed === 1 ? "character" : "characters"}`;
+
+    function renderStatus() {
+      return `
+        <div class="mat-content flex flex-wrap items-center justify-between gap-2 rounded-2xl px-4 py-2">
+          <p data-status data-endpoint="${state.endpoint}" data-actions="${state.actions}" data-typed="${state.typed}" class="lbl-2 min-w-0 text-xs tabular-nums">${counts()}</p>
+          <button type="button" class="lg lg-ghost" data-reset>${icon("refresh-cw")}Reset</button>
+        </div>`;
+    }
+
+    function syncAttributes() {
+      app.dataset.stage = state.stage;
+      app.dataset.step = state.stage === "flow" && view.option !== "B" ? QUESTIONS[state.step].id : "";
+      app.dataset.reading = String(state.reading);
+      app.dataset.screenLabel = `Option ${view.option} · ${view.variant} · ${view.scenario}`;
+    }
+
+    function updateStatus() {
+      const node = app.querySelector("[data-status]");
+      node.dataset.typed = state.typed;
+      node.textContent = counts();
+    }
+
+    function render() {
+      const flow = { A: renderA, B: renderB, C: renderC }[view.option];
+      const body = { flow, review: renderReview, empty: renderEmpty, done: renderDone }[state.stage];
+      app.innerHTML = body() + renderStatus();
+      syncAttributes();
+      document.getElementById("summary").textContent = OPTIONS[view.option];
+      document.querySelectorAll("[data-set]").forEach((button) => {
+        const on = view[button.dataset.set] === button.dataset.value;
+        button.classList.toggle("lg-tinted", on);
+        button.classList.toggle("lg-clear", !on);
+        button.setAttribute("aria-pressed", String(on));
+      });
+    }
+
+    /* ---------- Behaviour. ---------- */
+    function finish() {
+      if (hasAnswer()) {
+        state.stage = "review";
+        state.endpoint = "review-opened";
+      } else {
+        state.stage = "empty";
+      }
+    }
+
+    function advance() {
+      if (state.step < QUESTIONS.length - 1) state.step += 1;
+      else finish();
+    }
+
+    function setValue(id, value, type = "tap") {
+      const q = question(id);
+      if (q && q.multi) {
+        const current = state.answers.days;
+        if (current.includes(value)) state.answers.days = current.filter((v) => v !== value);
+        else if (value === "unsure") state.answers.days = ["unsure"];
+        else state.answers.days = q.options.map(([v]) => v).filter((v) => v === value || (v !== "unsure" && current.includes(v)));
+      } else {
+        state.answers[id] = state.answers[id] === value ? "" : value;
+      }
+      state.touched.add(id);
+      state.skipped.delete(id);
+      if (hasValue(id)) state.source[id] = { type };
+      else delete state.source[id];
+    }
+
+    /* The reading lands later and never overwrites what the athlete touched. */
+    function applyReading() {
+      for (const [id, [value, quote]] of Object.entries(SCENARIOS[view.scenario].results)) {
+        if (state.touched.has(id)) continue;
+        state.answers[id] = value;
+        state.source[id] = { type: "ai", quote };
+      }
+      state.reading = false;
+      state.readDone = true;
+      if (state.stage === "empty") finish();
+      render();
+    }
+
+    function sendText() {
+      if (!state.tell.trim()) return;
+      state.messages.push({ at: QUESTIONS[state.step].id, text: state.tell.trim() });
+      state.tell = "";
+      state.reading = true;
+      clearTimeout(readTimer);
+      readTimer = setTimeout(applyReading, 700);
+      if (view.option !== "B") advance();
+    }
+
+    app.addEventListener("click", (event) => {
+      const target = event.target.closest("button, summary");
+      if (!target || target.disabled) return;
+      const data = target.dataset;
+      if ("reset" in data) {
+        state = freshState();
+        render();
+        window.scrollTo(0, 0);
+        return;
+      }
+      state.actions += 1;
+      if (target.tagName === "SUMMARY") {
+        const open = !target.parentElement.open;
+        if ("more" in data) state.moreOpen = open;
+        else state.draftOpen = open;
+        updateStatus();
+        return;
+      }
+      const before = state.step + state.stage;
+      if ("q" in data) {
+        setValue(data.q, data.v);
+        /* In the chat a tap is the reply, so single choices move on by themselves. */
+        if (view.option === "C" && state.stage === "flow" && !question(data.q).multi) advance();
+      } else if ("skip" in data) {
+        const id = data.skip || QUESTIONS[state.step].id;
+        if (!state.source[id]) state.skipped.add(id);
+        if (view.option !== "B") advance();
+      } else if ("next" in data) advance();
+      else if ("back" in data) {
+        if (state.stage === "flow") state.step = Math.max(0, state.step - 1);
+        else state.stage = "flow";
+      } else if ("skipRemaining" in data || "review" in data) finish();
+      else if ("confirm" in data) {
+        state.endpoint = state.stage === "empty" ? "started-without-details" : "confirmed";
+        state.stage = "done";
+      } else if ("sample" in data) {
+        state.tell = SCENARIOS[view.scenario].sample;
+        state.typed += state.tell.length;
+      } else if ("send" in data) sendText();
+      const moved = before !== state.step + state.stage;
+      render();
+      if (moved) {
+        const current = document.getElementById("current");
+        if (current) current.scrollIntoView({ block: "nearest" });
+        else window.scrollTo(0, 0);
+      }
+    });
+
+    app.addEventListener("input", (event) => {
+      const field = event.target;
+      state.typed += event.data ? event.data.length : 0;
+      if ("tell" in field.dataset) {
+        state.tell = field.value;
+        app.querySelector("[data-send]").disabled = !field.value.trim();
+      } else if (field.dataset.input) {
+        const id = field.dataset.input;
+        state.answers[id] = field.value;
+        state.touched.add(id);
+        if (field.value) state.source[id] = { type: "you" };
+        else delete state.source[id];
+        const line = field.closest("[data-field]")?.querySelector("[data-source]");
+        if (line) line.textContent = field.value ? "You typed this" : "";
+      }
+      updateStatus();
+    });
+
+    document.getElementById("chrome").addEventListener("click", (event) => {
+      const button = event.target.closest("[data-set]");
+      if (!button) return;
+      view[button.dataset.set] = button.dataset.value;
+      state = freshState();
+      render();
+    });
+
+    if (params.get("chrome") === "0") document.getElementById("chrome").hidden = true;
+    state = freshState();
+    render();
+  </script>
+</body>
+</html>
