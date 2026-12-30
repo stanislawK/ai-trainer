@@ -97,8 +97,8 @@
       <input type="text" name="{{ row }}added_load_kg" inputmode="decimal" autocomplete="off" placeholder="—" class="lg-field min-h-11 tabular-nums" value="{{ field_value(row ~ 'added_load_kg', values, number(drill.added_load_kg) if drill.added_load_kg is not none else none) }}"{{ field_error(row ~ 'added_load_kg', errors, prefix) }}>
     </label>
   </div>
-  {% call error_hint(row ~ "work_s", errors, prefix) %}Enter work time in seconds (at least 1).{% endcall %}
-  {% call error_hint(row ~ "rest_s", errors, prefix) %}Enter rest time in seconds (at least 1).{% endcall %}
+  {% call error_hint(row ~ "work_s", errors, prefix) %}Enter work time in seconds (1 to 86400).{% endcall %}
+  {% call error_hint(row ~ "rest_s", errors, prefix) %}Enter rest time in seconds (1 to 86400).{% endcall %}
   {% call error_hint(row ~ "added_load_kg", errors, prefix) %}Enter a load above 0 kg.{% endcall %}
 </fieldset>
 {%- endif %}
