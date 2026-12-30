@@ -210,6 +210,8 @@ cases:
         route_grading: french
   metadata:
     prd: PRD 0015 B29
+    # Sent on the 3rd try is a redpoint to a climber, but the message has no style word: either is fine.
+    ignore_fields: [style]
   expected_output:
     occurred_on: '2026-12-30'
     date_source: assumed_today
