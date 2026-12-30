@@ -87,7 +87,7 @@ alone. The server ignores what is hidden. -#}
   </div>
   <div class="flex flex-col gap-3">
     {{ step(3, "Optional grade mapping") }}
-    {%- set has_step_group = card.form.boulder.steps or card.form.route.steps %}
+    {%- set has_step_group = (card.form.boulder.steps and "boulder" in card.form.disciplines) or (card.form.route.steps and ("lead" in card.form.disciplines or "top_rope" in card.form.disciplines)) %}
     {%- if has_step_group %}
     <div class="flex flex-col gap-3">
       <div class="flex flex-wrap items-center justify-between gap-2">
@@ -108,7 +108,7 @@ alone. The server ignores what is hidden. -#}
             <div class="grid grid-cols-[52px_auto_1fr] items-center gap-2 lg:grid-cols-[auto_auto_minmax(0,1fr)] lg:gap-1.5">
               <span class="lbl-1 text-[13px] font-semibold tabular-nums">{{ eq_step }}</span>
               <span class="lbl-3 text-xs" aria-hidden="true">≈</span>
-              <input class="lg-field text-[14px]" type="text" name="{{ eq_name }}" value="{{ typed.equivalents.get(eq_step, '') }}" autocomplete="off" placeholder="{{ "6B" if group == "boulder" else "6b" }}" aria-label="Map step {{ eq_step }}"{{ invalid(eq_name, eq_error) }}>
+              <input class="lg-field text-[14px]" type="text" name="{{ eq_name }}" value="{{ typed.equivalent_text(eq_step) }}" autocomplete="off" placeholder="{{ "6B" if group == "boulder" else "6b" }}" aria-label="Map step {{ eq_step }}"{{ invalid(eq_name, eq_error) }}>
             </div>
             {%- if eq_name in card.problems %}{{ problem(eq_error, "Use a Font or French grade.") }}{% endif %}
           </div>

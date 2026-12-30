@@ -96,6 +96,14 @@ class GradingForm:
             )
         return ()
 
+    def equivalent_text(self, step: str) -> str:
+        """The typed equivalent for `step`, matching case-insensitively across re-renders."""
+        folded = step.casefold()
+        for key, value in self.equivalents.items():
+            if key.casefold() == folded:
+                return value
+        return ""
+
     @classmethod
     def of(cls, grading: VenueGrading | None) -> Self:
         if grading is None:
