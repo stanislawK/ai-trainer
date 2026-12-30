@@ -5,11 +5,13 @@
 {%- if activities | selectattr("type", "equalto", "climb") | list %}
 <fieldset class="flex flex-col gap-3">
   <legend class="sr-only">Climbs</legend>
+  {%- set shown = namespace(climbs=0) %}
   {%- for climb in activities %}
   {%- if climb.type == "climb" %}
+  {%- set shown.climbs = shown.climbs + 1 %}
   {%- set row = "activities." ~ loop.index0 ~ "." %}
   {%- set typed_style = field_value(row ~ "style", values, climb.style) %}
-  <div class="flex flex-col gap-2" role="group" aria-label="{{ kinds[climb.kind] }} {{ loop.index }}">
+  <div class="flex flex-col gap-2" role="group" aria-label="{{ kinds[climb.kind] }} {{ shown.climbs }}">
     <span class="text-[12px] font-medium lbl-2">{{ kinds[climb.kind] }}{% if climb.board %} · Board{% endif %}{% if climb.route %} · {{ climb.route.name }}{% endif %}</span>
     <div class="grid grid-cols-[4rem_1fr_1fr] gap-2">
       <label class="flex flex-col gap-1 min-w-0">

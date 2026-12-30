@@ -166,6 +166,7 @@ async def test_a_saved_climb_edit_keeps_the_drill(db_session_factory: Factory) -
     assert {name.rpartition(".")[0] for name in form if name != "version"} == {"activities.1"}
 
     rejected = client.post(f"/history/{session_id}/edit", data=form | {"activities.1.count": "0"})
+    assert 'aria-label="Boulder 1"' in rejected.text  # numbered among the climbs shown
     saved = client.post(f"/history/{session_id}/edit", data=form | {"activities.1.count": "3"})
 
     assert (rejected.status_code, saved.status_code) == (422, 200)
