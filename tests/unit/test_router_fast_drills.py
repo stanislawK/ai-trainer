@@ -107,8 +107,8 @@ async def test_a_drill_at_its_threshold_is_climbing() -> None:
 
 
 async def test_a_hangboard_log_is_climbing_and_pull_ups_stay_gym() -> None:
-    """The hangboard log is climbing even when the sport question is sure of gym."""
-    hangboard = await _route_message(_HANGBOARD, _jev(drill=0.96, gym=0.93))
+    """The hangboard log is climbing even when the sport question leans to gym."""
+    hangboard = await _route_message(_HANGBOARD, _jev(drill=0.96, gym=0.79))
     pull_ups = await _route_message("Pull-ups 3x8", _jev(drill=0.03, gym=0.97))
 
     assert list(hangboard.intents) == [_CLIMBING_LOG]
@@ -154,6 +154,23 @@ async def test_a_drill_with_pain_is_left_to_the_router() -> None:
 
     assert len(conversation.routed) == 1
     assert list(routing.intents) == pain_first
+
+
+async def test_a_sure_drill_beside_another_sure_sport_is_left_to_the_router() -> None:
+    """Lifts with a drill can score a low P(several): two sure sports mean two logs, and filing
+    all of it as climbing would lose the lifts."""
+    both = [_GYM_LOG, _CLIMBING_LOG]
+    conversation = ScriptedConversation(intents=[both])
+
+    routing = await _route_message(
+        "Bench press 3x8 65 kg, squat 3x5 105 kg and 4x4s on the board",
+        _jev(drill=0.93, gym=0.8, multi=0.16),
+        conversation,
+    )
+
+    assert len(conversation.routed) == 1
+    assert (list(routing.intents), routing.sport_choice) == (both, ())
+    assert set(routing.plausible_sports) == {"climbing", "gym"}
 
 
 @pytest.mark.parametrize(

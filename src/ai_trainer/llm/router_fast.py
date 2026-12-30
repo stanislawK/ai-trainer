@@ -76,7 +76,9 @@ def fast_intents(
 ) -> list[Intent] | None:
     """The one intent Jev's answer holds, or `None` when the LLM router must decide. Choices
     are read from their distribution by option name, never from the library's pick alone."""
-    kind = _confident_intent(output, probabilities, thresholds=thresholds)
+    kind = _confident_intent(
+        output, probabilities, thresholds=thresholds, sport_questions=sport_questions
+    )
     if kind is None:
         return None
     if kind != _SPORT_INTENT:
@@ -110,13 +112,21 @@ def _confident_intent(
     probabilities: Mapping[str, Mapping[str, float]],
     *,
     thresholds: RouterFastThresholds,
+    sport_questions: Mapping[str, str],
 ) -> IntentKind | None:
-    """The intent Jev picked when the message holds one request and Jev is sure of it."""
+    """The intent Jev picked when the message holds one request and Jev is sure of it. A log
+    whose `sport` answer is sure of one sport while another's own question is sure too holds two
+    logs, which P(several) can miss (#984)."""
     if float(getattr(output, _MULTI_REQUEST)) > thresholds.multi_request:
         return None
     kind: IntentKind = getattr(output, _INTENT)
     if kind == _UNCLEAR or _picked(probabilities, _INTENT, kind) < thresholds.intent:
         return None
+    if kind == _SPORT_INTENT:
+        declared = _declared_sport(output, sport_questions, threshold=thresholds.sport_question)
+        sport: str | None = getattr(output, _SPORT, None)
+        if declared is not None and sport is not None and sport != declared:
+            return None if _picked(probabilities, _SPORT, sport) >= thresholds.sport else kind
     return kind
 
 
@@ -154,7 +164,9 @@ def fast_route(
     distribution, so then the router's own sports stand in, unless the athlete has no sport
     to choose between. A log a sport's own question settled leaves that sport alone in play. The
     confident intent rides along as `single_intent`."""
-    single = _confident_intent(output, probabilities, thresholds=thresholds)
+    single = _confident_intent(
+        output, probabilities, thresholds=thresholds, sport_questions=sport_questions
+    )
     sure_of_sport = single is not None or len(athlete_sports) <= 1
     declared = (
         _declared_sport(output, sport_questions, threshold=thresholds.sport_question)
