@@ -342,5 +342,6 @@ async def test_a_climbing_session_is_listed(db_session_factory: Factory) -> None
     confirmed = await athlete.confirmed(await athlete.draft("6a", at, draft))
     client = _client(db_session_factory, user)
 
+    assert confirmed.session_id is not None
     _card(client.get("/history").text, confirmed.session_id)
     assert client.get(f"/history/{confirmed.session_id}").status_code == 200
