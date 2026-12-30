@@ -687,6 +687,35 @@ def test_the_plausible_sport_floor_is_a_probability(
     ]
 
 
+def test_the_sport_question_threshold_defaults_is_read_and_matches_the_example(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _set_required_keys(monkeypatch)
+    monkeypatch.delenv("ROUTER_FAST_SPORT_QUESTION_THRESHOLD", raising=False)
+
+    default = Settings(_env_file=None).router_fast_sport_question_threshold
+    assert default == 0.8
+    assert f"ROUTER_FAST_SPORT_QUESTION_THRESHOLD={default}\n" in ENV_EXAMPLE.read_text()
+
+    monkeypatch.setenv("ROUTER_FAST_SPORT_QUESTION_THRESHOLD", "0.6")
+    assert Settings(_env_file=None).router_fast_sport_question_threshold == 0.6
+
+
+@pytest.mark.parametrize("threshold", ["-0.1", "1.1"])
+def test_the_sport_question_threshold_is_a_probability(
+    monkeypatch: pytest.MonkeyPatch, threshold: str
+) -> None:
+    _set_required_keys(monkeypatch)
+    monkeypatch.setenv("ROUTER_FAST_SPORT_QUESTION_THRESHOLD", threshold)
+
+    with pytest.raises(ValidationError) as excinfo:
+        Settings(_env_file=None)
+
+    assert [error["loc"] for error in excinfo.value.errors()] == [
+        ("router_fast_sport_question_threshold",)
+    ]
+
+
 def test_conversation_retention_defaults_to_fourteen_days(monkeypatch: pytest.MonkeyPatch) -> None:
     _set_required_keys(monkeypatch)
     monkeypatch.delenv("CONVERSATION_RETENTION_DAYS", raising=False)

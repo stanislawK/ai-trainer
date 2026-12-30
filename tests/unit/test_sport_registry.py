@@ -62,6 +62,14 @@ def test_sport_registry_glyph_is_the_icon_for_one_sport_else_the_app_mark(
     assert glyph == expected
 
 
+def test_sport_registry_maps_each_declared_question_to_its_sport() -> None:
+    """Core code reads this mapping and never names a sport (ADR-0006, #984)."""
+    rowing = SportPlugin(id="rowing", label_key="r", icon="route", sure_log_question="on_the_water")
+
+    assert default_sport_registry().sure_log_questions() == {"drill": "climbing"}
+    assert SportRegistry([rowing]).sure_log_questions() == {"on_the_water": "rowing"}
+
+
 def test_sport_registry_unknown_id_raises_domain_error() -> None:
     registry = default_sport_registry()
 

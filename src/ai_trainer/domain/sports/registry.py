@@ -1,6 +1,6 @@
 """`SportRegistry` is the only list of sports (ADR-0006 invariant 5)."""
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 
 from ai_trainer.domain.sports.base import AnswerSpec, ExtractionSpec, QuestionSpec, SportPlugin
 from ai_trainer.domain.sports.climbing.edit import apply_climbing_edit
@@ -53,6 +53,14 @@ class SportRegistry:
         except KeyError:
             raise UnknownSportError(sport_id) from None
 
+    def sure_log_questions(self) -> Mapping[str, str]:
+        """Each `router_fast` question a sport declares, to the sport a sure answer names."""
+        return {
+            plugin.sure_log_question: plugin.id
+            for plugin in self._plugins.values()
+            if plugin.sure_log_question is not None
+        }
+
     def glyph_for(self, sport_ids: Iterable[str]) -> str:
         """The sport's icon when exactly one distinct sport is involved, else the app mark."""
         plugins = {self.get(sport_id) for sport_id in sport_ids}
@@ -80,6 +88,7 @@ def default_sport_registry() -> SportRegistry:
                     recent=recent_kinds,
                 ),
                 has_venue=True,
+                sure_log_question="drill",
             ),
             SportPlugin(
                 id="gym",

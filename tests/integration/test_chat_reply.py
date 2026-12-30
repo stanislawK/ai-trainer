@@ -195,6 +195,8 @@ class FakeJev(DecisionModel[None]):
         self.fast_asked.append({"state": request.state, **offered})
         multi, picks = self._fast.get(str(request.state), _DECLINED)
         answers: dict[str, DecisionAnswer] = {"multi_request": NoulAnswer(noul=multi)}
+        if "drill" in request.questions:
+            answers["drill"] = NoulAnswer(noul=0.02)
         for name, options in offered.items():
             pick, p = picks[name]
             rest = (1 - p) / (len(options) - 1)
@@ -385,7 +387,9 @@ def _app(
                 intent=settings.router_fast_intent_threshold,
                 sport=settings.router_fast_sport_threshold,
                 plausible_floor=settings.router_fast_plausible_sport_floor,
+                sport_question=settings.router_fast_sport_question_threshold,
             ),
+            sport_questions=sports_with_rowing().sure_log_questions(),
         ),
         safety_screen=JevSafetyScreen(decisions, threshold=settings.safety_screen_pain_threshold),
         clock=clock,

@@ -9,6 +9,7 @@ import pytest
 import yaml
 from pydantic_ai import models
 
+from ai_trainer.domain.sports.registry import default_sport_registry
 from ai_trainer.llm.evals import cli as cli_module
 from ai_trainer.llm.evals.cli import main
 from ai_trainer.llm.evals.router_fast_smoke import run_router_fast_smoke
@@ -18,7 +19,10 @@ from tests.unit.test_eval_router_fast import Answer, ScriptedJev
 
 ROOT = Path(__file__).resolve().parents[2]
 SMOKE_ROOT = ROOT / "evals" / "smoke"
-THRESHOLDS = RouterFastThresholds(multi_request=0.3, intent=0.85, sport=0.9, plausible_floor=0.1)
+THRESHOLDS = RouterFastThresholds(
+    multi_request=0.3, intent=0.85, sport=0.9, plausible_floor=0.1, sport_question=0.8
+)
+SPORT_QUESTIONS = default_sport_registry().sure_log_questions()
 _LOG = {"intent": ("log_session", 0.99), "sport": ("gym", 0.99)}
 _GYM_LOG = [{"kind": "log_session", "sport": "gym"}]
 _CLIMBING_LOG = [{"kind": "log_session", "sport": "climbing"}]
@@ -28,7 +32,7 @@ _EIGER_FAILED_PROMPTS = (
     "Climbed vi, vi+ and vi.1 all os",
 )
 _MIN_CASES = 5
-_MAX_CASES = 10
+_MAX_CASES = 12
 
 
 @pytest.fixture(autouse=True)
@@ -61,7 +65,9 @@ async def _run(root: Path, answers: dict[str, Answer]) -> list[SmokeCaseResult]:
     smoke_set = read_smoke_set(
         ROUTER_FAST_ID, smoke_root=root, known_templates={ROUTER_FAST_ID: ROUTER_FAST_VERSION}
     )
-    return await run_router_fast_smoke(smoke_set, ScriptedJev(answers), thresholds=THRESHOLDS)
+    return await run_router_fast_smoke(
+        smoke_set, ScriptedJev(answers), thresholds=THRESHOLDS, sport_questions=SPORT_QUESTIONS
+    )
 
 
 async def test_router_fast_smoke_grades_the_route_the_app_would_take(tmp_path: Path) -> None:
@@ -172,7 +178,9 @@ async def test_a_malformed_case_is_refused_before_any_call(
     )
 
     with pytest.raises(SmokeError, match=ROUTER_FAST_ID):
-        await run_router_fast_smoke(smoke_set, jev, thresholds=THRESHOLDS)
+        await run_router_fast_smoke(
+            smoke_set, jev, thresholds=THRESHOLDS, sport_questions=SPORT_QUESTIONS
+        )
 
     assert jev.offered == {}
 
@@ -246,3 +254,49 @@ def test_committed_router_fast_smoke_set_guards_field_provenance_and_limits() ->
         text = transcript.read_text()
         assert "field-export" not in text, metadata["field"]
         assert case.inputs.prompt in text, case.name
+
+
+async def test_a_sure_drill_is_graded_as_the_log_the_app_would_take(tmp_path: Path) -> None:
+    """The grader asks the sports' own questions, as the app does (#984)."""
+    split: Answer = (0.05, {"intent": ("log_session", 0.99), "sport": ("gym", 0.68)})
+    smoke_set = read_smoke_set(
+        ROUTER_FAST_ID,
+        smoke_root=_set(
+            tmp_path, _case("4x4s on the board", _CLIMBING_LOG, sports=("climbing", "gym"))
+        ),
+        known_templates={ROUTER_FAST_ID: ROUTER_FAST_VERSION},
+    )
+    jev = ScriptedJev({"4x4s on the board": split}, drills={"4x4s on the board": 0.93})
+
+    [result] = await run_router_fast_smoke(
+        smoke_set, jev, thresholds=THRESHOLDS, sport_questions=SPORT_QUESTIONS
+    )
+
+    assert (result.passed, result.detail) == (True, "")
+
+
+_BOARD = "Did 4\u00d74s on the board"
+_HANGBOARD = "Hangboard 5 x 10 s on 20 mm"
+
+
+def test_the_committed_sets_hold_the_climbing_drill_cases() -> None:
+    """B56 (#984): drills are climbing, pull-ups stay gym, and finger pain comes first."""
+
+    def labels(smoke_id: str) -> dict[str, list[tuple[str, str | None]] | None]:
+        cases = yaml.safe_load((SMOKE_ROOT / f"{smoke_id}.yaml").read_text())["cases"]
+        assert len(cases) == 12
+        return {
+            case["inputs"]["prompt"]: None
+            if (intents := case["expected_output"]["intents"]) is None
+            else [(intent["kind"], intent.get("sport")) for intent in intents]
+            for case in cases
+        }
+
+    fast, router = labels(ROUTER_FAST_ID), labels("router")
+    climbing, pain = ("log_session", "climbing"), ("wellbeing_or_injury", None)
+
+    assert fast[_BOARD] == [climbing]
+    assert fast[_HANGBOARD] == router[_HANGBOARD] == [climbing]
+    assert fast["Pull-ups 3x8"] == [("log_session", "gym")]
+    assert fast[f"{_HANGBOARD}, my ring finger hurts"] is None
+    assert router[f"{_HANGBOARD}, my ring finger hurts"] == [pain, climbing]

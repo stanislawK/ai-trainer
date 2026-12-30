@@ -20,6 +20,7 @@ from pydantic_ai.models.decision import (
 )
 from pydantic_ai.usage import RequestUsage
 
+from ai_trainer.domain.sports.registry import default_sport_registry
 from ai_trainer.llm.decisions.loader import DecisionSetLoader
 from ai_trainer.llm.evals.baseline import Baseline, save_baseline
 from ai_trainer.llm.evals.router_fast import (
@@ -30,7 +31,9 @@ from ai_trainer.llm.evals.router_fast import (
 from ai_trainer.llm.router_fast import RouterFastThresholds
 
 SNAPSHOT = "typesafe/jev-1.13-20260917"
-THRESHOLDS = RouterFastThresholds(multi_request=0.2, intent=0.9, sport=0.9, plausible_floor=0.25)
+THRESHOLDS = RouterFastThresholds(
+    multi_request=0.2, intent=0.9, sport=0.9, plausible_floor=0.25, sport_question=0.8
+)
 ALL_SPORTS = ["climbing", "gym", "cycling"]
 
 # Jev's answer per message: P(several requests), then each choice's pick and probability.
@@ -41,9 +44,13 @@ class ScriptedJev(DecisionModel[None]):
     max_choice_options = 255
     max_score_levels = 10
 
-    def __init__(self, answers: dict[str, Answer]) -> None:
+    def __init__(
+        self, answers: dict[str, Answer], *, drills: dict[str, float] | None = None
+    ) -> None:
         super().__init__()
         self._answers = answers
+        # P(drill) per message, for the messages whose sports have the question; else unlikely.
+        self._drills = drills or {}
         self.offered: dict[str, dict[str, list[str]]] = {}
 
     @property
@@ -70,6 +77,8 @@ class ScriptedJev(DecisionModel[None]):
         self.offered[state] = offered
         multi, picks = self._answers[state]
         answers: dict[str, DecisionAnswer] = {"multi_request": NoulAnswer(noul=multi)}
+        if "drill" in request.questions:
+            answers["drill"] = NoulAnswer(noul=self._drills.get(state, 0.02))
         for name, options in offered.items():
             pick, p = picks[name]
             rest = (1 - p) / (len(options) - 1)
@@ -178,6 +187,7 @@ async def _run(
         model=jev,
         model_id="typesafe/jev-1.13",
         thresholds=thresholds,
+        sport_questions=default_sport_registry().sure_log_questions(),
         datasets_root=root / "datasets",
         baselines_root=root / "baselines",
         reports_root=root / "reports",
@@ -211,6 +221,7 @@ async def test_the_baseline_stores_the_thresholds_coverage_and_accuracy(tmp_path
         "intent": 0.9,
         "sport": 0.9,
         "plausible_floor": 0.25,
+        "sport_question": 0.8,
     }
     assert saved.scores == {"coverage": 0.75, "accuracy": 1.0}
     assert saved.assertions == 1.0
@@ -319,7 +330,7 @@ async def test_a_threshold_change_is_reported(tmp_path: Path) -> None:
         tmp_path,
         ScriptedJev(_CONFIDENT),
         thresholds=RouterFastThresholds(
-            multi_request=0.2, intent=0.95, sport=0.9, plausible_floor=0.25
+            multi_request=0.2, intent=0.95, sport=0.9, plausible_floor=0.25, sport_question=0.8
         ),
     )
 
@@ -416,7 +427,9 @@ async def test_the_floor_decides_which_sports_are_plausible(tmp_path: Path) -> N
     _write(tmp_path, [_HI, _BOARD, _INTERVALS])
     jev = ScriptedJev(_PLAUSIBLE)
 
-    strict = RouterFastThresholds(multi_request=0.2, intent=0.9, sport=0.9, plausible_floor=0.5)
+    strict = RouterFastThresholds(
+        multi_request=0.2, intent=0.9, sport=0.9, plausible_floor=0.5, sport_question=0.8
+    )
     result = await _run(tmp_path, jev, thresholds=strict)
 
     # 0.45 for cycling is under a 0.5 floor, so "did intervals" is no longer split.
@@ -424,7 +437,9 @@ async def test_the_floor_decides_which_sports_are_plausible(tmp_path: Path) -> N
     assert intervals.assertions["plausible_sports_right"].value is False
 
 
-_LOWER_INTENT = RouterFastThresholds(multi_request=0.2, intent=0.8, sport=0.9, plausible_floor=0.25)
+_LOWER_INTENT = RouterFastThresholds(
+    multi_request=0.2, intent=0.8, sport=0.9, plausible_floor=0.25, sport_question=0.8
+)
 
 
 async def test_a_run_without_promote_leaves_the_baseline_byte_identical(tmp_path: Path) -> None:

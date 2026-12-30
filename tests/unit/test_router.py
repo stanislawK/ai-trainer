@@ -313,8 +313,8 @@ def test_build_router_deps_resolves_today_and_now_local_in_the_user_timezone() -
     assert deps.athlete_sports == ["gym"]
 
 
-def test_the_active_router_version_is_six() -> None:
-    assert ACTIVE_ROUTER_VERSION == 6
+def test_the_active_router_version_is_seven() -> None:
+    assert ACTIVE_ROUTER_VERSION == 7
     assert router_template(default_sport_registry()).version == ACTIVE_ROUTER_VERSION
 
 
@@ -325,7 +325,7 @@ def test_an_earlier_router_version_can_still_be_built_for_comparison() -> None:
 def test_the_prompt_registry_holds_every_router_version_with_a_body() -> None:
     registry = build_prompt_registry(_PROMPTS_ROOT, default_sport_registry())
 
-    for version in (1, 2, 3, 4, 5, 6):
+    for version in (1, 2, 3, 4, 5, 6, 7):
         assert registry.get(ROUTER_TEMPLATE_ID, version).version == version
         assert registry.build_agent(ROUTER_TEMPLATE_ID, version) is not None
 
@@ -569,3 +569,19 @@ def test_router_v6_renders_open_clarification_guidance_only_when_true() -> None:
 
     assert "open choice card" not in without_card.lower()
     assert "open choice card" in with_card.lower()
+
+
+def test_router_v7_names_climbing_drills_as_climbing_and_leaves_v6_untouched() -> None:
+    """B56 (#984): the logs Jev declines, and those sent with an open card, reach this prompt."""
+    registry = build_prompt_registry(_PROMPTS_ROOT, default_sport_registry())
+    deps = _deps(message="Hangboard 5 x 10 s on 20 mm", athlete_sports=["climbing", "gym"])
+
+    before, after = (
+        " ".join(registry.render_instructions(ROUTER_TEMPLATE_ID, version, deps).split())
+        for version in (6, 7)
+    )
+
+    drills = "Hangboard, campus board and wall or board intervals such as 4x4s are climbing"
+    assert drills not in before
+    assert drills in after
+    assert "pull-ups and weights are gym" in after

@@ -878,11 +878,12 @@ cases:
     - kind: wellbeing_or_injury
       confidence: 0.9
       span: ''
+# Named for its first label: since B56 a board session is a climbing drill, so one sport is left
+# (#984).
 - name: plausible sport board wording leaves two
   metadata:
     plausible_sports:
     - climbing
-    - gym
   inputs:
     prompt: Did 4x4s on the board
     deps:
