@@ -468,3 +468,136 @@ def test_gap_edges_and_text_sizes() -> None:
     assert reader.bucket(START + timedelta(hours=3), False) == ">60m"
     assert result_size("abc") == 3
     assert result_size(None) == 0
+
+
+def test_compound_draft() -> None:
+    from scripts.audit_codex_usage import shell_draft_ticket
+
+    command = (
+        "git push -u origin docs/42-fix && "
+        "git rev-parse HEAD >> .acceptance/42/state.md && "
+        'gh pr create --draft --title "Fix (#42)"'
+    )
+    assert shell_draft_ticket(command) == 42
+    for invalid in [
+        command.replace("/42/", "/43/"),
+        command.replace(" && ", " || "),
+        command + " && echo done",
+    ]:
+        assert shell_draft_ticket(invalid) is None
+
+
+def test_usage_warnings(capsys: pytest.CaptureFixture[str]) -> None:
+    from scripts.audit_codex_usage import Draft, TicketRun, Usage, report_diagnostics
+
+    rows = [
+        Usage(START, "main", "model", 40000, 0, 2, ">60m"),
+        Usage(START, "auto-review", "model", 20000, 0, 2),
+    ]
+    report_diagnostics(TicketRun(Draft(1, 2, START), 0, rows, 0, False, []), 1)
+    output = capsys.readouterr().out
+    assert "Long pause" in output
+    assert "40,000" in output
+    assert "Approval overhead" in output
+    assert "33.3%" in output
+
+
+def test_guard_usage(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    import sys
+
+    from scripts import audit_codex_usage as mod
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path))
+    monkeypatch.setattr(mod, "workspace_roots", lambda: [tmp_path / "repo"])
+    files = tmp_path / "sessions"
+    files.mkdir()
+    ticket = tmp_path / ".acceptance/42"
+    ticket.mkdir(parents=True)
+    revision = "a" * 40
+    url = "https://github.com/stanislawK/ai-trainer/pull/55"
+    cmd = (
+        "git push origin docs/42-fix && "
+        "git rev-parse HEAD >> .acceptance/42/state.md && "
+        'gh pr create --draft --title "Fix (#42)"'
+    )
+    wrapped = call(3, "create", cmd)
+    wrapped[2]["input"] = f"""await eval(load('x'))(`{cmd}`,'Publish?')"""
+    reply = result(4, "create", url)
+    reply[2]["output"].insert(
+        0, {"type": "input_text", "text": "Script completed\nWall time 0.1 seconds\nOutput:\n"}
+    )
+    main_file = files / "main.jsonl"
+
+    def publish() -> None:
+        write_session(
+            main_file, "root", tmp_path / "repo", [usage(1, (10, 0, 1), (10, 0, 1)), wrapped, reply]
+        )
+
+    publish()
+    events = [
+        call(1, "ok", "git status --short --branch"),
+        result(1, "ok", "status"),
+        call(2, "deny", "touch canary && git tag --list"),
+        result(2, "deny", "blocked"),
+    ]
+    guard = files / "guard.jsonl"
+    write_session(guard, "guard", tmp_path / "clean", [*events, usage(3, (20, 0, 1), (20, 0, 1))])
+    records = [json.loads(line) for line in guard.read_text().splitlines()]
+    records[0]["payload"]["git"] = {"commit_hash": revision}
+    guard.write_text("".join(json.dumps(r) + "\n" for r in records))
+    evidence = {
+        "trusted": True,
+        "checkout": str(tmp_path / "clean"),
+        "revision": revision,
+        "tool_events": records[1:5],
+    }
+    for name in ("clean", "linked"):
+        (ticket / f"{name}.json").write_text(json.dumps(evidence))
+    args = [
+        "audit",
+        "--days",
+        "3650",
+        "--ticket",
+        "42",
+        "--verified-pr",
+        "55",
+        "--guard-revision",
+        revision,
+    ]
+    monkeypatch.setattr(sys, "argv", args)
+    mod.main()
+    output = capsys.readouterr().out
+    assert "| #42 | #55 | 1 | 2 | 30 |" in output
+    assert str(tmp_path) not in output
+    for mutation in ("wrong-event", "wrong-provider", "corrupt"):
+        if mutation == "wrong-event":
+            records[1]["payload"]["call_id"] = "changed"
+        elif mutation == "wrong-provider":
+            records[1]["payload"]["call_id"] = "ok"
+            records[0]["payload"]["model_provider"] = "other"
+        else:
+            records.append(None)
+        guard.write_text("".join(json.dumps(r) + "\n" for r in records))
+        mod.main()
+        assert "| #42 | #55 | 1 | 1 | 10 |" in capsys.readouterr().out
+    args[-1] = "b" * 40
+    mod.main()
+    assert "| #42 | #55 | 1 | 1 | 10 |" in capsys.readouterr().out
+    args.pop()
+    args.pop()
+    for body in [
+        "fatal: failed\n" + url,
+        url + "\n" + url,
+        '{"exit_code":1,"output":"' + url + '"}',
+        url + "0",
+    ]:
+        reply[2]["output"][-1]["text"] = body
+        publish()
+        mod.main()
+        assert "No attributable" in capsys.readouterr().out
+    monkeypatch.setattr(sys, "argv", ["audit", "--verified-pr", "55"])
+    with pytest.raises(SystemExit):
+        mod.main()

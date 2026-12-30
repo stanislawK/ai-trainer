@@ -22,6 +22,8 @@ EXEC = re.compile(r'\btools\.exec_command\(\s*\{\s*cmd\s*:\s*(?=")')
 POLL = re.compile(r"\btools\.write_stdin\(\s*\{\s*session_id\s*:\s*(\d+)")
 HEREDOC = re.compile(r"cat\s+>\s*[^\s]+\s+<<'([A-Za-z_][A-Za-z_0-9]*)'")
 PUSH = re.compile(r"git push(?: [A-Za-z0-9._/-]+)* && ")
+CHECKPOINT = re.compile(r"git rev-parse HEAD >> \.acceptance/([1-9]\d*)/state\.md && ")
+WRAPPED = re.compile(r"""await eval\(load\(['"]\w+['"]\)\)\(`([^`]+)`,\s*'[^'\n]*'\)\s*;?\s*""")
 VALUE_FLAGS = frozenset({"--base", "--head", "--title", "--body", "--body-file", "--repo"})
 
 
@@ -35,12 +37,16 @@ def shell_draft_ticket(command: str) -> int | None:
         if not heredoc or lines[-2] != heredoc[1] or heredoc[1] in lines[1:-2]:
             return None
     command = PUSH.sub("", lines[-1].strip(), count=1)
+    checkpoint = CHECKPOINT.match(command) if PUSH.match(lines[-1].strip()) else None
+    if checkpoint:
+        command = command[checkpoint.end() :]
     lexer = shlex.shlex(command, posix=True, punctuation_chars=";&|<>")
     lexer.whitespace_split = True
     tokens = list(lexer)
     if tokens[:3] != ["gh", "pr", "create"]:
         return None
-    return draft_flags(tokens[3:])
+    ticket = draft_flags(tokens[3:])
+    return None if checkpoint and int(checkpoint[1]) != ticket else ticket
 
 
 def draft_flags(tokens: list[str]) -> int | None:
@@ -124,14 +130,21 @@ class Session:
     tool_role: str = "unknown"
     tools: list[tuple[datetime, str, int]] = field(default_factory=list)
     drafts: list[Draft] = field(default_factory=list)
+    unverified: list[Draft] = field(default_factory=list)
+    revision: str | None = None
 
 
 @dataclass
 class DraftTracker:
     calls: dict[str, int] = field(default_factory=dict)
     processes: dict[str, int] = field(default_factory=dict)
+    wrapped: dict[str, int] = field(default_factory=dict)
 
     def call(self, data: dict[str, Any]) -> None:
+        if match := WRAPPED.fullmatch(data.get("input", "")):
+            if issue := shell_draft_ticket(match[1]):
+                self.wrapped[data["call_id"]] = issue
+            return
         command = shell_command(data)
         if command is not None:
             ticket = shell_draft_ticket(command)
@@ -141,6 +154,24 @@ class DraftTracker:
             ticket = None
         if ticket is not None:
             self.calls[data["call_id"]] = ticket
+
+    def candidate(self, data: dict[str, Any], stamp: datetime) -> Draft | None:
+        """A missing exit status needs independent PR confirmation before attribution."""
+        ticket = self.wrapped.pop(data["call_id"], None)
+        blocks = data.get("output")
+        if ticket and isinstance(blocks, list) and len(blocks) == 2:
+            header, body = (block["text"] for block in blocks)
+            if re.fullmatch(r"Script completed\nWall time [0-9.]+ seconds\nOutput:\n", header):
+                if re.search(
+                    r"(?im)^(?:error:|fatal:|failed:|exit_code[=:]|"
+                    r"a pull request .*already exists)",
+                    body,
+                ):
+                    return None
+                urls = PR.findall(body)
+                if len(urls) == 1 and PR.fullmatch(body.strip().splitlines()[-1]):
+                    return Draft(ticket, int(urls[0]), stamp)
+        return None
 
     def result(self, data: dict[str, Any], stamp: datetime) -> Draft | None:
         ticket = self.calls.pop(data["call_id"], None)
@@ -277,10 +308,11 @@ def observe_response(
     response_kind = data.get("type")
     if response_kind in ("function_call", "custom_tool_call"):
         tracker.call(data)
-    elif response_kind in ("function_call_output", "custom_tool_call_output") and (
-        draft := tracker.result(data, stamp)
-    ):
-        session.drafts.append(draft)
+    elif response_kind in ("function_call_output", "custom_tool_call_output"):
+        if draft := tracker.result(data, stamp):
+            session.drafts.append(draft)
+        elif candidate := tracker.candidate(data, stamp):
+            session.unverified.append(candidate)
 
 
 def read_events(
@@ -334,6 +366,7 @@ def read_metadata(path: Path, gaps: Counter[str]) -> Session | None:
         parent,
         Path(meta["cwd"]).resolve(),
         timestamp(first),
+        revision=(meta.get("git") or {}).get("commit_hash"),
         tool_role=role
         if role in ("worker", "builder", "code-reviewer", "ac-skeptic", "plan-critic")
         else "unknown",
@@ -356,8 +389,15 @@ def in_workspace(path: Path, roots: list[Path]) -> bool:
     return not roots or any(path == root or root in path.parents for root in roots)
 
 
+GuardIndex = dict[tuple[str, str], list[tuple[Path, Session]]]
+
+
 def audit(
-    paths: Iterable[Path], roots: list[Path], cutoff: datetime
+    paths: Iterable[Path],
+    roots: list[Path],
+    cutoff: datetime,
+    *,
+    guard_index: GuardIndex | None = None,
 ) -> tuple[dict[str, Session], Counter[str]]:
     gaps: Counter[str] = Counter()
     sessions: dict[str, Session] = {}
@@ -384,7 +424,18 @@ def audit(
             OverflowError,
         ):
             gaps["unreadable or invalid session files"] += 1
-    return read_scoped_events(sessions, files, roots, cutoff, gaps), gaps
+    scoped = read_scoped_events(sessions, files, roots, cutoff, gaps)
+    if guard_index is not None:
+        for key, candidate in sessions.items():
+            if (
+                key not in scoped
+                and candidate.revision
+                and root_of(candidate, sessions) is candidate
+            ):
+                guard_index.setdefault((str(candidate.cwd), candidate.revision), []).append(
+                    (files[key], candidate)
+                )
+    return scoped, gaps
 
 
 def read_scoped_events(
@@ -550,6 +601,13 @@ def report_diagnostics(run: TicketRun, index: int) -> None:
         f"reuse={reviews.cached / max(1, reviews.input):.1%} "
         f"fresh/update={reviews.fresh / max(1, reviews.requests):,.1f}"
     )
+    reloads = [row for row in run.rows if row.gap == ">60m" and row.fresh > 30000]
+    if reloads:
+        print(
+            f"- Long pause · {len(reloads)} large reloads, {sum(r.fresh for r in reloads):,} fresh"
+        )
+    if Totals.from_rows(run.rows).approval_share >= 0.25:
+        print("- Approval overhead · check repeated reads and sandbox retries")
     groups: dict[str, list[Usage]] = defaultdict(list)
     for row in run.rows:
         if row.cached == 0 and row.input > 30000:
@@ -615,6 +673,72 @@ def report_tickets(
                 report_diagnostics(run, index)
 
 
+def matches_guard(path: Path, evidence: dict[str, Any]) -> bool:
+    """Only join standalone runs whose recorded tool events match the private evidence."""
+    with path.open(encoding="utf-8") as stream:
+        events = [
+            r
+            for line in stream
+            if (r := json.loads(line))["type"] == "response_item"
+            and r["payload"].get("type")
+            in (
+                "custom_tool_call",
+                "custom_tool_call_output",
+                "function_call",
+                "function_call_output",
+            )
+        ]
+    return len(events) == 4 and events == evidence["tool_events"]
+
+
+def link_guards(root: Session, index: GuardIndex, revision: str, ticket: int) -> None:
+    seen: set[str] = set()
+    for name in ("clean", "linked"):
+        try:
+            proof = json.loads((Path(".acceptance") / str(ticket) / f"{name}.json").read_text())
+            if proof["trusted"] is not True or proof["revision"] != revision:
+                raise ValueError
+            candidates = index.get((proof["checkout"], revision), [])
+            (pair,) = [
+                (path, session) for path, session in candidates if matches_guard(path, proof)
+            ]
+            path, guard = pair
+            if guard.identifier in seen:
+                raise ValueError
+            seen.add(guard.identifier)
+            with path.open(encoding="utf-8") as stream:
+                read_events(stream, guard, guard.start, Counter())
+            for row in guard.rows:
+                root.rows.append(
+                    Usage(row.stamp, "guard", row.model, row.input, row.cached, row.output, row.gap)
+                )
+            root.incomplete |= guard.incomplete
+        except OSError, ValueError, TypeError, KeyError:
+            root.incomplete = True
+            print(f"- {name} guard evidence missing or ambiguous (excluded)")
+
+
+def verified_delivery(
+    sessions: dict[str, Session], index: GuardIndex, args: argparse.Namespace
+) -> None:
+    matches = [
+        (s, d)
+        for s in sessions.values()
+        for d in s.drafts + s.unverified
+        if (d.ticket, d.pr) == (args.ticket, args.verified_pr)
+    ]
+    if len(matches) != 1:
+        print("- Verified draft missing or ambiguous (no extra attribution)")
+        return
+    root, draft = matches[0]
+    if draft in root.unverified:
+        root.drafts.append(draft)
+        root.incomplete = True
+        print("- Externally confirmed draft · wrapper exit status unavailable")
+    if args.guard_revision:
+        link_guards(root, index, args.guard_revision, args.ticket)
+
+
 def workspace_roots() -> list[Path]:
     output = subprocess.check_output(
         ["git", "worktree", "list", "--porcelain", "-z"], stderr=subprocess.DEVNULL
@@ -633,7 +757,20 @@ def main() -> None:
     parser.add_argument(
         "--diagnostics", action="store_true", help="Include aggregate ticket diagnostics"
     )
+    parser.add_argument(
+        "--verified-pr",
+        type=int,
+        help="Independently confirmed successful draft number for --ticket",
+    )
+    parser.add_argument(
+        "--guard-revision", help="Full candidate commit for local clean and linked evidence"
+    )
     args = parser.parse_args()
+    if (args.verified_pr is not None and (not args.ticket or args.verified_pr < 1)) or (
+        args.guard_revision is not None
+        and (not args.verified_pr or not re.fullmatch("[0-9a-f]{40}", args.guard_revision))
+    ):
+        parser.error("use --ticket and --verified-pr with an optional full --guard-revision")
     if not 1 <= args.days <= 3650 or (args.ticket is not None and args.ticket < 1):
         parser.error("choose 1-3650 days and a positive ticket number")
     try:
@@ -649,8 +786,11 @@ def main() -> None:
         for folder in ("sessions", "archived_sessions")
         for path in (codex_root / folder).rglob("*.jsonl")
     )
-    sessions, gaps = audit(files, roots, cutoff)
+    index: GuardIndex = {}
+    sessions, gaps = audit(files, roots, cutoff, guard_index=index if args.guard_revision else None)
     report_window(sessions)
+    if args.verified_pr:
+        verified_delivery(sessions, index, args)
     report_tickets(sessions, cutoff, args.ticket, diagnostics=args.diagnostics)
     if gaps:
         print(

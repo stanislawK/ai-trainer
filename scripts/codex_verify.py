@@ -160,21 +160,60 @@ def require_targets(parser: argparse.ArgumentParser, targets: list[str]) -> None
         parser.error("supply explicit test targets under tests/")
 
 
-def main(argv: list[str] | None = None) -> int:
+def checkout_summary(directory: Path, stage: str) -> int:
+    """Bound the resume read even when the worktree contains large generated files."""
+    head = git("rev-parse", "HEAD").decode().strip()
+    branch = git("branch", "--show-current").decode().strip()
+    paths = git("status", "--short", "--untracked-files=all").decode(errors="replace").splitlines()
+    print(f"{branch} HEAD={head} dirty_paths={len(paths)}")
+    for name in ("issue.md", "plan.md", "acs.md", "state.md"):
+        record = directory.parent / name
+        if record.is_file():
+            print(f"{name} sha256={hashlib.sha256(record.read_bytes()).hexdigest()}")
+    for path in paths[:10]:
+        print(path[:140])
+    if stage == "resume":
+        return 0
+    probe = [
+        "docker",
+        "compose",
+        "exec",
+        "-T",
+        "db",
+        "pg_isready",
+        "-U",
+        "ai_trainer",
+        "-d",
+        "ai_trainer",
+    ]
+    return run(directory, probe, stage=stage, ac=None)
+
+
+def parse_args(argv: list[str] | None) -> tuple[argparse.ArgumentParser, argparse.Namespace]:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("issue", type=int)
-    parser.add_argument("stage", choices=("red", "green", "check", "fresh", "static", "final"))
+    parser.add_argument(
+        "stage",
+        choices=("resume", "preflight", "red", "green", "check", "fresh", "static", "final"),
+    )
     parser.add_argument("args", nargs=argparse.REMAINDER)
     args = parser.parse_args(argv)
     if git("rev-parse", "--show-prefix").strip():
         parser.error("run from the ticket checkout root")
+    return parser, args
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser, args = parse_args(argv)
     stage = args.stage
     targets = args.args
     ac = None
     directory = Path(".acceptance") / str(args.issue) / "verification"
-    if stage in ("static", "final"):
+    if stage in ("static", "final", "resume", "preflight"):
         if targets:
             parser.error(f"{stage} does not accept overrides")
+        if stage in ("resume", "preflight"):
+            return checkout_summary(directory, stage)
         if stage == "static":
             return static_checks(directory)
         command = ["make", "check"]
