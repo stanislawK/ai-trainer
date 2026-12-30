@@ -31,6 +31,7 @@ from ai_trainer.application.ports.past_session_copy import PastSessionCopierPort
 from ai_trainer.application.ports.question_sport import NO_QUESTION_SPORT, QuestionSportPort
 from ai_trainer.application.ports.safety_screen import SafetyScreenPort
 from ai_trainer.application.ports.training import TrainingSessionRepositoryPort
+from ai_trainer.application.ports.venue_proposals import VenueProposalsPort
 from ai_trainer.application.reply.locks import InFlightTurn as InFlightTurn
 from ai_trainer.application.reply.locks import ReplyTurnLocks as ReplyTurnLocks
 from ai_trainer.application.routing_decisions import RoutingDecisionLog
@@ -155,6 +156,9 @@ class ReplyServices:
     gyms: MyGyms | None = None
     # Sport-specific only-fitting-gym settlers, by sport ID (ADR-0027, #980).
     venue_settlers: Mapping[str, VenueSettlerPort] = field(default_factory=dict)
+    # Confirms the gym an arrival message names (ADR-0015, #1026). `None` turns the question off,
+    # as in production until the web card that answers it ships.
+    venue_proposals: VenueProposalsPort | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -352,4 +356,5 @@ async def reply_context(
         has_open_clarification=has_open,
         has_open_copy_card=has_open_copy,
         open_copy_target=_open_copy_target(asked),
+        message_id=message.id,
     )

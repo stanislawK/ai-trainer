@@ -105,3 +105,8 @@ B3 promises a clarifying question when input is ambiguous, and ADR-0008 makes th
   - **A gym deleted meanwhile** is a 422 with the card and the "no longer in your list" note, and the question stays open.
   - **Typed chat replies** don't answer it, as for the other questions on a draft card (#956).
   - **No eval case of its own (invariant 5).** Code decides it, as at #166. The integration test that asking writes nothing else is `tests/integration/test_venue_question.py::test_asking_writes_only_the_question_and_holds_the_confirm_back`.
+- Amended at #1026 (venue proposal), owner-approved 2026-12-30 at that ticket's plan gate. These refine the contract; the Decision and the invariants stand.
+  - **When asked.** Code asks it when a message only says the athlete is at a gym for lead climbing. The question is a fixed reply (`llm/prompts/venue_proposal/v1.en.md`) that no model reads.
+  - **Options and context.** It is a `clarifications` row with `purpose = "venue_proposal"`, no draft, and one option, `confirm`, beside the free-text escape, which cancels. `Clarification.context` carries the gym's name as typed, the discipline and the ID of the athlete's own gym of that name, if any.
+  - **Answers.** Confirming creates or reuses one gym with lead and no grading. A saved gym is never changed. The first batch in the same conversation inherits the gym and lead unless its message says otherwise.
+  - **No eval case of its own (invariant 5).** Code decides it, as at #166. The integration test that asking writes nothing else is `tests/integration/test_eiger_arrival.py::test_eiger_arrival_proposes_the_typed_gym_with_lead_and_no_grading`.

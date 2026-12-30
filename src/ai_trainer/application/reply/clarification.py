@@ -1,6 +1,7 @@
 """The questions a reply asks (ADR-0015): the sport question on a log whose sport stays split
 (B17, B23), resumed by the tap; a reading question, which resumes its sport's extraction with
-the pick (ticket #164); and a question on a draft's card, which `card_question` settles."""
+the pick (ticket #164); a question on a draft's card, which `card_question` settles; and the
+gym an arrival names, which the tap confirms (#1026)."""
 
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
@@ -29,6 +30,7 @@ from ai_trainer.application.reply.shared import (
     find_message,
     reply_context,
 )
+from ai_trainer.application.reply.venue_proposal import answer_proposal
 from ai_trainer.domain.chat import ChatMessage, ChatRole
 from ai_trainer.domain.clarification import (
     BAND_PURPOSE,
@@ -37,6 +39,7 @@ from ai_trainer.domain.clarification import (
     NOT_A_MACHINE_PURPOSE,
     READING_PURPOSE,
     SPORT_PURPOSE,
+    VENUE_PROPOSAL_PURPOSE,
     ChoiceOption,
     Clarification,
     ClarificationNotFoundError,
@@ -53,13 +56,14 @@ _ANSWERED_PURPOSES = (
     MACHINE_PURPOSE,
     NOT_A_MACHINE_PURPOSE,
     COPY_SESSION_PURPOSE,
+    VENUE_PROPOSAL_PURPOSE,
 )
 
 
 @dataclass(frozen=True, slots=True)
 class ClarificationAnswered:
     """The question as answered, and the reply its answer resumed: the draft's intro line and
-    the pending draft in the chosen sport."""
+    the pending draft in the chosen sport, or no message for a confirmed gym (#1026)."""
 
     clarification: StoredClarification
     reply: ReplyDone
@@ -114,13 +118,14 @@ async def answer_clarification(
     extraction came through, so a failed one leaves the card to tap again; two taps at once
     leave one draft, because the second finds the question already answered before anything is
     written. A sport answered may ask how to read the log next. A question on a draft's card
-    settles its draft instead (tickets #166, #397, #981). Raises `ClarificationNotFoundError`,
+    settles its draft instead (tickets #166, #397, #981), and a proposed gym is confirmed with no
+    model call (#1026). Raises `ClarificationNotFoundError`,
     `ClarificationResolvedError` or `UnknownOptionError` (nothing is called or written then),
     and `MessageNotFoundError` for a log past its conversation's retention."""
     question = await services.clarifications.get(user_id, clarification_id)
-    if question.purpose not in _ANSWERED_PURPOSES:
-        raise ClarificationNotFoundError(clarification_id)
-    if question.purpose == READING_PURPOSE and question.clarification.sport is None:
+    if question.purpose not in _ANSWERED_PURPOSES or (
+        question.purpose == READING_PURPOSE and question.clarification.sport is None
+    ):
         raise ClarificationNotFoundError(clarification_id)
     if question.status != "open":
         raise ClarificationResolvedError(clarification_id)
@@ -132,6 +137,13 @@ async def answer_clarification(
         return placed
     if question.purpose in CARD_PURPOSES:
         return await settle_on_card(user_id, question, option_ids, services)
+    if question.purpose == VENUE_PROPOSAL_PURPOSE:
+        chosen(question, option_ids)
+        confirmed = await answer_proposal(user_id, question, services)
+        await record_choice(
+            user_id, confirmed, template_id=None, template_version=None, services=services
+        )
+        return ClarificationAnswered(clarification=confirmed, reply=ReplyDone(messages=[]))
     if question.purpose in (NOT_A_MACHINE_PURPOSE, MACHINE_PURPOSE):
         picked = chosen(question, option_ids)
         photo_outcome = await answer_photo_choice(

@@ -29,6 +29,7 @@ def _to_domain(row: ClarificationOrm) -> StoredClarification:
             "draft_id": row.draft_id,
             "answer_option_ids": row.answer_option_ids,
             "created_at": row.created_at,
+            "answered_at": row.answered_at,
         }
     )
 

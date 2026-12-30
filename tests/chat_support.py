@@ -893,6 +893,7 @@ class InMemoryClarificationRepository:
                 update={
                     "status": status,
                     "answer_option_ids": None if option_ids is None else tuple(option_ids),
+                    "answered_at": resolved_at,
                 }
             )
             self.rows[index] = (owner, row)
@@ -921,7 +922,9 @@ class InMemoryClarificationRepository:
     async def reopen(self, user_id: UUID, clarification_id: UUID) -> None:
         for index, (owner, row) in enumerate(self.rows):
             if owner == user_id and row.id == clarification_id and row.status == "answered":
-                reopened = row.model_copy(update={"status": "open", "answer_option_ids": None})
+                reopened = row.model_copy(
+                    update={"status": "open", "answer_option_ids": None, "answered_at": None}
+                )
                 self.rows[index] = (owner, reopened)
 
     def abandon_on(self, user_id: UUID, draft_id: UUID) -> None:
@@ -942,6 +945,7 @@ SAME_SESSION_QUESTION_TEXT = "Was this part of your earlier session?"
 READING_QUESTION_TEXT = "Which did you mean?"
 EXERCISE_QUESTION_TEXT = "Which exercise is this?"
 VENUE_QUESTION_TEXT = "Which gym was this session at?"
+VENUE_PROPOSAL_TEXT = "Should I use this gym?"
 MACHINE_QUESTION_TEXT = "Which machine is this?"
 NOT_A_MACHINE_QUESTION_TEXT = (
     "I didn't spot a gym machine in that photo — how would you like to continue?"
@@ -963,6 +967,7 @@ SAME_SESSION_QUESTION_TEMPLATE = TemplateRef(id="same_session_question", version
 READING_QUESTION_TEMPLATE = TemplateRef(id="reading_question", version=1)
 EXERCISE_QUESTION_TEMPLATE = TemplateRef(id="exercise_question", version=1)
 VENUE_QUESTION_TEMPLATE = TemplateRef(id="venue_question", version=1)
+VENUE_PROPOSAL_TEMPLATE = TemplateRef(id="venue_proposal", version=1)
 MACHINE_QUESTION_TEMPLATE = TemplateRef(id="machine_question", version=1)
 NOT_A_MACHINE_QUESTION_TEMPLATE = TemplateRef(id="not_a_machine_question", version=1)
 COPY_SESSION_QUESTION_TEMPLATE = TemplateRef(id="copy_session_question", version=1)
@@ -1139,6 +1144,9 @@ class ScriptedConversation:
 
     def venue_question(self) -> FixedReply:
         return FixedReply(text=VENUE_QUESTION_TEXT, template=VENUE_QUESTION_TEMPLATE)
+
+    def venue_proposal(self) -> FixedReply:
+        return FixedReply(text=VENUE_PROPOSAL_TEXT, template=VENUE_PROPOSAL_TEMPLATE)
 
     def machine_question(self) -> FixedReply:
         return FixedReply(text=MACHINE_QUESTION_TEXT, template=MACHINE_QUESTION_TEMPLATE)

@@ -2,7 +2,7 @@
 #970). One transaction on the `AsyncSession` it is given, locked draft first as every draft
 change is (`session_draft_lifecycle`)."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from datetime import datetime
 from uuid import UUID
 
@@ -42,11 +42,16 @@ from ai_trainer.domain.venues import VenueNotFoundError
 
 
 async def resolve_new_gym(
-    session: AsyncSession, user_id: UUID, name: str, *, created_at: datetime
+    session: AsyncSession,
+    user_id: UUID,
+    name: str,
+    *,
+    created_at: datetime,
+    disciplines: Sequence[str] = (),
 ) -> AthleteVenueOrm:
     """Returns the athlete's existing gym matching `name` (case-insensitive) or inserts a new
-    one with empty grading inside a savepoint so a racing insert never aborts the confirm
-    transaction (#975, ADR-0027). Existing matches take `FOR KEY SHARE` so a concurrent
+    one with `disciplines` and empty grading inside a savepoint so a racing insert never aborts
+    the confirm transaction (#975, ADR-0027). Existing matches take `FOR KEY SHARE` so a concurrent
     `venues.remove` waits instead of deleting the gym before confirm flushes."""
     for _attempt in range(2):
         existing = await _find_by_name(session, user_id, name, for_key_share=True)
@@ -55,7 +60,7 @@ async def resolve_new_gym(
         venue = AthleteVenueOrm(
             user_id=user_id,
             name=name,
-            disciplines=[],
+            disciplines=list(disciplines),
             boulder_grading=None,
             route_grading=None,
             created_at=created_at,

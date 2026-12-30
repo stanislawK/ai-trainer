@@ -40,6 +40,12 @@ ANOTHER_GYM_OPTION = "another"
 VENUE_GYM_COPY_KEY = "venue_gym"
 VENUE_OUTDOORS_COPY_KEY = "venue_outdoors"
 VENUE_ANOTHER_GYM_COPY_KEY = "venue_another_gym"
+# Whether to use the gym an arrival message names, before any climb is logged (ADR-0015, #1026).
+# It blocks no draft; its context is a `VenueProposal`, and typing instead cancels it.
+VENUE_PROPOSAL_PURPOSE = "venue_proposal"
+VENUE_PROPOSAL_TEMPLATE_ID = "venue_proposal"
+CONFIRM_OPTION = "confirm"
+VENUE_PROPOSAL_CONFIRM_COPY_KEY = "venue_proposal_confirm"
 # Where a new resistance band colour ranks among the athlete's bands (B39, ADR-0032, ticket
 # #431). It blocks nothing: the log is saved, and the band shows by its label until it is placed.
 BAND_PURPOSE = "band"
@@ -142,6 +148,8 @@ class StoredClarification(BaseModel):
     draft_id: UUID | None = None
     answer_option_ids: tuple[str, ...] | None = None
     created_at: datetime
+    # When it was answered or abandoned; `None` while it is open.
+    answered_at: datetime | None = None
 
 
 class ClarificationNotFoundError(Exception):

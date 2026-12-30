@@ -20,7 +20,8 @@ class ReplyContext:
     moment from the `Clock` port; `timezone` is the athlete's. `conversation_id` names the
     thread the message is in, so its calls can share one upstream (ADR-0026 step 4). `limits` is
     the athlete's own note of injuries and limits from their profile, if any (ADR-0028, B46).
-    `tool_calls` watches the tools the answer specialist calls (ADR-0039); no prompt reads it."""
+    `tool_calls` watches the tools the answer specialist calls (ADR-0039); no prompt reads it,
+    nor `message_id`, the stored message's own."""
 
     user_id: UUID
     conversation_id: UUID
@@ -35,6 +36,7 @@ class ReplyContext:
     has_open_clarification: bool = False
     has_open_copy_card: bool = False
     open_copy_target: tuple[date, DateSource] | None = None
+    message_id: UUID | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -153,6 +155,11 @@ class ConversationModelPort(Protocol):
     def venue_question(self) -> FixedReply:
         """The question on a climbing draft's card that asks which of the athlete's gyms it was
         at (B29, ADR-0015, ticket #981)."""
+        ...
+
+    def venue_proposal(self) -> FixedReply:
+        """The question that asks whether to use the gym an arrival message names (B27, ADR-0015,
+        #1026)."""
         ...
 
     def machine_question(self) -> FixedReply:
