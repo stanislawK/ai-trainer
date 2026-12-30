@@ -36,6 +36,14 @@ _CADENCE = KnowledgeHit(
 _UNRELATED = _CADENCE.model_copy(
     update={"chunk_id": uuid4(), "source_id": uuid4(), "title": "Choosing Winter Tyres"}
 )
+_FUELING = _CADENCE.model_copy(
+    update={
+        "chunk_id": uuid4(),
+        "source_id": uuid4(),
+        "title": "Fuelling the Long Ride",
+        "text": "Carbohydrate intake of 30 to 60 g per hour suits rides over two hours.",
+    }
+)
 _SEARCH = ("search_knowledge", {"query": "What cadence should I ride at?", "sport": "cycling"})
 
 
@@ -91,7 +99,7 @@ async def test_last_weeks_distance_reaches_the_model_as_the_tools_total(world: _
     assert "99.9" not in returned
     reply = _reply(turn)
     assert (reply.text, reply.sports) == ("You rode 134.1 km.", ("cycling",))
-    assert (reply.template_id, reply.template_version) == ("cycling.answer", 1)
+    assert (reply.template_id, reply.template_version) == ("cycling.answer", 2)
 
 
 async def test_a_general_question_saves_the_cited_cycling_source(world: _World) -> None:
@@ -109,6 +117,44 @@ async def test_a_general_question_saves_the_cited_cycling_source(world: _World) 
     reply = _reply(turn)
     assert reply.template_id == "cycling.answer"
     assert reply.sources == (CitedSource.of(_CADENCE),)
+
+
+async def test_an_explicit_fueling_question_reads_the_untrimmed_passage_and_saves_its_source(
+    world: _World,
+) -> None:
+    """#1009 AC 1: only a search asking for nutrition hands the model the passage (ADR-0036
+    #1006); the default trims all of it away."""
+    question = "How should I fuel a 4-hour ride?"
+    search = {"query": question, "sport": "cycling"}
+
+    trimmed = await _ask(
+        world,
+        world.alice,
+        sport="cycling",
+        question=question,
+        passages=[_FUELING],
+        tool_calls=[("search_knowledge", search)],
+        say="I have no source for that.",
+    )
+    turn = await _ask(
+        world,
+        world.alice,
+        sport="cycling",
+        question=question,
+        passages=[_FUELING],
+        tool_calls=[
+            ("search_knowledge", {**search, "include_nutrition": True}),
+            ("cite_sources", {"chunk_ids": [str(_FUELING.chunk_id)]}),
+        ],
+        say="Nowak suggests 30 to 60 g of carbohydrate per hour.",
+    )
+
+    assert json.loads(trimmed.returned[0])["success"] is False
+    (hit,) = json.loads(turn.returned[0])["data"]["hits"]
+    assert hit["text"] == _FUELING.text
+    reply = _reply(turn)
+    assert (reply.template_id, reply.template_version) == ("cycling.answer", 2)
+    assert reply.sources == (CitedSource.of(_FUELING),)
 
 
 async def test_with_no_source_the_reply_saves_none(world: _World) -> None:

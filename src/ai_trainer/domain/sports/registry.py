@@ -113,7 +113,7 @@ def default_sport_registry() -> SportRegistry:
                     question=QuestionSpec(type=CyclingQuestion, since_version=3),
                     recent=recent_units,
                 ),
-                answers=AnswerSpec(template_id="cycling.answer", version=1),
+                answers=AnswerSpec(template_id="cycling.answer", version=2),
             ),
         ]
     )
