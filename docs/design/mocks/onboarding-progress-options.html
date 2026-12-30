@@ -1,0 +1,858 @@
+<!doctype html>
+<html lang="en" data-theme="trainer-dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Onboarding progress options · ai-trainer</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/studio.css">
+  <script src="/mocks/studio-shell.js" defer></script>
+</head>
+<body class="wallpaper min-h-screen overflow-x-hidden text-base-content">
+  <!-- Zero-CDN Liquid Glass v4 options mock for #1016 (390×844 & 1440×900, trainer-dark & trainer-light). -->
+  <header class="mx-auto flex w-full max-w-[1040px] flex-col gap-3 px-4 pt-4">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <div class="flex flex-wrap items-center gap-2" role="group" aria-label="Design options">
+        <button type="button" class="lg lg-clear" data-option="A">A · Sport Stepper</button>
+        <button type="button" class="lg lg-clear" data-option="B">B · Completed Trail</button>
+        <button type="button" class="lg lg-clear" data-option="C">C · Checklist Drawer</button>
+      </div>
+      <div class="flex flex-wrap items-center gap-2" role="group" aria-label="Quick preview states">
+        <button type="button" class="lg lg-ghost" data-jump="sport2">2nd sport (Gym 2/3)</button>
+        <button type="button" class="lg lg-ghost" data-jump="gyms">My gyms (#972)</button>
+        <button type="button" class="lg lg-ghost" data-jump="decision">Finish choice</button>
+        <button type="button" class="lg lg-ghost" data-jump="all-skipped">All skipped</button>
+        <button type="button" class="lg lg-ghost" data-jump="parsing">Parsing → Review</button>
+        <button type="button" class="lg lg-ghost" data-jump="reset">Restart</button>
+      </div>
+    </div>
+    <p id="option-summary" class="lbl-2 text-sm"></p>
+  </header>
+
+  <main id="app" class="mx-auto flex w-full max-w-[390px] min-h-[844px] flex-col gap-4 px-4 pb-24 pt-4 sm:max-w-[1440px] sm:min-h-[900px] sm:px-8 sm:pt-8" data-screen-label="Option A — Mobile 390×844 / Desktop 1440×900" aria-live="polite"></main>
+
+  <script>
+    const app = document.getElementById("app");
+    const summaryEl = document.getElementById("option-summary");
+    const params = new URLSearchParams(location.search);
+
+    const SPORTS = {
+      climbing: { id: "climbing", label: "Climbing", icon: "mountain", detail: "Bouldering, lead, or top rope" },
+      gym: { id: "gym", label: "Gym", icon: "dumbbell", detail: "Strength, machines, or cardio" },
+      cycling: { id: "cycling", label: "Cycling", icon: "bike", detail: "Road, gravel, or indoor trainer" }
+    };
+
+    const STEP_META = {
+      about_you: {
+        label: "About you",
+        icon: "user",
+        question: "Anything I should know about you before we train?",
+        hints: ["Age", "Height (cm)", "Weight (kg)", "Injuries or limits"],
+        placeholder: "e.g. 31, 178 cm, 72 kg, mild left-shoulder tweak",
+        sample: "31, 178 cm, 72 kg, mild left-shoulder tweak"
+      },
+      goals: {
+        label: "Goals",
+        icon: "target",
+        question: (sport) => `What would you like to work toward in ${SPORTS[sport].label.toLowerCase()}?`,
+        hints: ["Target grade or lift", "Timeframe", "Event or trip"],
+        placeholder: (sport) => sport === "climbing" ? "e.g. Send 6B+ outdoors this autumn" : sport === "gym" ? "e.g. Deadlift 100 kg" : "e.g. Ride 100 km comfortably",
+        sample: (sport) => sport === "climbing" ? "Send 6B+ outdoors this autumn" : sport === "gym" ? "Deadlift 100 kg" : "Ride 100 km comfortably"
+      },
+      level: {
+        label: "Level",
+        icon: "trending-up",
+        question: (sport) => `How much experience do you have with ${SPORTS[sport].label.toLowerCase()}?`,
+        hints: ["Years or months", "Current comfort level", "Usual gear or exercises"],
+        placeholder: (sport) => sport === "climbing" ? "e.g. Climbing indoors 6 months, French 5c–6a" : sport === "gym" ? "e.g. Training 2 years, barbell squats and presses" : "e.g. Weekend rides, 40–60 km",
+        sample: (sport) => sport === "climbing" ? "Climbing indoors 6 months, French 5c–6a" : sport === "gym" ? "Training 2 years, barbell squats and presses" : "Weekend rides, 40–60 km",
+        novice: (sport) => sport === "climbing" ? "Just starting out with climbing" : sport === "gym" ? "Just starting out at the gym" : "Just starting out with cycling"
+      },
+      schedule: {
+        label: "Schedule",
+        icon: "calendar",
+        question: (sport) => `How often do you usually train ${SPORTS[sport].label.toLowerCase()}?`,
+        hints: ["Sessions per week", "Typical length", "Preferred days"],
+        placeholder: "e.g. Tue & Thu evenings, about 90 min",
+        sample: "Tue & Thu evenings, about 90 min"
+      }
+    };
+
+    const OPTION_SUMMARIES = {
+      A: "Option A · Segmented Sport Stepper: overall phase pills keep About you, completed sports, current sport, and Review visible together alongside the current-sport progress bar.",
+      B: "Option B · Completed Trail: keeps chrome ultra-slim on 390×844 phones with one progress bar and tappable completed-section trail pills for direct Back navigation.",
+      C: "Option C · Compact Checklist Drawer: keeps the card calm with a single Gym · 2 of 3 line and an expandable checklist showing answered, skipped, optional #972, and remaining items."
+    };
+
+    let option = ["A", "B", "C"].includes(params.get("option")) ? params.get("option") : "A";
+    let state;
+
+    function makeInitialState() {
+      return {
+        // Active sports selected in order
+        selectedSports: ["climbing", "gym"],
+        // Per-key status: { status: "answered"|"skipped"|"failed", text: string }
+        answers: {
+          about_you: { status: "answered", text: "31, 178 cm, 72 kg" },
+          "climbing:goals": { status: "answered", text: "Send 6B+ outdoors this autumn" },
+          "climbing:level": { status: "answered", text: "Climbing indoors 6 months, 5c–6a" },
+          "climbing:schedule": { status: "skipped", text: "" },
+          "gym:goals": { status: "answered", text: "Deadlift 100 kg" }
+        },
+        gyms: [{ name: "Murall Krakowska", detail: "Boulder · 1–10" }],
+        gymsStatus: "done", // "pending" | "done" | "skipped"
+        locationStatus: "skipped", // "pending" | "enabled" | "skipped"
+        screen: "question", // "question" | "gyms" | "location" | "decision" | "parsing" | "review" | "chat"
+        sportIndex: 1,
+        step: "level", // "about_you" | "goals" | "level" | "schedule"
+        draftText: "",
+        novicePicked: false,
+        checklistOpen: false
+      };
+    }
+
+    function applyJump(jump) {
+      if (jump === "reset") {
+        state = makeInitialState();
+        state.selectedSports = ["climbing"];
+        state.answers = {};
+        state.gyms = [];
+        state.gymsStatus = "pending";
+        state.locationStatus = "pending";
+        state.sportIndex = 0;
+        state.step = "about_you";
+        state.screen = "question";
+        state.draftText = "";
+        state.novicePicked = false;
+      } else if (jump === "sport2") {
+        state = makeInitialState();
+      } else if (jump === "gyms") {
+        state = makeInitialState();
+        state.selectedSports = ["climbing"];
+        delete state.answers["gym:goals"];
+        state.screen = "gyms";
+        state.sportIndex = 0;
+      } else if (jump === "decision") {
+        state = makeInitialState();
+        state.selectedSports = ["climbing"];
+        delete state.answers["gym:goals"];
+        state.screen = "decision";
+        state.sportIndex = 0;
+      } else if (jump === "all-skipped") {
+        state = makeInitialState();
+        state.selectedSports = ["climbing"];
+        state.answers = {
+          about_you: { status: "skipped", text: "" },
+          "climbing:goals": { status: "skipped", text: "" },
+          "climbing:level": { status: "skipped", text: "" },
+          "climbing:schedule": { status: "skipped", text: "" }
+        };
+        state.gyms = [];
+        state.gymsStatus = "skipped";
+        state.locationStatus = "skipped";
+        state.screen = "decision";
+        state.sportIndex = 0;
+      } else if (jump === "parsing") {
+        state = makeInitialState();
+        state.answers["gym:level"] = { status: "answered", text: "Just starting out at the gym" };
+        state.answers["gym:schedule"] = { status: "skipped", text: "" };
+        state.screen = "parsing";
+      } else if (jump === "review") {
+        state = makeInitialState();
+        state.answers["gym:level"] = { status: "answered", text: "Just starting out at the gym" };
+        state.answers["gym:schedule"] = { status: "failed", text: "Tue & Fri" };
+        state.screen = "review";
+      }
+      render();
+    }
+
+    function icon(name, cls = "size-4") {
+      return `<studio-icon name="${name}" class="${cls}" aria-hidden="true"></studio-icon>`;
+    }
+
+    function answerKey(sportIndex, step) {
+      if (step === "about_you") return "about_you";
+      return `${state.selectedSports[sportIndex]}:${step}`;
+    }
+
+    function stepsForSport(sportIndex) {
+      return sportIndex === 0 ? ["about_you", "goals", "level", "schedule"] : ["goals", "level", "schedule"];
+    }
+
+    function hasAnyAnswer() {
+      return Object.values(state.answers).some((item) => item && (item.status === "answered" || item.status === "failed"));
+    }
+
+    function sportProgressSummary(idx) {
+      const steps = stepsForSport(idx);
+      const answered = steps.filter((s) => state.answers[answerKey(idx, s)]?.status === "answered").length;
+      const done = steps.filter((s) => Boolean(state.answers[answerKey(idx, s)])).length;
+      return { answered, done, total: steps.length };
+    }
+
+    function currentPositionLabel() {
+      if (state.screen === "gyms") return "Climbing · My gyms (optional)";
+      if (state.screen === "location") return "Climbing · Location check (optional)";
+      if (state.screen === "decision") return hasAnyAnswer() ? "Ready for review" : "Ready to start";
+      if (state.screen === "parsing") return "Preparing review";
+      if (state.screen === "review") return "Review your profile";
+      if (state.screen === "chat") return "Chat";
+      const steps = stepsForSport(state.sportIndex);
+      const pos = steps.indexOf(state.step) + 1;
+      const sport = SPORTS[state.selectedSports[state.sportIndex]];
+      return `${sport.label} · ${pos} of ${steps.length}`;
+    }
+
+    function currentFraction() {
+      if (state.screen === "question") {
+        const steps = stepsForSport(state.sportIndex);
+        return { pos: steps.indexOf(state.step) + 1, total: steps.length };
+      }
+      return { pos: 1, total: 1 };
+    }
+
+    function backTarget() {
+      if (state.screen === "chat") return { action: "go", screen: hasAnyAnswer() ? "review" : "decision" };
+      if (state.screen === "review") return { action: "go", screen: "decision" };
+      if (state.screen === "parsing") return { action: "go", screen: "decision" };
+      if (state.screen === "decision") {
+        const lastIdx = state.selectedSports.length - 1;
+        if (state.selectedSports[lastIdx] === "climbing") return { action: "go", screen: "location", sportIndex: lastIdx };
+        return { action: "go", screen: "question", sportIndex: lastIdx, step: "schedule" };
+      }
+      if (state.screen === "location") return { action: "go", screen: "gyms", sportIndex: state.sportIndex };
+      if (state.screen === "gyms") return { action: "go", screen: "question", sportIndex: state.sportIndex, step: "schedule" };
+      const steps = stepsForSport(state.sportIndex);
+      const idx = steps.indexOf(state.step);
+      if (idx > 0) return { action: "go", screen: "question", sportIndex: state.sportIndex, step: steps[idx - 1] };
+      if (state.sportIndex > 0) {
+        const prevIdx = state.sportIndex - 1;
+        if (state.selectedSports[prevIdx] === "climbing") return { action: "go", screen: "location", sportIndex: prevIdx };
+        return { action: "go", screen: "question", sportIndex: prevIdx, step: "schedule" };
+      }
+      return null;
+    }
+
+    function renderOptionAHeader() {
+      const phases = [];
+      const aboutDone = Boolean(state.answers.about_you);
+      const aboutCurrent = state.screen === "question" && state.sportIndex === 0 && state.step === "about_you";
+      phases.push({ label: "About you", done: aboutDone && !aboutCurrent, current: aboutCurrent, icon: "user", jump: { screen: "question", sportIndex: 0, step: "about_you" } });
+
+      state.selectedSports.forEach((sid, idx) => {
+        const sport = SPORTS[sid];
+        const summary = sportProgressSummary(idx);
+        const isCurrent = (state.screen === "question" && state.sportIndex === idx && !(idx === 0 && state.step === "about_you")) || ((state.screen === "gyms" || state.screen === "location") && state.sportIndex === idx);
+        const isDone = !isCurrent && summary.done === summary.total && (sid !== "climbing" || state.gymsStatus !== "pending");
+        const countText = isCurrent && state.screen === "question" ? ` ${stepsForSport(idx).indexOf(state.step) + 1}/${summary.total}` : "";
+        phases.push({
+          label: `${sport.label}${countText}`,
+          done: isDone,
+          current: isCurrent,
+          icon: sport.icon,
+          jump: { screen: "question", sportIndex: idx, step: idx === 0 ? "goals" : "goals" }
+        });
+      });
+
+      const finishCurrent = ["decision", "parsing", "review"].includes(state.screen);
+      phases.push({
+        label: hasAnyAnswer() ? "Review" : "Start",
+        done: state.screen === "chat",
+        current: finishCurrent,
+        icon: "shield-check",
+        jump: { screen: hasAnyAnswer() ? "decision" : "decision" }
+      });
+
+      const frac = currentFraction();
+      const segs = Array.from({ length: frac.total }, (_, i) =>
+        `<span class="ob-seg ${i < frac.pos - 1 ? "is-done" : i === frac.pos - 1 ? "is-now" : ""}"></span>`
+      ).join("");
+
+      return `
+        <div class="flex flex-col gap-3">
+          <div class="flex items-center gap-2">
+            ${backTarget() ? `<button type="button" class="lg lg-ghost lg-icon shrink-0" data-action="back" aria-label="Back">${icon("chevron-left", "size-5")}</button>` : `<span class="size-11 shrink-0" aria-hidden="true"></span>`}
+            <div class="flex min-w-0 flex-1 flex-col gap-1.5">
+              <div class="flex items-center justify-between gap-2">
+                <span class="lbl-1 truncate text-sm font-semibold">${currentPositionLabel()}</span>
+                <span class="lbl-3 shrink-0 text-xs">${state.selectedSports.length} sport${state.selectedSports.length > 1 ? "s" : ""}</span>
+              </div>
+              ${state.screen === "question" ? `<div class="flex items-center gap-1.5" role="progressbar" aria-valuemin="1" aria-valuemax="${frac.total}" aria-valuenow="${frac.pos}" aria-label="${currentPositionLabel()}">${segs}</div>` : ""}
+            </div>
+          </div>
+          <nav aria-label="Onboarding phases" class="flex flex-wrap gap-1.5 px-1">
+            ${phases.map((p) => `
+              <button type="button" data-jump-phase='${JSON.stringify(p.jump)}'
+                class="relative inline-flex min-h-[44px] items-center">
+                <span class="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium ${p.current ? "border-primary/60 bg-primary/15 text-base-content" : p.done ? "border-base-content/20 bg-base-content/10 text-base-content" : "border-base-content/10 text-base-content/60"}">
+                  ${p.done ? icon("check", "size-3.5 text-primary") : icon(p.icon, "size-3.5")}
+                  <span>${p.label}</span>
+                </span>
+              </button>
+            `).join("")}
+          </nav>
+        </div>
+      `;
+    }
+
+    function renderOptionBHeader() {
+      const frac = currentFraction();
+      const segs = Array.from({ length: frac.total }, (_, i) =>
+        `<span class="ob-seg ${i < frac.pos - 1 ? "is-done" : i === frac.pos - 1 ? "is-now" : ""}"></span>`
+      ).join("");
+
+      const trail = [];
+      if (state.answers.about_you && !(state.screen === "question" && state.sportIndex === 0 && state.step === "about_you")) {
+        trail.push({ label: `About you ${state.answers.about_you.status === "answered" ? "✓" : "(skipped)"}`, jump: { screen: "question", sportIndex: 0, step: "about_you" } });
+      }
+      state.selectedSports.forEach((sid, idx) => {
+        if (idx === state.sportIndex && state.screen === "question") return;
+        const summary = sportProgressSummary(idx);
+        if (summary.done > 0) {
+          trail.push({ label: `${SPORTS[sid].label} ${summary.done}/${summary.total} ✓`, jump: { screen: "question", sportIndex: idx, step: "schedule" } });
+        }
+        if (sid === "climbing" && state.gymsStatus !== "pending" && state.screen !== "gyms") {
+          trail.push({ label: state.gymsStatus === "done" ? "My gyms ✓" : "My gyms (skipped)", jump: { screen: "gyms", sportIndex: idx } });
+        }
+      });
+
+      return `
+        <div class="flex flex-col gap-2">
+          <div class="flex items-center gap-3">
+            ${backTarget() ? `<button type="button" class="lg lg-ghost lg-icon shrink-0" data-action="back" aria-label="Back">${icon("chevron-left", "size-5")}</button>` : `<span class="size-11 shrink-0" aria-hidden="true"></span>`}
+            <div class="flex min-w-0 flex-1 flex-col gap-1.5">
+              <div class="flex items-center justify-between gap-2">
+                <span class="lbl-1 truncate text-sm font-semibold">${currentPositionLabel()}</span>
+              </div>
+              ${state.screen === "question" ? `<div class="flex items-center gap-1.5" role="progressbar" aria-valuemin="1" aria-valuemax="${frac.total}" aria-valuenow="${frac.pos}" aria-label="${currentPositionLabel()}">${segs}</div>` : ""}
+            </div>
+            <span class="size-11 shrink-0" aria-hidden="true"></span>
+          </div>
+          ${trail.length ? `
+            <div class="flex flex-wrap items-center gap-1.5 px-1" aria-label="Completed steps">
+              <span class="lbl-3 text-xs">Done:</span>
+              ${trail.map((item) => `
+                <button type="button" data-jump-phase='${JSON.stringify(item.jump)}' class="relative inline-flex min-h-[44px] items-center">
+                  <span class="inline-flex items-center gap-1 rounded-full border border-base-content/15 bg-base-content/5 px-2.5 py-1 text-xs font-medium text-base-content/85 underline-offset-2 hover:underline">
+                    ${item.label}
+                  </span>
+                </button>
+              `).join("")}
+            </div>
+          ` : ""}
+        </div>
+      `;
+    }
+
+    function renderOptionCHeader() {
+      const frac = currentFraction();
+      const segs = Array.from({ length: frac.total }, (_, i) =>
+        `<span class="ob-seg ${i < frac.pos - 1 ? "is-done" : i === frac.pos - 1 ? "is-now" : ""}"></span>`
+      ).join("");
+
+      const rows = [];
+      state.selectedSports.forEach((sid, idx) => {
+        const sport = SPORTS[sid];
+        stepsForSport(idx).forEach((step) => {
+          const entry = state.answers[answerKey(idx, step)];
+          const isNow = state.screen === "question" && state.sportIndex === idx && state.step === step;
+          rows.push({
+            label: step === "about_you" ? "About you" : `${sport.label} · ${STEP_META[step].label}`,
+            status: isNow ? "Current" : entry ? (entry.status === "answered" ? "Answered" : entry.status === "failed" ? "Read failed" : "Skipped") : "Remaining",
+            icon: isNow ? "arrow-up-right" : entry?.status === "answered" ? "circle-check" : entry?.status === "failed" ? "circle-alert" : "clock",
+            jump: { screen: "question", sportIndex: idx, step }
+          });
+        });
+        if (sid === "climbing") {
+          rows.push({
+            label: "Climbing · My gyms (optional)",
+            status: state.screen === "gyms" ? "Current" : state.gymsStatus === "done" ? "Saved" : state.gymsStatus === "skipped" ? "Skipped" : "Optional",
+            icon: state.gymsStatus === "done" ? "circle-check" : "mountain",
+            jump: { screen: "gyms", sportIndex: idx }
+          });
+          rows.push({
+            label: "Climbing · Location check (optional)",
+            status: state.screen === "location" ? "Current" : state.locationStatus === "enabled" ? "Enabled" : state.locationStatus === "skipped" ? "Skipped" : "Optional",
+            icon: state.locationStatus === "enabled" ? "circle-check" : "shield-check",
+            jump: { screen: "location", sportIndex: idx }
+          });
+        }
+      });
+
+      return `
+        <div class="flex flex-col gap-2">
+          <div class="flex items-center gap-2">
+            ${backTarget() ? `<button type="button" class="lg lg-ghost lg-icon shrink-0" data-action="back" aria-label="Back">${icon("chevron-left", "size-5")}</button>` : `<span class="size-11 shrink-0" aria-hidden="true"></span>`}
+            <div class="flex min-w-0 flex-1 flex-col gap-1.5">
+              <span class="lbl-1 truncate text-sm font-semibold">${currentPositionLabel()}</span>
+              ${state.screen === "question" ? `<div class="flex items-center gap-1.5" role="progressbar" aria-valuemin="1" aria-valuemax="${frac.total}" aria-valuenow="${frac.pos}" aria-label="${currentPositionLabel()}">${segs}</div>` : ""}
+            </div>
+            <button type="button" class="lg lg-ghost lg-sm shrink-0 min-h-[44px]" data-action="toggle-checklist" aria-expanded="${state.checklistOpen}" aria-controls="progress-checklist">
+              Steps ${icon("chevron-down", `size-4 transition-transform ${state.checklistOpen ? "rotate-180" : ""}`)}
+            </button>
+          </div>
+          ${state.checklistOpen ? `
+            <div id="progress-checklist" class="mat-content flex flex-col gap-1 rounded-2xl p-2" role="region" aria-label="Onboarding checklist">
+              ${rows.map((r) => `
+                <button type="button" data-jump-phase='${JSON.stringify(r.jump)}' class="flex min-h-[44px] w-full items-center gap-2.5 rounded-xl px-3 text-left text-sm hover:bg-base-content/10">
+                  ${icon(r.icon, `size-4 ${r.status === "Current" || r.status === "Answered" || r.status === "Saved" || r.status === "Enabled" ? "text-primary" : "text-base-content/60"}`)}
+                  <span class="min-w-0 flex-1 truncate lbl-1">${r.label}</span>
+                  <span class="lbl-2 shrink-0 text-xs">${r.status}</span>
+                </button>
+              `).join("")}
+            </div>
+          ` : ""}
+        </div>
+      `;
+    }
+
+    function renderHeader() {
+      if (option === "B") return renderOptionBHeader();
+      if (option === "C") return renderOptionCHeader();
+      return renderOptionAHeader();
+    }
+
+    function renderQuestion() {
+      const sid = state.selectedSports[state.sportIndex];
+      const sport = SPORTS[sid];
+      const meta = STEP_META[state.step];
+      const question = typeof meta.question === "function" ? meta.question(sid) : meta.question;
+      const placeholder = typeof meta.placeholder === "function" ? meta.placeholder(sid) : meta.placeholder;
+      const saved = state.answers[answerKey(state.sportIndex, state.step)];
+      const value = state.draftText || (saved?.status === "answered" ? saved.text : "");
+      const showSkipRemaining = hasAnyAnswer();
+
+      return `
+        <article class="mat-content flex flex-col gap-5 rounded-[28px] p-5" aria-label="${meta.label}">
+          <header class="flex items-center justify-between gap-2">
+            <div class="flex min-w-0 items-center gap-2">
+              ${icon(state.step === "about_you" ? "user" : sport.icon, "size-5 text-primary")}
+              <span class="lbl-2 truncate text-sm font-medium">${state.step === "about_you" ? "About you · Optional" : `${sport.label} · ${meta.label}`}</span>
+            </div>
+            <button type="button" class="lg lg-ghost lg-sm shrink-0 min-h-[44px]" data-action="skip">
+              Skip ${icon("chevron-right", "size-4")}
+            </button>
+          </header>
+
+          <div class="flex flex-col gap-3">
+            <p class="lbl-1 text-[17px]/[25px] font-medium text-pretty">${question}</p>
+
+            <!-- Static hints are deliberately non-glass plain tags so they never look like buttons (AC 4). -->
+            <div class="flex flex-col gap-1.5">
+              <span class="lbl-3 flex items-center gap-1.5 text-xs">${icon("info", "size-3.5")}Examples of what helps (not buttons)</span>
+              <ul class="flex flex-wrap gap-1.5" aria-label="Examples of what helps">
+                ${meta.hints.map((h) => `<li class="rounded-md border border-dashed border-base-content/20 px-2 py-0.5 text-xs lbl-2">${h}</li>`).join("")}
+              </ul>
+            </div>
+
+            ${state.step === "level" ? `
+              <div class="flex flex-col gap-1.5 pt-1">
+                <button type="button" class="lg ${state.novicePicked ? "lg-tinted" : "lg-clear"} w-full justify-start gap-2.5" data-action="novice" aria-pressed="${state.novicePicked}">
+                  ${icon("sparkles", "size-4")}
+                  <span>Just starting out</span>
+                </button>
+                <p class="lbl-3 px-1 text-xs">Accessible beginner option — fills the box below so you can edit or send as is.</p>
+              </div>
+            ` : ""}
+          </div>
+
+          <form data-form="answer" class="flex flex-col gap-3">
+            <div class="flex items-end gap-2">
+              <textarea name="answer" rows="2" class="lg-field min-h-[68px] flex-1 resize-none py-2.5 leading-6" placeholder="${placeholder}" aria-label="Your answer">${value}</textarea>
+              <button type="submit" class="lg lg-tinted lg-icon shrink-0" aria-label="Save and continue">${icon("arrow-up", "size-5")}</button>
+            </div>
+            ${showSkipRemaining ? `
+              <div class="flex flex-wrap items-center justify-between gap-2 border-t border-base-content/10 pt-3">
+                <span class="lbl-2 text-xs">Your saved answers stay ready to review.</span>
+                <button type="button" class="lg lg-ghost lg-sm min-h-[44px]" data-action="skip-remaining">
+                  Skip remaining
+                </button>
+              </div>
+            ` : `
+              <p class="lbl-3 text-xs">Only your sport is required. Skip any question you like.</p>
+            `}
+          </form>
+        </article>
+      `;
+    }
+
+    function renderGyms() {
+      return `
+        <article class="mat-content flex flex-col gap-4 rounded-[28px] p-5" aria-label="My gyms">
+          <header class="flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2">
+              ${icon("mountain", "size-5 text-primary")}
+              <span class="lbl-2 text-sm font-medium">Climbing · My gyms (#972 slot)</span>
+            </div>
+            <button type="button" class="lg lg-ghost lg-sm min-h-[44px]" data-action="gyms-skip">
+              Skip ${icon("chevron-right", "size-4")}
+            </button>
+          </header>
+          <div class="flex flex-col gap-1">
+            <h1 class="lbl-1 text-xl font-semibold">Add your climbing gyms?</h1>
+            <p class="lbl-2 text-sm">Optional. Knowing your gym helps read local grades accurately. Always editable in Settings.</p>
+          </div>
+          ${state.gyms.length ? `
+            <ul class="flex flex-col gap-2">
+              ${state.gyms.map((g) => `
+                <li class="flex items-center justify-between gap-3 rounded-2xl border border-base-content/10 bg-base-content/5 px-4 py-3">
+                  <div class="min-w-0">
+                    <p class="lbl-1 truncate text-sm font-semibold">${g.name}</p>
+                    <p class="lbl-2 text-xs">${g.detail}</p>
+                  </div>
+                  ${icon("circle-check", "size-4 text-primary shrink-0")}
+                </li>
+              `).join("")}
+            </ul>
+          ` : `<p class="lbl-2 rounded-2xl border border-dashed border-base-content/15 px-4 py-3 text-sm">No gyms added yet.</p>`}
+          <div class="flex flex-col gap-2">
+            <button type="button" class="lg lg-tinted w-full" data-action="gyms-continue">Continue</button>
+            <button type="button" class="lg lg-clear w-full" data-action="gyms-add">${icon("plus", "size-4")}Add Murall Krakowska (sample)</button>
+          </div>
+        </article>
+      `;
+    }
+
+    function renderLocation() {
+      return `
+        <article class="mat-content flex flex-col gap-4 rounded-[28px] p-5" aria-label="Location check">
+          <header class="flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2">
+              ${icon("shield-check", "size-5 text-primary")}
+              <span class="lbl-2 text-sm font-medium">Climbing · Location check (optional)</span>
+            </div>
+            <button type="button" class="lg lg-ghost lg-sm min-h-[44px]" data-action="location-skip">
+              Not now ${icon("chevron-right", "size-4")}
+            </button>
+          </header>
+          <h1 class="lbl-1 text-xl font-semibold">Use your location to find your gym?</h1>
+          <p class="lbl-2 text-sm">We only check when you send a log, never in the background, and we never save where you were. You can change this anytime in Settings.</p>
+          <div class="flex flex-col gap-2">
+            <button type="button" class="lg lg-tinted w-full" data-action="location-yes">Turn on location check</button>
+            <button type="button" class="lg lg-ghost w-full" data-action="location-skip">Skip for now</button>
+          </div>
+        </article>
+      `;
+    }
+
+    function renderDecision() {
+      const answered = hasAnyAnswer();
+      const remaining = Object.keys(SPORTS).filter((id) => !state.selectedSports.includes(id));
+
+      if (!answered) {
+        return `
+          <article class="mat-content flex flex-col gap-4 rounded-[28px] p-5" aria-label="Finish onboarding">
+            <div class="flex flex-col gap-1.5">
+              <h1 class="lbl-1 text-2xl font-semibold tracking-tight">Ready to start</h1>
+              <p class="lbl-2 text-sm">You skipped the optional questions, so there's no empty summary to review. You can add details or gyms anytime in Settings.</p>
+            </div>
+            <button type="button" class="lg lg-tinted w-full" data-action="start-no-details">
+              Start without details ${icon("chevron-right", "size-4")}
+            </button>
+            ${remaining.length ? `
+              <div class="flex flex-col gap-2 border-t border-base-content/10 pt-3">
+                <p class="lbl-2 text-xs font-medium">Or add another sport (3 quick optional questions):</p>
+                ${remaining.map((id) => `
+                  <button type="button" class="lg lg-clear lg-row" data-add-sport="${id}">
+                    ${icon(SPORTS[id].icon, "size-5 text-primary")}
+                    <span class="flex min-w-0 flex-1 flex-col">
+                      <span class="text-sm font-medium">${SPORTS[id].label}</span>
+                      <span class="lbl-2 text-xs">${SPORTS[id].detail}</span>
+                    </span>
+                    ${icon("chevron-right", "size-4")}
+                  </button>
+                `).join("")}
+              </div>
+            ` : ""}
+          </article>
+        `;
+      }
+
+      return `
+        <article class="mat-content flex flex-col gap-5 rounded-[28px] p-5" aria-label="Review or add another sport">
+          <div class="flex flex-col gap-1.5">
+            <h1 class="lbl-1 text-2xl font-semibold tracking-tight">Ready to review</h1>
+            <p class="lbl-2 text-sm">Check what I picked up from your answers before anything is saved.</p>
+          </div>
+          <div class="flex flex-wrap gap-1.5" aria-label="Selected sports">
+            ${state.selectedSports.map((id) => `
+              <span class="inline-flex items-center gap-1.5 rounded-full border border-base-content/15 bg-base-content/5 px-3 py-1 text-xs font-medium lbl-1">
+                ${icon(SPORTS[id].icon, "size-3.5 text-primary")}${SPORTS[id].label}
+              </span>
+            `).join("")}
+          </div>
+          <button type="button" class="lg lg-tinted w-full" data-action="go-parsing">
+            Review ${icon("chevron-right", "size-4")}
+          </button>
+          ${remaining.length ? `
+            <div class="flex flex-col gap-2 border-t border-base-content/10 pt-4">
+              <p class="lbl-2 text-xs font-medium">Add another sport (optional · 3 questions, keeps what you entered)</p>
+              ${remaining.map((id) => `
+                <button type="button" class="lg lg-clear lg-row" data-add-sport="${id}">
+                  ${icon(SPORTS[id].icon, "size-5 text-primary")}
+                  <span class="flex min-w-0 flex-1 flex-col">
+                    <span class="text-sm font-medium">${SPORTS[id].label}</span>
+                    <span class="lbl-2 text-xs">${SPORTS[id].detail}</span>
+                  </span>
+                  ${icon("chevron-right", "size-4")}
+                </button>
+              `).join("")}
+            </div>
+          ` : ""}
+        </article>
+      `;
+    }
+
+    function renderParsing() {
+      return `
+        <article class="mat-content flex flex-col gap-5 rounded-[28px] p-5" aria-label="Reading your answers">
+          <div class="flex items-center gap-3">
+            <span class="grid size-10 shrink-0 place-items-center rounded-2xl bg-primary/15 text-primary">
+              ${icon("sparkles", "size-5")}
+            </span>
+            <div>
+              <h1 class="lbl-1 text-lg font-semibold">Reading your answers…</h1>
+              <p class="lbl-2 text-sm">Finishing the approved transition into editable review.</p>
+            </div>
+          </div>
+          <div class="flex flex-col gap-2.5" aria-hidden="true">
+            <div class="skeleton h-4 w-2/5 rounded-full"></div>
+            <div class="skeleton h-12 w-full rounded-2xl"></div>
+            <div class="skeleton h-12 w-full rounded-2xl"></div>
+            <div class="skeleton h-4 w-1/3 rounded-full"></div>
+            <div class="skeleton h-12 w-full rounded-2xl"></div>
+          </div>
+          <button type="button" class="lg lg-clear w-full" data-action="show-review">Preview ready review</button>
+        </article>
+      `;
+    }
+
+    function renderReview() {
+      return `
+        <article class="mat-content flex flex-col gap-4 rounded-[28px] p-5" aria-label="Editable review">
+          <div class="flex flex-col gap-1">
+            <h1 class="lbl-1 text-2xl font-semibold tracking-tight">Review your details</h1>
+            <p class="lbl-2 text-sm">Nothing is saved until you confirm. Raw answers are removed after saving.</p>
+          </div>
+
+          <section class="flex flex-col gap-2 rounded-2xl border border-base-content/10 bg-base-content/5 p-3.5">
+            <div class="flex items-center justify-between gap-2">
+              <span class="lbl-1 flex items-center gap-2 text-sm font-semibold">${icon("user", "size-4 text-primary")}About you</span>
+              <span class="lbl-3 text-xs">Europe/Warsaw</span>
+            </div>
+            <p class="lbl-2 text-sm">${state.answers.about_you?.status === "answered" ? state.answers.about_you.text : "Not mentioned · Skipped"}</p>
+          </section>
+
+          ${state.selectedSports.map((sid) => {
+            const sport = SPORTS[sid];
+            const g = state.answers[`${sid}:goals`];
+            const l = state.answers[`${sid}:level`];
+            const s = state.answers[`${sid}:schedule`];
+            return `
+              <section class="flex flex-col gap-2.5 rounded-2xl border border-base-content/10 bg-base-content/5 p-3.5">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="lbl-1 flex items-center gap-2 text-sm font-semibold">${icon(sport.icon, "size-4 text-primary")}${sport.label}</span>
+                  ${sid === "climbing" && state.gyms.length ? `<span class="lbl-2 text-xs">1 gym saved</span>` : ""}
+                </div>
+                <div class="flex flex-col gap-1.5 text-sm">
+                  <p><span class="lbl-2">Goals:</span> <span class="lbl-1">${g?.status === "answered" ? g.text : "Skipped"}</span></p>
+                  <p><span class="lbl-2">Level:</span> <span class="lbl-1">${l?.status === "answered" ? l.text : "Skipped"}</span></p>
+                  ${s?.status === "failed"
+                    ? `<p class="flex items-center gap-1.5 text-warning">${icon("circle-alert", "size-4")}Couldn't read schedule — add it below or keep blank.</p>`
+                    : `<p><span class="lbl-2">Schedule:</span> <span class="lbl-1">${s?.status === "answered" ? s.text : "Skipped"}</span></p>`}
+                </div>
+              </section>
+            `;
+          }).join("")}
+
+          <button type="button" class="lg lg-tinted w-full" data-action="confirm-chat">
+            Confirm and open chat ${icon("chevron-right", "size-4")}
+          </button>
+        </article>
+      `;
+    }
+
+    function renderChat() {
+      return `
+        <article class="mat-content flex flex-col gap-4 rounded-[28px] p-5" aria-label="Chat opened">
+          <div class="flex items-center gap-3">
+            <span class="grid size-10 shrink-0 place-items-center rounded-2xl bg-primary/15 text-primary">${icon("circle-check", "size-5")}</span>
+            <div>
+              <h1 class="lbl-1 text-lg font-semibold">You're all set</h1>
+              <p class="lbl-2 text-sm">Opened chat with your selected sport${state.selectedSports.length > 1 ? "s" : ""}. No plan promised.</p>
+            </div>
+          </div>
+          <button type="button" class="lg lg-clear w-full" data-jump="reset">Restart preview</button>
+        </article>
+      `;
+    }
+
+    function bindEvents() {
+      document.querySelectorAll("[data-option]").forEach((btn) => {
+        const active = btn.dataset.option === option;
+        btn.className = `lg ${active ? "lg-tinted" : "lg-clear"}`;
+        btn.setAttribute("aria-pressed", String(active));
+        btn.onclick = () => {
+          option = btn.dataset.option;
+          render();
+        };
+      });
+
+      document.querySelectorAll("[data-jump]").forEach((btn) => {
+        btn.onclick = () => applyJump(btn.dataset.jump);
+      });
+
+      document.querySelectorAll("[data-jump-phase]").forEach((btn) => {
+        btn.onclick = () => {
+          const target = JSON.parse(btn.dataset.jumpPhase);
+          state.screen = target.screen;
+          if (typeof target.sportIndex === "number") state.sportIndex = target.sportIndex;
+          if (target.step) state.step = target.step;
+          state.draftText = "";
+          state.novicePicked = false;
+          state.checklistOpen = false;
+          render();
+        };
+      });
+
+      const backBtn = app.querySelector("[data-action='back']");
+      if (backBtn) {
+        backBtn.onclick = () => {
+          const t = backTarget();
+          if (!t) return;
+          state.screen = t.screen;
+          if (typeof t.sportIndex === "number") state.sportIndex = t.sportIndex;
+          if (t.step) state.step = t.step;
+          state.draftText = "";
+          state.novicePicked = false;
+          render();
+        };
+      }
+
+      const checklistBtn = app.querySelector("[data-action='toggle-checklist']");
+      if (checklistBtn) {
+        checklistBtn.onclick = () => {
+          state.checklistOpen = !state.checklistOpen;
+          render();
+        };
+      }
+
+      const noviceBtn = app.querySelector("[data-action='novice']");
+      if (noviceBtn) {
+        noviceBtn.onclick = () => {
+          const sid = state.selectedSports[state.sportIndex];
+          state.novicePicked = !state.novicePicked;
+          state.draftText = state.novicePicked ? STEP_META.level.novice(sid) : "";
+          render();
+        };
+      }
+
+      const answerForm = app.querySelector("[data-form='answer']");
+      if (answerForm) {
+        const ta = answerForm.querySelector("textarea");
+        ta.oninput = () => { state.draftText = ta.value; };
+        answerForm.onsubmit = (e) => {
+          e.preventDefault();
+          const text = ta.value.trim() || "Sample answer";
+          state.answers[answerKey(state.sportIndex, state.step)] = { status: "answered", text };
+          advanceAfterStep();
+        };
+      }
+
+      const skipBtn = app.querySelector("[data-action='skip']");
+      if (skipBtn) {
+        skipBtn.onclick = () => {
+          state.answers[answerKey(state.sportIndex, state.step)] = { status: "skipped", text: "" };
+          advanceAfterStep();
+        };
+      }
+
+      const skipRemBtn = app.querySelector("[data-action='skip-remaining']");
+      if (skipRemBtn) {
+        skipRemBtn.onclick = () => {
+          const steps = stepsForSport(state.sportIndex);
+          steps.forEach((s) => {
+            const k = answerKey(state.sportIndex, s);
+            if (!state.answers[k]) state.answers[k] = { status: "skipped", text: "" };
+          });
+          if (state.selectedSports[state.sportIndex] === "climbing") {
+            state.screen = "gyms";
+          } else {
+            state.screen = "decision";
+          }
+          render();
+        };
+      }
+
+      const gymsAdd = app.querySelector("[data-action='gyms-add']");
+      if (gymsAdd) gymsAdd.onclick = () => { state.gyms = [{ name: "Murall Krakowska", detail: "Boulder · 1–10" }]; state.gymsStatus = "done"; render(); };
+      const gymsSkip = app.querySelector("[data-action='gyms-skip']");
+      if (gymsSkip) gymsSkip.onclick = () => { state.gymsStatus = "skipped"; state.screen = "location"; render(); };
+      const gymsCont = app.querySelector("[data-action='gyms-continue']");
+      if (gymsCont) gymsCont.onclick = () => { state.gymsStatus = state.gyms.length ? "done" : "skipped"; state.screen = "location"; render(); };
+      const locYes = app.querySelector("[data-action='location-yes']");
+      if (locYes) locYes.onclick = () => { state.locationStatus = "enabled"; state.screen = "decision"; render(); };
+      const locSkip = app.querySelector("[data-action='location-skip']");
+      if (locSkip) locSkip.onclick = () => { state.locationStatus = "skipped"; state.screen = "decision"; render(); };
+
+      app.querySelectorAll("[data-add-sport]").forEach((btn) => {
+        btn.onclick = () => {
+          const sid = btn.dataset.addSport;
+          if (!state.selectedSports.includes(sid)) state.selectedSports.push(sid);
+          state.sportIndex = state.selectedSports.indexOf(sid);
+          state.step = "goals";
+          state.screen = "question";
+          state.draftText = "";
+          state.novicePicked = false;
+          render();
+        };
+      });
+
+      const goParsing = app.querySelector("[data-action='go-parsing']");
+      if (goParsing) goParsing.onclick = () => { state.screen = "parsing"; render(); };
+      const showReview = app.querySelector("[data-action='show-review']");
+      if (showReview) showReview.onclick = () => { state.screen = "review"; render(); };
+      const startNoDetails = app.querySelector("[data-action='start-no-details']");
+      if (startNoDetails) startNoDetails.onclick = () => { state.screen = "chat"; render(); };
+      const confirmChat = app.querySelector("[data-action='confirm-chat']");
+      if (confirmChat) confirmChat.onclick = () => { state.screen = "chat"; render(); };
+    }
+
+    function advanceAfterStep() {
+      state.draftText = "";
+      state.novicePicked = false;
+      const steps = stepsForSport(state.sportIndex);
+      const idx = steps.indexOf(state.step);
+      if (idx < steps.length - 1) {
+        state.step = steps[idx + 1];
+      } else if (state.selectedSports[state.sportIndex] === "climbing") {
+        state.screen = "gyms";
+      } else {
+        state.screen = "decision";
+      }
+      render();
+    }
+
+    function render() {
+      summaryEl.textContent = OPTION_SUMMARIES[option];
+      let body = "";
+      if (state.screen === "question") body = renderQuestion();
+      else if (state.screen === "gyms") body = renderGyms();
+      else if (state.screen === "location") body = renderLocation();
+      else if (state.screen === "decision") body = renderDecision();
+      else if (state.screen === "parsing") body = renderParsing();
+      else if (state.screen === "review") body = renderReview();
+      else if (state.screen === "chat") body = renderChat();
+
+      app.innerHTML = `<div class="mx-auto flex w-full max-w-[420px] flex-col gap-4 sm:max-w-[520px]">${renderHeader()}${body}</div>`;
+      app.dataset.screenLabel = `Option ${option} — ${state.screen} (${window.innerWidth >= 640 ? "1440×900 desktop" : "390×844 mobile"})`;
+      bindEvents();
+    }
+
+    state = makeInitialState();
+    const initialJump = params.get("state");
+    if (initialJump) applyJump(initialJump);
+    else render();
+  </script>
+</body>
+</html>
