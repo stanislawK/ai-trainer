@@ -424,38 +424,47 @@ def test_chat_wait_replay_desktop_enter_guidance_vs_behaviour(browser: Browser) 
     defects: list[BaselineDefect] = []
 
     with (
-        start_replay_server(conversation) as server,
+        start_replay_server(conversation, seed_history=True) as server,
         open_recorded_page(browser, case_dir=case_dir, server=server, viewport=_DESKTOP) as rec,
     ):
         page = rec.page
-        page.goto(f"{server.base_url}/c/new")
+        page.goto(f"{server.base_url}/")
         guidance = page.locator("#chat-composer form span", has_text="send")
         composer = page.locator("[data-chat-input]")
-
-        # 1. Before streaming: guidance visible and Enter submits.
-        guidance_before = guidance.is_visible()
-        assert guidance_before, "Expected desktop '⏎ send' guidance to be visible at 1440x900."
-        rec.capture("before_streaming.png")
-
-        composer.fill("First desktop message")
-        composer.press("Enter")
         history = page.locator("#chat-history")
-        expect(history.get_by_text("First desktop message")).to_be_visible(timeout=5_000)
+
+        # 1. Before streaming (idle, on an existing conversation): type follow-up + press Enter.
+        guidance_before = guidance.is_visible()
+        before_follow_up = "Before-stream follow-up"
+        composer.fill(before_follow_up)
+        rec.capture("before_streaming.png")
+        composer.press("Enter")
+        page.wait_for_timeout(300)
+        submitted_before = history.get_by_text(before_follow_up).count() > 0
+        if not submitted_before:
+            defects.append(
+                BaselineDefect(
+                    id="desktop-enter-failed-before-streaming",
+                    summary="Pressing Enter on desktop before streaming did not submit follow-up.",
+                    details={"guidance_visible_before": guidance_before},
+                )
+            )
+            page.locator("[data-chat-send]").click()
+            expect(history.get_by_text(before_follow_up)).to_be_visible(timeout=5_000)
         expect(page.locator("[data-chat-stop]")).to_be_visible(timeout=5_000)
 
-        # 2. During streaming: Stop is shown; typing follow-up + Enter does NOT submit.
+        # 2. During streaming: Stop is shown; type follow-up + press Enter and observe behaviour.
         guidance_during = guidance.is_visible()
-        follow_up = "Follow-up while streaming"
-        composer.fill(follow_up)
+        during_follow_up = "During-stream follow-up"
+        composer.fill(during_follow_up)
         composer.press("Enter")
         page.wait_for_timeout(300)
 
-        during_submitted = history.get_by_text(follow_up).count() > 0
-        assert not during_submitted, "Enter must not submit while Stop is active."
-        assert composer.input_value() == follow_up, "Typed follow-up should remain in composer."
+        submitted_during = history.get_by_text(during_follow_up).count() > 0
+        composer_value_during = composer.input_value()
         rec.capture("during_streaming.png")
 
-        if guidance_during and not during_submitted:
+        if guidance_during and not submitted_during:
             defects.append(
                 BaselineDefect(
                     id="desktop-enter-guidance-during-streaming",
@@ -465,20 +474,61 @@ def test_chat_wait_replay_desktop_enter_guidance_vs_behaviour(browser: Browser) 
                     ),
                     details={
                         "guidance_visible_during_stream": guidance_during,
-                        "enter_submitted_during_stream": during_submitted,
+                        "enter_submitted_during_stream": submitted_during,
                     },
                 )
             )
+        if submitted_during:
+            defects.append(
+                BaselineDefect(
+                    id="desktop-enter-submitted-during-streaming",
+                    summary="Pressing Enter submitted a follow-up while a reply was streaming.",
+                    details={"guidance_visible_during_stream": guidance_during},
+                )
+            )
+        elif composer_value_during != during_follow_up:
+            defects.append(
+                BaselineDefect(
+                    id="desktop-composer-lost-draft-during-streaming",
+                    summary=(
+                        "Typed follow-up was altered or cleared after pressing Enter mid-stream."
+                    ),
+                    details={"expected": during_follow_up, "actual": composer_value_during},
+                )
+            )
 
-        # 3. After streaming completes: Send returns and Enter submits the typed follow-up.
+        # 3. After streaming completes: check draft preservation and Enter submission.
         server.release(gate)
         expect(history.get_by_text("First desktop reply.")).to_be_visible(timeout=5_000)
         expect(page.locator("[data-chat-send]")).to_be_visible(timeout=5_000)
-        assert composer.input_value() == follow_up
+        guidance_after = guidance.is_visible()
+        draft_preserved_after = composer.input_value() == during_follow_up
+        if not draft_preserved_after:
+            defects.append(
+                BaselineDefect(
+                    id="desktop-composer-cleared-after-streaming",
+                    summary=(
+                        "Typed follow-up was not preserved in composer when streaming finished."
+                    ),
+                    details={"expected": during_follow_up, "actual": composer.input_value()},
+                )
+            )
+            composer.fill(during_follow_up)
+
         composer.focus()
         composer.press("Enter")
-        expect(history.get_by_text(follow_up)).to_be_visible(timeout=5_000)
-        expect(history.get_by_text("Second desktop reply.")).to_be_visible(timeout=5_000)
+        page.wait_for_timeout(400)
+        submitted_after = history.get_by_text(during_follow_up).count() > 0
+        if not submitted_after:
+            defects.append(
+                BaselineDefect(
+                    id="desktop-enter-failed-after-streaming",
+                    summary="Pressing Enter after streaming completed did not submit follow-up.",
+                    details={"guidance_visible_after": guidance_after},
+                )
+            )
+        else:
+            expect(history.get_by_text("Second desktop reply.")).to_be_visible(timeout=5_000)
         rec.capture("after_streaming.png")
 
     report = ReplayCaseReport(
@@ -486,8 +536,11 @@ def test_chat_wait_replay_desktop_enter_guidance_vs_behaviour(browser: Browser) 
         metrics={
             "guidance_visible_before": guidance_before,
             "guidance_visible_during": guidance_during,
-            "submitted_during_stream": during_submitted,
-            "submitted_after_stream": True,
+            "guidance_visible_after": guidance_after,
+            "submitted_before_stream": submitted_before,
+            "submitted_during_stream": submitted_during,
+            "draft_preserved_after_stream": draft_preserved_after,
+            "submitted_after_stream": submitted_after,
         },
         screenshots=rec.screenshots,
         video=rec.video_name,
