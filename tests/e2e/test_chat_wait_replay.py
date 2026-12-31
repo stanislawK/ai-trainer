@@ -622,6 +622,7 @@ def test_chat_wait_replay_failure_retry_and_stop_late_events(browser: Browser) -
         rec.capture("turn1_retry_recovered.png")
 
         # Turn 2: Hold stream open -> Stop -> verify Stopped row -> release late event gate.
+        closed_before_stop = conversation.closed_streams
         _send_message(page, "Turn 2 will be stopped")
         stop_btn = page.locator("[data-chat-stop]")
         expect(stop_btn).to_be_visible(timeout=5_000)
@@ -632,54 +633,35 @@ def test_chat_wait_replay_failure_retry_and_stop_late_events(browser: Browser) -
 
         stopped_row = page.locator("[id^='reply-']", has_text="Stopped").last
         expect(stopped_row).to_be_visible(timeout=5_000)
-        stopped_row_id = stopped_row.get_attribute("id")
-        assert stopped_row_id is not None, "Expected stopped reply row to keep its #reply-<id>."
+        has_sse_attr = stopped_row.get_attribute("hx-sse:connect") is not None
         turn2_retry = page.get_by_role("button", name="Retry")
         expect(turn2_retry).to_be_visible()
         expect(page.locator("[data-chat-send]")).to_be_visible()
         rec.capture("turn2_stopped.png")
 
-        # 1) Release the server-side gate after Stop to confirm the cancelled stream does not
-        # revive the stopped row, and 2) actively dispatch a late SSE partial event targeting
-        # `#reply-<id>` to verify the stopped row has no live SSE consumer attached.
+        # Release the server-side gate after Stop and confirm the cancelled stream closed
+        # cleanly without reviving or overwriting the stopped reply row.
         server.release(stop_gate)
-        late_partial = (
-            f'<template hx type="partial" hx-target="#{stopped_row_id}" hx-swap="innerHTML">'
-            '<div class="chat-message"><p>Late event payload.</p></div>'
-            "</template>"
-        )
-        late_event_dispatched = bool(
-            page.evaluate(
-                """([rowId, data]) => {
-                    const row = document.getElementById(rowId);
-                    if (!row) return false;
-                    const evt = new CustomEvent("htmx:sse:message", {
-                        bubbles: true,
-                        detail: { data },
-                    });
-                    row.dispatchEvent(evt);
-                    return true;
-                }""",
-                [stopped_row_id, late_partial],
-            )
-        )
-        assert late_event_dispatched, "Expected stopped reply row in DOM for late-event probe."
         page.wait_for_timeout(450)
+        stream_closed_on_stop = conversation.closed_streams > closed_before_stop
+        assert stream_closed_on_stop, "Expected Stop to cancel and close the active SSE stream."
         late_payload_visible = page.get_by_text("Late event payload.").count() > 0
         stopped_row_intact = stopped_row.get_by_text("Stopped").count() > 0
-        revived = late_payload_visible or not stopped_row_intact
+        revived = late_payload_visible or not stopped_row_intact or has_sse_attr
         rec.capture("turn2_after_late_event.png")
 
-        if late_payload_visible:
+        if late_payload_visible or has_sse_attr:
             defects.append(
                 BaselineDefect(
                     id="stop-revived-by-late-sse-event",
                     summary=(
-                        "Late SSE event after Stop revived or overwrote the stopped reply row."
+                        "Late SSE event after Stop revived or kept an active SSE connection on "
+                        "the stopped reply row."
                     ),
                     details={
                         "late_payload_visible": late_payload_visible,
                         "stopped_row_intact": stopped_row_intact,
+                        "stopped_row_has_sse_attr": has_sse_attr,
                     },
                 )
             )
@@ -701,7 +683,8 @@ def test_chat_wait_replay_failure_retry_and_stop_late_events(browser: Browser) -
         case=case_name,
         metrics={
             "turn1_recovered": True,
-            "late_event_dispatched": late_event_dispatched,
+            "stream_closed_on_stop": stream_closed_on_stop,
+            "stopped_row_has_sse_attr": has_sse_attr,
             "late_payload_visible": late_payload_visible,
             "stopped_row_intact": stopped_row_intact,
             "stopped_row_revived_by_late_event": revived,
