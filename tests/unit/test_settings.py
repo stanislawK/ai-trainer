@@ -1482,3 +1482,36 @@ def test_a_malformed_token_encryption_key_refuses_to_start_without_printing_it(
     printed = "".join(traceback.format_exception(excinfo.value))
     assert "EXTERNAL_TOKEN_ENCRYPTION_KEY must be" in printed
     assert value not in printed
+
+
+def test_plan_generation_limits(monkeypatch: pytest.MonkeyPatch) -> None:
+    # 0.50 USD a UTC day for every athlete, and 10 requests per athlete a day (ADR-0043, #1077).
+    _set_required_keys(monkeypatch)
+
+    settings = Settings(_env_file=None)
+
+    assert settings.plan_generation_daily_cap_usd == Decimal("0.50")
+    assert settings.plan_generation_daily_user_limit == 10
+
+    monkeypatch.setenv("PLAN_GENERATION_DAILY_CAP_USD", "0")
+    monkeypatch.setenv("PLAN_GENERATION_DAILY_USER_LIMIT", "3")
+
+    settings = Settings(_env_file=None)
+
+    assert settings.plan_generation_daily_cap_usd == 0
+    assert settings.plan_generation_daily_user_limit == 3
+
+
+@pytest.mark.parametrize(
+    ("variable", "value"),
+    [("PLAN_GENERATION_DAILY_CAP_USD", "-0.01"), ("PLAN_GENERATION_DAILY_USER_LIMIT", "0")],
+    ids=["negative-cap", "no-requests"],
+)
+def test_plan_generation_limits_are_never_below_their_floor(
+    monkeypatch: pytest.MonkeyPatch, variable: str, value: str
+) -> None:
+    _set_required_keys(monkeypatch)
+    monkeypatch.setenv(variable, value)
+
+    with pytest.raises(ValidationError, match=variable.lower()):
+        Settings(_env_file=None)

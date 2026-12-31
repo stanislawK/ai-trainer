@@ -14,6 +14,7 @@ from ai_trainer.adapters.clarification_repository import SqlAlchemyClarification
 from ai_trainer.adapters.conversation_repository import SqlAlchemyConversationRepository
 from ai_trainer.adapters.exercise_repository import SqlAlchemyExerciseRepository
 from ai_trainer.adapters.onboarding_repository import SqlAlchemyOnboardingRepository
+from ai_trainer.adapters.plans_repository import SqlAlchemyPlansRepository
 from ai_trainer.adapters.session_draft_repository import SqlAlchemySessionDraftRepository
 from ai_trainer.adapters.users_repository import SqlAlchemyUsersRepository
 from ai_trainer.adapters.venue_directory_repository import SqlAlchemyVenueDirectoryRepository
@@ -26,6 +27,7 @@ from ai_trainer.domain.athlete_profile import AthleteProfile
 from ai_trainer.domain.chat import ChatRole, conversation_title
 from ai_trainer.domain.clarification import ChoiceOption, Clarification
 from ai_trainer.domain.conversation import LOG_KIND
+from ai_trainer.domain.plans import NewPlanDraft
 from ai_trainer.domain.sports.gym.names import GYM_SPORT_ID
 from ai_trainer.domain.sports.registry import default_sport_registry
 from ai_trainer.domain.training import StoredDraft
@@ -332,4 +334,9 @@ async def write(
         await sessions.save_pending(user, pending)
     for chat in data.chats:
         await sessions.save_chat(user, chat)
+    plans = SqlAlchemyPlansRepository(factory)
+    for plan in data.plans:
+        proposed = NewPlanDraft(sport_id=plan.sport_id, kind="create", proposal=plan.proposal)
+        draft = await plans.save_draft(user.id, proposed, when=clock.now())
+        await plans.confirm_draft(user.id, draft.id, when=clock.now())
     return user

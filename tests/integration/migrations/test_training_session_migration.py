@@ -152,6 +152,8 @@ _FOREIGN_KEYS = {
     ("training_sessions", ("user_id",), "users", "c"),
     # The athlete's gym (ADR-0027, #970).
     ("training_sessions", ("athlete_venue_id", "user_id"), "athlete_venues", "n"),
+    # The planned session a log is for (ADR-0043, #1077).
+    ("training_sessions", ("plan_session_id", "user_id"), "plan_sessions", "n"),
     ("training_session_sources", ("user_id",), "users", "c"),
     ("training_session_sources", ("session_id", "user_id"), "training_sessions", "c"),
     ("session_drafts", ("user_id",), "users", "c"),
@@ -160,6 +162,7 @@ _FOREIGN_KEYS = {
     ("session_drafts", ("extends_session_id", "user_id"), "training_sessions", "n"),
     ("session_drafts", ("session_id", "user_id"), "training_sessions", "n"),
     ("session_drafts", ("athlete_venue_id", "user_id"), "athlete_venues", "n"),
+    ("session_drafts", ("plan_session_id", "user_id"), "plan_sessions", "n"),
     ("clarifications", ("user_id",), "users", "c"),
     ("clarifications", ("conversation_id", "user_id"), "conversations", "c"),
     ("clarifications", ("message_id", "user_id"), "chat_messages", "c"),
@@ -192,6 +195,9 @@ _INDEXES = {
         "ix_training_sessions_user_id_athlete_venue_id": (
             "(user_id, athlete_venue_id) WHERE (athlete_venue_id IS NOT NULL)"
         ),
+        "ix_training_sessions_user_id_plan_session_id": (
+            "(user_id, plan_session_id) WHERE (plan_session_id IS NOT NULL)"
+        ),
     },
     "training_session_sources": {
         "ix_training_session_sources_user_id": "(user_id)",
@@ -205,6 +211,9 @@ _INDEXES = {
         "session_drafts_id_user_id_key": "(id, user_id)",
         "ix_session_drafts_user_id_athlete_venue_id": (
             "(user_id, athlete_venue_id) WHERE (athlete_venue_id IS NOT NULL)"
+        ),
+        "ix_session_drafts_user_id_plan_session_id": (
+            "(user_id, plan_session_id) WHERE (plan_session_id IS NOT NULL)"
         ),
     },
     "clarifications": {

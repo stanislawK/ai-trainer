@@ -16,6 +16,8 @@ class LlmGatewayResult[OutputT]:
     output: OutputT | None
     friendly_error: str | None
     outcome: LlmCallOutcome
+    # The provider answered HTTP 402 (ADR-0043 *Decision* 3). Set by `run`, not by a stream.
+    credit_exhausted: bool = False
 
 
 @dataclass(frozen=True, slots=True)

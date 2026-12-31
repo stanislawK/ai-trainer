@@ -19,6 +19,7 @@ from ai_trainer.domain.llm_calls import ReasoningEffort
 from ai_trainer.settings_field import FieldExportSettings, RoutingDecisionSettings
 from ai_trainer.settings_integrations import IntegrationSettings
 from ai_trainer.settings_knowledge import KnowledgeIngestSettings
+from ai_trainer.settings_plans import PlanSettings
 from ai_trainer.settings_routing import RouterFastSettings
 from ai_trainer.settings_values import (
     DEFAULT_ANSWER_MODEL,
@@ -52,6 +53,7 @@ class Settings(
     IntegrationSettings,
     KnowledgeIngestSettings,
     ObjectStorageSettings,
+    PlanSettings,
     RouterFastSettings,
     RoutingDecisionSettings,
     BaseSettings,
@@ -200,9 +202,6 @@ class Settings(
     # in that sport, e.g. the climbing kinds they do (ticket #164).
     extract_recent_sessions: int = Field(default=10, ge=1)
     # Object storage (ADR-0033) is in `ObjectStorageSettings`.
-    # The largest knowledge file an admin may upload, in MiB (ADR-0033). At most 90, so the form
-    # fits Caddy's and Cloudflare's 100 MB on that route (ADR-0029).
-    knowledge_max_upload_mb: int = Field(default=50, ge=1, le=90)
     # Photo bytes, form under Caddy's 2 MB; photos per athlete per local day (ADR-0037 *Limits*).
     machine_photo_max_bytes: int = Field(default=1_500_000, ge=1, le=1_900_000)
     machine_photo_daily_limit: int = Field(default=30, ge=1)

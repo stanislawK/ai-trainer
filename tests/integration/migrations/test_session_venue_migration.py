@@ -18,6 +18,8 @@ from ai_trainer.adapters.health import to_psycopg_dsn
 from ai_trainer.settings import Settings
 
 _BEFORE = "a8d4c2f6e197"
+# Not head: a later revision may add a column to these rows (#1077 did).
+_AFTER = "c6f1a08e4d27"
 _TABLES = ("training_sessions", "session_drafts")
 
 
@@ -110,7 +112,7 @@ def seeded_before() -> Iterator[tuple[_Rows, dict[str, Any]]]:
                 )
                 (held[table],) = cur.fetchone() or (None,)
             conn.commit()
-        command.upgrade(cfg, "head")
+        command.upgrade(cfg, _AFTER)
         yield rows, held
     finally:
         command.upgrade(cfg, "head")

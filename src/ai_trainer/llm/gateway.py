@@ -168,7 +168,10 @@ class OpenRouterGateway:
         if attempt.value is None:
             friendly_error = _FRIENDLY_ERRORS[attempt.outcome]
             return LlmGatewayResult(
-                output=None, friendly_error=friendly_error, outcome=attempt.outcome
+                output=None,
+                friendly_error=friendly_error,
+                outcome=attempt.outcome,
+                credit_exhausted=attempt.credit_exhausted,
             )
         return LlmGatewayResult(
             output=attempt.value.output, friendly_error=None, outcome=LlmCallOutcome.SUCCESS

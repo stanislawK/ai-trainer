@@ -38,6 +38,10 @@ EXPECTED_TABLES = {
     "knowledge_chunks",
     "routing_decision_accounts",
     "routing_decisions",
+    "training_plans",
+    "plan_phases",
+    "plan_sessions",
+    "plan_drafts",
 }
 
 
