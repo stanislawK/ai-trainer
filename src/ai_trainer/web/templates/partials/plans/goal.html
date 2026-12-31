@@ -1,5 +1,5 @@
 {% set goal = view.goal_card %}
-<section class="mat-content rounded-3xl p-5 space-y-4" aria-label="Your goal and upcoming stages">
+<section id="plans-goal"{% if oob | default(false) %} hx-swap-oob="outerHTML"{% endif %} class="mat-content rounded-3xl p-5 space-y-4" aria-label="Your goal and upcoming stages">
   <div class="flex flex-wrap items-start justify-between gap-3">
     <div class="min-w-0 flex-1">
       <p class="lbl-2 text-xs font-medium uppercase tracking-wide">Your goal</p>

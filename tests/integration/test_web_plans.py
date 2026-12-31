@@ -214,6 +214,8 @@ async def test_plans_sport_filter_htmx_swaps_week_without_losing_page_state(
     assert "Gym B W2" in htmx_resp.text
     assert "Climb A W2" not in htmx_resp.text
     assert "week=2" in htmx_resp.text
+    assert 'id="plans-goal" hx-swap-oob="outerHTML"' in htmx_resp.text
+    assert "Week 2 of 4" in htmx_resp.text
 
     full_resp = client.get("/plans?sport=gym&week=2")
     assert full_resp.status_code == 200

@@ -292,7 +292,7 @@ def _template_for(request: Request) -> str:
     if not is_htmx(request):
         return "pages/plans/index.html"
     if request.headers.get("HX-Target", "").strip() == "plans-week":
-        return "partials/plans/week.html"
+        return "partials/plans/week_swap.html"
     return "partials/plans/index.html"
 
 
