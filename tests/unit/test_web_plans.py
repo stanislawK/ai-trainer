@@ -118,7 +118,8 @@ def test_unknown_sport_falls_back_to_all_sports_and_invalid_day_falls_back() -> 
     resp = client.get("/plans?sport=unknown&day=not-a-date")
 
     assert resp.status_code == 200
-    assert 'aria-pressed="true"' in resp.text
+    assert 'aria-current="true"' in resp.text
+    assert 'aria-current="date"' in resp.text
     assert "All sports" in resp.text
     assert "1 of 2" in resp.text
 

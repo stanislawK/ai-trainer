@@ -47,7 +47,7 @@
       hx-target="#plans-week"
       hx-swap="outerHTML"
       hx-push-url="true"
-      aria-pressed="{{ 'true' if item.active else 'false' }}"
+      {% if item.active %}aria-current="true"{% endif %}
       class="lg {{ 'lg-tinted' if item.active else 'lg-clear' }} min-h-11 px-3.5 text-xs sm:text-sm"
     >
       {%- if item.icon %}{{ icon(item.icon, "size-3.5") }}{% endif -%}
@@ -61,29 +61,30 @@
   </div>
 
   {% if week.strip_days %}
-  <div class="flex gap-1.5 overflow-x-auto pb-1 sm:grid sm:grid-cols-7 text-center" role="list" aria-label="Day strip">
+  <ul class="flex gap-1.5 overflow-x-auto pb-1 sm:grid sm:grid-cols-7 text-center" aria-label="Day strip">
     {% for d in week.strip_days %}
-    <a
-      href="/plans?sport={{ week.selected_sport }}&week={{ week.week_number }}&day={{ d.scheduled_date.isoformat() }}"
-      hx-get="/plans?sport={{ week.selected_sport }}&week={{ week.week_number }}&day={{ d.scheduled_date.isoformat() }}"
-      hx-target="#plans-week"
-      hx-swap="outerHTML"
-      hx-push-url="true"
-      role="listitem"
-      aria-pressed="{{ 'true' if d.is_selected else 'false' }}"
-      class="flex min-h-16 min-w-11 flex-1 shrink-0 flex-col items-center justify-center gap-1 rounded-2xl p-1.5 transition {{ 'bg-primary/20 text-primary' if d.is_selected else 'bg-base-content/5 lbl-1 hover:bg-base-content/10' }}"
-    >
-      <span class="text-[10px] font-medium">{{ d.scheduled_date.strftime("%a") }}</span>
-      {{ icon(d.icon, "size-4") }}
-      <span class="text-[10px] truncate max-w-full">
-        {%- if d.status == "completed" -%}Done
-        {%- elif d.status == "rest" -%}Rest
-        {%- elif d.status == "skipped" -%}Skip
-        {%- else -%}•{%- endif -%}
-      </span>
-    </a>
+    <li class="min-w-11 flex-1 shrink-0">
+      <a
+        href="/plans?sport={{ week.selected_sport }}&week={{ week.week_number }}&day={{ d.scheduled_date.isoformat() }}"
+        hx-get="/plans?sport={{ week.selected_sport }}&week={{ week.week_number }}&day={{ d.scheduled_date.isoformat() }}"
+        hx-target="#plans-week"
+        hx-swap="outerHTML"
+        hx-push-url="true"
+        {% if d.is_selected %}aria-current="date"{% endif %}
+        class="flex min-h-16 w-full flex-col items-center justify-center gap-1 rounded-2xl p-1.5 transition {{ 'bg-primary/20 text-primary' if d.is_selected else 'bg-base-content/5 lbl-1 hover:bg-base-content/10' }}"
+      >
+        <span class="text-[10px] font-medium">{{ d.scheduled_date.strftime("%a") }}</span>
+        {{ icon(d.icon, "size-4") }}
+        <span class="text-[10px] truncate max-w-full">
+          {%- if d.status == "completed" -%}Done
+          {%- elif d.status == "rest" -%}Rest
+          {%- elif d.status == "skipped" -%}Skip
+          {%- else -%}•{%- endif -%}
+        </span>
+      </a>
+    </li>
     {% endfor %}
-  </div>
+  </ul>
   {% endif %}
 
   <div class="space-y-2 border-t border-base-content/10 pt-3">
