@@ -602,28 +602,64 @@ def test_chat_wait_replay_failure_retry_and_stop_late_events(browser: Browser) -
         stop_btn.click()
 
         expect(page.get_by_text("Stopped")).to_be_visible(timeout=5_000)
+        stopped_row = page.locator("[id^='reply-']").last
+        stopped_row_id = stopped_row.get_attribute("id")
+        assert stopped_row_id is not None, "Expected stopped reply row to keep its #reply-<id>."
         turn2_retry = page.get_by_role("button", name="Retry")
         expect(turn2_retry).to_be_visible()
         expect(page.locator("[data-chat-send]")).to_be_visible()
         rec.capture("turn2_stopped.png")
 
-        # Release server gate after Stop and verify whether late events revive the stopped row.
+        # 1) Release the server-side gate after Stop to confirm the cancelled stream does not
+        # revive the stopped row, and 2) actively dispatch a late SSE partial event targeting
+        # `#reply-<id>` to verify the stopped row has no live SSE consumer attached.
         server.release(stop_gate)
-        page.wait_for_timeout(450)
-        revived = page.get_by_text("Late event payload.").count() > 0 or (
-            page.get_by_text("Stopped").count() == 0
+        late_partial = (
+            f'<template hx type="partial" hx-target="#{stopped_row_id}" hx-swap="innerHTML">'
+            '<div class="chat-message"><p>Late event payload.</p></div>'
+            "</template>"
         )
+        late_event_dispatched = bool(
+            page.evaluate(
+                """([rowId, data]) => {
+                    const row = document.getElementById(rowId);
+                    if (!row) return false;
+                    const evt = new CustomEvent("htmx:sse:message", {
+                        bubbles: true,
+                        detail: { data },
+                    });
+                    row.dispatchEvent(evt);
+                    return true;
+                }""",
+                [stopped_row_id, late_partial],
+            )
+        )
+        assert late_event_dispatched, "Expected stopped reply row in DOM for late-event probe."
+        page.wait_for_timeout(450)
+        late_payload_visible = page.get_by_text("Late event payload.").count() > 0
+        stopped_row_intact = stopped_row.get_by_text("Stopped").count() > 0
+        revived = late_payload_visible or not stopped_row_intact
         rec.capture("turn2_after_late_event.png")
 
-        if revived:
-            late_visible = page.get_by_text("Late event payload.").count() > 0
+        if late_payload_visible:
             defects.append(
                 BaselineDefect(
                     id="stop-revived-by-late-sse-event",
                     summary=(
                         "Late SSE event after Stop revived or overwrote the stopped reply row."
                     ),
-                    details={"late_payload_visible": late_visible},
+                    details={
+                        "late_payload_visible": late_payload_visible,
+                        "stopped_row_intact": stopped_row_intact,
+                    },
+                )
+            )
+        elif not stopped_row_intact:
+            defects.append(
+                BaselineDefect(
+                    id="stopped-row-disappeared-after-stop",
+                    summary="Stopped reply row disappeared after Stop without late payload.",
+                    details={"stopped_row_intact": stopped_row_intact},
                 )
             )
         else:
@@ -636,6 +672,9 @@ def test_chat_wait_replay_failure_retry_and_stop_late_events(browser: Browser) -
         case=case_name,
         metrics={
             "turn1_recovered": True,
+            "late_event_dispatched": late_event_dispatched,
+            "late_payload_visible": late_payload_visible,
+            "stopped_row_intact": stopped_row_intact,
             "stopped_row_revived_by_late_event": revived,
             "closed_streams": conversation.closed_streams,
         },
