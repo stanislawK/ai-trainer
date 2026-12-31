@@ -123,6 +123,75 @@ def _rows() -> dict[str, tuple[Row, ...]]:
                 "updated_at": _at(n, 22),
             }
         )
+        # The athlete's plan and a draft of one (ADR-0043, #1077), before the sessions and drafts
+        # that link to a planned session. B's plan names itself as the version before it: one row
+        # per user is all the check compares.
+        plan, phase, planned = (_id(user, i) for i in (28, 29, 30))
+        rows.setdefault("training_plans", []).append(
+            {
+                "id": plan,
+                "user_id": user,
+                "sport_id": "gym" if a else "climbing",
+                "status": "active" if a else "archived",
+                "version": n,
+                "parent_plan_id": None if a else plan,
+                "title": "First 8 weeks" if a else "  Baza  Letnia ",
+                "goal_text": "Get stronger" if a else "  6b by summer ",
+                "goal_target_date": date(2027, 3, 1) if a else None,
+                "weeks_count": 8 if a else 12,
+                "start_date": date(2026, 10, 4 + n),
+                "assumptions_json": Jsonb(["Two days a week"] if a else []),
+                "why_summary": "Two full-body days." if a else "  Base first ",
+                "evidence_notes": "" if a else " Thin evidence ",
+                "created_at": _at(n, 13),
+                "updated_at": _at(n, 14),
+            }
+        )
+        rows.setdefault("plan_phases", []).append(
+            {
+                "id": phase,
+                "user_id": user,
+                "plan_id": plan,
+                "position": n,
+                "name": "Learn the lifts" if a else "  Baza ",
+                "start_week": n,
+                "end_week": 3 + n,
+                "focus_summary": "Technique" if a else " Easy volume ",
+            }
+        )
+        rows.setdefault("plan_sessions", []).append(
+            {
+                "id": planned,
+                "user_id": user,
+                "plan_id": plan,
+                "phase_id": phase,
+                "week_number": n,
+                "scheduled_date": date(2026, 10, 7 + n),
+                "sport_id": "gym" if a else "climbing",
+                "title": "Full body A" if a else "  Easy  routes ",
+                "duration_min": 45 * n,
+                "effort_label": "Easy" if a else " Moderate ",
+                "why_line": "Practise the lifts." if a else "  Mileage ",
+                "workout_json": Jsonb({"steps": [{"name": "Squat"}], "x": None} if a else {}),
+                "citations_json": Jsonb([{"source": "s1"}] if a else []),
+                "status": "completed" if a else "planned",
+                "difficulty_feedback": "just_right" if a else None,
+            }
+        )
+        rows.setdefault("plan_drafts", []).append(
+            {
+                "id": _id(user, 31),
+                "user_id": user,
+                "sport_id": "gym" if a else "climbing",
+                "kind": "create" if a else "adjust",
+                "base_plan_id": None if a else plan,
+                "base_plan_version": None if a else n,
+                "payload_json": Jsonb({"title": "First 8 weeks", "x": None} if a else {}),
+                "diff_summary_json": Jsonb([] if a else ["Shorter Thursdays"]),
+                "status": "confirmed" if a else "pending",
+                "created_at": _at(n, 12),
+            }
+        )
         rows.setdefault("training_sessions", []).append(
             {
                 "id": training,
@@ -142,6 +211,7 @@ def _rows() -> dict[str, tuple[Row, ...]]:
                 ),
                 "payload_version": 1 if a else 2,
                 "athlete_venue_id": _id(user, 27) if a else None,
+                "plan_session_id": planned if a else None,
                 "created_at": _at(n, 11),
                 "updated_at": _at(n, 12),
             }
@@ -172,6 +242,7 @@ def _rows() -> dict[str, tuple[Row, ...]]:
                 "status": "confirmed" if a else "pending",
                 "session_id": training if a else None,
                 "athlete_venue_id": _id(user, 27) if a else None,
+                "plan_session_id": planned if a else None,
                 "created_at": _at(n, 10),
                 "resolved_at": _at(n, 11) if a else None,
             }

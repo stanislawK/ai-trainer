@@ -66,6 +66,9 @@ BACKFILLED: Mapping[tuple[str, str], object] = {
     # No log said its gym before (ADR-0027, #970).
     ("training_sessions", "athlete_venue_id"): None,
     ("session_drafts", "athlete_venue_id"): None,
+    # Nothing was logged for a plan before plans existed (ADR-0043, #1077).
+    ("training_sessions", "plan_session_id"): None,
+    ("session_drafts", "plan_session_id"): None,
 }
 
 _VERSIONS = "migrations/versions"

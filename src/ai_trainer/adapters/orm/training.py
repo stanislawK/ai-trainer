@@ -65,6 +65,19 @@ class TrainingSessionOrm(Base):
             "athlete_venue_id",
             postgresql_where=text("athlete_venue_id IS NOT NULL"),
         ),
+        # Only the athlete's own planned session (ADR-0043).
+        ForeignKeyConstraint(
+            ["plan_session_id", "user_id"],
+            ["plan_sessions.id", "plan_sessions.user_id"],
+            name="training_sessions_plan_session_id_user_id_fkey",
+            ondelete="SET NULL (plan_session_id)",
+        ),
+        Index(
+            "ix_training_sessions_user_id_plan_session_id",
+            "user_id",
+            "plan_session_id",
+            postgresql_where=text("plan_session_id IS NOT NULL"),
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
@@ -84,6 +97,8 @@ class TrainingSessionOrm(Base):
     notes: Mapped[str | None] = mapped_column(nullable=True)
     # The athlete's gym (ADR-0027); NULL outdoors, unset or once that gym is removed.
     athlete_venue_id: Mapped[uuid.UUID | None] = mapped_column(nullable=True)
+    # The planned session this was logged for, when the athlete says so (ADR-0043 invariant 5).
+    plan_session_id: Mapped[uuid.UUID | None] = mapped_column(nullable=True)
     payload: Mapped[dict[str, JsonValue]] = mapped_column(JSONB, nullable=False)
     payload_version: Mapped[int] = mapped_column(SmallInteger, nullable=False)
     # timestamptz, UTC, set from the `Clock` port (ADR-0014).
@@ -175,6 +190,19 @@ class SessionDraftOrm(Base):
             "athlete_venue_id",
             postgresql_where=text("athlete_venue_id IS NOT NULL"),
         ),
+        # Only the athlete's own planned session (ADR-0043).
+        ForeignKeyConstraint(
+            ["plan_session_id", "user_id"],
+            ["plan_sessions.id", "plan_sessions.user_id"],
+            name="session_drafts_plan_session_id_user_id_fkey",
+            ondelete="SET NULL (plan_session_id)",
+        ),
+        Index(
+            "ix_session_drafts_user_id_plan_session_id",
+            "user_id",
+            "plan_session_id",
+            postgresql_where=text("plan_session_id IS NOT NULL"),
+        ),
         UniqueConstraint("id", "user_id", name="session_drafts_id_user_id_key"),
     )
 
@@ -202,6 +230,8 @@ class SessionDraftOrm(Base):
     status: Mapped[str] = mapped_column(nullable=False)
     # The gym picked on the card (ADR-0027); an "Outdoors" pick is in `draft`.
     athlete_venue_id: Mapped[uuid.UUID | None] = mapped_column(nullable=True)
+    # The planned session this was logged for, when the athlete says so (ADR-0043 invariant 5).
+    plan_session_id: Mapped[uuid.UUID | None] = mapped_column(nullable=True)
     # The session a confirm produced.
     session_id: Mapped[uuid.UUID | None] = mapped_column(nullable=True)
     # When the athlete deleted that session from History (#931); NULL otherwise, an undo included.

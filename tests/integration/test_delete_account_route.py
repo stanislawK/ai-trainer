@@ -558,3 +558,77 @@ async def test_account_deletion_removes_the_athletes_gyms(
             for user in (leaving, staying)
         ]
     assert counts == [0, 1]
+
+
+_PLAN_COLUMNS = (
+    "INSERT INTO training_plans (id, user_id, sport_id, status, version, parent_plan_id, title,"
+    " goal_text, weeks_count, start_date, assumptions_json, why_summary, evidence_notes,"
+    " created_at, updated_at)"
+)
+_INSERT_PLAN = (
+    f"{_PLAN_COLUMNS} VALUES (:old, :user_id, 'gym', 'archived', 1, NULL, 'Start', 'Stronger', 8,"
+    " '2026-12-28', '[]', 'Why', '', now(), now())",
+    f"{_PLAN_COLUMNS} VALUES (:plan, :user_id, 'gym', 'active', 2, :old, 'Start', 'Stronger', 8,"
+    " '2026-12-28', '[]', 'Why', '', now(), now())",
+    "INSERT INTO plan_phases (id, user_id, plan_id, position, name, start_week, end_week,"
+    " focus_summary) VALUES (:phase, :user_id, :plan, 1, 'Learn', 1, 8, 'Technique')",
+    "INSERT INTO plan_sessions (id, user_id, plan_id, phase_id, week_number, scheduled_date,"
+    " sport_id, title, duration_min, effort_label, why_line, workout_json, citations_json, status)"
+    " VALUES (:session, :user_id, :plan, :phase, 1, '2026-12-28', 'gym', 'Full body', 45, 'Easy',"
+    " 'Why', '{}', '[]', 'planned')",
+    "INSERT INTO plan_drafts (id, user_id, sport_id, kind, base_plan_id, base_plan_version,"
+    " payload_json, diff_summary_json, status, created_at) VALUES (:draft, :user_id, 'gym',"
+    " 'adjust', :plan, 2, '{}', '[]', 'pending', now())",
+    "INSERT INTO training_sessions (id, user_id, sport_id, occurred_on, timezone, payload,"
+    " payload_version, plan_session_id, created_at, updated_at) VALUES (:log, :user_id, 'gym',"
+    " '2026-12-28', 'UTC', '{}', 1, :session, now(), now())",
+)
+_PLAN_TABLES = ("training_plans", "plan_phases", "plan_sessions", "plan_drafts")
+
+
+async def _plan_counts(factory: Callable[[], AsyncSession], user_id: UUID) -> list[int]:
+    async with factory() as db:
+        return [
+            await db.scalar(
+                text(f"SELECT count(*) FROM {table} WHERE user_id = :id"), {"id": user_id}
+            )
+            or 0
+            for table in _PLAN_TABLES
+        ]
+
+
+async def test_account_deletion_empties_the_plan_tables(
+    db_session_factory: Callable[[], AsyncSession],
+) -> None:
+    """A plan, its history and a pending draft go with their athlete (G7, ADR-0043, #1077), a
+    log linked to a planned session included; another athlete's stay."""
+    users = SqlAlchemyUsersRepository(db_session_factory)
+    sessions = SqlAlchemySessionsRepository(db_session_factory)
+    leaving = await _create_active_user(users, sub="delete-me-plans")
+    staying = await _create_active_user(users, sub="delete-me-plans-other")
+    async with db_session_factory() as db:
+        for user in (leaving, staying):
+            ids = {
+                "user_id": user.id,
+                "old": uuid4(),
+                "plan": uuid4(),
+                "phase": uuid4(),
+                "session": uuid4(),
+                "draft": uuid4(),
+                "log": uuid4(),
+            }
+            for statement in _INSERT_PLAN:
+                await db.execute(text(statement), ids)
+        await db.commit()
+    assert await _plan_counts(db_session_factory, leaving.id) == [2, 1, 1, 1]
+    client = _client(users=users, sessions=sessions)
+    client.cookies.set(SESSION_COOKIE_NAME, str(await _create_session(sessions, leaving)))
+    token = _csrf_token(client)
+
+    response = client.post(
+        "/settings/delete-account", headers={CSRF_HEADER_NAME: token, "HX-Request": "true"}
+    )
+
+    assert response.status_code == 200
+    assert await _plan_counts(db_session_factory, leaving.id) == [0, 0, 0, 0]
+    assert await _plan_counts(db_session_factory, staying.id) == [2, 1, 1, 1]

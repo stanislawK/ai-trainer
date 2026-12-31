@@ -16,6 +16,12 @@ from ai_trainer.adapters.orm.knowledge import (
 )
 from ai_trainer.adapters.orm.llm_calls import LlmCallOrm
 from ai_trainer.adapters.orm.media import ExerciseMediaOrm, MediaAssetOrm
+from ai_trainer.adapters.orm.plans import (
+    PlanDraftOrm,
+    PlanPhaseOrm,
+    PlanSessionOrm,
+    TrainingPlanOrm,
+)
 from ai_trainer.adapters.orm.profile import (
     AthleteProfileOrm,
     GoalOrm,
@@ -75,11 +81,15 @@ __all__ = [
     "LlmCallOrm",
     "MediaAssetOrm",
     "OnboardingAnswerOrm",
+    "PlanDraftOrm",
+    "PlanPhaseOrm",
+    "PlanSessionOrm",
     "RoutingDecisionAccountOrm",
     "RoutingDecisionOrm",
     "SessionDraftOrm",
     "SessionOrm",
     "SportProfileOrm",
+    "TrainingPlanOrm",
     "TrainingSessionOrm",
     "TrainingSessionSourceOrm",
     "UserOrm",
