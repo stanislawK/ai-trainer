@@ -1,10 +1,21 @@
 """A small gym plan for the plan tests (ADR-0043, #1077)."""
 
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
+from uuid import uuid4
 
-from ai_trainer.domain.plans import PlanPhase, PlanProposal, ProposedSession
+from ai_trainer.domain.plans import (
+    PlanPhase,
+    PlanProposal,
+    PlanSession,
+    PlanSessionStatus,
+    PlanStatus,
+    ProposedSession,
+    StoredPhase,
+    TrainingPlan,
+)
 
 START = date(2027, 1, 4)
+CREATED = datetime(2026, 12, 31, 12, tzinfo=UTC)
 
 
 def proposal(title: str = "First 4 weeks") -> PlanProposal:
@@ -32,4 +43,47 @@ def proposal(title: str = "First 4 weeks") -> PlanProposal:
             )
             for week in range(1, 5)
         ),
+    )
+
+
+def session(
+    day: date,
+    *,
+    sport_id: str = "gym",
+    week_number: int = 1,
+    status: PlanSessionStatus = "planned",
+    heavy: list[str] | None = None,
+) -> PlanSession:
+    return PlanSession(
+        id=uuid4(),
+        phase_id=uuid4(),
+        sport_id=sport_id,
+        status=status,
+        difficulty_feedback=None,
+        week_number=week_number,
+        scheduled_date=day,
+        title="Session",
+        duration_min=45,
+        effort_label="Easy",
+        why_line="Practise.",
+        workout={} if heavy is None else {"heavy": list(heavy)},
+    )
+
+
+def training_plan(
+    sport_id: str, *sessions: PlanSession, status: PlanStatus = "active"
+) -> TrainingPlan:
+    """A stored 4-week plan from `START`, in two phases."""
+    stored = proposal()
+    return TrainingPlan(
+        **stored.model_dump(exclude={"phases", "sessions"}),
+        id=uuid4(),
+        sport_id=sport_id,
+        status=status,
+        version=1,
+        parent_plan_id=None,
+        created_at=CREATED,
+        updated_at=CREATED,
+        phases=tuple(StoredPhase(id=uuid4(), **phase.model_dump()) for phase in stored.phases),
+        sessions=sessions,
     )
