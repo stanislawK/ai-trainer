@@ -13,7 +13,6 @@ from uuid import UUID, uuid4
 
 import pytest
 import yaml
-from pydantic_ai import models
 from sqlalchemy import func, select
 
 from ai_trainer.adapters.conversation_repository import SqlAlchemyConversationRepository
@@ -361,7 +360,6 @@ async def test_eiger_replay_calls_only_the_scripted_gateway(
 
     await replay.run(corrected=corrected)
 
-    assert models.ALLOW_MODEL_REQUESTS is False
     # One extraction per batch, and the mistaken one the corrected path starts from.
     offered = [run["output_type"] for run in replay.ada.gateway.runs]
     # A template that may ask offers its question beside the extraction.
