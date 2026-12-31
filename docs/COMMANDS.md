@@ -55,6 +55,7 @@ make seed-list                               # every scenario, what it holds and
 make seed                                    # an onboarded athlete with no training (scenario `athlete`)
 make seed s="gym"                            # the athlete with gym history
 make seed s="gym cycling" open=1              # gym sessions and rides in one History list (lands on /history)
+make seed s="plans_beginner"                 # an active 8-week gym plan in its first week (ADR-0043)
 make seed s="admin gym"                      # the same for seed-admin@example.com
 make seed s="fresh" open=1                   # active un-onboarded empty account (lands on onboarding); rejects training scenarios
 make seed s="pending" open=1                 # pending empty account (lands on waiting page); rejects training scenarios

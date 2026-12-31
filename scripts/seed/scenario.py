@@ -13,6 +13,7 @@ from typing import Literal
 from ai_trainer.domain.athlete_profile import AthleteProfile
 from ai_trainer.domain.exercises import ExerciseMeasure
 from ai_trainer.domain.goals import Goal
+from ai_trainer.domain.plans import PlanProposal
 from ai_trainer.domain.sport_profile import SportProfile
 from ai_trainer.domain.training import SessionDraft
 from ai_trainer.domain.users import UserStatus
@@ -93,6 +94,14 @@ class SeedChat:
 
 
 @dataclass(frozen=True)
+class SeedPlan:
+    """A plan the athlete confirmed at the moment of the run (ADR-0043)."""
+
+    sport_id: str
+    proposal: PlanProposal
+
+
+@dataclass(frozen=True)
 class SeedExercise:
     """A gym exercise of the athlete's own, as they would have made it on the exercise card."""
 
@@ -111,6 +120,8 @@ class SeedData:
     sessions: tuple[SeedSession, ...] = ()
     drafts: tuple[SeedDraft, ...] = ()
     chats: tuple[SeedChat, ...] = ()
+    # At most one per sport, as only one may be active.
+    plans: tuple[SeedPlan, ...] = ()
     gyms: tuple[VenueDetails, ...] = ()
     knowledge: bool = False
     catalogue: bool = False
@@ -178,6 +189,7 @@ def combine(chosen: Sequence[Scenario], anchor: datetime) -> tuple[Account, Seed
         sessions=tuple(session for part in parts for session in part.sessions),
         drafts=tuple(draft for part in parts for draft in part.drafts),
         chats=tuple(chat for part in parts for chat in part.chats),
+        plans=tuple(plan for part in parts for plan in part.plans),
         # An athlete's gym names are unique, and two scenarios may bring the same gym.
         gyms=tuple({gym.name.casefold(): gym for part in parts for gym in part.gyms}.values()),
         knowledge=any(part.knowledge for part in parts),
