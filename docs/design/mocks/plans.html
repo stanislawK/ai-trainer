@@ -1,0 +1,882 @@
+<!doctype html>
+<html lang="en" data-theme="trainer-dark" data-studio-chrome="hidden">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Training Plans · Final · AI Trainer</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/studio.css">
+  <script src="/mocks/studio-shell.js" defer></script>
+</head>
+<body class="wallpaper min-h-dvh text-base-content">
+  <main id="app" class="min-h-dvh"></main>
+
+  <script>
+    const params = new URLSearchParams(location.search);
+    const SCENARIOS = [
+      ["today", "Today · Workout"],
+      ["rest-day", "Today · Rest day"],
+      ["empty", "Empty state"],
+      ["loading", "Loading skeleton"],
+      ["error", "Temporary error"],
+      ["edge", "Edge · Long copy"],
+      ["detail", "Workout detail (3-level)"],
+      ["draft-preview", "Draft preview"],
+      ["draft-replace", "Draft preview · Replace warning"],
+      ["settings", "Settings card"],
+      ["first-chat", "First-chat starter card"],
+      ["cap-reached", "Cap reached (daily limit)"],
+    ];
+
+    const state = {
+      theme: params.get("theme") === "trainer-light" ? "trainer-light" : "trainer-dark",
+      scenario: SCENARIOS.some(([id]) => id === params.get("state")) ? params.get("state") : "today",
+      sport: ["all", "climbing", "gym", "cycling"].includes(params.get("sport")) ? params.get("sport") : "all",
+      disclosure: params.get("disclosure") || "what",
+      difficulty: params.get("feedback") || null,
+      showLinkPicker: false,
+      linkedSession: null,
+      firstChatDismissed: false,
+      pausedGym: false,
+      selectedDay: "tue",
+    };
+
+    const DOCK_ITEMS = [
+      { id: "chat", label: "Chat", icon: "message-circle" },
+      { id: "plans", label: "Plans", icon: "calendar-check" },
+      { id: "history", label: "History", icon: "history" },
+      { id: "stats", label: "Stats", icon: "chart-no-axes-column" },
+      { id: "settings", label: "Settings", icon: "settings" },
+      { id: "admin", label: "Admin", icon: "shield-check" },
+    ];
+
+    const WEEK_SESSIONS = [
+      {
+        id: "mon",
+        day: "Mon",
+        date: "29 Dec",
+        sport: "gym",
+        sportLabel: "Gym",
+        icon: "dumbbell",
+        title: "Getting familiar with the gym",
+        duration: "45 min",
+        effort: "Steady — 2–3 reps left",
+        status: "completed",
+        statusLabel: "Done",
+      },
+      {
+        id: "tue",
+        day: "Tue",
+        date: "30 Dec",
+        sport: "climbing",
+        sportLabel: "Climbing",
+        icon: "mountain",
+        title: "Easy technique climbs",
+        duration: "60 min",
+        effort: "Smooth — focus on quiet feet",
+        status: "planned",
+        statusLabel: "Today",
+      },
+      {
+        id: "wed",
+        day: "Wed",
+        date: "31 Dec",
+        sport: "rest",
+        sportLabel: "Rest",
+        icon: "moon",
+        title: "Rest & recovery",
+        duration: "Light walk optional",
+        effort: "Easy day",
+        status: "rest",
+        statusLabel: "Rest day",
+      },
+      {
+        id: "thu",
+        day: "Thu",
+        date: "1 Jan",
+        sport: "gym",
+        sportLabel: "Gym",
+        icon: "dumbbell",
+        title: "Full-body steady strength",
+        duration: "45 min",
+        effort: "Steady — 2–3 reps left",
+        status: "planned",
+        statusLabel: "Planned",
+      },
+      {
+        id: "fri",
+        day: "Fri",
+        date: "2 Jan",
+        sport: "rest",
+        sportLabel: "Rest",
+        icon: "moon",
+        title: "Rest & stretch",
+        duration: "10 min optional",
+        effort: "Easy day",
+        status: "rest",
+        statusLabel: "Rest day",
+      },
+      {
+        id: "sat",
+        day: "Sat",
+        date: "3 Jan",
+        sport: "cycling",
+        sportLabel: "Cycling",
+        icon: "bike",
+        title: "Conversational weekend ride",
+        duration: "75 min",
+        effort: "Able to talk in full sentences",
+        status: "planned",
+        statusLabel: "Planned",
+      },
+      {
+        id: "sun",
+        day: "Sun",
+        date: "4 Jan",
+        sport: "climbing",
+        sportLabel: "Climbing",
+        icon: "mountain",
+        title: "Fun bouldering session",
+        duration: "50 min",
+        effort: "Playful — stop while fresh",
+        status: "skipped",
+        statusLabel: "Skipped",
+      },
+    ];
+
+    const FILTERS = [
+      { id: "all", label: "All sports", icon: null },
+      { id: "climbing", label: "Climbing", icon: "mountain" },
+      { id: "gym", label: "Gym", icon: "dumbbell" },
+      { id: "cycling", label: "Cycling", icon: "bike" },
+    ];
+
+    const QUICK_ACTIONS = [
+      { id: "less-time", label: "Less time", icon: "clock" },
+      { id: "move-day", label: "Move day", icon: "calendar" },
+      { id: "skip", label: "Skip", icon: "ban" },
+      { id: "swap", label: "Swap exercise", icon: "refresh-cw" },
+      { id: "easier", label: "Make easier", icon: "undo-2" },
+    ];
+
+    const LINKABLE_LOGS = [
+      { id: "log-1", title: "Indoor climbing · Boulder Hall", meta: "Today, 18:10 · 55 min · 8 climbs (up to 6A)" },
+      { id: "log-2", title: "Lead climbing · East Wall", meta: "Yesterday, 19:00 · 70 min · 5 routes (5c–6a+)" },
+    ];
+
+    const icon = (name, cls = "size-5") =>
+      `<studio-icon name="${name}" class="${cls}" aria-hidden="true"></studio-icon>`;
+
+    function applyTheme(theme) {
+      state.theme = theme === "trainer-light" ? "trainer-light" : "trainer-dark";
+      document.documentElement.dataset.theme = state.theme;
+      document.documentElement.style.colorScheme = state.theme === "trainer-light" ? "light" : "dark";
+    }
+
+    function filteredWeek() {
+      if (state.sport === "all") return WEEK_SESSIONS;
+      return WEEK_SESSIONS.filter((s) => s.sport === state.sport);
+    }
+
+    function statusChip(s) {
+      if (s.status === "completed") {
+        return `<span class="inline-flex shrink-0 items-center gap-1 rounded-full bg-primary/15 px-2.5 py-0.5 text-xs font-medium text-primary">${icon("circle-check", "size-3.5")}${s.statusLabel}</span>`;
+      }
+      if (s.status === "rest") {
+        return `<span class="inline-flex shrink-0 items-center gap-1 rounded-full bg-base-content/10 px-2.5 py-0.5 text-xs font-medium lbl-2">${icon("moon", "size-3.5")}${s.statusLabel}</span>`;
+      }
+      if (s.status === "skipped") {
+        return `<span class="inline-flex shrink-0 items-center gap-1 rounded-full bg-base-content/10 px-2.5 py-0.5 text-xs font-medium lbl-2">Skipped</span>`;
+      }
+      return `<span class="inline-flex shrink-0 items-center gap-1 rounded-full bg-base-content/10 px-2.5 py-0.5 text-xs font-medium lbl-1">${s.statusLabel}</span>`;
+    }
+
+    function renderDock(activeId) {
+      return `<nav aria-label="Main sections" class="fixed inset-x-0 bottom-3 z-40 px-2.5 lg:hidden">
+        <div class="lgs relative mx-auto flex h-16 max-w-md items-center gap-0.5 rounded-full p-1">
+          ${DOCK_ITEMS.map((item) => {
+            const active = item.id === activeId;
+            return `<button type="button" data-dock="${item.id}" ${active ? 'aria-current="page"' : ""}
+              class="${active ? "lg lg-tinted lg-tab" : "lg-dock-item"} min-h-[48px] px-1">
+              ${icon(item.icon, "size-[18px]")}
+              <span class="truncate text-[10px] leading-tight">${item.label}</span>
+            </button>`;
+          }).join("")}
+        </div>
+      </nav>`;
+    }
+
+    function renderSidebar(activeId) {
+      return `<aside class="hidden lg:flex lg:w-64 lg:shrink-0 lg:flex-col lg:p-4">
+        <div class="mat-content flex h-full flex-col rounded-3xl p-4">
+          <div class="mb-6 flex items-center gap-2.5 px-2">
+            <span class="lg lg-clear lg-mark text-primary [--m:36px]">${icon("trending-up", "size-5")}</span>
+            <span class="lbl-1 text-base font-semibold tracking-tight">AI Trainer</span>
+          </div>
+          <nav aria-label="Main sections" class="flex flex-col gap-1">
+            ${DOCK_ITEMS.map((item) => {
+              const active = item.id === activeId;
+              return `<button type="button" data-dock="${item.id}" ${active ? 'aria-current="page"' : ""}
+                class="lg ${active ? "lg-tinted" : "lg-ghost"} lg-nav">
+                ${icon(item.icon, "size-4")}<span>${item.label}</span>
+              </button>`;
+            }).join("")}
+          </nav>
+          <div class="mt-auto border-t border-base-content/10 pt-4">
+            <div class="flex items-center gap-3 px-2">
+              <span class="flex size-9 items-center justify-center rounded-full bg-primary/15 text-xs font-semibold text-primary">KM</span>
+              <div class="min-w-0">
+                <p class="lbl-1 truncate text-sm font-medium">Kasia Nowak</p>
+                <p class="lbl-3 truncate text-xs">Europe/Warsaw</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </aside>`;
+    }
+
+    function renderTodayHero(isEdge = false) {
+      if (state.scenario === "rest-day") {
+        return `<section class="mat-content rounded-3xl p-5" aria-label="Today's plan">
+          <div class="flex items-start justify-between gap-3">
+            <div class="flex items-center gap-3 min-w-0">
+              <span class="lg lg-clear lg-mark shrink-0 text-primary [--m:44px]">${icon("moon", "size-5")}</span>
+              <div class="min-w-0">
+                <p class="lbl-2 text-xs font-medium uppercase tracking-wide">Today · Wednesday, 31 Dec</p>
+                <h2 class="lbl-1 mt-0.5 text-xl font-semibold">Rest &amp; recovery day</h2>
+              </div>
+            </div>
+            <span class="shrink-0 rounded-full bg-base-content/10 px-2.5 py-1 text-xs font-medium lbl-2">Planned rest</span>
+          </div>
+          <p class="lbl-2 mt-3 text-sm leading-relaxed">
+            Your muscles and tendons rebuild during rest. Taking today off keeps tomorrow's gym workout steady and enjoyable.
+          </p>
+          <p class="lbl-3 mt-2 text-xs">Optional: 15 min easy walk or gentle shoulder stretching.</p>
+          <div class="mt-4 flex flex-wrap gap-2">
+            <button type="button" data-action="open-week" class="lg lg-clear min-h-11 text-sm">
+              ${icon("calendar", "size-4")}Do Thursday's workout today
+            </button>
+            <button type="button" data-action="open-week" class="lg lg-ghost min-h-11 text-sm">
+              See full week
+            </button>
+          </div>
+        </section>`;
+      }
+
+      const title = isEdge
+        ? "Easy endurance climbing technique with quiet feet, straight arms, and relaxed grip recovery"
+        : "Easy technique climbs";
+      const copy = isEdge
+        ? "Climb 6–8 easy routes (French 5a–5c) with generous rest periods. If your forearms feel tight earlier than expected, finish with gentle stretching and log how it felt."
+        : "Climb 6–8 easy routes (French 5a–5c) with quiet feet and relaxed arms. Stop while your grip still feels fresh.";
+
+      return `<section class="mat-content rounded-3xl p-5" aria-label="Today's workout">
+        <div class="flex items-start justify-between gap-3">
+          <div class="flex items-center gap-3 min-w-0">
+            <span class="lg lg-clear lg-mark shrink-0 text-primary [--m:44px]">${icon("mountain", "size-5")}</span>
+            <div class="min-w-0">
+              <p class="lbl-2 text-xs font-medium uppercase tracking-wide">Today · Tuesday, 30 Dec</p>
+              <h2 class="lbl-1 mt-0.5 text-xl font-semibold break-words">${title}</h2>
+            </div>
+          </div>
+          <span class="inline-flex shrink-0 items-center gap-1 rounded-full bg-base-content/10 px-2.5 py-1 text-xs font-medium lbl-1">60 min</span>
+        </div>
+        <p class="lbl-2 mt-3 text-sm leading-relaxed break-words">${copy}</p>
+        <div class="mt-3 flex flex-wrap gap-x-4 gap-y-2 text-xs lbl-2">
+          <span class="inline-flex items-center gap-1">${icon("clock", "size-3.5")}10 min warm-up · 40 min climbing · 10 min cool-down</span>
+          <span class="inline-flex items-center gap-1">${icon("info", "size-3.5")}Smooth effort, 3+ min rest between routes</span>
+        </div>
+        <div class="mt-5 flex flex-wrap gap-2.5">
+          <button type="button" data-action="open-detail" class="lg lg-tinted min-h-11 flex-1 sm:flex-none text-sm">
+            ${icon("check", "size-4")}Log what I did
+          </button>
+          <button type="button" data-action="open-detail" class="lg lg-clear min-h-11 flex-1 sm:flex-none text-sm">
+            View steps
+          </button>
+        </div>
+      </section>`;
+    }
+
+    function renderWeekSection() {
+      const items = filteredWeek();
+      return `<section class="mat-content rounded-3xl p-4 sm:p-5 space-y-4" aria-label="This week">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h3 class="lbl-1 text-lg font-semibold">This week</h3>
+          <span class="lbl-2 text-xs">29 Dec – 4 Jan</span>
+        </div>
+        <div class="flex flex-wrap gap-2" role="group" aria-label="Filter week by sport">
+          ${FILTERS.map((f) => {
+            const active = state.sport === f.id;
+            return `<button type="button" data-sport="${f.id}" aria-pressed="${active}"
+              class="lg ${active ? "lg-tinted" : "lg-clear"} min-h-11 px-3.5 text-xs sm:text-sm">
+              ${f.icon ? icon(f.icon, "size-3.5") : ""}${f.label}
+            </button>`;
+          }).join("")}
+        </div>
+        <div class="flex gap-1.5 overflow-x-auto pb-1 sm:grid sm:grid-cols-7 text-center" role="list" aria-label="Day strip">
+          ${items.map((s) => {
+            const selected = state.selectedDay === s.id;
+            return `<button type="button" role="listitem" data-day="${s.id}" aria-pressed="${selected}"
+              class="flex min-h-16 min-w-11 flex-1 shrink-0 flex-col items-center justify-center gap-1 rounded-2xl p-1.5 transition ${selected ? "bg-primary/20 text-primary" : "bg-base-content/5 lbl-1 hover:bg-base-content/10"}">
+              <span class="text-[10px] font-medium">${s.day}</span>
+              ${icon(s.icon, "size-4")}
+              <span class="text-[10px] truncate max-w-full">${s.status === "completed" ? "Done" : s.status === "rest" ? "Rest" : s.status === "skipped" ? "Skip" : "•"}</span>
+            </button>`;
+          }).join("")}
+        </div>
+        <div class="space-y-2 border-t border-base-content/10 pt-3">
+          ${items.map((s) => `
+            <button type="button" data-action="open-detail" class="lg lg-clear lg-row min-h-14">
+              ${icon(s.icon, "size-5")}
+              <div class="min-w-0 flex-1">
+                <p class="lbl-1 text-sm font-medium truncate">${s.day} · ${s.title}</p>
+                <p class="lbl-3 text-xs truncate">${s.sportLabel} · ${s.duration}</p>
+              </div>
+              ${statusChip(s)}
+            </button>`).join("")}
+        </div>
+      </section>`;
+    }
+
+    function renderGoalSection(isEdge = false) {
+      const goalTitle = isEdge
+        ? "Feel comfortable using gym equipment, build steady upper-body strength, and enjoy two climbing nights every week without burning out"
+        : "Feel comfortable at the gym & climb consistently";
+      return `<section class="mat-content rounded-3xl p-5 space-y-4" aria-label="Your goal and upcoming stages">
+        <div class="flex flex-wrap items-start justify-between gap-3">
+          <div class="min-w-0 flex-1">
+            <p class="lbl-2 text-xs font-medium uppercase tracking-wide">Your goal</p>
+            <h3 class="lbl-1 mt-0.5 text-lg font-semibold break-words">${goalTitle}</h3>
+          </div>
+          <span class="rounded-full bg-base-content/10 px-2.5 py-1 text-xs font-medium lbl-1 shrink-0">Week 1 of 8</span>
+        </div>
+        <div class="space-y-2.5">
+          <div class="flex items-center justify-between text-sm">
+            <span class="lbl-2">Workouts completed this week</span>
+            <span class="lbl-1 font-semibold">1 of 5</span>
+          </div>
+          <progress class="progress progress-primary w-full h-2" value="1" max="5" aria-label="Workouts completed this week"></progress>
+        </div>
+        <div class="border-t border-base-content/10 pt-3">
+          <p class="lbl-2 mb-2.5 text-xs font-medium uppercase tracking-wide">What's coming next</p>
+          <ol class="space-y-2 text-sm">
+            <li class="flex items-center gap-2.5">
+              <span class="flex size-6 shrink-0 items-center justify-center rounded-full bg-primary/20 text-xs font-semibold text-primary">1</span>
+              <span class="lbl-1 font-medium">Weeks 1–2 · Learn the movements</span>
+            </li>
+            <li class="flex items-center gap-2.5">
+              <span class="flex size-6 shrink-0 items-center justify-center rounded-full bg-base-content/10 text-xs font-semibold lbl-2">2</span>
+              <span class="lbl-2">Weeks 3–5 · Build steady strength</span>
+            </li>
+            <li class="flex items-center gap-2.5">
+              <span class="flex size-6 shrink-0 items-center justify-center rounded-full bg-base-content/10 text-xs font-semibold lbl-2">3</span>
+              <span class="lbl-2">Weeks 6–8 · Build on progress &amp; review</span>
+            </li>
+          </ol>
+        </div>
+      </section>`;
+    }
+
+    function renderLoadingSkeleton() {
+      return `<div class="space-y-4" role="status" aria-label="Loading your training plan">
+        <span class="sr-only">Loading your training plan…</span>
+        <section class="mat-content rounded-3xl p-5 space-y-4">
+          <div class="flex items-center gap-3">
+            <div class="skeleton size-11 shrink-0 rounded-xl"></div>
+            <div class="flex-1 space-y-2">
+              <div class="skeleton h-3 w-32"></div>
+              <div class="skeleton h-6 w-52 max-w-full"></div>
+            </div>
+          </div>
+          <div class="skeleton h-4 w-full"></div>
+          <div class="skeleton h-4 w-4/5"></div>
+          <div class="flex gap-2.5 pt-1">
+            <div class="skeleton h-11 w-36 rounded-full"></div>
+            <div class="skeleton h-11 w-28 rounded-full"></div>
+          </div>
+        </section>
+        <section class="mat-content rounded-3xl p-5 space-y-4">
+          <div class="skeleton h-5 w-28"></div>
+          <div class="flex gap-2">
+            <div class="skeleton h-11 w-24 rounded-full"></div>
+            <div class="skeleton h-11 w-24 rounded-full"></div>
+            <div class="skeleton h-11 w-20 rounded-full"></div>
+          </div>
+          <div class="space-y-2.5">
+            <div class="skeleton h-14 w-full rounded-2xl"></div>
+            <div class="skeleton h-14 w-full rounded-2xl"></div>
+            <div class="skeleton h-14 w-full rounded-2xl"></div>
+          </div>
+        </section>
+      </div>`;
+    }
+
+    function renderErrorCard() {
+      return `<section class="mat-content rounded-3xl p-5 space-y-4" role="alert" aria-label="Could not update plan right now">
+        <div class="flex items-start gap-3">
+          <span class="lg lg-clear lg-mark shrink-0 text-primary [--m:44px]">${icon("triangle-alert", "size-5")}</span>
+          <div>
+            <p class="lbl-2 text-xs font-medium uppercase tracking-wide">Temporary problem</p>
+            <h2 class="lbl-1 mt-0.5 text-xl font-semibold">We couldn't refresh your plan</h2>
+            <p class="lbl-2 mt-1.5 text-sm leading-relaxed">
+              Nothing was lost — your inputs and saved sessions are still safe. You can try again in a moment, or keep viewing and logging workouts.
+            </p>
+          </div>
+        </div>
+        <div class="flex flex-wrap gap-2.5">
+          <button type="button" data-action="open-week" class="lg lg-tinted min-h-11 text-sm">${icon("refresh-cw", "size-4")}Try again</button>
+          <button type="button" data-action="open-detail" class="lg lg-clear min-h-11 text-sm">Log a workout</button>
+        </div>
+      </section>`;
+    }
+
+    function renderWorkoutDetailCard() {
+      const tabs = [
+        ["what", "What to do", "check"],
+        ["why", "Why this helps", "info"],
+        ["science", "Science & sources", "book-open"],
+      ];
+      return `<section class="mat-content rounded-3xl p-5" aria-label="Workout details">
+        <div class="flex flex-wrap items-start justify-between gap-3">
+          <div class="flex items-center gap-3 min-w-0">
+            <span class="lg lg-clear lg-mark shrink-0 text-primary [--m:44px]">${icon("dumbbell", "size-5")}</span>
+            <div class="min-w-0">
+              <p class="lbl-2 text-xs font-medium">Monday · Gym · Week 1 of 8</p>
+              <h2 class="lbl-1 text-xl font-semibold">Getting familiar with the gym</h2>
+            </div>
+          </div>
+          <span class="shrink-0 rounded-full bg-base-content/10 px-2.5 py-1 text-xs font-medium lbl-1">45 min</span>
+        </div>
+
+        <div class="mt-4 flex flex-wrap gap-2" role="tablist" aria-label="Explanation level">
+          ${tabs.map(([id, label, glyph]) => {
+            const active = state.disclosure === id;
+            return `<button type="button" role="tab" aria-selected="${active}" data-disclosure="${id}"
+              class="lg ${active ? "lg-tinted" : "lg-clear"} min-h-11 px-3.5 text-xs sm:text-sm">
+              ${icon(glyph, "size-3.5")}${label}
+            </button>`;
+          }).join("")}
+        </div>
+
+        <div class="mt-4 space-y-3" role="tabpanel">
+          ${state.disclosure === "what" ? `
+            <div class="rounded-2xl bg-base-content/5 p-3.5">
+              <p class="lbl-2 text-xs font-medium uppercase tracking-wide">Warm-up · 5 min</p>
+              <p class="lbl-1 mt-1 text-sm">Easy brisk walk or stationary bike, then 5 slow arm circles each way.</p>
+            </div>
+            <div class="rounded-2xl bg-base-content/5 p-3.5 space-y-3">
+              <div class="flex flex-wrap items-start justify-between gap-2">
+                <div class="min-w-0 flex-1">
+                  <p class="lbl-1 text-sm font-semibold">1. Leg press</p>
+                  <p class="lbl-2 mt-0.5 text-sm">10 reps · rest 90 seconds · repeat twice more (3 sets total).</p>
+                  <p class="lbl-3 mt-1 text-xs">How heavy? Pick a weight where you could still do 2–3 more steady reps.</p>
+                </div>
+                <button type="button" class="lg lg-ghost min-h-11 shrink-0 px-3 text-xs">${icon("book-open", "size-3.5")}How to use</button>
+              </div>
+              <div class="border-t border-base-content/10 pt-3 flex flex-wrap items-start justify-between gap-2">
+                <div class="min-w-0 flex-1">
+                  <p class="lbl-1 text-sm font-semibold">2. Seated cable row</p>
+                  <p class="lbl-2 mt-0.5 text-sm">10 reps · rest 90 seconds · 3 sets total.</p>
+                  <p class="lbl-3 mt-1 text-xs">Alternative: chest-supported row machine if the cable is busy.</p>
+                </div>
+                <button type="button" class="lg lg-ghost min-h-11 shrink-0 px-3 text-xs">${icon("book-open", "size-3.5")}How to use</button>
+              </div>
+            </div>
+          ` : state.disclosure === "why" ? `
+            <div class="rounded-2xl bg-base-content/5 p-4 space-y-2">
+              <p class="lbl-1 text-sm font-semibold">Tailored to your goal</p>
+              <p class="lbl-2 text-sm leading-relaxed">
+                You told us you want to feel comfortable using gym equipment twice a week without getting overly sore.
+                Starting with guided machines keeps balance simple while your legs and back build steady strength.
+              </p>
+              <p class="lbl-2 text-sm leading-relaxed">
+                Scheduling this on Monday leaves your arms fresher for Tuesday's easy technique climbs.
+              </p>
+            </div>
+          ` : `
+            <div class="rounded-2xl bg-base-content/5 p-4 space-y-3 text-sm">
+              <div>
+                <p class="lbl-1 font-semibold">What science supports</p>
+                <p class="lbl-2 mt-1 leading-relaxed">
+                  Novice lifters gain meaningful strength from 2 full-body sessions per week with 2–3 reps in reserve (1).
+                </p>
+              </div>
+              <div class="border-t border-base-content/10 pt-3">
+                <p class="lbl-1 font-semibold">Tailored to your schedule</p>
+                <p class="lbl-2 mt-1 leading-relaxed">
+                  Monday/Thursday spacing and 45-minute length come from your confirmed availability, not a strict rule.
+                </p>
+              </div>
+              <div class="border-t border-base-content/10 pt-3">
+                <p class="lbl-1 font-semibold">Where evidence is uncertain</p>
+                <p class="lbl-2 mt-1 leading-relaxed">
+                  Whether machines beat free weights for total beginners shows mixed short-term results; pick whichever you feel safe using regularly.
+                </p>
+              </div>
+              <p class="lbl-3 text-xs">(1) ACSM Resistance Training Guidelines for Healthy Adults · Matched to beginner frequency claim.</p>
+            </div>
+          `}
+        </div>
+
+        <div class="mt-5 border-t border-base-content/10 pt-4">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <p class="lbl-2 text-xs font-medium">How did this feel? <span class="lbl-3">(optional — helps future suggestions)</span></p>
+            ${state.difficulty ? `<span class="lbl-3 text-xs">Saved locally</span>` : ""}
+          </div>
+          <div class="mt-2 flex flex-wrap gap-2">
+            ${[["too_easy", "Too easy"], ["just_right", "Just right"], ["too_hard", "Too hard"]].map(([id, label]) => `
+              <button type="button" data-feedback="${id}" aria-pressed="${state.difficulty === id}"
+                class="lg ${state.difficulty === id ? "lg-tinted" : "lg-clear"} min-h-11 px-4 text-xs sm:text-sm">
+                ${label}
+              </button>`).join("")}
+          </div>
+        </div>
+
+        <div class="mt-4 flex flex-wrap gap-2.5 border-t border-base-content/10 pt-4">
+          <button type="button" class="lg lg-tinted min-h-11 flex-1 sm:flex-none text-sm">
+            ${icon("check", "size-4")}Log as planned
+          </button>
+          <button type="button" data-action="toggle-link" class="lg lg-clear min-h-11 flex-1 sm:flex-none text-sm">
+            ${icon("layers", "size-4")}${state.linkedSession ? "Change linked session" : "Link a logged session"}
+          </button>
+        </div>
+
+        ${state.linkedSession ? `
+          <div class="mt-3 rounded-2xl bg-primary/10 px-3.5 py-2.5 text-xs lbl-1 flex items-center gap-2">
+            ${icon("circle-check", "size-4")}Linked to: ${state.linkedSession}
+          </div>` : ""}
+
+        ${state.showLinkPicker ? `
+          <div class="mt-3 rounded-2xl border border-base-content/10 p-3 space-y-2">
+            <p class="lbl-2 text-xs font-medium">Pick a same-sport session you already logged:</p>
+            ${LINKABLE_LOGS.map((log) => `
+              <button type="button" data-link-log="${log.title}" class="lg lg-clear lg-row min-h-11 text-sm">
+                <div class="min-w-0">
+                  <p class="lbl-1 font-medium truncate">${log.title}</p>
+                  <p class="lbl-3 text-xs truncate">${log.meta}</p>
+                </div>
+                ${icon("chevron-right", "size-4 ml-auto shrink-0")}
+              </button>`).join("")}
+          </div>` : ""}
+
+        <div class="mt-4 border-t border-base-content/10 pt-4">
+          <p class="lbl-3 mb-2 text-xs font-medium">Quick adjustments</p>
+          <div class="flex flex-wrap gap-2">
+            ${QUICK_ACTIONS.map((a) => `
+              <button type="button" class="lg lg-ghost min-h-11 px-3 text-xs">
+                ${icon(a.icon, "size-3.5")}${a.label}
+              </button>`).join("")}
+          </div>
+        </div>
+      </section>`;
+    }
+
+    function renderDraftPreviewCard(isReplace) {
+      return `<section class="mat-content rounded-3xl p-5 space-y-4" aria-label="Plan preview">
+        <div class="flex items-start justify-between gap-3">
+          <div class="flex items-center gap-3 min-w-0">
+            <span class="lg lg-clear lg-mark shrink-0 text-primary [--m:44px]">${icon("sparkles", "size-5")}</span>
+            <div class="min-w-0">
+              <p class="lbl-2 text-xs font-medium">Draft plan · Review before saving</p>
+              <h2 class="lbl-1 text-xl font-semibold">Your first 8 weeks at the gym</h2>
+            </div>
+          </div>
+          <span class="shrink-0 rounded-full bg-base-content/10 px-2.5 py-1 text-xs font-medium lbl-2">Draft</span>
+        </div>
+
+        ${isReplace ? `
+          <div class="rounded-2xl border border-warning/40 bg-warning/10 p-3.5 flex items-start gap-2.5" role="alert">
+            ${icon("triangle-alert", "size-5")}
+            <div class="text-sm">
+              <p class="lbl-1 font-semibold">Replaces your active gym plan</p>
+              <p class="lbl-2 mt-0.5 leading-relaxed">
+                This will archive <strong>Beginner Strength (4 weeks left)</strong> and switch to this 8-week plan. Your past workout logs stay safe.
+              </p>
+            </div>
+          </div>` : ""}
+
+        <div class="grid gap-2.5 sm:grid-cols-3 text-sm">
+          <div class="rounded-2xl bg-base-content/5 p-3">
+            <p class="lbl-3 text-xs">Schedule</p>
+            <p class="lbl-1 mt-0.5 font-medium">Mon &amp; Thu · ~45 min</p>
+          </div>
+          <div class="rounded-2xl bg-base-content/5 p-3">
+            <p class="lbl-3 text-xs">What's coming next</p>
+            <p class="lbl-1 mt-0.5 font-medium">3 simple stages (8 wks)</p>
+          </div>
+          <div class="rounded-2xl bg-base-content/5 p-3">
+            <p class="lbl-3 text-xs">Cross-sport check</p>
+            <p class="lbl-1 mt-0.5 font-medium">Clears Tue climbing</p>
+          </div>
+        </div>
+
+        <div class="rounded-2xl bg-base-content/5 p-3.5 space-y-2">
+          <p class="lbl-2 text-xs font-medium uppercase tracking-wide">Week 1 overview</p>
+          <div class="flex items-center justify-between gap-2 text-sm">
+            <span class="lbl-1 font-medium">Mon · Getting familiar with the gym</span>
+            <span class="lbl-2 shrink-0">45 min</span>
+          </div>
+          <div class="flex items-center justify-between gap-2 border-t border-base-content/10 pt-2 text-sm">
+            <span class="lbl-1 font-medium">Thu · Full-body steady strength</span>
+            <span class="lbl-2 shrink-0">45 min</span>
+          </div>
+        </div>
+
+        <div class="rounded-2xl border border-base-content/10 p-3.5">
+          <div class="flex items-center justify-between gap-2">
+            <p class="lbl-2 text-xs font-medium">Assumptions we used</p>
+            <button type="button" class="lg lg-ghost min-h-11 px-3 text-xs">${icon("pencil", "size-3.5")}Edit</button>
+          </div>
+          <p class="lbl-1 mt-1 text-sm">Access to basic gym machines · No injuries reported yet (let us know anytime).</p>
+        </div>
+
+        <div class="flex flex-wrap gap-2.5">
+          <button type="button" class="lg lg-tinted min-h-11 flex-1 sm:flex-none text-sm">
+            ${icon("check", "size-4")}${isReplace ? "Replace with this plan" : "Use this plan"}
+          </button>
+          <button type="button" data-action="open-week" class="lg lg-clear min-h-11 text-sm">See full plan</button>
+          <button type="button" class="lg lg-quiet min-h-11 text-sm">Discard</button>
+        </div>
+      </section>`;
+    }
+
+    function renderEmptyCard() {
+      return `<section class="mat-content rounded-3xl p-6 text-center space-y-4" aria-label="No training plans yet">
+        <div class="mx-auto flex justify-center">
+          <span class="lg lg-clear lg-mark text-primary [--m:64px]">${icon("calendar-check", "size-8")}</span>
+        </div>
+        <div class="mx-auto max-w-md space-y-2">
+          <h2 class="lbl-1 text-2xl font-semibold">No training plan yet</h2>
+          <p class="lbl-2 text-sm leading-relaxed">
+            Plans are completely optional. Tell us your goal in plain words and we'll build a gentle weekly schedule using what you already shared.
+          </p>
+        </div>
+        <div class="flex flex-wrap justify-center gap-2.5 pt-1">
+          <button type="button" class="lg lg-tinted min-h-11 text-sm">${icon("plus", "size-4")}Create a training plan</button>
+          <button type="button" class="lg lg-clear min-h-11 text-sm">Ask in chat</button>
+        </div>
+        <p class="lbl-3 text-xs">You can keep logging workouts anytime without a plan.</p>
+      </section>`;
+    }
+
+    function renderSettingsCard() {
+      return `<section class="mat-content rounded-3xl p-5 space-y-4" aria-label="Training plans settings">
+        <div class="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 class="lbl-1 text-xl font-semibold">Training plans</h2>
+            <p class="lbl-2 mt-0.5 text-sm">Start, pause, replace, or archive a plan for each sport.</p>
+          </div>
+          <button type="button" class="lg lg-tinted min-h-11 shrink-0 text-sm">${icon("plus", "size-4")}New plan</button>
+        </div>
+        <div class="space-y-2.5">
+          <div class="rounded-2xl bg-base-content/5 p-3.5 flex flex-wrap items-center justify-between gap-3">
+            <div class="flex items-center gap-3 min-w-0">
+              ${icon("dumbbell", "size-5")}
+              <div class="min-w-0">
+                <p class="lbl-1 text-sm font-semibold truncate">Gym · First 8 weeks</p>
+                <p class="lbl-2 text-xs">${state.pausedGym ? "Paused · won't show in Today" : "Active · Mon & Thu · Week 1 of 8"}</p>
+              </div>
+            </div>
+            <div class="flex flex-wrap gap-2">
+              <button type="button" data-action="toggle-pause" class="lg lg-clear min-h-11 px-3.5 text-xs">
+                ${state.pausedGym ? "Resume" : "Pause"}
+              </button>
+              <button type="button" class="lg lg-ghost min-h-11 px-3 text-xs">Replace</button>
+              <button type="button" class="lg lg-quiet min-h-11 px-3 text-xs">Archive</button>
+            </div>
+          </div>
+          <div class="rounded-2xl bg-base-content/5 p-3.5 flex flex-wrap items-center justify-between gap-3">
+            <div class="flex items-center gap-3 min-w-0">
+              ${icon("mountain", "size-5")}
+              <div class="min-w-0">
+                <p class="lbl-1 text-sm font-semibold truncate">Climbing · Easy technique</p>
+                <p class="lbl-2 text-xs">Active · Tue &amp; Sun · Week 1 of 6</p>
+              </div>
+            </div>
+            <div class="flex flex-wrap gap-2">
+              <button type="button" class="lg lg-clear min-h-11 px-3.5 text-xs">Pause</button>
+              <button type="button" class="lg lg-ghost min-h-11 px-3 text-xs">Replace</button>
+              <button type="button" class="lg lg-quiet min-h-11 px-3 text-xs">Archive</button>
+            </div>
+          </div>
+          <div class="rounded-2xl border border-dashed border-base-content/20 p-3.5 flex flex-wrap items-center justify-between gap-3">
+            <div class="flex items-center gap-3 min-w-0">
+              ${icon("bike", "size-5")}
+              <div class="min-w-0">
+                <p class="lbl-1 text-sm font-semibold">Cycling</p>
+                <p class="lbl-3 text-xs">No active plan</p>
+              </div>
+            </div>
+            <button type="button" class="lg lg-clear min-h-11 px-3.5 text-xs">${icon("plus", "size-3.5")}Create a plan</button>
+          </div>
+        </div>
+      </section>`;
+    }
+
+    function renderFirstChatCard() {
+      if (state.firstChatDismissed) {
+        return `<section class="mat-content rounded-3xl p-6 text-center space-y-3">
+          <p class="lbl-2 text-sm">Starter card dismissed — chat stays clean and ready for your first log.</p>
+          <button type="button" data-action="restore-chat-card" class="lg lg-clear min-h-11 text-sm">Show starter card again</button>
+        </section>`;
+      }
+      return `<div class="space-y-4">
+        <div class="flex justify-center pt-4">
+          <div class="text-center space-y-2">
+            <span class="lg lg-clear lg-mark mx-auto text-primary [--m:56px]">${icon("trending-up", "size-7")}</span>
+            <h2 class="lbl-1 text-2xl font-semibold">Ready when you are</h2>
+            <p class="lbl-2 text-sm">Tell me about a workout you did, or ask a question.</p>
+          </div>
+        </div>
+        <section class="mat-content rounded-3xl p-4 sm:p-5" aria-label="Optional starter training plan">
+          <div class="flex items-start justify-between gap-3">
+            <div class="flex items-start gap-3 min-w-0">
+              <span class="lg lg-clear lg-mark shrink-0 text-primary [--m:40px]">${icon("calendar-check", "size-5")}</span>
+              <div class="min-w-0">
+                <p class="lbl-1 text-base font-semibold">Want a simple starter plan?</p>
+                <p class="lbl-2 mt-1 text-sm leading-relaxed">
+                  Optional: turn your confirmed goal into a gentle 8-week schedule for Monday &amp; Thursday.
+                </p>
+              </div>
+            </div>
+            <button type="button" data-action="dismiss-chat-card" aria-label="Dismiss starter plan card" class="lg lg-ghost lg-icon min-h-11 min-w-11 shrink-0">
+              ${icon("x", "size-4")}
+            </button>
+          </div>
+          <div class="mt-4 flex flex-wrap gap-2">
+            <button type="button" class="lg lg-tinted min-h-11 text-sm">Create a training plan</button>
+            <button type="button" data-action="dismiss-chat-card" class="lg lg-clear min-h-11 text-sm">Not now</button>
+          </div>
+        </section>
+      </div>`;
+    }
+
+    function renderCapReachedCard() {
+      return `<section class="mat-content rounded-3xl p-5 space-y-4" aria-label="Daily plan limit reached">
+        <div class="flex items-start gap-3">
+          <span class="lg lg-clear lg-mark shrink-0 text-primary [--m:44px]">${icon("circle-alert", "size-5")}</span>
+          <div>
+            <p class="lbl-2 text-xs font-medium uppercase tracking-wide">Daily AI limit reached</p>
+            <h2 class="lbl-1 mt-0.5 text-xl font-semibold">We saved your choices</h2>
+            <p class="lbl-2 mt-1.5 text-sm leading-relaxed">
+              New AI plan creation is paused until tomorrow (00:00 UTC). Your inputs and current draft are safely kept, and you can retry anytime.
+            </p>
+          </div>
+        </div>
+        <div class="rounded-2xl bg-base-content/5 p-3.5 text-sm space-y-1.5">
+          <p class="lbl-1 font-medium">Still works right now (no AI needed):</p>
+          <ul class="lbl-2 space-y-1 text-sm list-disc list-inside">
+            <li>View every week of your active plan</li>
+            <li>Log today's workout or link an existing session</li>
+            <li>Move a workout day, skip, pause, or resume</li>
+          </ul>
+        </div>
+        <div class="flex flex-wrap gap-2.5">
+          <button type="button" class="lg lg-tinted min-h-11 text-sm">${icon("calendar", "size-4")}Move today's workout</button>
+          <button type="button" data-action="open-week" class="lg lg-clear min-h-11 text-sm">Back to my plan</button>
+          <button type="button" class="lg lg-ghost min-h-11 text-sm" disabled>Try AI again tomorrow</button>
+        </div>
+      </section>`;
+    }
+
+    function renderBody() {
+      if (state.scenario === "empty") return renderEmptyCard();
+      if (state.scenario === "loading") return renderLoadingSkeleton();
+      if (state.scenario === "error") return renderErrorCard();
+      if (state.scenario === "detail") return renderWorkoutDetailCard();
+      if (state.scenario === "draft-preview") return renderDraftPreviewCard(false);
+      if (state.scenario === "draft-replace") return renderDraftPreviewCard(true);
+      if (state.scenario === "settings") return renderSettingsCard();
+      if (state.scenario === "first-chat") return renderFirstChatCard();
+      if (state.scenario === "cap-reached") return renderCapReachedCard();
+      const isEdge = state.scenario === "edge";
+      return `<div class="space-y-4">
+        ${renderTodayHero(isEdge)}
+        ${renderWeekSection()}
+        ${renderGoalSection(isEdge)}
+      </div>`;
+    }
+
+    function render() {
+      applyTheme(state.theme);
+      const activeDock = state.scenario === "first-chat" ? "chat" : state.scenario === "settings" ? "settings" : "plans";
+      const pageTitle = state.scenario === "first-chat" ? "Chat" : state.scenario === "settings" ? "Settings" : "Plans";
+      const app = document.getElementById("app");
+      app.innerHTML = `<div class="min-h-dvh lg:flex">
+        ${renderSidebar(activeDock)}
+        <div class="min-w-0 flex-1 px-4 pt-4 pb-24 sm:px-6 lg:px-8 lg:pb-10">
+          <header class="mx-auto mb-5 flex max-w-4xl flex-wrap items-center justify-between gap-3">
+            <div>
+              <h1 class="lbl-1 text-2xl font-semibold tracking-tight sm:text-3xl">${pageTitle}</h1>
+              <p class="lbl-2 text-xs sm:text-sm">Final mock · Option A · ${SCENARIOS.find(([id]) => id === state.scenario)?.[1] || ""}</p>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+              <button type="button" data-action="toggle-theme" class="lg lg-clear min-h-11 px-3.5 text-xs">
+                ${icon(state.theme === "trainer-dark" ? "sun" : "moon", "size-4")}
+                <span>${state.theme === "trainer-dark" ? "Light" : "Dark"}</span>
+              </button>
+              <a href="/mocks/plans-options.html?theme=${state.theme}&state=today" class="lg lg-ghost min-h-11 px-3 text-xs">Options</a>
+            </div>
+          </header>
+          <div class="mx-auto max-w-4xl space-y-4">
+            <div class="flex flex-wrap gap-2" role="group" aria-label="Preview state">
+              ${SCENARIOS.map(([id, label]) => `
+                <button type="button" data-scenario="${id}" aria-pressed="${state.scenario === id}"
+                  class="lg ${state.scenario === id ? "lg-tinted" : "lg-clear"} min-h-11 px-3 text-xs">
+                  ${label}
+                </button>`).join("")}
+            </div>
+            ${renderBody()}
+          </div>
+        </div>
+        ${renderDock(activeDock)}
+      </div>`;
+
+      app.querySelectorAll("[data-sport]").forEach((btn) => {
+        btn.addEventListener("click", () => { state.sport = btn.dataset.sport; render(); });
+      });
+      app.querySelectorAll("[data-day]").forEach((btn) => {
+        btn.addEventListener("click", () => { state.selectedDay = btn.dataset.day; render(); });
+      });
+      app.querySelectorAll("[data-scenario]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          state.scenario = btn.dataset.scenario;
+          state.showLinkPicker = false;
+          render();
+        });
+      });
+      app.querySelectorAll("[data-disclosure]").forEach((btn) => {
+        btn.addEventListener("click", () => { state.disclosure = btn.dataset.disclosure; render(); });
+      });
+      app.querySelectorAll("[data-feedback]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          state.difficulty = state.difficulty === btn.dataset.feedback ? null : btn.dataset.feedback;
+          render();
+        });
+      });
+      app.querySelectorAll("[data-link-log]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          state.linkedSession = btn.dataset.linkLog;
+          state.showLinkPicker = false;
+          render();
+        });
+      });
+      app.querySelectorAll("[data-action]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const action = btn.dataset.action;
+          if (action === "toggle-theme") state.theme = state.theme === "trainer-dark" ? "trainer-light" : "trainer-dark";
+          else if (action === "open-detail") state.scenario = "detail";
+          else if (action === "open-week") state.scenario = "today";
+          else if (action === "toggle-link") state.showLinkPicker = !state.showLinkPicker;
+          else if (action === "dismiss-chat-card") state.firstChatDismissed = true;
+          else if (action === "restore-chat-card") state.firstChatDismissed = false;
+          else if (action === "toggle-pause") state.pausedGym = !state.pausedGym;
+          render();
+        });
+      });
+    }
+
+    render();
+  </script>
+</body>
+</html>
