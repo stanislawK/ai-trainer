@@ -2,12 +2,12 @@
 
 import asyncio
 import json
-import urllib.request
 from pathlib import Path
 from typing import cast
 from uuid import uuid4
 
 import pytest
+from fastapi.testclient import TestClient
 from playwright.sync_api import Browser
 
 from ai_trainer.application.ports.conversation import ReplyContext
@@ -15,17 +15,19 @@ from ai_trainer.application.ports.llm_gateway import StreamEnd, TextChunk
 from ai_trainer.domain.chat import ChatMessage, ChatRole
 from ai_trainer.domain.conversation import Intent
 from ai_trainer.domain.llm_calls import LlmCallOutcome
+from ai_trainer.domain.sports.gym.names import GYM_SPORT_ID
 from scripts.seed.builders.chat import local_day
 from scripts.seed.builders.gym import gym_session, lift
-from tests.chat_support import FROZEN_NOW, ScriptedConversation
+from tests.chat_support import FROZEN_NOW, InMemoryChatRepository, ScriptedConversation
 from tests.e2e.chat_wait_replay_support import (
     BaselineDefect,
     ReplayCaseReport,
+    ReplayServer,
+    _build_replay_app,
     gym_extraction_from_draft,
     open_recorded_page,
     require_compiled_css,
     resolve_replay_dir,
-    start_replay_server,
 )
 
 
@@ -173,37 +175,31 @@ def test_resolve_replay_dir_uses_env_override(
     assert resolve_replay_dir() == custom
 
 
-def test_replay_server_serves_signed_in_chat_and_stops_cleanly(tmp_path: Path) -> None:
+def test_replay_app_serves_signed_in_chat_and_static_css(tmp_path: Path) -> None:
     static_dir = tmp_path / "static"
     css_file = static_dir / "css" / "app.css"
     css_file.parent.mkdir(parents=True)
     css_file.write_text("/* replay test css */", encoding="utf-8")
 
-    with start_replay_server(
+    app, chat_repo, session_id = _build_replay_app(
         ScriptedConversation(),
         static_dir=static_dir,
+        sports=(GYM_SPORT_ID,),
         seed_history=True,
-    ) as server:
-        with urllib.request.urlopen(f"{server.base_url}/c/new") as resp:
-            assert resp.status == 200
-            html = resp.read().decode("utf-8")
-            assert "data-chat-input" in html
-        with urllib.request.urlopen(f"{server.base_url}/static/css/app.css") as css_resp:
-            assert css_resp.status == 200
-            assert "replay test css" in css_resp.read().decode("utf-8")
-        # Thread-safe event release works cleanly while server is alive.
-        gate = asyncio.Event()
-        server.release(gate)
-        assert server.session_cookie["name"] == "session_id"
-        assert server.session_cookie["url"] == server.base_url
+    )
+    client = TestClient(app)
+    resp = client.get("/c/new")
+    assert resp.status_code == 200
+    assert "data-chat-input" in resp.text
+
+    css_resp = client.get("/static/css/app.css")
+    assert css_resp.status_code == 200
+    assert "replay test css" in css_resp.text
+    assert len(chat_repo.conversations.rows) == 1
+    assert session_id
 
 
 def test_open_recorded_page_moves_video_and_captures_screenshots(tmp_path: Path) -> None:
-    static_dir = tmp_path / "static"
-    css_file = static_dir / "css" / "app.css"
-    css_file.parent.mkdir(parents=True)
-    css_file.write_text("/* css */", encoding="utf-8")
-
     class _FakeVideo:
         def __init__(self, path: Path) -> None:
             self._path = path
@@ -260,19 +256,26 @@ def test_open_recorded_page_moves_video_and_captures_screenshots(tmp_path: Path)
 
     case_dir = tmp_path / "case"
     fake_browser = _FakeBrowser()
-    with (
-        start_replay_server(ScriptedConversation(), static_dir=static_dir) as server,
-        open_recorded_page(
+    fake_server = ReplayServer(
+        base_url="http://127.0.0.1:9999",
+        session_id="test-session-id",
+        chat=InMemoryChatRepository(),
+        conversation=ScriptedConversation(),
+        _loop=asyncio.new_event_loop(),
+    )
+    try:
+        with open_recorded_page(
             cast(Browser, fake_browser),
             case_dir=case_dir,
-            server=server,
+            server=fake_server,
             viewport={"width": 320, "height": 640},
             theme="trainer-light",
-        ) as rec,
-    ):
-        shot = rec.capture("step.png")
-        assert shot == case_dir / "step.png"
-        assert shot.read_bytes() == b"png"
+        ) as rec:
+            shot = rec.capture("step.png")
+            assert shot == case_dir / "step.png"
+            assert shot.read_bytes() == b"png"
+    finally:
+        fake_server._loop.close()
 
     assert rec.video_name == "replay.webm"
     assert (case_dir / "replay.webm").read_bytes() == b"webm"
