@@ -81,9 +81,9 @@ _OPS = (
     "src/ai_trainer/llm/router.py",
     "src/ai_trainer/llm/evals/**",
 )
-# Local seed data, which the seeder discovers by name. The review controller, checked by
-# tests/ops, imports the rest of `scripts/seed/` (#885).
-_NOT_OPS = ("scripts/seed/scenarios/**", "scripts/seed/builders/**")
+# Local seed scenarios, which the seeder discovers by name. The review controller (checked by
+# tests/ops) imports the rest of `scripts/seed/` (#885), and e2e specs import `builders/` (#1094).
+_NOT_OPS = ("scripts/seed/scenarios/**",)
 _E2E = (
     "src/**",
     "migrations/**",
