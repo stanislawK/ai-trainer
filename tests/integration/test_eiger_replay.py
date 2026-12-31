@@ -300,7 +300,7 @@ async def test_eiger_replay_leaves_no_gym_exercise_or_alias(
     async with db_session_factory() as session:
         for owner in owners:
             found = await session.scalar(select(func.count()).where(owner == replay.ada.user_id))
-            assert found == 0, owner
+            assert found == 0, str(owner)
     assert await replay.gym_drafts() == (["discarded"] if corrected else [])
 
 
