@@ -266,7 +266,7 @@ def test_run_and_smoke_without_max_usd_exit_non_zero_before_any_call(
         raise AssertionError("no model may be built without a limit")
 
     monkeypatch.setattr(cli_module, "OpenRouterProvider", no_model)
-    monkeypatch.setattr(cli_module, "TypeSafeProvider", no_model)
+    monkeypatch.setattr(cli_module, "openrouter_jev_provider", no_model)
     argv = command if limit is None else [*command, f"--max-usd={limit}"]
 
     with pytest.raises(SystemExit) as exit_info:

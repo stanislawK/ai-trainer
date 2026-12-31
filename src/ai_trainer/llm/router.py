@@ -79,9 +79,11 @@ def _intent_model(kind: str, **fields: Any) -> type[BaseModel]:  # noqa: ANN401 
     """Fields in the order the model should decide them: `kind` first, `confidence` last, so
     the number is written after the intent is chosen."""
     name = "".join(part.capitalize() for part in kind.split("_")) + "Intent"
+    # `Any`: mypy cannot read a `Literal` built from runtime values as a field type.
+    kind_type: Any = Literal[kind]
     return create_model(
         name,
-        kind=(Literal[kind], ...),
+        kind=(kind_type, ...),
         **fields,
         span=(str, ...),
         confidence=(float, Field(ge=0, le=1)),
@@ -108,11 +110,13 @@ class _FlatIntent(BaseModel):
 def _flat_intent(sport_ids: tuple[str, ...], *, sport_required: bool) -> Any:  # noqa: ANN401 -- the model's output type is built at runtime
     """With `sport_required`, the schema lists `sport` in `required` with no default: the model
     writes it on every intent, null for anything but a log (#577)."""
+    kind_type: Any = Literal[INTENT_KINDS]
+    sport_type: Any = Literal[sport_ids] | None
     return create_model(
         "Intent",
         __base__=_FlatIntent,
-        kind=(Literal[INTENT_KINDS], ...),
-        sport=(Literal[sport_ids] | None, ... if sport_required else None),
+        kind=(kind_type, ...),
+        sport=(sport_type, ... if sport_required else None),
         span=(str, ...),
         confidence=(float, Field(ge=0, le=1)),
     )

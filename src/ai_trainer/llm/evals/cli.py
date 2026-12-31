@@ -33,7 +33,6 @@ from pydantic_ai.models import Model
 from pydantic_ai.models.openrouter import OpenRouterModel, OpenRouterModelSettings
 from pydantic_ai.models.typesafe import TypeSafeModel
 from pydantic_ai.providers.openrouter import OpenRouterProvider
-from pydantic_ai.providers.typesafe import TypeSafeProvider
 from pydantic_evals.evaluators import Evaluator
 from pydantic_evals.evaluators.llm_as_a_judge import set_default_judge_model
 
@@ -41,7 +40,7 @@ from ai_trainer.domain.llm_calls import ProviderPreferences, ReasoningEffort
 from ai_trainer.domain.sports.registry import SportRegistry, default_sport_registry
 from ai_trainer.llm.chitchat import CHITCHAT_TEMPLATE_ID, chitchat_template
 from ai_trainer.llm.conversation import build_prompt_registry
-from ai_trainer.llm.decision_gateway import OPENROUTER_SYSTEM_ONE_BASE_URL
+from ai_trainer.llm.decision_gateway import openrouter_jev_provider
 from ai_trainer.llm.decisions.loader import DECISIONS_ROOT, DecisionSetLoader
 from ai_trainer.llm.evals.answer_smoke import run_answer_smoke
 from ai_trainer.llm.evals.chitchat_check import ChitchatBoundaryCheck
@@ -704,9 +703,7 @@ async def execute_router_fast(
 def _decision_model(settings: Settings, *, model_override: str | None, api_key: str) -> Model:
     """Jev through OpenRouter's TypeSafe-compatible endpoint, as the app calls it (ADR-0020),
     with its cost read from the raw response."""
-    provider = TypeSafeProvider(
-        base_url=OPENROUTER_SYSTEM_ONE_BASE_URL, api_key=api_key, http_client=jev_http_client()
-    )
+    provider = openrouter_jev_provider(api_key, http_client=jev_http_client())
     return TypeSafeModel(model_override or settings.decision_model, provider=provider)
 
 

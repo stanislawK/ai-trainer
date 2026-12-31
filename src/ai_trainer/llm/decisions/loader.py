@@ -18,11 +18,10 @@ from pydantic import (
     ConfigDict,
     Field,
     StringConstraints,
-    WithJsonSchema,
     create_model,
     model_validator,
 )
-from pydantic_ai import Choices
+from pydantic_ai import Choices, Rubric
 
 DECISIONS_ROOT = Path(__file__).parent
 MAX_CHOICE_OPTIONS = 255
@@ -173,7 +172,7 @@ def _field(
             options = _with_added(name, _kept_options(name, question.options, only), added)
             return Choices(options, name=name), Field(description=question.question)
         case _Score():
-            return _levels(question.levels), Field(description=question.question)
+            return Rubric(question.levels, name=name), Field(description=question.question)
 
 
 def _kept_options(
@@ -205,16 +204,6 @@ def _with_added(
             f"got {len(merged)}"
         )
     return merged
-
-
-def _levels(levels: list[str]) -> Any:  # noqa: ANN401 -- a runtime-built `Literal` type
-    """Whole numbers 0..n, each described: the shape `DecisionModel` reads as a rubric."""
-    allowed: Any = Literal[tuple(range(len(levels)))]
-    schema = {
-        "type": "integer",
-        "anyOf": [{"const": level, "description": meaning} for level, meaning in enumerate(levels)],
-    }
-    return Annotated[allowed, WithJsonSchema(schema)]
 
 
 __all__ = [

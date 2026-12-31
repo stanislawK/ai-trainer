@@ -1,9 +1,11 @@
+import json
 from dataclasses import dataclass
 from pathlib import Path
 
+import httpx2
 import pytest
 from pydantic import BaseModel, PostgresDsn, SecretStr
-from pydantic_ai import ModelMessage, ModelResponse, TextPart, ToolCallPart, models
+from pydantic_ai import Agent, ModelMessage, ModelResponse, TextPart, ToolCallPart, models
 from pydantic_ai.exceptions import ModelHTTPError
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 from pydantic_ai.models.openrouter import OpenRouterModel
@@ -28,7 +30,7 @@ from ai_trainer.llm.evals.cli import (
 )
 from ai_trainer.llm.evals.jev_check import JevCheck
 from ai_trainer.llm.evals.runner import EvalCaseInputs, EvalReportSummary
-from ai_trainer.llm.evals.spend import MeteredModel
+from ai_trainer.llm.evals.spend import MeteredModel, jev_http_client
 from ai_trainer.llm.onboarding import AboutYouMatch, GoalsMatch, LevelMatch, ScheduleMatch
 from ai_trainer.llm.prompts.registry import PromptRegistry
 from ai_trainer.llm.prompts.template import PromptTemplate
@@ -665,6 +667,34 @@ def test_the_decision_model_is_jev_on_openrouter_systemone_unless_overridden() -
     assert other.model_name == "typesafe/jev-1.14"
 
 
+async def test_the_eval_jev_model_sends_uncompressed_requests(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Evals send what the app sends (#1073): the SDK would compress a body of 1024 bytes."""
+    decisions = Path(__file__).parent.parent / "fixtures" / "decisions"
+    reply = json.loads((decisions / "openrouter_systemone_response.json").read_text())
+    sent: list[httpx2.Request] = []
+
+    def answer(request: httpx2.Request) -> httpx2.Response:
+        sent.append(request)
+        return httpx2.Response(200, json=reply)
+
+    transport = httpx2.MockTransport(answer)
+    monkeypatch.setattr(models, "ALLOW_MODEL_REQUESTS", True)
+    monkeypatch.setattr(cli_module, "jev_http_client", lambda: jev_http_client(transport=transport))
+    model = cli_module._decision_model(_settings(), model_override=None, api_key="k")
+    state = "My shoulder twinged. " * 60
+
+    await Agent(
+        model, output_type=DecisionSetLoader(root=decisions).load("sample", 1).output_type
+    ).run(state)
+
+    [request] = sent
+    assert "content-encoding" not in request.headers
+    assert len(request.content) >= 1024
+    assert json.loads(request.content)["state"] == state
+
+
 def _judge(model_id: str) -> OpenRouterModel:
     return cli_module._judge_model(model_id, provider=OpenRouterProvider(api_key="test-key"))
 
@@ -980,7 +1010,7 @@ def test_an_unregistered_version_or_id_exits_with_one_line_before_any_model(
         raise AssertionError("no model may be built for an unregistered version")
 
     monkeypatch.setattr(cli_module, "OpenRouterProvider", no_model)
-    monkeypatch.setattr(cli_module, "TypeSafeProvider", no_model)
+    monkeypatch.setattr(cli_module, "openrouter_jev_provider", no_model)
 
     assert cli_module.main(argv) == 1
     captured = capsys.readouterr()
