@@ -9,12 +9,12 @@ photo and only then counts it, so a 413, 415 or 422 never uses one up.
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta
+from datetime import datetime, timedelta
 from typing import Protocol
 from uuid import UUID
-from zoneinfo import ZoneInfo
 
 from ai_trainer.application.chat import open_conversation
+from ai_trainer.application.daily_limit import DailyLimit
 from ai_trainer.application.ports.chat import ConversationRepositoryPort
 from ai_trainer.application.ports.clock import ClockPort
 from ai_trainer.application.ports.llm_gateway import ImageInput
@@ -28,45 +28,13 @@ class AthleteSportsPort(Protocol):
     async def list_sports(self, user_id: UUID) -> Sequence[str]: ...
 
 
-class MachinePhotoDailyLimit:
-    """`machine_photo_daily_limit` photos per athlete per local day, counted in the process like
-    ADR-0029's windows: a restart clears it, and nothing is written to the database (ADR-0037
-    *Limits*). The day is the athlete's own, from the `Clock` in their timezone. A count from a
-    day that has ended everywhere is dropped on the next call, so memory holds about one day's
-    athletes."""
-
-    def __init__(self, *, limit: int, clock: ClockPort) -> None:
-        self._limit = limit
-        self._clock = clock
-        self._counts: dict[UUID, tuple[date, int]] = {}
-
-    def _today(self, timezone: str) -> date:
-        now = self._clock.now()
-        # No time zone's today is earlier than yesterday in UTC, so an older count is over.
-        oldest = now.date() - timedelta(days=1)
-        self._counts = {key: value for key, value in self._counts.items() if value[0] >= oldest}
-        return now.astimezone(ZoneInfo(timezone)).date()
-
-    def _used(self, user_id: UUID, today: date) -> int:
-        day, used = self._counts.get(user_id, (today, 0))
-        return used if day == today else 0
-
-    def remaining(self, user_id: UUID, timezone: str) -> int:
-        today = self._today(timezone)
-        return max(self._limit - self._used(user_id, today), 0)
+class MachinePhotoDailyLimit(DailyLimit):
+    """`machine_photo_daily_limit` photos per athlete per local day (ADR-0037 *Limits*)."""
 
     def take(self, user_id: UUID, timezone: str) -> None:
-        """Counts one photo, or raises `DailyPhotoLimitError` when the day has none left. It
-        does not await, so no other request runs between its check and its count."""
-        today = self._today(timezone)
-        used = self._used(user_id, today)
-        if used >= self._limit:
+        """Counts one photo, or raises `DailyPhotoLimitError` when the day has none left."""
+        if not self.try_take(user_id, timezone):
             raise DailyPhotoLimitError
-        self._counts[user_id] = (today, used + 1)
-
-    def tracked(self) -> int:
-        """How many athletes have a count held: what the sweep keeps small."""
-        return len(self._counts)
 
 
 @dataclass(frozen=True, slots=True)

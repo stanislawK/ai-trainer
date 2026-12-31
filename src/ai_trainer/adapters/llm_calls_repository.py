@@ -89,3 +89,23 @@ class SqlAlchemyPictureDaySpend:
         )
         async with self._session_factory() as session:
             return Decimal((await session.execute(statement)).scalar_one())
+
+
+class SqlAlchemyPlanDaySpend:
+    """Implements `PlanDaySpendPort` (ADR-0043 *Decision* 3): one sum over every athlete's rows,
+    so it reads no user data. The composition root names the plan templates."""
+
+    def __init__(
+        self, session_factory: Callable[[], AsyncSession], *, templates: Collection[str]
+    ) -> None:
+        self._session_factory = session_factory
+        self._templates = tuple(templates)
+
+    async def spent_between(self, start: datetime, end: datetime) -> Decimal:
+        statement = select(func.coalesce(func.sum(LlmCallOrm.cost), Decimal(0))).where(
+            LlmCallOrm.template_id.in_(self._templates),
+            LlmCallOrm.created_at >= start,
+            LlmCallOrm.created_at < end,
+        )
+        async with self._session_factory() as session:
+            return Decimal((await session.execute(statement)).scalar_one())

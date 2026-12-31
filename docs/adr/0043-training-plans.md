@@ -54,3 +54,11 @@ PRD 0019 introduces beginner-friendly, multi-week training plans across climbing
 - Add `evals/knowledge/inbox/` to `.gitignore`.
 - Update `docs/prd/README.md` and `docs/adr/README.md` indexes.
 - The owner accepted this decision and approved [PRD 0019](../prd/0019-training-plans.md) on 2026-12-31 (at the `/apply-ticket 1077` blocker gate). PRD 0018 is Superseded, and M4 implementation tickets can begin.
+
+**Owner-directed amendment (2026-12-31, at #1077's plan gate).** It settles what *Decision* 1 and 3 left open:
+
+- `plan_generation_daily_user_limit` defaults to 10 generation or adjustment requests per athlete per local day. It is counted in the process, like `machine_photo_daily_limit` (ADR-0037), so a restart clears it.
+- Reaching the athlete's limit is reported as `daily_cap_reached` with the scope `athlete`; the USD cap has the scope `app`. There are still three failure classes.
+- The USD cap sums every athlete's plan calls and is checked before each call. Calls already in flight may take the day over it by their own cost.
+- `plan_phases` and `plan_sessions` carry `user_id` too (invariant 1).
+- A replacement starts a new lineage at version 1. An adjusted plan's earlier version is `archived`. Only an active plan can be adjusted or replaced.

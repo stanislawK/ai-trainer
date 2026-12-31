@@ -115,6 +115,8 @@ _XDIST_GROUPS = {
         "tests/integration/test_venue_question.py",
         # Commits an athlete for two confirms at once on their own connections (#1026).
         "tests/integration/test_eiger_arrival.py",
+        # Commits an athlete for two confirms at once on their own connections (#1077).
+        "tests/integration/test_plans_repository.py",
         "tests/integration/test_session_deleter.py",
         "tests/integration/test_request_tracing.py",
         "tests/integration/test_request_logs.py",
@@ -175,6 +177,7 @@ _XDIST_GROUPS = {
         "tests/integration/test_seed_accounts.py",
         "tests/integration/test_seed_chat.py",
         "tests/integration/test_seed_fitness_stats.py",
+        "tests/integration/test_seed_plans.py",
         "tests/integration/test_seed_sports.py",
         "tests/integration/test_seed_venues.py",
         "tests/integration/test_venue_directory_import.py",

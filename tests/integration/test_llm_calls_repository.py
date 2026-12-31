@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ai_trainer.adapters.llm_calls_repository import (
     SqlAlchemyLlmCallsRepository,
     SqlAlchemyPictureDaySpend,
+    SqlAlchemyPlanDaySpend,
 )
 from ai_trainer.domain.llm_calls import LlmCallOutcome, NewLlmCall
 
@@ -144,3 +145,24 @@ async def test_card_picture_spend_is_zero_on_a_day_without_rows(
     start = datetime(2000, 1, 1, tzinfo=UTC)
 
     assert await spend.spent_between(start, start + timedelta(days=1), picture_price=_PRICE) == 0
+
+
+async def test_plan_day_spend_sums_every_athletes_plan_calls_of_the_day(
+    db_session_factory: Callable[[], AsyncSession],
+) -> None:
+    ada, bob = await _create_user(db_session_factory), await _create_user(db_session_factory)
+    spend = SqlAlchemyPlanDaySpend(db_session_factory, templates=("plan.create", "plan.adjust"))
+    tomorrow = _DAY + timedelta(days=1)
+    assert await spend.spent_between(_DAY, tomorrow) == 0
+    for user_id, template_id, cost, at in (
+        (ada, "plan.create", Decimal("0.03"), _DAY),
+        (bob, "plan.adjust", Decimal("0.02"), tomorrow - timedelta(microseconds=1)),
+        (bob, "plan.adjust", None, _DAY),
+        # Left out: another template, yesterday, and tomorrow's first instant.
+        (ada, "gym.answer", Decimal(5), _DAY),
+        (ada, "plan.create", Decimal(5), _DAY - timedelta(microseconds=1)),
+        (ada, "plan.create", Decimal(5), tomorrow),
+    ):
+        await _call_at(db_session_factory, user_id, template_id, cost, at)
+
+    assert await spend.spent_between(_DAY, tomorrow) == Decimal("0.05")
