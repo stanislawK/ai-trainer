@@ -12,7 +12,6 @@ Artifacts (`.webm`, `.png`, `report.json`) land under `.acceptance/chat-wait-rep
 """
 
 import asyncio
-import time
 from typing import cast
 
 import pytest
@@ -169,9 +168,9 @@ def test_chat_wait_replay_routing_then_replying_timing(browser: Browser) -> None
     case_dir = resolve_replay_dir() / case_name
     conversation = ScriptedConversation(
         intents=[[Intent(kind="chitchat")]],
-        route_delay=2.0,
-        chitchat_first_chunk_delay=6.2,
-        chitchat_chunk_delay=0.35,
+        route_delay=2.2,
+        chitchat_first_chunk_delay=6.8,
+        chitchat_chunk_delay=0.5,
         chitchat_chunks_per_call=[
             ["First token ", "streamed after phases."],
             ["Second token ", "streamed with repeatable timing."],
@@ -200,7 +199,33 @@ def test_chat_wait_replay_routing_then_replying_timing(browser: Browser) -> None
             ),
         ]
         for idx, (prompt, first_token, expected_reply) in enumerate(turns, start=1):
-            t0 = time.monotonic()
+            # Track exact first-token arrival in the browser via MutationObserver so a fast
+            # stream-to-saved swap can never slip between Playwright poll intervals.
+            page.evaluate(
+                """(token) => {
+                    window.__firstTokenAt = null;
+                    window.__turnStartAt = performance.now();
+                    if (window.__tokenObserver) window.__tokenObserver.disconnect();
+                    const root = document.getElementById("chat-history");
+                    window.__tokenObserver = new MutationObserver(() => {
+                        if (window.__firstTokenAt !== null) return;
+                        const spans = root.querySelectorAll("[data-reply-text]");
+                        for (const span of spans) {
+                            if (span.textContent && span.textContent.includes(token)) {
+                                window.__firstTokenAt = performance.now();
+                                window.__tokenObserver.disconnect();
+                                return;
+                            }
+                        }
+                    });
+                    window.__tokenObserver.observe(root, {
+                        childList: true,
+                        subtree: true,
+                        characterData: true,
+                    });
+                }""",
+                first_token,
+            )
             _send_message(page, prompt)
             phase = page.locator("[id$='-phase']").last
             expect(phase).to_contain_text("Reading your message…", timeout=4_000)
@@ -218,12 +243,16 @@ def test_chat_wait_replay_routing_then_replying_timing(browser: Browser) -> None
             if idx == 1:
                 rec.capture("turn1_hint_8s.png")
 
-            # Measure actual first-token arrival on the streaming span before final save.
-            stream_span = page.locator("[data-reply-text]").last
-            expect(stream_span).to_contain_text(first_token, timeout=5_000)
-            first_token_latencies.append(round(time.monotonic() - t0, 3))
-
-            expect(page.get_by_text(expected_reply)).to_be_visible(timeout=5_000)
+            expect(page.get_by_text(expected_reply)).to_be_visible(timeout=6_000)
+            first_token_ms = cast(
+                float | None,
+                page.evaluate(
+                    "() => window.__firstTokenAt === null"
+                    " ? null : window.__firstTokenAt - window.__turnStartAt"
+                ),
+            )
+            assert first_token_ms is not None, f"Turn {idx} did not observe first token stream span"
+            first_token_latencies.append(round(first_token_ms / 1000.0, 3))
             expect(page.locator("[data-chat-send]")).to_be_visible(timeout=3_000)
 
         rec.capture("done.png")
@@ -601,8 +630,8 @@ def test_chat_wait_replay_failure_retry_and_stop_late_events(browser: Browser) -
         )
         stop_btn.click()
 
-        expect(page.get_by_text("Stopped")).to_be_visible(timeout=5_000)
-        stopped_row = page.locator("[id^='reply-']").last
+        stopped_row = page.locator("[id^='reply-']", has_text="Stopped").last
+        expect(stopped_row).to_be_visible(timeout=5_000)
         stopped_row_id = stopped_row.get_attribute("id")
         assert stopped_row_id is not None, "Expected stopped reply row to keep its #reply-<id>."
         turn2_retry = page.get_by_role("button", name="Retry")
