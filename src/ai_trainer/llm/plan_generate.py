@@ -5,7 +5,7 @@ none of them may give orders (ADR-0043's #1079 amendment); the call has no tools
 types and checks are in `domain/plan_workouts.py`
 and `domain/plan_checks.py`."""
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from contextlib import suppress
 from dataclasses import dataclass
 from typing import Annotated, Any, Literal, Self
@@ -130,11 +130,13 @@ def _shaped(brief: PlanBrief) -> type[PlanContent]:
     )
 
 
-def plan_output(deps: BaseModel, texts: TextRenderer) -> type[PlanContent]:
+def plan_output(
+    deps: BaseModel, texts: TextRenderer, *, keep: Callable[[PlanContent], None] | None = None
+) -> type[PlanContent]:
     """The template's output check: every problem sends the first reply back, and only one that
     leaves no usable plan refuses the second. What the second still gets wrong otherwise, such as
     an unsupported claim, is dropped when the plan is expanded. Built once per run: it counts
-    the run's replies."""
+    the run's replies. `keep` is given a first reply that goes back but could be shown."""
     brief = PlanBrief.model_validate(deps)
     replies = 0
 
@@ -152,6 +154,8 @@ def plan_output(deps: BaseModel, texts: TextRenderer) -> type[PlanContent]:
         def _has_no_problem(self) -> Self:
             problems = [p for p in find_problems(self, brief) if replies == 1 or blocks_plan(p)]
             if problems:
+                if keep is not None and not any(blocks_plan(problem) for problem in problems):
+                    keep(self)
                 raise ModelRetry(
                     texts.render_text(
                         PLAN_GENERATE_RETRY_ID,
@@ -196,7 +200,8 @@ class PlanGenerateCall:
 
 class LlmPlanWriter:
     """Implements `PlanWriterPort` through the text gateway, which writes the call's `llm_calls`
-    row under the athlete (ADR-0018)."""
+    row under the athlete (ADR-0018). When the retry fails, the first reply is the plan if it could
+    be shown."""
 
     def __init__(
         self, *, registry: PromptRegistry, gateway: LlmGatewayPort, call: PlanGenerateCall
@@ -207,12 +212,13 @@ class LlmPlanWriter:
 
     async def write(self, *, user_id: UUID, brief: PlanBrief) -> LlmGatewayResult[PlanContent]:
         template = self._registry.get(PLAN_GENERATE_TEMPLATE_ID, PLAN_GENERATE_VERSION)
-        return await self._gateway.run(
+        kept: list[PlanContent] = []
+        result = await self._gateway.run(
             user_id=user_id,
             template_id=template.id,
             template_version=template.version,
             model_id=self._call.model,
-            output_type=plan_output(brief, self._registry),
+            output_type=plan_output(brief, self._registry, keep=kept.append),
             instructions=self._registry.render_instructions(template.id, template.version, brief),
             prompt=plan_user_turn(brief),
             temperature=template.temperature,
@@ -221,3 +227,6 @@ class LlmPlanWriter:
             reasoning_effort=self._call.reasoning_effort,
             timeout_seconds=self._call.timeout_seconds,
         )
+        if result.output is None and kept:
+            return LlmGatewayResult(output=kept[0], friendly_error=None, outcome=result.outcome)
+        return result
