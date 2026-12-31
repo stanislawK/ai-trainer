@@ -1,6 +1,7 @@
 """`plan.generate`'s smoke set (ADR-0034, ADR-0043 *Decision* 4, #1079). Each case runs the app's
 own `PlanGenerator` over an in-memory catalogue and knowledge base, and is graded in code on what
-the model finally wrote, so a claim the app would drop still fails its case.
+the model finally wrote, so a claim the app would drop still fails its case. Jev drops unrelated
+passages first, as in the app.
 
 An ordinary case reads the owner's excerpts in `evals/knowledge/inbox/` when there are any for its
 sport, and its own synthetic passages otherwise. A case about particular passages keeps those
@@ -27,6 +28,7 @@ from ai_trainer.application.plan_generation import (
     PlanRequest,
 )
 from ai_trainer.application.plan_spend import PlanSpendGuard
+from ai_trainer.application.ports.knowledge import PassageRelevancePort
 from ai_trainer.application.ports.llm_gateway import LlmGatewayResult
 from ai_trainer.application.ports.plans import PlanWriterPort
 from ai_trainer.domain.llm_calls import LlmCallOutcome
@@ -45,9 +47,11 @@ from ai_trainer.llm.evals.answer_fixtures import (
     PassageFixture,
     fixture_id,
 )
+from ai_trainer.llm.evals.answer_smoke import EvalDecisionGateway
 from ai_trainer.llm.evals.inputs import EvalCaseInputs
 from ai_trainer.llm.evals.runner import MAX_CONCURRENT_CASES, eval_task
 from ai_trainer.llm.evals.smoke import KnowledgeSource, SmokeCaseResult, SmokeError, SmokeSet
+from ai_trainer.llm.passage_relevance import JevPassageRelevance
 from ai_trainer.llm.plan_generate import PLAN_GENERATE_TEMPLATE_ID, plan_user_turn
 from ai_trainer.llm.prompts.registry import PromptRegistry
 from ai_trainer.llm.prompts.template import TemplateOutput
@@ -211,7 +215,13 @@ class _Spent:
         return self.usd
 
 
-def _generator(case: _Case, writer: PlanWriterPort, *, spent: Decimal) -> PlanGenerator:
+def _generator(
+    case: _Case,
+    writer: PlanWriterPort,
+    *,
+    spent: Decimal,
+    relevance: PassageRelevancePort | None = None,
+) -> PlanGenerator:
     sports = default_sport_registry()
     knowledge = CaseKnowledge(case.passages)
     clock = _CaseClock(case.now)
@@ -225,6 +235,7 @@ def _generator(case: _Case, writer: PlanWriterPort, *, spent: Decimal) -> PlanGe
             sports=sports,
             embedding_model=EMBEDDING_MODEL,
             depth=PASSAGES_PER_QUERY,
+            relevance=relevance,
         ),
         writer=writer,
         guard=PlanSpendGuard(
@@ -283,9 +294,12 @@ async def _run_scripted(case: _Case) -> str:
     return ""
 
 
-async def _run_case(case: _Case, writer: _EvalWriter) -> str:
+async def _run_case(
+    case: _Case, writer: _EvalWriter, relevance: PassageRelevancePort | None
+) -> str:
+    generator = _generator(case, writer, spent=Decimal(0), relevance=relevance)
     try:
-        await _generator(case, writer, spent=Decimal(0)).generate(case.request)
+        await generator.generate(case.request)
     except PlanSpendError as error:
         return _causes(error)
     assert writer.wrote is not None
@@ -299,6 +313,8 @@ async def run_plan_smoke(
     registry: PromptRegistry,
     version: int,
     inbox: Path,
+    decision_model: Model | None = None,
+    relevance_threshold: float = 0.6,
     timeout_seconds: float | None = None,
 ) -> list[SmokeCaseResult]:
     """Runs a few cases at once, like every set: those in flight finish past `--max-usd`."""
@@ -309,6 +325,11 @@ async def run_plan_smoke(
         model=model,
         timeout_seconds=timeout_seconds,
     )
+    relevance = (
+        JevPassageRelevance(EvalDecisionGateway(decision_model), threshold=relevance_threshold)
+        if decision_model is not None
+        else None
+    )
     slots = asyncio.Semaphore(MAX_CONCURRENT_CASES)
 
     async def grade(case: _Case) -> SmokeCaseResult:
@@ -316,7 +337,7 @@ async def run_plan_smoke(
             if case.setup.scripted:
                 detail = await _run_scripted(case)
             else:
-                detail = await _run_case(case, _EvalWriter(task))
+                detail = await _run_case(case, _EvalWriter(task), relevance)
         return SmokeCaseResult(
             name=case.name,
             passed=not detail,

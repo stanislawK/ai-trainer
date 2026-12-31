@@ -13,16 +13,7 @@ import pytest
 import yaml
 from pydantic_ai import ModelResponse, TextPart, ToolCallPart, models
 from pydantic_ai.messages import ModelMessage, ModelRequest, ToolReturnPart
-from pydantic_ai.models.decision import (
-    DecisionAnswer,
-    DecisionModel,
-    DecisionModelSettings,
-    DecisionRequest,
-    DecisionResponse,
-    NoulAnswer,
-)
 from pydantic_ai.models.function import AgentInfo, FunctionModel
-from pydantic_ai.usage import RequestUsage
 
 from ai_trainer.domain.nutrition_guard import strip_nutrition
 from ai_trainer.domain.sports.registry import default_sport_registry
@@ -31,8 +22,8 @@ from ai_trainer.llm.evals import cli as cli_module
 from ai_trainer.llm.evals.answer_smoke import _misses, _read_cases, run_answer_smoke
 from ai_trainer.llm.evals.cli import main
 from ai_trainer.llm.evals.smoke import SmokeError, read_smoke_set
-from ai_trainer.llm.passage_relevance import PASSAGE_RELEVANCE_QUESTION
 from ai_trainer.settings import Settings
+from tests.relevance_support import RelevanceJev
 
 _REPO = Path(__file__).parents[2]
 _PROMPTS = _REPO / "src" / "ai_trainer" / "llm" / "prompts"
@@ -774,42 +765,6 @@ async def test_fixture_reads_machine_settings(tmp_path: Path) -> None:
     assert '"watts":120' in history
 
 
-class _RelevanceJev(DecisionModel[None]):
-    max_choice_options = 255
-    max_score_levels = 10
-
-    def __init__(self, score: float, *, fail: bool = False) -> None:
-        super().__init__()
-        self._score = score
-        self._fail = fail
-        self.states: list[object] = []
-
-    @property
-    def model_name(self) -> str:
-        return "typesafe/jev-1.13"
-
-    @property
-    def system(self) -> str:
-        return "fake"
-
-    @property
-    def base_url(self) -> str:
-        return "https://jev.invalid"
-
-    async def decide(
-        self, request: DecisionRequest, model_settings: DecisionModelSettings
-    ) -> DecisionResponse:
-        if self._fail:
-            raise RuntimeError("jev down")
-        self.states.append(request.state)
-        answers: dict[str, DecisionAnswer] = {
-            PASSAGE_RELEVANCE_QUESTION: NoulAnswer(noul=self._score)
-        }
-        return DecisionResponse(
-            answers=answers, model_name=self.model_name, usage=RequestUsage(input_tokens=100)
-        )
-
-
 async def test_run_answer_smoke_wires_passage_relevance_into_knowledge_search(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -842,7 +797,7 @@ async def test_run_answer_smoke_wires_passage_relevance_into_knowledge_search(
         seen.extend(returns)
         return ModelResponse(parts=[TextPart("I have no source for that yet.")])
 
-    jev = _RelevanceJev(0.1)
+    jev = RelevanceJev(0.1)
     (result,) = await run_answer_smoke(
         read_smoke_set("gym.answer", smoke_root=root),
         FunctionModel(respond),
@@ -886,7 +841,7 @@ async def test_run_answer_smoke_fails_open_when_decision_model_fails(
         registry=_REGISTRY,
         version=_VERSION,
         max_requests=6,
-        decision_model=_RelevanceJev(0.0, fail=True),
+        decision_model=RelevanceJev(0.0, fail=True),
         relevance_threshold=0.6,
     )
 

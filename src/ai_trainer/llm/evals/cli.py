@@ -449,7 +449,7 @@ async def execute_smoke(
         for smoke_set in sets:
             _print_plan(
                 smoke_set.id,
-                planned_calls(smoke_set.dataset, tool_loop=_is_answer_set(smoke_set)),
+                planned_calls(smoke_set.dataset, tool_loop=_calls_vary(smoke_set)),
                 meter,
                 _smoke_report_path(reports_root, smoke_set.id),
             )
@@ -551,6 +551,11 @@ async def _run_one_smoke_set(
 
 def _smoke_report_path(reports_root: Path | None, smoke_id: str) -> Path | None:
     return None if reports_root is None else reports_root / "smoke" / f"{smoke_id}.json"
+
+
+def _calls_vary(smoke_set: SmokeSet) -> bool:
+    """A tool loop asks as often as it likes, and a plan's passages each go to Jev first."""
+    return _is_answer_set(smoke_set) or smoke_set.template_id == PLAN_GENERATE_TEMPLATE_ID
 
 
 def _is_answer_set(smoke_set: SmokeSet) -> bool:
@@ -824,12 +829,15 @@ def _template_runners(
 
     async def plan(smoke_set: SmokeSet, model: Model) -> list[SmokeCaseResult]:
         version = versions[smoke_set.template_id]
+        jev = _decision_model(settings, model_override=None, api_key=_require_api_key(settings))
         return await run_plan_smoke(
             smoke_set,
             model,
             registry=registry,
             version=version,
             inbox=_knowledge_inbox(),
+            decision_model=jev if meter is None else MeteredModel(jev, meter),
+            relevance_threshold=settings.passage_relevance_threshold,
             timeout_seconds=call_timeout_seconds(
                 registry.get(smoke_set.template_id, version), settings
             ),

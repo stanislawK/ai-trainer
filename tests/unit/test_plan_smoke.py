@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 import yaml
-from pydantic_ai import ModelMessage, ModelResponse, ToolCallPart
+from pydantic_ai import ModelMessage, ModelResponse, ToolCallPart, models
 from pydantic_ai.models import Model
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
@@ -16,6 +16,7 @@ from ai_trainer.llm.evals import cli as cli_module
 from ai_trainer.llm.evals.plan_smoke import plan_knowledge, run_plan_smoke
 from ai_trainer.llm.evals.smoke import SmokeCaseResult, SmokeError, SmokeSet, read_smoke_set
 from tests.plan_content import CLAIM, PASSAGE, content, step, workout
+from tests.relevance_support import RelevanceJev
 
 _REGISTRY = cli_module._default_registry()
 _SYNTHETIC = {
@@ -178,6 +179,33 @@ def _priced(cost: str) -> Model:
 _REAL = {"sport": "gym", "passages": [_SYNTHETIC | {"title": "Real paper"}]}
 
 
+# As in the app, a passage Jev finds unrelated never reaches the model (ADR-0036 #716).
+async def test_an_unrelated_passage_is_dropped_before_the_model_reads_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(models, "ALLOW_MODEL_REQUESTS", True)  # the fake Jev, no network
+    asked: list[str] = []
+    jev = RelevanceJev(1.0, unrelated=["Pools"])
+    pools = _SYNTHETIC | {"title": "Pools", "text": "Most pools were warm."}
+    cases = _set(tmp_path, _case(knowledge=[pools, _SYNTHETIC]), _case("capped", scripted=True))
+
+    results = await run_plan_smoke(
+        cases,
+        _writes(content(), asked),
+        registry=_REGISTRY,
+        version=1,
+        inbox=tmp_path / "none",
+        decision_model=jev,
+        relevance_threshold=0.6,
+    )
+
+    assert [result.passed for result in results] == [True, True]
+    assert "Synthetic paper" in asked[0]
+    assert "Pools" not in asked[0]
+    # Two searches over two passages; the scripted case calls no model, Jev included.
+    assert len(jev.states) == 4
+
+
 async def _run_cli(evals_root: Path, model: Model, monkeypatch: pytest.MonkeyPatch) -> int:
     """`ai-trainer-evals smoke plan.generate --max-usd 0.15`, with `model` as the one it calls."""
     monkeypatch.setenv("DATABASE_URL", "postgresql+psycopg://u:p@localhost:5432/db")
@@ -185,6 +213,8 @@ async def _run_cli(evals_root: Path, model: Model, monkeypatch: pytest.MonkeyPat
     monkeypatch.setenv("EVAL_JUDGE_MODEL", "judge/model")
     monkeypatch.setattr(cli_module, "_EVALS_ROOT", evals_root)
     monkeypatch.setattr(cli_module, "_model_under_test", lambda *args, **kwargs: model)
+    monkeypatch.setattr(models, "ALLOW_MODEL_REQUESTS", True)  # the fake Jev, no network
+    monkeypatch.setattr(cli_module, "_decision_model", lambda *args, **kwargs: RelevanceJev(1.0))
     return await asyncio.to_thread(cli_module.main, ["smoke", "--max-usd", "0.15", "plan.generate"])
 
 
@@ -206,7 +236,9 @@ async def test_report_and_output_name_the_knowledge_source_mode_and_count_and_st
     assert f"knowledge_source_mode: {mode}, 1 source(s)" in out
     assert (report["knowledge_source_mode"], report["knowledge_source_count"]) == (mode, 1)
     assert [case["outcome"] for case in report["cases"]] == ["pass"] * 4 + ["not_run"] * 2
-    assert report["spend"]["calls"] == 4
+    # Four plans, and Jev on each one's passage for both of its searches: all of it is metered.
+    assert report["spend"]["calls"] == 4 + 4 * 2
+    assert "planned: at least 6 calls" in out
     assert Decimal(report["spend"]["max_usd"]) == Decimal("0.15")
 
 
