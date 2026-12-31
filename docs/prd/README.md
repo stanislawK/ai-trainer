@@ -24,5 +24,6 @@ Only one PRD may be Approved at a time. Older PRDs stay in this folder as histor
 | 0016 | [From sport to first chat](0016-onboarding.md) | Superseded by 0017 | 0015 |
 | 0017 | [Source-cited general nutrition scope](0017-general-nutrition-scope.md) | Superseded by 0018 | 0015 and 0016 |
 | 0018 | [Consent for onboarding suggestions](0018-onboarding-consent.md) | Approved | 0017 and 0016 |
+| 0019 | [Beginner-friendly training plans (M4)](0019-training-plans.md) | Draft | 0018 |
 
 How to add a revision: [docs/templates/README.md](../templates/README.md).
