@@ -29,6 +29,7 @@ from opentelemetry.sdk.trace.export import BatchSpanProcessor, SpanExporter
 from opentelemetry.sdk.trace.sampling import ParentBased, TraceIdRatioBased
 from opentelemetry.util.re import parse_env_headers
 from pydantic_ai import Agent, InstrumentationSettings
+from pydantic_ai.models import create_async_httpx2_client
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 from starlette.middleware.sessions import SessionMiddleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
@@ -1158,6 +1159,7 @@ def create_app(  # noqa: PLR0915 -- composition root: objects are built only her
     # The exercise card's picture calls (#643).
     picture_http = httpx2.AsyncClient(timeout=settings.image_generation_timeout_seconds)
     intervals_http = build_intervals_http(intervals_client_kwargs)
+    decisions_http = create_async_httpx2_client()
 
     session_factory = build_session_factory(engine)
     routing_decisions = build_routing_decisions(settings, session_factory)
@@ -1174,6 +1176,7 @@ def create_app(  # noqa: PLR0915 -- composition root: objects are built only her
         await search_http.aclose()
         await picture_http.aclose()
         await intervals_http.aclose()
+        await decisions_http.aclose()
         # Closes the SQLAlchemy pool's connections on shutdown; a fresh engine is otherwise
         # opened by every `create_app` call, so a repeatedly-constructed app (a reload worker,
         # or a test that never uses the app as a context manager) would leak idle connections.
@@ -1235,7 +1238,10 @@ def create_app(  # noqa: PLR0915 -- composition root: objects are built only her
         metrics=metrics,
     )
     decisions = BudgetedDecisionGateway(
-        OpenRouterDecisionGateway(settings, llm_calls, debug_log=debug_log), budget
+        OpenRouterDecisionGateway(
+            settings, llm_calls, debug_log=debug_log, http_client=decisions_http
+        ),
+        budget,
     )
     training_sessions = SqlAlchemyTrainingSessionRepository(session_factory, stores=activity_stores)
     # The MCP server in process, which the answer specialists read through (ADR-0010). Nothing

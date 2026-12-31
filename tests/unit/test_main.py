@@ -332,6 +332,24 @@ def test_shutdown_closes_the_search_http_client(monkeypatch: pytest.MonkeyPatch)
     assert [client.is_closed for client in made] == [True]
 
 
+def test_shutdown_closes_the_decision_http_client(monkeypatch: pytest.MonkeyPatch) -> None:
+    """#1073 review: the gateway builds its own Jev client, which the provider no longer closes,
+    so the app owns the HTTP client and closes it."""
+    given: list[httpx2.AsyncClient | None] = []
+    original = main_module.OpenRouterDecisionGateway
+
+    def spy(*args: Any, **kwargs: Any) -> OpenRouterDecisionGateway:
+        given.append(kwargs.get("http_client"))
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(main_module, "OpenRouterDecisionGateway", spy)
+
+    with TestClient(create_app(_settings())):
+        assert [client is not None and not client.is_closed for client in given] == [True]
+
+    assert [client is not None and client.is_closed for client in given] == [True]
+
+
 def test_app_factory_wires_settings_from_the_environment(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
