@@ -1,0 +1,56 @@
+# ADR 0043 — Training plans: lifecycle, schema, spend caps and real-doc evals
+
+| | |
+|---|---|
+| Status | Proposed |
+| Date | 2026-12-31 |
+| Related | [PRD 0019](../prd/0019-training-plans.md) (B8–B12, B57–B60, F4, F27–F29, G1–G3, G6–G7), ADR-0006, ADR-0014, ADR-0015, ADR-0022, ADR-0024, ADR-0029, ADR-0031, ADR-0034, ADR-0038 |
+
+## Context
+
+PRD 0019 introduces beginner-friendly, multi-week training plans across climbing, gym, and cycling with four optional entry points, planned-to-logged session linking, optional difficulty feedback, and strict OpenRouter spend controls. We need a durable, expand-only schema, deterministic scheduling boundaries, a clear state machine, and a B7-compliant way to evaluate plan prompts against real production knowledge documents without burning OpenRouter credit.
+
+## Decision
+
+**1. Schema (expand-only, ADR-0024, user-scoped G1/G7).**
+- `training_plans`: `id`, `user_id` (`ON DELETE CASCADE`), `sport_id`, `status` (`active | paused | archived`), `version` (int, monotonic per plan lineage), `parent_plan_id` (nullable FK for B11 history), `title`, `goal_text`, `goal_target_date` (nullable), `weeks_count` (4–12), `start_date`, `assumptions_json`, `why_summary`, `evidence_notes`, `created_at`, `updated_at`. At most one `active` plan per `(user_id, sport_id)` via partial unique index.
+- `plan_phases`: `id`, `plan_id` (`ON DELETE CASCADE`), `position`, `name`, `start_week`, `end_week`, `focus_summary`.
+- `plan_sessions`: `id`, `plan_id` (`ON DELETE CASCADE`), `phase_id`, `week_number`, `scheduled_date`, `sport_id`, `title`, `duration_min`, `effort_label`, `why_line`, `workout_json` (typed per-discipline executable steps + optional `exercise_id` links to ADR-0031 catalogue), `citations_json` (claim-matched source refs + evidence confidence), `status` (`planned | completed | skipped`), `difficulty_feedback` (nullable closed set: `too_easy | just_right | too_hard`).
+- `plan_drafts`: `id`, `user_id` (`ON DELETE CASCADE`), `sport_id`, `kind` (`create | adjust | replace`), `base_plan_id` (nullable), `base_plan_version` (nullable), `payload_json`, `diff_summary_json`, `status` (`pending | confirmed | discarded`), `created_at`. Confirming checks `base_plan_version` under a per-user lock so a stale draft can never overwrite a newer active plan.
+- **Planned-to-logged link:** add nullable `plan_session_id` FK (`ON DELETE SET NULL`) on `session_drafts` and `training_sessions`, keeping planned and actual records strictly separate. Manual linking updates `training_sessions.plan_session_id` and marks `plan_sessions.status = 'completed'` for same-user, same-sport sessions only.
+
+**2. Deterministic scheduling vs LLM responsibility.**
+- Pure Python (using `Clock` port, ADR-0014) owns calendar dates, week boundaries, multi-week continuation (viewing Week 2+ costs $0), cross-sport conflict detection + move suggestions (B12), and deterministic shortcuts (`Move day`, `Skip`, `Pause`, `Resume`).
+- The LLM owns executable workout content, plain-language explanations, claim-matched citations (grounded in `search_knowledge`), and conversational/non-deterministic adjustments (`Less time`, `Swap exercise`, `Make easier`, `adjust_plan`).
+- **Evidence honesty:** prompts and output schemas separate `scientific_basis` (with source IDs matching the actual claim), `personal_tailoring` (athlete schedule/equipment/limits), and `uncertainty_or_conflict` (explicitly populated when sources are thin or disagree).
+
+**3. Spend caps and 402 recovery (extending ADR-0029).**
+- Plan LLM calls share ADR-0029's per-user hourly budget (`llm_calls_per_user_per_hour`) and add `plan_generation_daily_cap_usd` (default `Decimal("0.50")`, summed per UTC day across plan generation/adjustment calls, matching `image_generation_daily_cap_usd`) plus `plan_generation_daily_user_limit`.
+- Distinguish three failure classes: `daily_cap_reached`, `provider_credit_exhausted` (HTTP 402), and `temporary_error`. Preserve user inputs and pending drafts in all three cases; never leave a half-written plan; keep viewing, logging, and deterministic shortcuts working.
+
+**4. Real-document evaluation inbox (B7 & ADR-0034 compliant).**
+- Real knowledge-base documents are never committed to the repository (PRD B7).
+- Local, owner-supplied excerpts from approved production documents live in `evals/knowledge/inbox/`, which is explicitly added to `.gitignore` (mirroring `evals/field/inbox/` from ADR-0038).
+- Smoke evals for plan templates load `evals/knowledge/inbox/` when present and fall back to committed synthetic fixtures otherwise.
+- Every smoke run and its `evals/reports/smoke/<id>.json` report MUST record `knowledge_source_mode: "real_inbox" | "synthetic_fallback"` (and source count) so synthetic fallback passes are never mistaken for real-document verification. A unit test asserts `evals/knowledge/inbox/` is git-ignored and rejects any tracked files inside it.
+
+### Invariants
+
+1. All plan tables are user-scoped (`user_id` from session) and cascade on account deletion (G1, G7).
+2. No plan creation, adjustment, or replacement takes effect without explicit athlete confirmation; stale drafts cannot overwrite a newer active plan version.
+3. Viewing any week of a confirmed plan and performing deterministic shortcuts (`Move day`, `Skip`, `Pause`, `Resume`) make zero LLM calls.
+4. `evals/knowledge/inbox/` is git-ignored; real knowledge documents are never committed to git (B7); smoke eval reports always record `real_inbox` vs `synthetic_fallback`.
+5. No automatic fuzzy matching links chat logs or imported rides to `plan_sessions` (manual linking or explicit *"Log as planned"* only).
+6. Planned and actual workout records remain separate; optional `difficulty_feedback` informs *proposed* adjustments only and never mutates an active plan automatically.
+
+## Alternatives considered
+
+- **Generate one week at a time on demand** — triggers recurring paid AI calls every Monday and breaks during outages; rejected in favor of a full 4–12 week plan with $0 week-to-week viewing.
+- **Build a production `GET /api/admin/knowledge/search` endpoint first** — adds security/operational work onto M4's critical path; deferred until a recurring refresh need is proven.
+- **Commit real prod excerpts into `evals/smoke/`** — violates PRD B7 (knowledge documents never stored in repo) and risks licence/copyright issues; rejected in favor of git-ignored `evals/knowledge/inbox/`.
+
+## Consequences
+
+- Add `evals/knowledge/inbox/` to `.gitignore`.
+- Update `docs/prd/README.md` and `docs/adr/README.md` indexes.
+- After human approval/acceptance of PRD 0019 and ADR 0043, mark PRD 0018 as Superseded and begin M4 implementation tickets.

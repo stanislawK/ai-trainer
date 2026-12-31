@@ -56,5 +56,6 @@ ADRs own the *how*: stack, architecture, testing and agent workflow. The current
 | 0040 | [Cycling platform integration via Intervals.icu (for Auuki)](0040-cycling-intervals-icu-integration.md) | Accepted | 2026-12-21 |
 | 0041 | [Onboarding completion with or without answers](0041-onboarding-completion.md) | Superseded by 0042 | 2026-12-28 |
 | 0042 | [Consent across onboarding answers](0042-onboarding-consent.md) | Accepted | 2026-12-29 |
+| 0043 | [Training plans: lifecycle, schema, spend caps and real-doc evals](0043-training-plans.md) | Proposed | 2026-12-31 |
 
 How to add an ADR: [docs/templates/README.md](../templates/README.md).
