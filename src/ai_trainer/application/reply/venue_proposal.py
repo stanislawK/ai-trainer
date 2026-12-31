@@ -59,8 +59,8 @@ class Arrived:
         if matched is not None or self.gym is None or not named:
             return matched or self.gym
         names = [self.gym.name, *([self.typed[0]] if self.typed is not None else [])]
-        folded = named.strip().casefold()
-        return self.gym if any(folded in name.casefold() for name in names) else None
+        folded = fold_name(named)
+        return self.gym if folded and any(folded in fold_name(name) for name in names) else None
 
 
 _NOTHING = Arrived()

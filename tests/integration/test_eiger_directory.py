@@ -441,6 +441,30 @@ async def test_eiger_directory_log_naming_the_typed_gym_uses_the_confirmed_one(
     assert (away.athlete_venue_id, away.draft.new_gym_name) == (None, "Makak")
 
 
+async def test_eiger_directory_first_log_with_accents_restored_is_at_the_confirmed_gym(
+    db_session_factory: Factory,
+) -> None:
+    ada = await _with_directory(db_session_factory, [_EIGER_ROW])
+    await _answer(ada, await _proposed(ada), "confirm")
+    [eiger] = await _gyms(ada)
+
+    draft, _ = await ada.log("At eiger Wroclaw: vi", _batch(gym="Eiger Wrocław"), minutes=5)
+
+    assert (draft.athlete_venue_id, draft.draft.new_gym_name) == (eiger.id, None)
+
+
+async def test_eiger_directory_name_is_saved_with_single_spaces(
+    db_session_factory: Factory,
+) -> None:
+    ada = await _with_directory(db_session_factory, [("Eiger  Wall", "Wrocław")])
+    question = await _proposed(ada)
+    assert question.clarification.context["name"] == "Eiger Wall"
+
+    await _answer(ada, question, "confirm")
+
+    assert [gym.name for gym in await _gyms(ada)] == ["Eiger Wall"]
+
+
 async def test_eiger_directory_lists_rows_without_a_request_to_openstreetmap(
     db_session_factory: Factory,
 ) -> None:
