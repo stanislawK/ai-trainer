@@ -16,6 +16,9 @@ type StepKind = Literal["warm_up", "main", "cool_down"]
 type EvidenceLevel = Literal["supported", "conflicting", "insufficient"]
 type ProblemCode = Literal[
     "missing",
+    "no_main_step",
+    "warm_up_not_first",
+    "no_digit",
     "wrong_count",
     "unknown_exercise",
     "uncited_science",

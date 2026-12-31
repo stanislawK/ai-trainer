@@ -1,7 +1,7 @@
 """`PlanGenerator` and `plan.generate` (ADR-0043, PRD 0019 B10, B57, B58, B60, #1079)."""
 
 import json
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from pathlib import Path
@@ -24,9 +24,10 @@ from ai_trainer.application.plan_generation import (
 from ai_trainer.application.plan_spend import PlanSpendGuard
 from ai_trainer.application.ports.llm_gateway import LlmGatewayResult
 from ai_trainer.application.ports.plans import PlanWriterPort
+from ai_trainer.domain.exercises import ExerciseCandidate, ExerciseMeasure
 from ai_trainer.domain.knowledge import EvidenceTier, SourceType
 from ai_trainer.domain.llm_calls import LlmCall, LlmCallOutcome, NewLlmCall
-from ai_trainer.domain.plan_checks import phase_spans
+from ai_trainer.domain.plan_checks import find_problems, phase_spans
 from ai_trainer.domain.plan_scheduler import MissingAvailabilityError
 from ai_trainer.domain.plan_workouts import PlanBrief, PlanContent
 from ai_trainer.domain.plans import (
@@ -86,6 +87,29 @@ class _Writer:
         )
 
 
+class _MeasuredCatalogue(CaseHistory):
+    """Lists the exercises measured as asked first, as the real catalogue does."""
+
+    _BY_REPS = ("Push-Up",)
+
+    async def shortlist(
+        self,
+        user_id: UUID,
+        *,
+        sport_id: str,
+        name: str,
+        measure: str,
+        floor: float,
+        limit: int,
+        equipment: Collection[str] | None = None,
+    ) -> Sequence[ExerciseCandidate]:
+        found = await super().shortlist(
+            user_id, sport_id=sport_id, name=name, measure=measure, floor=floor, limit=99
+        )
+        by_reps = measure == ExerciseMeasure.REPS
+        return sorted(found, key=lambda c: (c.name in self._BY_REPS) != by_reps)[:limit]
+
+
 def _passage(text: str = PASSAGE, title: str = "Training frequency") -> PassageFixture:
     return PassageFixture(
         title=title,
@@ -103,12 +127,13 @@ def _generator(
     passages: Sequence[PassageFixture] | None = None,
     catalogue: Sequence[str] = ("Goblet Squat", "Leg Press"),
     spent: str = "0",
+    history: type[CaseHistory] = CaseHistory,
 ) -> PlanGenerator:
     knowledge = CaseKnowledge([_passage()] if passages is None else passages)
     clock = _Clock()
     return PlanGenerator(
         sports=default_sport_registry(),
-        exercises=CaseHistory(sport_id, [], catalogue),
+        exercises=history(sport_id, [], catalogue),
         candidate_floor=0.25,
         knowledge=KnowledgeSearch(
             embeddings=knowledge,
@@ -353,6 +378,7 @@ async def test_a_mismatched_claim_goes_back_once_and_is_then_dropped(
         {"steps": [step("gym", "warm_up"), step("gym", exercise_key="e99")]},
         {"steps": [step("gym", "warm_up"), step("gym", rest=" ")]},
         {"steps": [step("gym", "warm_up"), step("gym", exercise_key=None, alternative_keys=[])]},
+        {"steps": [step("gym", "warm_up"), step("gym", alternative_keys=["e1"])]},
         {"steps": [step("gym", "warm_up"), step("gym", amounts=["a few", "3 sets"])]},
         {"steps": [step("gym", "warm_up"), step("gym", amounts=["3 sets"])]},
         {"steps": [step("gym"), step("gym", "warm_up")]},
@@ -363,6 +389,7 @@ async def test_a_mismatched_claim_goes_back_once_and_is_then_dropped(
         "unknown exercise",
         "no rest",
         "no exercise",
+        "itself as the alternative",
         "no number",
         "a phase without an amount",
         "warm-up last",
@@ -380,6 +407,55 @@ async def test_a_plan_still_incomplete_after_one_retry_is_a_temporary_error(
         await provider.generate(monkeypatch)
 
     assert len(provider.requests) == 2
+
+
+# A plan that could be shown is never lost to a retry that went wrong.
+@pytest.mark.parametrize(
+    "second", [402, content("gym", workouts="two workouts")], ids=["no credit", "unreadable"]
+)
+async def test_a_usable_first_reply_is_kept_when_its_retry_fails(
+    monkeypatch: pytest.MonkeyPatch, second: int | dict[str, Any]
+) -> None:
+    provider = _Provider(content("gym", why_summary="More hypertrophy."), second)
+
+    proposal = await provider.generate(monkeypatch)
+
+    assert len(provider.requests) == 2
+    assert proposal.why_summary == "More hypertrophy."
+
+
+async def test_an_exercise_is_never_its_own_alternative_or_offered_twice() -> None:
+    steps = [step("gym", "warm_up"), step("gym", alternative_keys=["e1", "e2", "e2"])]
+    writer = _Writer(plan_content(workouts=[workout("gym", steps=steps)] * 2))
+
+    proposal = await _generator(writer).generate(_request())
+
+    main: Any = proposal.sessions[0].workout["steps"]
+    assert [link["name"] for link in main[1]["alternatives"]] == ["Leg Press"]
+
+
+async def test_an_everyday_word_spelled_like_an_acronym_is_not_jargon() -> None:
+    writer = _Writer(plan_content("climbing"))
+    await _generator(writer, sport_id="climbing").generate(_request("climbing"))
+
+    def codes(said: str) -> list[str]:
+        written = plan_content("climbing", why_summary=said)
+        return [problem.code for problem in find_problems(written, writer.briefs[0])]
+
+    assert codes("Swing your hips in a small arc.") == []
+    assert codes("ARC on easy walls.") == ["jargon"]
+
+
+# An athlete with no equipment still needs something to pick.
+async def test_bodyweight_exercises_are_offered_beside_the_loaded_ones() -> None:
+    writer = _Writer(plan_content())
+    loaded = ("Band Push-Up", "Cable Push-Up", "Weighted Push-Up")
+
+    await _generator(writer, catalogue=(*loaded, "Push-Up"), history=_MeasuredCatalogue).generate(
+        _request()
+    )
+
+    assert [e.name for e in writer.briefs[0].exercises] == [*loaded[:2], "Push-Up"]
 
 
 async def test_a_writer_that_skips_the_check_still_gives_no_partial_plan() -> None:

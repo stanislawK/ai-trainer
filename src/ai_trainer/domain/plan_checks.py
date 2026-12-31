@@ -101,9 +101,9 @@ def _workout_problems(where: str, workout: WorkoutDraft, brief: PlanBrief) -> It
     yield from _percentage_problems(where, explained)
     kinds = [step.kind for step in workout.steps]
     if "main" not in kinds:
-        yield PlanProblem(code="missing", where=where, detail="main step")
+        yield PlanProblem(code="no_main_step", where=where, detail="steps")
     if kinds[:1] != ["warm_up"]:
-        yield PlanProblem(code="missing", where=where, detail="warm_up step first")
+        yield PlanProblem(code="warm_up_not_first", where=where, detail="steps")
     for number, step in enumerate(workout.steps, start=1):
         yield from _step_problems(f"{where} step {number}", step, brief)
     for claim in workout.scientific_basis:
@@ -129,7 +129,7 @@ def _step_problems(where: str, step: StepDraft, brief: PlanBrief) -> Iterator[Pl
     yield from _science_problems(where, [*texts.values(), *step.amounts])
     if "exercise_key" in needed and not step.exercise_key:
         yield PlanProblem(code="missing", where=where, detail="exercise_key")
-    if "alternative_keys" in needed and not step.alternative_keys:
+    if "alternative_keys" in needed and not _alternatives(step):
         yield PlanProblem(code="missing", where=where, detail="alternative_keys")
     known = {exercise.key for exercise in brief.exercises}
     for key in (step.exercise_key, *step.alternative_keys):
@@ -138,7 +138,12 @@ def _step_problems(where: str, step: StepDraft, brief: PlanBrief) -> Iterator[Pl
     yield from _count_problem("amounts", len(step.amounts), len(brief.phases), where=where)
     for amount in step.amounts:
         if not _NUMBER.search(amount):
-            yield PlanProblem(code="missing", where=where, detail=f"a digit in amount {amount!r}")
+            yield PlanProblem(code="no_digit", where=where, detail=amount)
+
+
+def _alternatives(step: StepDraft) -> tuple[str, ...]:
+    """The step's other exercises, each once and never the step's own."""
+    return tuple(key for key in dict.fromkeys(step.alternative_keys) if key != step.exercise_key)
 
 
 def _text_problems(where: str, texts: Mapping[str, str]) -> Iterator[PlanProblem]:
@@ -167,7 +172,7 @@ def _count_problem(
     name: str, given: int, needed: int, *, where: str = "plan"
 ) -> Iterator[PlanProblem]:
     if given != needed:
-        yield PlanProblem(code="wrong_count", where=where, detail=f"{name}: {needed}, not {given}")
+        yield PlanProblem(code="wrong_count", where=where, detail=f"{name}: {given}/{needed}")
 
 
 def _jargon_problems(where: str, texts: Sequence[str], brief: PlanBrief) -> Iterator[PlanProblem]:
@@ -176,8 +181,10 @@ def _jargon_problems(where: str, texts: Sequence[str], brief: PlanBrief) -> Iter
     said = "\n".join(texts)
     for term in brief.jargon:
         word = rf"(?<!\w){re.escape(term)}{_INFLECTED}(?!\w)"
-        if re.search(word, said, re.IGNORECASE) and not re.search(
-            rf"{word}\s*{_EXPLANATION}|\(\s*{word}\s*\)", said, re.IGNORECASE
+        # An acronym counts only in capitals: an "arc" isn't ARC.
+        flags = re.NOFLAG if term.isupper() else re.IGNORECASE
+        if re.search(word, said, flags) and not re.search(
+            rf"{word}\s*{_EXPLANATION}|\(\s*{word}\s*\)", said, flags
         ):
             yield PlanProblem(code="jargon", where=where, detail=term)
 
@@ -274,7 +281,7 @@ def _planned(
                 effort_feel=step.effort_feel,
                 rest=step.rest,
                 stop_cue=step.stop_cue,
-                alternatives=tuple(links[key] for key in step.alternative_keys if key),
+                alternatives=tuple(links[key] for key in _alternatives(step) if key),
             )
             for step in workout.steps
         ),
