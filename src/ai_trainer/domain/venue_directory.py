@@ -1,11 +1,14 @@
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Literal
+from typing import Literal, Self
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 OSM_SOURCE = "openstreetmap"
+# Shown with the fetch date wherever a directory gym is (PRD 0015 G10, B32, ADR-0016 invariant 1).
+OSM_ATTRIBUTION = "© OpenStreetMap contributors"
+OSM_LICENCE_URL = "https://www.openstreetmap.org/copyright"
 OsmElementType = Literal["node", "way", "relation"]
 MAX_VENUE_NAME_LENGTH = 200
 
@@ -49,6 +52,33 @@ class DirectoryVenue(DirectoryVenueEntry):
         if value.tzinfo is None or value.utcoffset() is None:
             raise ValueError("fetched_at must be timezone-aware UTC")
         return value.astimezone(UTC)
+
+
+class DirectoryMatch(BaseModel):
+    """The directory gym a typed name was matched to, with what its source asks to be shown
+    (#1028). It has no coordinates."""
+
+    model_config = ConfigDict(frozen=True)
+
+    directory_venue_id: UUID
+    name: str
+    city: str | None
+    source: str
+    source_url: str
+    fetched_at: datetime
+    attribution: str = OSM_ATTRIBUTION
+    licence_url: str = OSM_LICENCE_URL
+
+    @classmethod
+    def of(cls, venue: DirectoryVenue) -> Self:
+        return cls(
+            directory_venue_id=venue.id,
+            name=venue.name,
+            city=venue.city,
+            source=venue.source,
+            source_url=venue.source_url,
+            fetched_at=venue.fetched_at,
+        )
 
 
 @dataclass(frozen=True, slots=True)

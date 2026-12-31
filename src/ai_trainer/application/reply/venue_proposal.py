@@ -1,5 +1,6 @@
-"""Whether to use the gym a message says the athlete is at, asked before any climb is logged
-(PRD 0015 B27, B29, ADR-0015, ADR-0027, #1026)."""
+"""Whether to use the gym a message says the athlete is at, asked before any climb is logged, and
+which one it is, among their own gyms and the local directory's (PRD 0015 B27, B29, B32, ADR-0015,
+ADR-0027, #1026, #1028)."""
 
 from collections.abc import Sequence
 from contextlib import suppress
@@ -11,7 +12,10 @@ from ai_trainer.application.ports.conversation import ReplyContext
 from ai_trainer.application.reply.shared import TICK, ReplyDone, ReplyServices, find_message
 from ai_trainer.domain.chat import ChatMessage, ChatRole
 from ai_trainer.domain.clarification import (
+    ANOTHER_GYM_OPTION,
     CONFIRM_OPTION,
+    VENUE_ANOTHER_GYM_COPY_KEY,
+    VENUE_GYM_COPY_KEY,
     VENUE_PROPOSAL_CONFIRM_COPY_KEY,
     VENUE_PROPOSAL_PURPOSE,
     ChoiceOption,
@@ -19,9 +23,18 @@ from ai_trainer.domain.clarification import (
     ClarificationNotFoundError,
     ClarificationResolvedError,
     StoredClarification,
+    UnknownOptionError,
 )
 from ai_trainer.domain.conversation import LOG_KIND
-from ai_trainer.domain.venues import Discipline, Venue, VenueArrival, VenueProposal
+from ai_trainer.domain.venue_directory import DirectoryMatch, DirectoryVenue
+from ai_trainer.domain.venue_matching import fold_name, match_directory, match_saved
+from ai_trainer.domain.venues import (
+    Discipline,
+    Venue,
+    VenueArrival,
+    VenueProposal,
+    validate_venue_name,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -30,16 +43,28 @@ class Arrived:
 
     gym: Venue | None = None
     discipline: Discipline | None = None
+    # The confirmed gym and what the athlete called it on arriving, when that isn't its name. Any
+    # later log may call it so, not only the first (#1028).
+    typed: tuple[str, Venue] | None = None
 
-    def gym_for(self, named: str | None) -> Venue | None:
-        """The gym, for a log that names none or this one in short. One that names another keeps
-        none, even where `match_gym` can't place the name ("na Arenie")."""
-        if self.gym is None or not named:
-            return self.gym
-        return self.gym if named.strip().casefold() in self.gym.name.casefold() else None
+    def gym_for(self, named: str | None, matched: Venue | str | None) -> Venue | str | None:
+        """The gym of a log that names `named`, which `match_gym` read as `matched`. A name typed
+        on arriving is the gym confirmed for it, not a new one. A log that names no gym, or this
+        one in short, is at the arrival's; one that names another keeps `matched`, even `None`
+        where the name can't be placed ("na Arenie")."""
+        if isinstance(matched, str) and self.typed is not None:
+            typed_name, gym = self.typed
+            if fold_name(matched) == fold_name(typed_name):
+                return gym
+        if matched is not None or self.gym is None or not named:
+            return matched or self.gym
+        names = [self.gym.name, *([self.typed[0]] if self.typed is not None else [])]
+        folded = named.strip().casefold()
+        return self.gym if any(folded in name.casefold() for name in names) else None
 
 
 _NOTHING = Arrived()
+_CONFIRM = ChoiceOption(id=CONFIRM_OPTION, copy_key=VENUE_PROPOSAL_CONFIRM_COPY_KEY)
 
 
 def arrived(text: str, services: ReplyServices) -> tuple[str, VenueArrival] | None:
@@ -60,9 +85,59 @@ def proposal_question(
     """The gym as typed, the discipline and the athlete's own gym of that name, if any, to confirm
     with one tap."""
     proposal = VenueProposal(name=arrival.name, discipline=arrival.discipline, venue_id=venue_id)
+    return _question(text, sport_id, proposal, (_CONFIRM,))
+
+
+def arrival_question(
+    text: str,
+    sport_id: str,
+    arrival: VenueArrival,
+    gyms: Sequence[Venue],
+    directory: Sequence[DirectoryVenue],
+    *,
+    max_options: int,
+) -> Clarification:
+    """The question for the gyms the typed name may mean, the athlete's own before the directory's
+    (ADR-0027, #1028): one to confirm, or several to pick from with "Another gym", within
+    `max_options`. With none, the name as typed."""
+    typed = arrival.name
+    own = match_saved(typed, gyms, directory)
+    listed = () if own else [DirectoryMatch.of(row) for row in match_directory(typed, directory)]
+    if len(own) + len(listed) > 1:
+        shown = max_options - 1
+        candidates = tuple(listed[:shown])
+        proposal = VenueProposal(name=typed, discipline=arrival.discipline, candidates=candidates)
+        options = (
+            *(_gym_option(gym.id, gym.name) for gym in own[:shown]),
+            *(_gym_option(row.directory_venue_id, row.name, row.city) for row in candidates),
+            ChoiceOption(id=ANOTHER_GYM_OPTION, copy_key=VENUE_ANOTHER_GYM_COPY_KEY),
+        )
+        return _question(text, sport_id, proposal, options)
+    found = next(iter([*own, *listed]), None)
+    # The athlete's own spelling of a saved gym's name stays, as in #1026.
+    if found is None or (own and found.name.casefold() == typed.casefold()):
+        return proposal_question(text, sport_id, arrival, own[0].id if own else None)
+    proposal = VenueProposal(
+        name=found.name,
+        discipline=arrival.discipline,
+        venue_id=own[0].id if own else None,
+        typed_name=typed,
+        directory=listed[0] if listed else None,
+    )
+    return _question(text, sport_id, proposal, (_CONFIRM,))
+
+
+def _gym_option(option_id: UUID, name: str, city: str | None = None) -> ChoiceOption:
+    params = {"name": name} if city is None else {"name": name, "city": city}
+    return ChoiceOption(id=str(option_id), copy_key=VENUE_GYM_COPY_KEY, params=params)
+
+
+def _question(
+    text: str, sport_id: str, proposal: VenueProposal, options: tuple[ChoiceOption, ...]
+) -> Clarification:
     return Clarification(
         question=text,
-        options=(ChoiceOption(id=CONFIRM_OPTION, copy_key=VENUE_PROPOSAL_CONFIRM_COPY_KEY),),
+        options=options,
         pending=LOG_KIND,
         sport=sport_id,
         context=proposal.model_dump(mode="json"),
@@ -76,12 +151,13 @@ async def propose_venue(
     arrival: VenueArrival,
     services: ReplyServices,
 ) -> ReplyDone:
-    """The question as the reply to the arrival, and its open `clarifications` row, which name the
-    athlete's own gym when one has that name in any letter case, "The" before it or not.
-    No gym, draft or session is written before the tap (ADR-0015 invariant 3). An earlier
-    proposal still open in the chat is abandoned, so only the latest can be confirmed."""
+    """The question as the reply to the arrival, and its open `clarifications` row, for the
+    gyms found under the typed name. No gym, draft or session is written before the tap (ADR-0015
+    invariant 3). An earlier proposal still open in the chat is abandoned, so only the latest
+    can be confirmed."""
     gyms = await services.gyms.list(user_id) if services.gyms is not None else ()
-    own = _own_gym(arrival.name, gyms)
+    lookup = services.venue_directory
+    directory = await lookup.list_all() if lookup is not None else ()
     await _abandon_open(user_id, message.conversation_id, services)
     fixed = services.conversation.venue_proposal()
     saved = await services.chat.add(
@@ -98,34 +174,53 @@ async def propose_venue(
         message.conversation_id,
         message.id,
         VENUE_PROPOSAL_PURPOSE,
-        proposal_question(fixed.text, sport_id, arrival, own.id if own is not None else None),
+        arrival_question(
+            fixed.text,
+            sport_id,
+            arrival,
+            gyms,
+            directory,
+            max_options=services.max_clarification_options,
+        ),
         created_at=services.clock.now(),
     )
     await services.conversations.touch(user_id, message.conversation_id, services.clock.now())
     return ReplyDone(messages=[saved], clarifications=(asked,))
 
 
-def _own_gym(name: str, gyms: Sequence[Venue]) -> Venue | None:
-    typed = name.casefold()
-    exact = next((gym for gym in gyms if gym.name.casefold() == typed), None)
-    if exact is not None:
-        return exact
-    bare = typed.removeprefix("the ")
-    return next((gym for gym in gyms if gym.name.casefold().removeprefix("the ") == bare), None)
-
-
 async def answer_proposal(
-    user_id: UUID, question: StoredClarification, services: ReplyServices
+    user_id: UUID,
+    question: StoredClarification,
+    picked: str,
+    gym_name: str | None,
+    services: ReplyServices,
 ) -> StoredClarification:
-    """The question confirmed, and its gym created or reused with it. Not found while the question
-    is off; `MessageNotFoundError` past the conversation's retention."""
+    """The question answered with the `picked` option, and its gym created or reused with it.
+    `gym_name` is the proposed name as the athlete edited it, for a confirm only. "Another gym"
+    saves nothing: the question stays open on the typed name (#1028). Not found while the question
+    is off; `MessageNotFoundError` past the conversation's retention, and `InvalidVenueNameError`
+    for a name no gym could have."""
+    if gym_name is not None:
+        if picked != CONFIRM_OPTION:
+            raise UnknownOptionError(picked)
+        gym_name = validate_venue_name(gym_name)
     if services.venue_proposals is None:
         raise ClarificationNotFoundError(question.id)
     await find_message(
         user_id, question.message_id, chat=services.chat, conversations=services.conversations
     )
+    if picked == ANOTHER_GYM_OPTION:
+        document = question.clarification
+        assert document.sport is not None  # every proposal names the sport that read it
+        asked = VenueProposal.model_validate(document.context)
+        typed = proposal_question(document.question, document.sport, asked, None)
+        return await services.venue_proposals.keep_open(user_id, question.id, typed)
     return await services.venue_proposals.confirm(
-        user_id, question.id, confirmed_at=services.clock.now()
+        user_id,
+        question.id,
+        option_id=picked,
+        gym_name=gym_name,
+        confirmed_at=services.clock.now(),
     )
 
 
@@ -133,8 +228,9 @@ async def confirmed_arrival(
     context: ReplyContext, sport_id: str, gyms: Sequence[Venue], services: ReplyServices
 ) -> Arrived:
     """What the log in `context` takes from the arrival last confirmed in its chat: the gym and
-    the discipline its message leaves open. Only the first log after the confirm takes anything,
-    where a discarded draft doesn't count and a log read again is still the first."""
+    the discipline its message leaves open. Only the first log after the confirm takes those, where
+    a discarded draft doesn't count and a log read again is still the first; a later one takes the
+    gym only by the name typed on arriving."""
     spec = services.sports.get(sport_id).arrival
     if services.venue_proposals is None or spec is None:
         return _NOTHING
@@ -152,15 +248,15 @@ async def confirmed_arrival(
     confirmed_at, question = max(answered, key=lambda found: found[0])
     proposal = VenueProposal.model_validate(question.context)
     gym = next((gym for gym in gyms if gym.id == proposal.venue_id), None)
-    if (
-        gym is None
-        or context.now < confirmed_at
-        or await _logged_since(context, sport_id, confirmed_at, services)
-    ):
+    if gym is None or context.now < confirmed_at:
         return _NOTHING
+    typed = (proposal.typed_name, gym) if proposal.typed_name is not None else None
+    if await _logged_since(context, sport_id, confirmed_at, services):
+        return Arrived(typed=typed)
     return Arrived(
         gym=gym if spec.inherits_gym(context.message) else None,
         discipline=proposal.discipline if spec.inherits_discipline(context.message) else None,
+        typed=typed,
     )
 
 

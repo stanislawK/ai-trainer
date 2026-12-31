@@ -20,6 +20,8 @@ from pydantic import (
 )
 from pydantic_core import PydanticCustomError
 
+from ai_trainer.domain.venue_directory import DirectoryMatch
+
 MAX_NAME_LENGTH = 80
 MAX_NUMBER = 100
 MIN_COLOURS, MAX_COLOURS = 2, 30
@@ -175,6 +177,10 @@ class Venue(VenueDetails):
         return None
 
 
+def _unset(value: object) -> bool:
+    return not value
+
+
 class VenueArrival(_Frozen):
     """What a message that only says where the athlete is tells (#1026): the gym as typed and
     what they climb there."""
@@ -185,9 +191,36 @@ class VenueArrival(_Frozen):
 
 class VenueProposal(VenueArrival):
     """The arrival a `venue_proposal` question asks about, as its context stores it: `venue_id`
-    is the athlete's own gym of that name, and once confirmed the gym the confirm used."""
+    is the athlete's own gym of that name, and once confirmed the gym the confirm used. A gym found
+    under another name than the typed one keeps that as `typed_name`, and one from the directory
+    its source as `directory`; `candidates` are the directory's gyms a question of several offers,
+    by option ID (#1028). Each is stored only when set."""
 
     venue_id: UUID | None = None
+    typed_name: str | None = Field(default=None, exclude_if=_unset)
+    directory: DirectoryMatch | None = Field(default=None, exclude_if=_unset)
+    candidates: tuple[DirectoryMatch, ...] = Field(default=(), exclude_if=_unset)
+
+    def edited(self, name: str) -> Self:
+        """The proposal under the name the athlete gave it instead. Neither the match nor the
+        typed name says anything about that gym."""
+        return type(self)(name=name, discipline=self.discipline)
+
+    def picked(self, option_id: str) -> Self:
+        """The proposal of the one gym tapped among several: a directory candidate, else a gym
+        of the athlete's own, whose name its row says."""
+        typed = self.typed_name or self.name
+        found = next((c for c in self.candidates if str(c.directory_venue_id) == option_id), None)
+        if found is None:
+            return type(self)(
+                name=self.name,
+                discipline=self.discipline,
+                venue_id=UUID(option_id),
+                typed_name=typed,
+            )
+        return type(self)(
+            name=found.name, discipline=self.discipline, typed_name=typed, directory=found
+        )
 
 
 def parse_step_equivalent(raw: str) -> StepEquivalent | None:

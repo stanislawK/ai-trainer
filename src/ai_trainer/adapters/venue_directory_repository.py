@@ -2,11 +2,12 @@ from collections.abc import Callable, Sequence
 from datetime import datetime
 from uuid import uuid4
 
+from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ai_trainer.adapters.orm import VenueOrm
-from ai_trainer.domain.venue_directory import DirectoryVenueEntry
+from ai_trainer.domain.venue_directory import DirectoryVenue, DirectoryVenueEntry
 
 _UPSERT_COLUMNS = (
     "name",
@@ -23,7 +24,7 @@ _UPSERT_COLUMNS = (
 
 
 class SqlAlchemyVenueDirectoryRepository:
-    """Implements `VenueDirectoryRepositoryPort` on PostgreSQL (ADR-0027)."""
+    """Implements `VenueDirectoryRepositoryPort` and `VenueDirectoryLookupPort` (ADR-0027)."""
 
     def __init__(self, session_factory: Callable[[], AsyncSession]) -> None:
         self._session_factory = session_factory
@@ -60,3 +61,11 @@ class SqlAlchemyVenueDirectoryRepository:
             await session.execute(upsert)
             await session.commit()
         return len(values)
+
+    async def list_all(self) -> Sequence[DirectoryVenue]:
+        columns = [getattr(VenueOrm, field) for field in DirectoryVenue.model_fields]
+        async with self._session_factory() as session:
+            rows = await session.execute(
+                select(*columns).order_by(func.lower(VenueOrm.name), VenueOrm.city, VenueOrm.id)
+            )
+            return [DirectoryVenue.model_validate(dict(row)) for row in rows.mappings()]
