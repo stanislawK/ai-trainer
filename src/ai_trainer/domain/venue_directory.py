@@ -56,7 +56,7 @@ class DirectoryVenue(DirectoryVenueEntry):
 
 class DirectoryMatch(BaseModel):
     """The directory gym a typed name was matched to, with what its source asks to be shown
-    (#1028). It has no coordinates."""
+    (#1028). Its name has single spaces, as a saved gym's does. It has no coordinates."""
 
     model_config = ConfigDict(frozen=True)
 
@@ -73,7 +73,7 @@ class DirectoryMatch(BaseModel):
     def of(cls, venue: DirectoryVenue) -> Self:
         return cls(
             directory_venue_id=venue.id,
-            name=venue.name,
+            name=" ".join(venue.name.split()),
             city=venue.city,
             source=venue.source,
             source_url=venue.source_url,
