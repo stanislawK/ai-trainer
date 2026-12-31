@@ -36,7 +36,7 @@ def match_saved(
     if same:
         return same
     cities = {fold_name(row.city) for row in directory if row.city} - {""}
-    typed_cities = {city for city in cities if f" {city} " in f" {name} "}
+    typed_cities = _cities_in(name, cities)
     words = _without(name, typed_cities)
     if not words:
         return []
@@ -44,7 +44,7 @@ def match_saved(
         gym
         for gym in gyms
         if words <= set(fold_name(gym.name).split())
-        and not _only_elsewhere(gym, typed_cities, directory)
+        and not _elsewhere(gym, typed_cities, cities, directory)
     ]
 
 
@@ -82,16 +82,24 @@ def _without(name: str, cities: Iterable[str]) -> set[str]:
     return set(rest.split())
 
 
-def _only_elsewhere(
-    gym: Venue, typed_cities: set[str], directory: Sequence[DirectoryVenue]
+def _cities_in(name: str, cities: Iterable[str]) -> set[str]:
+    return {city for city in cities if f" {city} " in f" {name} "}
+
+
+def _elsewhere(
+    gym: Venue, typed_cities: set[str], cities: set[str], directory: Sequence[DirectoryVenue]
 ) -> bool:
-    """Whether the directory knows gyms of this name, but none in a city the athlete typed. One
-    listed with no city may be in it."""
-    listed = [row for row in directory if fold_name(gym.name) in _names(row)]
-    return (
-        bool(typed_cities)
-        and bool(listed)
-        and all(row.city and fold_name(row.city) not in typed_cities for row in listed)
+    """Whether the gym is in another city than one the athlete typed: its own name says so, or the
+    directory knows gyms of this name but none there. One listed with no city may be there."""
+    if not typed_cities:
+        return False
+    name = fold_name(gym.name)
+    named_cities = _cities_in(name, cities)
+    if named_cities:
+        return not named_cities & typed_cities
+    listed = [row for row in directory if name in _names(row)]
+    return bool(listed) and all(
+        row.city and fold_name(row.city) not in typed_cities for row in listed
     )
 
 

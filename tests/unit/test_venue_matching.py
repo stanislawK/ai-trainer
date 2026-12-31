@@ -95,6 +95,9 @@ def test_match_directory_leaves_out_a_name_too_long_to_save() -> None:
         ("murall gorczewska krakow", ["Murall Górczewska"], ["Murall Górczewska"]),
         ("eiger lublin", ["Eiger"], []),
         ("--", ["Eiger"], []),
+        ("murall warszawa", ["Murall Kraków"], []),
+        ("murall warszawa", ["Murall Kraków", "Murall Warszawa Wola"], ["Murall Warszawa Wola"]),
+        ("murall", ["Murall Kraków"], ["Murall Kraków"]),
     ],
     ids=[
         "accents",
@@ -109,6 +112,9 @@ def test_match_directory_leaves_out_a_name_too_long_to_save() -> None:
         "listed-with-no-city",
         "unknown-city",
         "no-word",
+        "named-for-another-city",
+        "named-for-the-typed-city",
+        "city-only-in-the-saved-name",
     ],
 )
 def test_match_saved(typed: str, saved: list[str], found: list[str]) -> None:

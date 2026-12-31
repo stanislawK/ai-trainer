@@ -103,7 +103,7 @@ The owner also wants the app to fill in the gym from the phone's location. That 
 - Owner-approved 2026-12-31 (#1028): the gym an arrival names (#1026) is looked up among the athlete's own gyms, then in `venues`, before it is proposed. Code does it, with no model, position or request.
   - **How names compare.** As whole words, never by likeness, ignoring case, diacritics, punctuation and one article before the name. The first of these with a hit decides:
     1. A saved gym of that name.
-    2. Saved gyms whose name holds every typed word that is no part of a city in the directory; at least one word must be left. A gym is excluded when the directory lists its name only in cities other than the typed one.
+    2. Saved gyms whose name holds every typed word that is no part of a city in the directory; at least one word must be left. When a city is typed, a gym is excluded if its own name holds only another city, or the directory lists its name only in others.
     3. Directory gyms of that name, with or without their city.
     4. Directory gyms whose name and city hold every typed word, at least one of them in the name. A row with no city matches on its name.
   - **Duplicates.** Rows of one name and city are one gym.
