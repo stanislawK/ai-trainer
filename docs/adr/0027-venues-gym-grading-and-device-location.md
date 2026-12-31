@@ -100,3 +100,13 @@ The owner also wants the app to fill in the gym from the phone's location. That 
 - Owner-approved 2026-12-27 (#970): "Outdoors" picked on a draft card is kept as `outdoors` in the draft's JSON (`SessionDraft`), so the card can tell it from no gym set. The saved session stores only a NULL `athlete_venue_id`, as it does with no gym set.
 - Owner-approved 2026-12-29 (#975): a pending new gym name typed on a draft card waits as `new_gym_name` in `session_drafts.draft` JSONB (`SessionDraft`) until confirm creates or reuses the `athlete_venues` row (with empty grading) in the same transaction and clears `new_gym_name`. Matching an existing gym (case-insensitive) reuses it immediately; picking a saved gym or `outdoors` clears `new_gym_name`. No migration is needed.
 - Owner-approved 2026-12-30 (#982): a climb on a training board (PRD 0015 B55) is never read against the gym's grading, so its bare number keeps `scale: null` even at a numbers gym, and it neither fills the gym nor asks for it. A grade with a scale of its own keeps it.
+- Owner-approved 2026-12-31 (#1028): the gym an arrival names (#1026) is looked up among the athlete's own gyms, then in `venues`, before it is proposed. Code does it, with no model, position or request.
+  - **How names compare.** As whole words, never by likeness, ignoring case, diacritics, punctuation and one article before the name. The first of these with a hit decides:
+    1. A saved gym of that name.
+    2. Saved gyms whose name holds every typed word that is no part of a city in the directory; at least one word must be left. A gym is excluded when the directory lists its name only in cities other than the typed one.
+    3. Directory gyms of that name, with or without their city.
+    4. Directory gyms whose name and city hold every typed word, at least one of them in the name. A row with no city matches on its name.
+  - **Duplicates.** Rows of one name and city are one gym.
+  - **What is proposed.** One hit is proposed under its own name, several are choices, and with none the typed name stays. A confirm saves the directory's name ("Eiger"), not the typed one ("eiger Wroclaw"), with no grading.
+  - **"Outdoors" is not a choice** when an arrival fits several gyms, because its message already says "gym". The draft card's question keeps it. The #1021 mock shows it, so the web ticket drops it there.
+  - **`athlete_venues.directory_venue_id` is not added here,** as this needs no migration. The answered question keeps the directory row's ID, source and fetch date.

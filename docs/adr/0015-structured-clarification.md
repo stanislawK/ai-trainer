@@ -115,3 +115,8 @@ B3 promises a clarifying question when input is ambiguous, and ADR-0008 makes th
   - **What it does.** The draft is discarded, the venue proposal (#1026) is asked from the arrival, and the question becomes `abandoned`. No option is accepted, so no alias, exercise or session is written.
   - **Anything less explicit**, such as a misspelt exercise name, still doesn't answer the card, which stays open.
   - **No eval case of its own (invariant 5).** Code decides it, as at #166. The test is `tests/integration/test_eiger_correction.py::test_eiger_correction_retires_the_card_and_proposes_eiger_lead`.
+- Amended at #1028 (an arrival's gym looked up), owner-approved 2026-12-31 at that ticket's plan gate. These refine the contract; the Decision and the invariants stand.
+  - **Options.** One gym found keeps the single `confirm` (#1026). Several are options, the athlete's own gyms or else the directory's, cut so that with "Another gym" they stay within `max_clarification_options`. An option's ID is the gym's or the directory row's. ADR-0027 has the matching rules.
+  - **"Another gym"** saves nothing and is no answer yet: the same question stays open, as the one-tap proposal of the typed name.
+  - **An edited name** may come with `confirm`, as the exercise question's typed name does. It is saved instead of the proposed one, without the match's source.
+  - **No eval case of its own (invariant 5).** Code decides it, as at #166. The test that "Another gym" writes nothing else is `tests/integration/test_eiger_directory.py::test_eiger_directory_another_gym_keeps_the_typed_name_and_saves_nothing`.
