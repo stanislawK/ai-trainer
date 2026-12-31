@@ -3,6 +3,7 @@ between a deterministic brief and a deterministic schedule. It has no repository
 caller saves the proposal as a draft the athlete confirms."""
 
 from datetime import date
+from itertools import product
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
@@ -34,8 +35,9 @@ from ai_trainer.domain.report import SportSchedule
 from ai_trainer.domain.sports.base import PlanSpec
 from ai_trainer.domain.sports.registry import SportRegistry
 
-# Enough to offer a machine, a free-weight and a bodyweight version of each movement.
-_VARIANTS_PER_MOVEMENT = 3
+# How many versions of each movement are offered. The search lists one measure first, so
+# bodyweight ones, counted in repetitions, are asked for on their own.
+_VARIANTS_PER_MOVEMENT = {ExerciseMeasure.LOAD_REPS: 2, ExerciseMeasure.REPS: 1}
 PASSAGES_PER_QUERY = 3
 
 
@@ -135,14 +137,14 @@ class PlanGenerator:
 
     async def _candidates(self, request: PlanRequest, spec: PlanSpec) -> tuple[PlanExercise, ...]:
         found: dict[UUID, ExerciseCandidate] = {}
-        for movement in spec.movements:
+        for movement, (measure, limit) in product(spec.movements, _VARIANTS_PER_MOVEMENT.items()):
             for candidate in await self._exercises.shortlist(
                 request.user_id,
                 sport_id=request.sport_id,
                 name=movement,
-                measure=ExerciseMeasure.LOAD_REPS,
+                measure=measure,
                 floor=self._candidate_floor,
-                limit=_VARIANTS_PER_MOVEMENT,
+                limit=limit,
             ):
                 found.setdefault(candidate.id, candidate)
         return tuple(
