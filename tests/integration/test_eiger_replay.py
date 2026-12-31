@@ -203,9 +203,10 @@ class _Replay:
         )
 
     async def run(self, *, corrected: bool) -> None:
-        """The whole recording, both batches confirmed."""
+        """The whole recording, both batches confirmed. The first one's output hears no kind, so
+        its lead comes only from the confirmed arrival, which a later batch doesn't inherit."""
         await self.use_gym(await self.arrive(corrected=corrected))
-        await self.confirm(await self.batch(2, _FIRST))
+        await self.confirm(await self.batch(2, _FIRST, _on_top_rope(_FIRST)))
         await self.confirm(await self.batch(3, _SECOND))
 
     async def sessions(self) -> Sequence[TrainingSessionOrm]:
