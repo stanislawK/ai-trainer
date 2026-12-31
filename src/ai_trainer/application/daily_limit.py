@@ -42,6 +42,11 @@ class DailyLimit:
         self._counts[user_id] = (today, used + 1)
         return True
 
+    def give_back(self, user_id: UUID, timezone: str) -> None:
+        """Uncounts one taken today, for a request that was never sent."""
+        today = self._today(timezone)
+        self._counts[user_id] = (today, max(self._used(user_id, today) - 1, 0))
+
     def tracked(self) -> int:
         """How many athletes have a count held: what the sweep keeps small."""
         return len(self._counts)

@@ -17,11 +17,14 @@ from ai_trainer.adapters.plans_repository import SqlAlchemyPlansRepository
 from ai_trainer.adapters.users_repository import SqlAlchemyUsersRepository
 from ai_trainer.application.daily_limit import DailyLimit
 from ai_trainer.application.plan_spend import PlanSpendGuard
+from ai_trainer.application.ports.llm_gateway import LlmGatewayResult
+from ai_trainer.domain.llm_calls import LlmCallOutcome
 from ai_trainer.domain.plans import (
     ActivePlanExistsError,
     InvalidPlanTransitionError,
     NewPlanDraft,
     PlanBase,
+    PlanCreditExhaustedError,
     PlanDailyCapReachedError,
     PlanDraft,
     PlanDraftNotFoundError,
@@ -286,12 +289,16 @@ class _Spent:
 
 
 @pytest.mark.parametrize(
-    ("spent", "error"),
-    [("0.50", PlanDailyCapReachedError), ("0", PlanTemporaryError)],
-    ids=["cap", "failure"],
+    ("spent", "credit_exhausted", "error"),
+    [
+        ("0.50", False, PlanDailyCapReachedError),
+        ("0", True, PlanCreditExhaustedError),
+        ("0", False, PlanTemporaryError),
+    ],
+    ids=["cap", "http-402", "failure"],
 )
 async def test_failed_generation_leaves_plans_and_drafts_unchanged(
-    ada: _Athlete, spent: str, error: type[Exception]
+    ada: _Athlete, spent: str, credit_exhausted: bool, error: type[Exception]
 ) -> None:
     plan = await ada.plan()
     await ada.change_draft(plan, "adjust")
@@ -302,11 +309,15 @@ async def test_failed_generation_leaves_plans_and_drafts_unchanged(
         clock=clock,
         daily_cap_usd=Decimal("0.50"),
         athlete_limit=DailyLimit(limit=10, clock=clock),
-        is_credit_exhausted=lambda _: False,
     )
 
-    async def generate() -> PlanDraft:
-        raise TimeoutError
+    async def generate() -> LlmGatewayResult[PlanDraft]:
+        return LlmGatewayResult(
+            output=None,
+            friendly_error=None,
+            outcome=LlmCallOutcome.ERROR,
+            credit_exhausted=credit_exhausted,
+        )
 
     with pytest.raises(error):
         await guard.run(ada.user_id, "Europe/Warsaw", generate)

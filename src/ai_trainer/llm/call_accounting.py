@@ -3,7 +3,7 @@
 import asyncio
 import time
 from collections.abc import Callable, Coroutine
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from decimal import Decimal
 from typing import Any
 from uuid import UUID
@@ -12,6 +12,7 @@ from pydantic_ai import ModelMessage, ModelResponse
 
 from ai_trainer.application.ports.llm_calls import LlmCallsRepositoryPort
 from ai_trainer.domain.llm_calls import LlmCallOutcome, NewLlmCall
+from ai_trainer.llm.provider_errors import is_credit_exhausted
 
 
 @dataclass(frozen=True, slots=True)
@@ -38,6 +39,7 @@ class CallUsage:
 class Attempt[T]:
     value: T | None
     outcome: LlmCallOutcome
+    credit_exhausted: bool = False
 
 
 class CallAccountant:
@@ -73,8 +75,9 @@ class CallAccountant:
             # The caller went away mid-call, e.g. a browser that closed the reply stream.
             await self._failed(key, started, LlmCallOutcome.CANCELLED)
             raise
-        except Exception:
-            return await self._failed(key, started, LlmCallOutcome.ERROR)
+        except Exception as error:
+            failed = await self._failed(key, started, LlmCallOutcome.ERROR)
+            return replace(failed, credit_exhausted=is_credit_exhausted(error))
         outcome = LlmCallOutcome.SUCCESS if outcome_of is None else outcome_of(value)
         await self.shielded(self.write(key, usage(value), started, outcome))
         return Attempt(value, outcome)

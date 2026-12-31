@@ -5,17 +5,25 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from uuid import UUID, uuid4
 
+import httpx2
 import pytest
-from pydantic_ai.exceptions import ModelHTTPError
+from pydantic import BaseModel, PostgresDsn, SecretStr
+from pydantic_ai import models
 
+from ai_trainer.application.budgeted_gateways import BudgetedLlmGateway
 from ai_trainer.application.daily_limit import DailyLimit
+from ai_trainer.application.model_budget import ModelCallBudget
 from ai_trainer.application.plan_spend import PlanSpendGuard
+from ai_trainer.application.ports.llm_gateway import LlmGatewayResult
+from ai_trainer.domain.llm_calls import LlmCall, LlmCallOutcome, NewLlmCall
 from ai_trainer.domain.plans import (
     PlanCreditExhaustedError,
     PlanDailyCapReachedError,
+    PlanSpendError,
     PlanTemporaryError,
 )
-from ai_trainer.llm.provider_errors import is_credit_exhausted
+from ai_trainer.llm.gateway import OpenRouterGateway
+from ai_trainer.settings import Settings
 
 _ZONE = "Europe/Warsaw"
 _ADA, _BOB = uuid4(), uuid4()
@@ -41,18 +49,29 @@ class _Spend:
         return self.spent
 
 
-class _Generator:
-    """The model call, which returns a title or fails with `error`."""
+def _failed(outcome: LlmCallOutcome, *, credit_exhausted: bool = False) -> LlmGatewayResult[str]:
+    return LlmGatewayResult(
+        output=None, friendly_error=None, outcome=outcome, credit_exhausted=credit_exhausted
+    )
 
-    def __init__(self, error: BaseException | None = None) -> None:
+
+class _Generator:
+    """The model call: the gateway's result, a title unless told otherwise, or a raised `error`."""
+
+    def __init__(
+        self, result: LlmGatewayResult[str] | None = None, *, error: BaseException | None = None
+    ) -> None:
+        self.result = result or LlmGatewayResult(
+            output="First 8 weeks", friendly_error=None, outcome=LlmCallOutcome.SUCCESS
+        )
         self.error = error
         self.calls = 0
 
-    async def __call__(self) -> str:
+    async def __call__(self) -> LlmGatewayResult[str]:
         self.calls += 1
         if self.error is not None:
             raise self.error
-        return "First 8 weeks"
+        return self.result
 
 
 class _Setup:
@@ -65,7 +84,6 @@ class _Setup:
             clock=self.clock,
             daily_cap_usd=Decimal("0.50"),
             athlete_limit=DailyLimit(limit=limit, clock=self.clock),
-            is_credit_exhausted=is_credit_exhausted,
         )
 
     async def run(self, call: _Generator, user_id: UUID = _ADA) -> str:
@@ -124,29 +142,110 @@ async def test_two_requests_at_once_share_the_last_one_left() -> None:
     assert [type(r) for r in results if not isinstance(r, str)] == [PlanDailyCapReachedError]
 
 
-async def test_http_402_raises_provider_credit_exhausted() -> None:
-    error = ModelHTTPError(status_code=402, model_name="m")
-
-    with pytest.raises(PlanCreditExhaustedError) as raised:
-        await _Setup().run(_Generator(error))
-
-    assert raised.value.code == "provider_credit_exhausted"
-    assert raised.value.__cause__ is error
+class _Plan(BaseModel):
+    title: str
 
 
-@pytest.mark.parametrize(
-    "error",
-    [ModelHTTPError(status_code=503, model_name="m"), TimeoutError(), ValueError("bad output")],
-    ids=["http-503", "timeout", "bad-output"],
-)
-async def test_other_failure_raises_temporary_error(error: Exception) -> None:
+class _Calls:
+    def __init__(self) -> None:
+        self.outcomes: list[LlmCallOutcome] = []
+
+    async def record(self, call: NewLlmCall) -> LlmCall:
+        self.outcomes.append(call.outcome)
+        return LlmCall(id=uuid4(), created_at=datetime(2027, 1, 5, tzinfo=UTC), **call.model_dump())
+
+    async def list_for_user(self, user_id: UUID) -> list[LlmCall]:
+        raise NotImplementedError
+
+
+async def _run_through_the_gateway(
+    monkeypatch: pytest.MonkeyPatch, setup: _Setup, status: int, *, in_flight: int = 1
+) -> tuple[PlanSpendError, list[LlmCallOutcome]]:
+    """What the guard raises over the app's own gateway stack, with OpenRouter answering
+    `status`, and the `llm_calls` rows it left."""
+    # The request reaches only the mock transport below, never OpenRouter (ADR-0013).
+    monkeypatch.setattr(models, "ALLOW_MODEL_REQUESTS", True)
+    calls = _Calls()
+
+    def answer(request: httpx2.Request) -> httpx2.Response:
+        return httpx2.Response(status, json={"error": {"code": status, "message": "refused"}})
+
+    settings = Settings(
+        _env_file=None,
+        database_url=PostgresDsn("postgresql+psycopg://u:p@localhost:5432/db"),
+        openrouter_api_key=SecretStr("test-key"),
+        eval_judge_model="test/judge-model",
+    )
+    async with httpx2.AsyncClient(transport=httpx2.MockTransport(answer)) as client:
+        gateway = BudgetedLlmGateway(
+            OpenRouterGateway(settings, calls, http_client=client),
+            ModelCallBudget(setup.clock, per_hour=5, in_flight=in_flight),
+        )
+
+        async def generate() -> LlmGatewayResult[_Plan]:
+            return await gateway.run(
+                user_id=_ADA,
+                template_id="plan.generate",
+                template_version=1,
+                model_id="test/model",
+                output_type=_Plan,
+                instructions="Write a plan.",
+            )
+
+        with pytest.raises(PlanSpendError) as raised:
+            await setup.guard.run(_ADA, _ZONE, generate)
+    return raised.value, calls.outcomes
+
+
+async def test_http_402_raises_provider_credit_exhausted(monkeypatch: pytest.MonkeyPatch) -> None:
+    error, rows = await _run_through_the_gateway(monkeypatch, _Setup(), 402)
+
+    assert isinstance(error, PlanCreditExhaustedError)
+    assert error.code == "provider_credit_exhausted"
+    assert rows == [LlmCallOutcome.ERROR]
+
+
+async def test_another_http_error_raises_temporary_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    error, rows = await _run_through_the_gateway(monkeypatch, _Setup(), 400)
+
+    assert isinstance(error, PlanTemporaryError)
+    assert rows == [LlmCallOutcome.ERROR]
+
+
+@pytest.mark.parametrize("outcome", [LlmCallOutcome.TIMEOUT, LlmCallOutcome.ERROR])
+async def test_other_failure_raises_temporary_error(outcome: LlmCallOutcome) -> None:
+    setup = _Setup(limit=1)
+
     with pytest.raises(PlanTemporaryError) as raised:
-        await _Setup().run(_Generator(error))
+        await setup.run(_Generator(_failed(outcome)))
 
     assert raised.value.code == "temporary_error"
+    # The call was sent, so it was one of the athlete's.
+    with pytest.raises(PlanDailyCapReachedError):
+        await setup.run(_Generator())
+
+
+async def test_a_raised_failure_raises_temporary_error() -> None:
+    error = ValueError("bad output")
+
+    with pytest.raises(PlanTemporaryError) as raised:
+        await _Setup().run(_Generator(error=error))
+
     assert raised.value.__cause__ is error
+
+
+async def test_a_call_the_model_budget_refused_is_not_one_of_the_athletes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    setup = _Setup(limit=1)
+
+    error, rows = await _run_through_the_gateway(monkeypatch, setup, 200, in_flight=0)
+
+    assert isinstance(error, PlanTemporaryError)
+    assert rows == []
+    assert await setup.run(_Generator()) == "First 8 weeks"
 
 
 async def test_a_cancelled_call_stays_cancelled() -> None:
     with pytest.raises(asyncio.CancelledError):
-        await _Setup().run(_Generator(asyncio.CancelledError()))
+        await _Setup().run(_Generator(error=asyncio.CancelledError()))

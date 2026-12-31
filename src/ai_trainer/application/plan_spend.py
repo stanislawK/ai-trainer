@@ -7,7 +7,9 @@ from uuid import UUID
 
 from ai_trainer.application.daily_limit import DailyLimit
 from ai_trainer.application.ports.clock import ClockPort
+from ai_trainer.application.ports.llm_gateway import LlmGatewayResult
 from ai_trainer.application.ports.plans import PlanDaySpendPort
+from ai_trainer.domain.llm_calls import LlmCallOutcome
 from ai_trainer.domain.plans import (
     PlanCreditExhaustedError,
     PlanDailyCapReachedError,
@@ -27,17 +29,17 @@ class PlanSpendGuard:
         clock: ClockPort,
         daily_cap_usd: Decimal,
         athlete_limit: DailyLimit,
-        is_credit_exhausted: Callable[[Exception], bool],
     ) -> None:
         self._spend = spend
         self._clock = clock
         self._daily_cap_usd = daily_cap_usd
         self._athlete_limit = athlete_limit
-        self._is_credit_exhausted = is_credit_exhausted
 
-    async def run[T](self, user_id: UUID, timezone: str, call: Callable[[], Awaitable[T]]) -> T:
-        """`call`'s result, or a `PlanSpendError`. `timezone` gives the athlete's local day; the
-        cap's day is UTC."""
+    async def run[T](
+        self, user_id: UUID, timezone: str, call: Callable[[], Awaitable[LlmGatewayResult[T]]]
+    ) -> T:
+        """The output of `call`, which asks the model gateway once, or a `PlanSpendError`.
+        `timezone` gives the athlete's local day; the cap's day is UTC."""
         if self._athlete_limit.remaining(user_id, timezone) == 0:
             raise PlanDailyCapReachedError("athlete")
         start = datetime.combine(self._clock.now().astimezone(UTC), time.min, tzinfo=UTC)
@@ -48,8 +50,14 @@ class PlanSpendGuard:
         if not self._athlete_limit.try_take(user_id, timezone):
             raise PlanDailyCapReachedError("athlete")
         try:
-            return await call()
+            result = await call()
         except Exception as error:
-            if self._is_credit_exhausted(error):
-                raise PlanCreditExhaustedError from error
             raise PlanTemporaryError from error
+        if result.output is not None:
+            return result.output
+        if result.outcome is LlmCallOutcome.RATE_LIMITED:
+            # ADR-0029's budget refused it, so nothing was sent.
+            self._athlete_limit.give_back(user_id, timezone)
+        if result.credit_exhausted:
+            raise PlanCreditExhaustedError
+        raise PlanTemporaryError
