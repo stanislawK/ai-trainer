@@ -291,3 +291,58 @@ async def test_the_real_model_posts_to_openrouter_systemone_with_the_openrouter_
     # OpenRouter sends `usage.cost`, but typesafe-sdk drops it, so the row stores NULL rather
     # than a figure priced in code (ADR-0020 Consequences, ADR-0018 invariant 6).
     assert row.cost is None
+
+
+async def test_a_large_jev_request_is_sent_uncompressed() -> None:
+    """typesafe-sdk compresses bodies from 1024 bytes with zstd by default; nothing says that
+    OpenRouter's endpoint reads it, and a refusal would fall back silently (ADR-0020, #1073)."""
+    sent: list[httpx2.Request] = []
+
+    def _answer(request: httpx2.Request) -> httpx2.Response:
+        sent.append(request)
+        return httpx2.Response(200, json=json.loads(RECORDED_RESPONSE.read_text()))
+
+    gateway = _gateway(FakeLlmCallsRepository(), transport=httpx2.MockTransport(_answer))
+    state = STATE * 40
+
+    await gateway.decide(
+        user_id=uuid4(),
+        decision_id="sample",
+        decision_version=1,
+        output_type=_sample(),
+        state=state,
+    )
+
+    [request] = sent
+    assert "content-encoding" not in request.headers
+    assert len(request.content) >= 1024
+    assert json.loads(request.content)["state"] == state
+
+
+async def test_without_a_client_a_jev_request_keeps_pydantic_ais_timeouts(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The gateway's own HTTP client has Pydantic AI's timeouts, not the TypeSafe SDK's."""
+    sent: list[httpx2.Request] = []
+
+    async def _answer(
+        transport: httpx2.AsyncHTTPTransport, request: httpx2.Request
+    ) -> httpx2.Response:
+        sent.append(request)
+        return httpx2.Response(200, json=json.loads(RECORDED_RESPONSE.read_text()))
+
+    monkeypatch.setattr(httpx2.AsyncHTTPTransport, "handle_async_request", _answer)
+    gateway = OpenRouterDecisionGateway(_settings(), FakeLlmCallsRepository())
+
+    result = await gateway.decide(
+        user_id=uuid4(),
+        decision_id="sample",
+        decision_version=1,
+        output_type=_sample(),
+        state=STATE,
+    )
+
+    assert result.outcome is LlmCallOutcome.SUCCESS
+    [request] = sent
+    timeout = request.extensions["timeout"]
+    assert (timeout["connect"], timeout["read"]) == (5, 600)

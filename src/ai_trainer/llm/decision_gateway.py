@@ -4,10 +4,12 @@ from uuid import UUID
 import httpx2
 from pydantic import BaseModel
 from pydantic_ai import Agent
+from pydantic_ai.models import create_async_httpx2_client
 from pydantic_ai.models.test import TestModel
 from pydantic_ai.models.typesafe import TypeSafeModel
 from pydantic_ai.providers.typesafe import TypeSafeProvider
 from pydantic_ai.run import AgentRunResult
+from typesafe_sdk import AsyncTypeSafeClient
 
 from ai_trainer.application.ports.decision_gateway import DecisionResult
 from ai_trainer.application.ports.llm_calls import LlmCallsRepositoryPort
@@ -17,6 +19,25 @@ from ai_trainer.settings import Settings
 
 # The TypeSafe SDK appends `/v1/systemone`, which OpenRouter serves in TypeSafe's wire format.
 OPENROUTER_SYSTEM_ONE_BASE_URL = "https://openrouter.ai/api"
+
+
+def openrouter_jev_provider(
+    api_key: str, *, http_client: httpx2.AsyncClient | None = None
+) -> TypeSafeProvider:
+    """Jev on OpenRouter, as the app and the evals both call it (ADR-0020).
+
+    `compression=False`: the SDK compresses larger bodies with zstd by default, and nothing
+    documents that OpenRouter's endpoint reads it; a refused call would only show as a fallback.
+    """
+    return TypeSafeProvider(
+        typesafe_client=AsyncTypeSafeClient(
+            base_url=OPENROUTER_SYSTEM_ONE_BASE_URL,
+            api_key=api_key,
+            # The SDK's own client has shorter timeouts than Pydantic AI's.
+            http_client=http_client or create_async_httpx2_client(),
+            compression=False,
+        )
+    )
 
 
 class OpenRouterDecisionGateway:
@@ -35,10 +56,8 @@ class OpenRouterDecisionGateway:
         http_client: httpx2.AsyncClient | None = None,
         debug_log: LlmDebugLog | None = None,
     ) -> None:
-        provider = TypeSafeProvider(
-            base_url=OPENROUTER_SYSTEM_ONE_BASE_URL,
-            api_key=settings.openrouter_api_key.get_secret_value(),
-            http_client=http_client,
+        provider = openrouter_jev_provider(
+            settings.openrouter_api_key.get_secret_value(), http_client=http_client
         )
         self._model_id = settings.decision_model
         self._model = TypeSafeModel(self._model_id, provider=provider)

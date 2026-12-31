@@ -342,7 +342,6 @@
             "type": "string"
           },
           "total_cost": {
-            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
             "title": "Total Cost",
             "type": "string"
           }
