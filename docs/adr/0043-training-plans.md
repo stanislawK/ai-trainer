@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Proposed |
+| Status | Accepted |
 | Date | 2026-12-31 |
 | Related | [PRD 0019](../prd/0019-training-plans.md) (B8–B12, B57–B60, F4, F27–F29, G1–G3, G6–G7), ADR-0006, ADR-0014, ADR-0015, ADR-0022, ADR-0024, ADR-0029, ADR-0031, ADR-0034, ADR-0038 |
 
@@ -53,4 +53,4 @@ PRD 0019 introduces beginner-friendly, multi-week training plans across climbing
 
 - Add `evals/knowledge/inbox/` to `.gitignore`.
 - Update `docs/prd/README.md` and `docs/adr/README.md` indexes.
-- After human approval/acceptance of PRD 0019 and ADR 0043, mark PRD 0018 as Superseded and begin M4 implementation tickets.
+- The owner accepted this decision and approved [PRD 0019](../prd/0019-training-plans.md) on 2026-12-31 (at the `/apply-ticket 1077` blocker gate). PRD 0018 is Superseded, and M4 implementation tickets can begin.

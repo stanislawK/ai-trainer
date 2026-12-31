@@ -4,9 +4,11 @@
 |---|---|
 | Product | ai-trainer |
 | Version | 1.11 (training plans revision) |
-| Status | Draft |
+| Status | Approved |
 | Date | 2026-12-31 |
 | Related | Supersedes [PRD 0018](0018-onboarding-consent.md). Carries forward all unaffected requirements from PRD 0018, PRD 0017 (nutrition scope), PRD 0016 (onboarding), and [PRD 0015](0015-ai-training-companion.md) (including B8–B12, B33–B36, F4, G1–G17). See [ADR 0043](../adr/0043-training-plans.md). |
+
+**Approved 2026-12-31 (owner, at the `/apply-ticket 1077` blocker gate).** The owner approved PRD 0019 and accepted [ADR 0043](../adr/0043-training-plans.md). All unaffected requirements from PRD 0018 and the revisions it carries forward stay in force.
 
 ## Problem
 

@@ -63,4 +63,4 @@ uv run ai-trainer-evals smoke <set-id>|--all --max-usd <USD>  # per-change LLM s
 
 ## Status
 
-Production is live, so production data is never deleted (ADR-0024). Current Approved PRD: **PRD 0018 (v1.10)** — full history in `docs/prd/README.md`. Accepted ADRs: `0001–0016`, `0018–0040`, `0042` (`0017` stays Proposed; `0041` superseded by `0042`). Run `make next-tickets` for the live queue; real chats live in `evals/field/`.
+Production is live, so production data is never deleted (ADR-0024). Current Approved PRD: **PRD 0019 (v1.11)** — full history in `docs/prd/README.md`. Accepted ADRs: `0001–0016`, `0018–0040`, `0042`, `0043` (`0017` stays Proposed; `0041` superseded by `0042`). Run `make next-tickets` for the live queue; real chats live in `evals/field/`.

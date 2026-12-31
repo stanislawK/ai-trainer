@@ -4,7 +4,7 @@
 |---|---|
 | Product | ai-trainer |
 | Version | 1.10 (onboarding consent revision) |
-| Status | Approved |
+| Status | Superseded by [PRD 0019](0019-training-plans.md) |
 | Date | 2026-12-29 |
 | Related | #1014 · Supersedes [PRD 0017](0017-general-nutrition-scope.md) and [PRD 0016](0016-onboarding.md). Carry forward the approved nutrition scope, unaffected onboarding rules and inherited [PRD 0015](0015-ai-training-companion.md) requirements. See [ADR 0042](../adr/0042-onboarding-consent.md). |
 
