@@ -42,6 +42,7 @@ class SportFilterView(_View):
 
 class TodayCardView(_View):
     is_rest_day: bool
+    is_skipped: bool = False
     today: date
     sport_id: str | None = None
     sport_label_key: str | None = None
@@ -158,6 +159,11 @@ def _build_today_card(
             effort_label=chosen.effort_label,
             status=chosen.status,
         )
+    has_skipped_today = any(
+        session.scheduled_date == today and session.status == "skipped"
+        for plan in active_plans
+        for session in plan.sessions
+    )
     upcoming = sorted(
         (
             session
@@ -170,6 +176,7 @@ def _build_today_card(
     next_session = upcoming[0] if upcoming else None
     return TodayCardView(
         is_rest_day=True,
+        is_skipped=has_skipped_today,
         today=today,
         next_workout_date=None if next_session is None else next_session.scheduled_date,
         next_workout_sport_label_key=(

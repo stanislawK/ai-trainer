@@ -10,15 +10,21 @@
       <span class="lg lg-clear lg-mark shrink-0 text-primary [--m:44px]">{{ icon("moon", "size-5") }}</span>
       <div class="min-w-0">
         <p class="lbl-2 text-xs font-medium uppercase tracking-wide">Today · {{ today_label }}</p>
-        <h2 class="lbl-1 mt-0.5 text-xl font-semibold">Rest &amp; recovery day</h2>
+        <h2 class="lbl-1 mt-0.5 text-xl font-semibold">{{ "Session skipped" if card.is_skipped else "Rest & recovery day" }}</h2>
       </div>
     </div>
-    <span class="shrink-0 rounded-full bg-base-content/10 px-2.5 py-1 text-xs font-medium lbl-2">Planned rest</span>
+    <span class="shrink-0 rounded-full bg-base-content/10 px-2.5 py-1 text-xs font-medium lbl-2">{{ "Skipped today" if card.is_skipped else "Planned rest" }}</span>
   </div>
+  {% if card.is_skipped %}
+  <p class="lbl-2 mt-3 text-sm leading-relaxed">
+    No worries — taking a break keeps your week sustainable. Pick back up with your next planned session.
+  </p>
+  {% else %}
   <p class="lbl-2 mt-3 text-sm leading-relaxed">
     Your muscles and tendons rebuild during rest. Taking today off keeps your next workout steady and enjoyable.
   </p>
   <p class="lbl-3 mt-2 text-xs">Optional: 15 min easy walk or gentle stretching.</p>
+  {% endif %}
   <div class="mt-4 flex flex-wrap gap-2">
     {% if card.next_workout_date %}
     <a href="#plans-week" class="lg lg-clear min-h-11 text-sm">

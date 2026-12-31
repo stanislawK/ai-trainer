@@ -157,7 +157,7 @@ def test_single_sport_filter_with_no_sessions_renders_empty_week_filter_message(
     assert "Show all sports" in resp.text
 
 
-def test_rest_day_with_no_future_planned_sessions_omits_next_workout_shortcut() -> None:
+def test_skipped_session_today_renders_neutral_skipped_card_without_next_workout() -> None:
     gym_plan = training_plan(
         "gym",
         session(START, sport_id="gym", week_number=1, status="skipped"),
@@ -167,9 +167,10 @@ def test_rest_day_with_no_future_planned_sessions_omits_next_workout_shortcut() 
     resp = client.get("/plans")
 
     assert resp.status_code == 200
-    assert "Rest &amp; recovery day" in resp.text
+    assert "Session skipped" in resp.text
+    assert "Skipped today" in resp.text
+    assert "Planned rest" not in resp.text
     assert "Next workout:" not in resp.text
-    assert "Skipped" in resp.text
 
 
 def test_unequal_length_plans_week_six_uses_week_six_dates() -> None:
