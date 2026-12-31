@@ -5,11 +5,13 @@ none of them may give orders (ADR-0043's #1079 amendment); the call has no tools
 types and checks are in `domain/plan_workouts.py`
 and `domain/plan_checks.py`."""
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
+from contextlib import suppress
 from dataclasses import dataclass
-from typing import Annotated, Self
+from typing import Annotated, Any, Literal, Self
 from uuid import UUID
 
+import pydantic_core
 from pydantic import BaseModel, Field, create_model, model_validator
 from pydantic.main import IncEx
 from pydantic_ai import ModelRetry
@@ -25,6 +27,7 @@ from ai_trainer.domain.plan_workouts import (
     StepDraft,
     WorkoutDraft,
 )
+from ai_trainer.domain.sports.base import StepField
 from ai_trainer.llm.prompts.registry import PromptRegistry
 from ai_trainer.llm.prompts.template import PromptTemplate, TextRenderer
 
@@ -57,6 +60,20 @@ _DATA: dict[str, IncEx | bool] = {
 _Amount = Annotated[str, Field(pattern=r"\d")]
 
 
+_MainKind = Literal["main"]
+_OtherKind = Literal["warm_up", "cool_down"]
+_BY_KIND = Field(discriminator="kind")
+# What a required step field holds.
+_FILLED: Mapping[StepField, type] = {
+    "exercise_key": str,
+    "alternative_keys": tuple[str, ...],
+    "difficulty_guidance": str,
+    "effort_feel": str,
+    "rest": str,
+    "stop_cue": str,
+}
+
+
 class PlanRetryDeps(BaseModel):
     problems: Sequence[PlanProblem]
 
@@ -65,9 +82,23 @@ def plan_user_turn(brief: PlanBrief) -> str:
     return brief.model_dump_json(include=_DATA, exclude_none=True)
 
 
+def _lists_read(value: object) -> object:
+    """The reply with a list it sent as JSON text decoded, which glm-5.3-flash sometimes does with
+    `workouts`. Text that isn't JSON stays, and the schema refuses it."""
+    if not isinstance(value, Mapping):
+        return value
+    read = dict(value)
+    for name in ("phases", "workouts"):
+        if isinstance(text := read.get(name), str):
+            with suppress(ValueError):
+                read[name] = pydantic_core.from_json(text)
+    return read
+
+
 def _shaped(brief: PlanBrief) -> type[PlanContent]:
     """`PlanContent` whose schema states this plan's counts: its phases, its workouts and each
-    step's amounts, which hold a digit."""
+    step's amounts, which hold a digit. A main step is a type of its own, with the fields its
+    sport requires not empty."""
 
     def exactly(count: int) -> object:
         return Field(min_length=count, max_length=count)
@@ -78,10 +109,18 @@ def _shaped(brief: PlanBrief) -> type[PlanContent]:
         __base__=StepDraft,
         amounts=(Annotated[tuple[_Amount, ...], exactly(phases)], ...),
     )
+    required: dict[str, Any] = {
+        name: (Annotated[_FILLED[name], Field(min_length=1)], ...) for name in brief.required_fields
+    }
+    main_step = create_model("MainStepDraft", __base__=step, kind=(_MainKind, ...), **required)
+    other_step = create_model(StepDraft.__name__, __base__=step, kind=(_OtherKind, ...))
     workout = create_model(
         WorkoutDraft.__name__,
         __base__=WorkoutDraft,
-        steps=(tuple[step, ...], ...),
+        steps=(
+            tuple[Annotated[main_step | other_step, _BY_KIND], ...],
+            ...,
+        ),
     )
     return create_model(
         PlanContent.__name__,
@@ -107,7 +146,7 @@ def plan_output(deps: BaseModel, texts: TextRenderer) -> type[PlanContent]:
         def _count(cls, value: object) -> object:
             nonlocal replies
             replies += 1
-            return value
+            return _lists_read(value)
 
         @model_validator(mode="after")
         def _has_no_problem(self) -> Self:

@@ -386,6 +386,18 @@ async def test_a_writer_that_skips_the_check_still_gives_no_partial_plan() -> No
     with pytest.raises(PlanTemporaryError):
         await _generator(_Writer(plan_content(phases=1))).generate(_request())
 
+    # What the schema refuses first when the model is asked through it.
+    shielded: list[dict[str, Any]] = [
+        {"amounts": ["a few", "some more"]},
+        {"exercise_key": None},
+        {"alternative_keys": []},
+    ]
+    for broken in shielded:
+        steps = [step("gym", "warm_up"), step("gym", **broken)]
+        unclear = plan_content(workouts=[workout("gym"), workout("gym", steps=steps)])
+        with pytest.raises(PlanTemporaryError):
+            await _generator(_Writer(unclear)).generate(_request())
+
 
 def test_the_schema_the_model_sees_states_the_counts_and_every_step_field() -> None:
     brief = PlanBrief(
@@ -400,21 +412,47 @@ def test_the_schema_the_model_sees_states_the_counts_and_every_step_field() -> N
         sessions_per_week=2,
         session_minutes=60,
         phases=phase_spans(8),
-        required_fields=(),
+        required_fields=("alternative_keys", "rest"),
         jargon=(),
     )
 
-    schema = plan_output(brief, _REGISTRY).model_json_schema()
+    output = plan_output(brief, _REGISTRY)
+    schema = output.model_json_schema()
+    with pytest.raises(ValidationError):
+        output.model_validate([])
 
     def count(field: dict[str, Any]) -> tuple[int, int]:
         return field["minItems"], field["maxItems"]
 
-    step_schema = schema["$defs"]["StepDraft"]
+    step_schema, main = schema["$defs"]["StepDraft"], schema["$defs"]["MainStepDraft"]
     assert count(schema["properties"]["phases"]) == (3, 3)
     assert count(schema["properties"]["workouts"]) == (2, 2)
     assert count(step_schema["properties"]["amounts"]) == (3, 3)
     assert step_schema["properties"]["amounts"]["items"]["pattern"] == r"\d"
     assert set(step_schema["required"]) == set(step_schema["properties"])
+    assert step_schema["properties"]["kind"]["enum"] == ["warm_up", "cool_down"]
+    assert main["properties"]["kind"]["const"] == "main"
+    assert main["properties"]["alternative_keys"]["minItems"] == 1
+    assert main["properties"]["rest"]["minLength"] == 1
+    assert "minLength" not in main["properties"]["stop_cue"]
+
+
+async def test_lists_the_model_sent_as_json_text_are_read(monkeypatch: pytest.MonkeyPatch) -> None:
+    written = content("gym")
+    provider = _Provider(written | {"workouts": json.dumps(written["workouts"])})
+
+    proposal = await provider.generate(monkeypatch)
+
+    assert len(provider.requests) == 1
+    assert proposal.sessions[0].title == "Full body"
+
+
+async def test_text_that_is_no_json_list_goes_back(monkeypatch: pytest.MonkeyPatch) -> None:
+    provider = _Provider(content("gym", workouts="two workouts"), content("gym"))
+
+    await provider.generate(monkeypatch)
+
+    assert len(provider.requests) == 2
 
 
 async def test_exercises_keep_their_catalogue_id_and_name() -> None:
