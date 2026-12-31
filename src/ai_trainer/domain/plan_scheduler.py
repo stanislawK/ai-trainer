@@ -210,7 +210,11 @@ class _Calendar:
         if not _is_upcoming(session, self._today):
             return []
         first, _ = week_window(plan.start_date, session.week_number, plan.weeks_count)
-        taken = {other.scheduled_date for other in plan.sessions if other.id != session.id}
+        taken = {
+            other.scheduled_date
+            for other in plan.sessions
+            if other.id != session.id and other.status != "skipped"
+        }
         preferred = self._preferred.get(session.sport_id, ())
         days = sorted(
             (first + timedelta(days=offset) for offset in range(7)),

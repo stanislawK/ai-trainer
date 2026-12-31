@@ -42,6 +42,17 @@ def test_heavy_pulling_on_adjacent_days_suggests_a_free_day() -> None:
     assert (first.plan_id, first.session_id, first.new_date) == (plans[1].id, climb.id, _day(2))
 
 
+def test_a_skipped_session_leaves_its_day_free() -> None:
+    pull = session(_day(0), sport_id="gym", heavy=["pulling"])
+    climb = session(_day(1), sport_id="climbing", heavy=["pulling"])
+    skipped = session(_day(2), sport_id="climbing", status="skipped")
+    plans = [training_plan("gym", pull), training_plan("climbing", climb, skipped)]
+
+    (conflict,) = find_conflicts(plans, today=START)
+
+    assert conflict.options[0].new_date == _day(2)
+
+
 def test_move_and_skip_change_only_the_target() -> None:
     target, other = session(_day(0)), session(_day(3))
     later = session(_day(7), week_number=2)
