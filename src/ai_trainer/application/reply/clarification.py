@@ -45,6 +45,7 @@ from ai_trainer.domain.clarification import (
     ClarificationNotFoundError,
     ClarificationResolvedError,
     StoredClarification,
+    UnknownOptionError,
 )
 from ai_trainer.domain.conversation import LOG_KIND
 
@@ -63,7 +64,8 @@ _ANSWERED_PURPOSES = (
 @dataclass(frozen=True, slots=True)
 class ClarificationAnswered:
     """The question as answered, and the reply its answer resumed: the draft's intro line and
-    the pending draft in the chosen sport, or no message for a confirmed gym (#1026)."""
+    the pending draft in the chosen sport, or no message for a gym an arrival names (#1026), whose
+    question is still open after "Another gym" (#1028)."""
 
     clarification: StoredClarification
     reply: ReplyDone
@@ -103,6 +105,37 @@ async def ask_sport(
     return ReplyDone(messages=[saved], clarifications=(asked,))
 
 
+async def _open_question(
+    user_id: UUID, clarification_id: UUID, services: ReplyServices
+) -> StoredClarification:
+    """The user's question, still open and of a kind an answer settles."""
+    question = await services.clarifications.get(user_id, clarification_id)
+    if question.purpose not in _ANSWERED_PURPOSES or (
+        question.purpose == READING_PURPOSE and question.clarification.sport is None
+    ):
+        raise ClarificationNotFoundError(clarification_id)
+    if question.status != "open":
+        raise ClarificationResolvedError(clarification_id)
+    return question
+
+
+async def _answer_gym(
+    user_id: UUID,
+    question: StoredClarification,
+    option_ids: Sequence[str],
+    gym_name: str | None,
+    services: ReplyServices,
+) -> ClarificationAnswered:
+    """An arrival's gym confirmed or picked; "Another gym" is no answer yet, so it records none."""
+    picked = chosen(question, option_ids)
+    settled = await answer_proposal(user_id, question, picked, gym_name, services)
+    if settled.status == "answered":
+        await record_choice(
+            user_id, settled, template_id=None, template_version=None, services=services
+        )
+    return ClarificationAnswered(clarification=settled, reply=ReplyDone(messages=[]))
+
+
 async def answer_clarification(
     user_id: UUID,
     clarification_id: UUID,
@@ -111,6 +144,7 @@ async def answer_clarification(
     timezone: str,
     services: ReplyServices,
     reply_to: ChatMessage | None = None,
+    gym_name: str | None = None,
 ) -> ClarificationAnswered | SessionSettled | BandPlaced | ReplyFailed:
     """Resumes the extraction the question blocked with the tapped sport (B23, ADR-0015), or,
     for a reading question, in the sport that asked with the tapped reading, which can then only
@@ -119,16 +153,13 @@ async def answer_clarification(
     leave one draft, because the second finds the question already answered before anything is
     written. A sport answered may ask how to read the log next. A question on a draft's card
     settles its draft instead (tickets #166, #397, #981), and a proposed gym is confirmed with no
-    model call (#1026). Raises `ClarificationNotFoundError`,
+    model call (#1026), under `gym_name` when the athlete edited it, or stays open on the typed
+    name after "Another gym" (#1028). Raises `ClarificationNotFoundError`,
     `ClarificationResolvedError` or `UnknownOptionError` (nothing is called or written then),
     and `MessageNotFoundError` for a log past its conversation's retention."""
-    question = await services.clarifications.get(user_id, clarification_id)
-    if question.purpose not in _ANSWERED_PURPOSES or (
-        question.purpose == READING_PURPOSE and question.clarification.sport is None
-    ):
-        raise ClarificationNotFoundError(clarification_id)
-    if question.status != "open":
-        raise ClarificationResolvedError(clarification_id)
+    question = await _open_question(user_id, clarification_id, services)
+    if gym_name is not None and question.purpose != VENUE_PROPOSAL_PURPOSE:
+        raise UnknownOptionError(option_ids)
     if question.purpose == BAND_PURPOSE:
         placed = await answer_band(user_id, question, option_ids, services=services)
         await record_choice(
@@ -138,12 +169,7 @@ async def answer_clarification(
     if question.purpose in CARD_PURPOSES:
         return await settle_on_card(user_id, question, option_ids, services)
     if question.purpose == VENUE_PROPOSAL_PURPOSE:
-        chosen(question, option_ids)
-        confirmed = await answer_proposal(user_id, question, services)
-        await record_choice(
-            user_id, confirmed, template_id=None, template_version=None, services=services
-        )
-        return ClarificationAnswered(clarification=confirmed, reply=ReplyDone(messages=[]))
+        return await _answer_gym(user_id, question, option_ids, gym_name, services)
     if question.purpose in (NOT_A_MACHINE_PURPOSE, MACHINE_PURPOSE):
         picked = chosen(question, option_ids)
         photo_outcome = await answer_photo_choice(

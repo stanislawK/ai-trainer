@@ -210,6 +210,19 @@ def _arrival(anchor: datetime) -> SeedData:
     )
 
 
+def _arrival_directory(anchor: datetime) -> SeedData:
+    # In the directory: one gym, several, and none (#1028). The athlete has saved none.
+    return SeedData(
+        sport_profiles={"climbing": SportProfile(level="Leads 6b+", sessions_per_week=2)},
+        chats=(
+            _arriving("Makak", at(anchor, 2, time(18))),
+            _arriving("Murall", at(anchor, 1, time(18))),
+            _arriving("eiger Wroclaw", just_now(anchor)),
+        ),
+        venues=True,
+    )
+
+
 def _correction(anchor: datetime) -> SeedData:
     # The opener read as a gym log, whose "exercise" the card then asks about (#1027).
     logged = just_now(anchor)
@@ -247,6 +260,13 @@ SCENARIOS = (
         "asks whether to use it.",
         "training",
         _arrival,
+    ),
+    Scenario(
+        "climbing-arrival-directory",
+        "3 chats that open with being at a gym for lead climbing, looked up in the seeded gym "
+        "directory: one gym found, several to pick from, and one it doesn't list.",
+        "training",
+        _arrival_directory,
     ),
     Scenario(
         "climbing-correction",

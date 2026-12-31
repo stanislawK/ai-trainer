@@ -31,6 +31,7 @@ from ai_trainer.application.ports.past_session_copy import PastSessionCopierPort
 from ai_trainer.application.ports.question_sport import NO_QUESTION_SPORT, QuestionSportPort
 from ai_trainer.application.ports.safety_screen import SafetyScreenPort
 from ai_trainer.application.ports.training import TrainingSessionRepositoryPort
+from ai_trainer.application.ports.venue_directory import VenueDirectoryLookupPort
 from ai_trainer.application.ports.venue_proposals import VenueProposalsPort
 from ai_trainer.application.reply.locks import InFlightTurn as InFlightTurn
 from ai_trainer.application.reply.locks import ReplyTurnLocks as ReplyTurnLocks
@@ -159,6 +160,9 @@ class ReplyServices:
     # Confirms the gym an arrival message names (ADR-0015, #1026). `None` turns the question off,
     # as in production until the web card that answers it ships.
     venue_proposals: VenueProposalsPort | None = None
+    # The local gym directory an arrival's gym is looked up in (ADR-0027, #1028). `None` keeps
+    # the name as typed.
+    venue_directory: VenueDirectoryLookupPort | None = None
 
 
 @dataclass(frozen=True, slots=True)

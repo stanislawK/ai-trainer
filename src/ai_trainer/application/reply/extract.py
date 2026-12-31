@@ -131,7 +131,8 @@ async def extract(
         output = output.at_discipline(discipline)
     # The session's own length and effort, as its plugin reads them (ticket #622).
     envelope = output.envelope()
-    gym = match_gym(output.gym_name(), gyms, context.message) or arrival.gym_for(output.gym_name())
+    named = output.gym_name()
+    gym = arrival.gym_for(named, match_gym(named, gyms, context.message))
     draft = SessionDraft(
         occurred_on=output.occurred_on,
         date_source=output.date_source,

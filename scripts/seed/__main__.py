@@ -130,9 +130,6 @@ async def _seed_shared(
             print(f"Seeded catalogue: {_count(exercise_count, 'exercise')}", file=out)
         else:
             print("Skipped catalogue: real catalogue exercises are already present.", file=out)
-    if data.venues:
-        venues_count = await write_venues(factory, clock)
-        print(f"Seeded venues: {_count(venues_count, 'venue')}", file=out)
 
 
 async def seed(
@@ -149,8 +146,15 @@ async def seed(
     """Everything after the guard. A login session is opened for `cookie` or `open_browser`."""
     if cookie not in (None, "-"):
         _check_cookie_path(cookie)
+    # Before the athlete, whose arrivals look their gym up there.
+    venues_count = await write_venues(factory, clock) if data.venues else 0
     user = await write(
-        factory, clock, account, data, retention_days=settings.conversation_retention_days
+        factory,
+        clock,
+        account,
+        data,
+        retention_days=settings.conversation_retention_days,
+        max_options=settings.max_clarification_options,
     )
     browser_target: tuple[dict[str, object], str] | None = None
     if cookie is not None or open_browser:
@@ -184,6 +188,8 @@ async def seed(
     origin = settings.public_base_url
     print(f"Seeded {account.email}: {', '.join(counts)}", file=out)
     await _seed_shared(factory, clock, data, acting_user_id=user.id, out=out)
+    if venues_count:
+        print(f"Seeded venues: {_count(venues_count, 'venue')}", file=out)
     print(f"{origin}/  {origin}/history  {origin}/stats", file=out)
     if account.hint is not None:
         print(account.hint, file=out)
