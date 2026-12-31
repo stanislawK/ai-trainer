@@ -15,7 +15,7 @@ from pydantic_ai.models.function import AgentInfo, FunctionModel
 from ai_trainer.llm.evals import cli as cli_module
 from ai_trainer.llm.evals.plan_smoke import plan_knowledge, run_plan_smoke
 from ai_trainer.llm.evals.smoke import SmokeCaseResult, SmokeError, SmokeSet, read_smoke_set
-from tests.plan_content import CLAIM, PASSAGE, content, workout
+from tests.plan_content import CLAIM, PASSAGE, content, step, workout
 
 _REGISTRY = cli_module._default_registry()
 _SYNTHETIC = {
@@ -120,6 +120,51 @@ async def test_unexplained_jargon_and_uncited_or_mismatched_claims_fail_the_case
         assert code in results[name].detail, name
 
 
+# AC 2, the skeptic's four gaps: inflected jargon, brackets that explain nothing, an appeal to
+# research outside the explanation, and a percentage written out.
+async def test_jargon_and_uncited_science_are_caught_however_and_wherever_they_are_written(
+    tmp_path: Path,
+) -> None:
+    def written(**changes: Any) -> dict[str, Any]:
+        return content("gym", workout("gym"), workout("gym", **changes))
+
+    def in_step(**changes: Any) -> dict[str, Any]:
+        return written(steps=[step("gym", "warm_up"), step("gym", **changes)])
+
+    broken = {
+        "plural": (written(what="Two supersets of legs."), "jargon"),
+        "verb": (written(what="A week of deloading."), "jargon"),
+        "empty brackets": (in_step(effort_feel="RPE (7-8)"), "jargon"),
+        "number brackets": (in_step(effort_feel="RPE (7 out of 10)"), "jargon"),
+        "in a step": (in_step(what_to_do="Squat. Studies show it works."), "uncited_science"),
+        "in an amount": (
+            in_step(amounts=["3 sets, as research says", "4 sets"]),
+            "uncited_science",
+        ),
+        "in a phase": (
+            content(phases=2)
+            | {"phases": [{"name": "Base", "focus_summary": "Proven to work."}] * 2},
+            "uncited_science",
+        ),
+        "in an assumption": (content(assumptions=["Science backs this."]), "uncited_science"),
+        "spelled out": (written(why="You get 30 percent stronger."), "uncited_science"),
+    }
+    sound = {
+        "explained": in_step(effort_feel="RPE (how hard it feels) of 7"),
+        "short explanation": written(what="Two supersets (paired exercises)."),
+        "a weight in percent": in_step(difficulty_guidance="Drop the weight by 10% if you must."),
+        "the athlete studies": content(assumptions=["You study in the evenings."]),
+    }
+
+    for name, (plan, code) in broken.items():
+        result = await _grade(tmp_path, _case(), _writes(plan))
+        assert not result.passed, name
+        assert code in result.detail, name
+    for name, plan in sound.items():
+        result = await _grade(tmp_path, _case(), _writes(plan))
+        assert result.passed, (name, result.detail)
+
+
 def _priced(cost: str) -> Model:
     def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
         return ModelResponse(
@@ -212,7 +257,9 @@ async def test_a_case_with_its_own_passages_keeps_them_and_says_so(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     asked: list[str] = []
-    _set(tmp_path, _case("ordinary"), _case("particular", own_passages=True))
+    particular = _case("particular", own_passages=True)
+    particular["inputs"]["deps"]["goal_text"] = "Particular goal"
+    _set(tmp_path, _case("ordinary"), particular)
     _inbox(tmp_path, yaml.safe_dump(_REAL))
 
     exit_code = await _run_cli(tmp_path, _writes(content(), asked), monkeypatch)
@@ -221,7 +268,9 @@ async def test_a_case_with_its_own_passages_keeps_them_and_says_so(
     assert exit_code == 0
     assert "PASS ordinary [real_inbox]" in out
     assert "PASS particular [synthetic_fallback]" in out
-    assert ["Real paper" in said for said in asked] == [True, False]
+    # The cases run at once, so their calls come in either order.
+    assert len(asked) == 2
+    assert all(("Real paper" in said) != ("Particular goal" in said) for said in asked)
 
 
 _SECRET = "a sentence of the owner's document"

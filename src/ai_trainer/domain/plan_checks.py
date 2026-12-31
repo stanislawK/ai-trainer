@@ -33,11 +33,17 @@ _MAX_TEXT_CHARS = 400
 # A shorter quote could be found in almost any passage.
 _MIN_QUOTE_WORDS = 4
 _NUMBER = re.compile(r"\d+(?:[.,]\d+)?")
-# Science named in a text that has no citation, or a figure only a source could give.
-_UNCITED_SCIENCE = re.compile(
-    r"\b(?:research\w*|stud(?:y|ies)|scien(?:ce|tific\w*|tists?)|proven|evidence)\b|\d\s*%",
+# Science named in a text that has no citation. "You study" is about the athlete.
+_SCIENCE = re.compile(
+    r"\b(?:research\w*|(?<!you )stud(?:y|ies)|scien(?:ce|tific\w*|tists?)|proven|evidence)\b",
     re.IGNORECASE,
 )
+# In an explanation, a figure only a source could give. A step may say "10% lighter".
+_PERCENTAGE = re.compile(r"\d\s*(?:%|per\s?cent\b)", re.IGNORECASE)
+# "Supersets" and "deloading" are the same hard words.
+_INFLECTED = r"(?:s|ed|ing|ally)?"
+# Two real words, so "RPE (7-8)" and "RPE (7 out of 10)" explain nothing.
+_EXPLANATION = r"\([^()]*?[^\W\d_]{3,}[^()]*?[\s-][^()]*?[^\W\d_]{3,}"
 # Problems the plan can still be shown with: `expand` drops the claim, and a hard word or a long
 # text is a worse explanation, not a wrong one.
 _TOLERATED: frozenset[ProblemCode] = frozenset({"unsupported_claim", "jargon", "too_long"})
@@ -71,7 +77,9 @@ def _problems(content: PlanContent, brief: PlanBrief) -> Iterator[PlanProblem]:
     for number, phase in enumerate(content.phases, start=1):
         plan_texts[f"phase {number} name"] = phase.name
         plan_texts[f"phase {number} focus_summary"] = phase.focus_summary
-    yield from _text_problems("plan", plan_texts, uncited=("why_summary",))
+    yield from _text_problems("plan", plan_texts)
+    yield from _science_problems("plan", [*plan_texts.values(), *content.assumptions])
+    yield from _percentage_problems("plan", [content.why_summary])
     yield from _jargon_problems("plan", [*plan_texts.values(), *content.assumptions], brief)
     yield from _count_problem("phases", len(content.phases), len(brief.phases))
     yield from _count_problem("workouts", len(content.workouts), brief.sessions_per_week)
@@ -87,7 +95,10 @@ def _workout_problems(where: str, workout: WorkoutDraft, brief: PlanBrief) -> It
         "personal_tailoring": workout.personal_tailoring,
         "uncertainty_or_conflict": workout.uncertainty_or_conflict,
     }
-    yield from _text_problems(where, texts, uncited=("what", "why", "personal_tailoring"))
+    yield from _text_problems(where, texts)
+    explained = [workout.what, workout.why, workout.personal_tailoring]
+    yield from _science_problems(where, [workout.title, *explained])
+    yield from _percentage_problems(where, explained)
     kinds = [step.kind for step in workout.steps]
     if "main" not in kinds:
         yield PlanProblem(code="missing", where=where, detail="main step")
@@ -115,6 +126,7 @@ def _step_problems(where: str, step: StepDraft, brief: PlanBrief) -> Iterator[Pl
     }
     needed = {"what_to_do", *(brief.required_fields if step.kind == "main" else ())}
     yield from _text_problems(where, {k: v for k, v in texts.items() if v.strip() or k in needed})
+    yield from _science_problems(where, [*texts.values(), *step.amounts])
     if "exercise_key" in needed and not step.exercise_key:
         yield PlanProblem(code="missing", where=where, detail="exercise_key")
     if "alternative_keys" in needed and not step.alternative_keys:
@@ -129,19 +141,26 @@ def _step_problems(where: str, step: StepDraft, brief: PlanBrief) -> Iterator[Pl
             yield PlanProblem(code="missing", where=where, detail=f"a digit in amount {amount!r}")
 
 
-def _text_problems(
-    where: str, texts: Mapping[str, str], *, uncited: Sequence[str] = ()
-) -> Iterator[PlanProblem]:
-    """Each text is there and short enough, and the `uncited` ones appeal to no science."""
+def _text_problems(where: str, texts: Mapping[str, str]) -> Iterator[PlanProblem]:
+    """Each text is there and short enough."""
     for name, text in texts.items():
         if not text.strip():
             yield PlanProblem(code="missing", where=where, detail=name)
         if len(text) > _MAX_TEXT_CHARS:
             yield PlanProblem(code="too_long", where=where, detail=name)
-        if name in uncited and (found := _UNCITED_SCIENCE.search(text)):
-            yield PlanProblem(
-                code="uncited_science", where=where, detail=f"{found.group()} in {name}"
-            )
+
+
+def _science_problems(where: str, texts: Sequence[str]) -> Iterator[PlanProblem]:
+    """Only the claims and the uncertainty note may speak of research (B58)."""
+    for text in texts:
+        if _SCIENCE.search(text):
+            yield PlanProblem(code="uncited_science", where=where, detail=text)
+
+
+def _percentage_problems(where: str, texts: Sequence[str]) -> Iterator[PlanProblem]:
+    for text in texts:
+        if _PERCENTAGE.search(text):
+            yield PlanProblem(code="uncited_science", where=where, detail=text)
 
 
 def _count_problem(
@@ -156,9 +175,9 @@ def _jargon_problems(where: str, texts: Sequence[str], brief: PlanBrief) -> Iter
     feels)" or "how hard it feels (RPE)"."""
     said = "\n".join(texts)
     for term in brief.jargon:
-        word = rf"(?<!\w){re.escape(term)}(?!\w)"
+        word = rf"(?<!\w){re.escape(term)}{_INFLECTED}(?!\w)"
         if re.search(word, said, re.IGNORECASE) and not re.search(
-            rf"{word}\s*\(|\(\s*{word}\s*\)", said, re.IGNORECASE
+            rf"{word}\s*{_EXPLANATION}|\(\s*{word}\s*\)", said, re.IGNORECASE
         ):
             yield PlanProblem(code="jargon", where=where, detail=term)
 
