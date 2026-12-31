@@ -16,10 +16,11 @@ from ai_trainer.adapters.exercise_repository import SqlAlchemyExerciseRepository
 from ai_trainer.adapters.onboarding_repository import SqlAlchemyOnboardingRepository
 from ai_trainer.adapters.session_draft_repository import SqlAlchemySessionDraftRepository
 from ai_trainer.adapters.users_repository import SqlAlchemyUsersRepository
+from ai_trainer.adapters.venue_directory_repository import SqlAlchemyVenueDirectoryRepository
 from ai_trainer.adapters.venue_repository import SqlAlchemyVenueRepository
 from ai_trainer.application.ports.clock import ClockPort
 from ai_trainer.application.ports.drafts import ReplyLine
-from ai_trainer.application.reply.venue_proposal import proposal_question
+from ai_trainer.application.reply.venue_proposal import arrival_question
 from ai_trainer.domain import clarification
 from ai_trainer.domain.athlete_profile import AthleteProfile
 from ai_trainer.domain.chat import ChatRole, conversation_title
@@ -29,6 +30,7 @@ from ai_trainer.domain.sports.gym.names import GYM_SPORT_ID
 from ai_trainer.domain.sports.registry import default_sport_registry
 from ai_trainer.domain.training import StoredDraft
 from ai_trainer.domain.users import NewUser, User
+from ai_trainer.domain.venue_directory import DirectoryVenue
 from ai_trainer.llm import conversation as llm_conversation
 from ai_trainer.llm.fixed_replies import fixed_reply
 from ai_trainer.main import build_activity_stores
@@ -84,6 +86,8 @@ class _SessionWriter:
         retention_days: int,
         *,
         gym_ids: Mapping[str, UUID] | None = None,
+        directory: Sequence[DirectoryVenue] = (),
+        max_options: int = 5,
     ) -> None:
         self._sports = default_sport_registry()
         self._chat = SqlAlchemyChatRepository(factory)
@@ -94,7 +98,10 @@ class _SessionWriter:
         self._drafts = SqlAlchemySessionDraftRepository(
             factory, self._sports, stores=build_activity_stores(self._sports, clock=clock)
         )
+        self._gyms = SqlAlchemyVenueRepository(factory)
         self._gym_ids = gym_ids or {}
+        self._directory = directory
+        self._max_options = max_options
 
     async def save(self, user: User, session: SeedSession) -> StoredDraft:
         """One workout, logged and confirmed."""
@@ -156,14 +163,18 @@ class _SessionWriter:
             template_id=fixed.template.id,
             template_version=fixed.template.version,
         )
-        own = {name.casefold(): gym_id for name, gym_id in self._gym_ids.items()}
         await self._clarifications.add(
             user.id,
             conversation_id,
             sent.id,
             clarification.VENUE_PROPOSAL_PURPOSE,
-            proposal_question(
-                fixed.text, arrival.sport_id, arrival.read, own.get(arrival.read.name.casefold())
+            arrival_question(
+                fixed.text,
+                arrival.sport_id,
+                arrival.read,
+                await self._gyms.list(user.id),
+                self._directory,
+                max_options=self._max_options,
             ),
             created_at=replied,
         )
@@ -283,6 +294,7 @@ async def write(
     data: SeedData,
     *,
     retention_days: int,
+    max_options: int = 5,
 ) -> User:
     """Deletes and recreates the account's user, then saves `data` for it. The repositories
     commit one by one, so a run that fails halfway leaves a partial user the next one rebuilds."""
@@ -304,7 +316,16 @@ async def write(
     for gym in data.gyms:
         saved_gym = await gyms.add(user.id, gym, when=clock.now())
         gym_ids[saved_gym.name] = saved_gym.id
-    sessions = _SessionWriter(factory, clock, retention_days, gym_ids=gym_ids)
+    # Only a run that seeds the directory reads it, so the others don't depend on what is there.
+    directory = await SqlAlchemyVenueDirectoryRepository(factory).list_all() if data.venues else ()
+    sessions = _SessionWriter(
+        factory,
+        clock,
+        retention_days,
+        gym_ids=gym_ids,
+        directory=directory,
+        max_options=max_options,
+    )
     for session in data.sessions:
         await sessions.save(user, session)
     for pending in data.drafts:

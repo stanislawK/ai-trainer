@@ -82,6 +82,7 @@ async def test_list_shows_each_scenario_and_what_it_combines_with(
         "circuit-draft (training)",
         "climbing (training)",
         "climbing-arrival (training)",
+        "climbing-arrival-directory (training)",
         "climbing-correction (training)",
         "climbing-gym-question (training)",
         "copied-session-draft (training)",
@@ -101,15 +102,14 @@ async def test_list_shows_each_scenario_and_what_it_combines_with(
     assert "8 gym sessions" in blocks["gym (training)"]
     assert (
         "Combines with: catalogue, chats, circuit-draft, climbing, climbing-arrival, "
-        "climbing-correction, climbing-gym-question, copied-session-draft, cycling, draft, "
-        "draft-question, fitness, "
+        "climbing-arrival-directory, climbing-correction, climbing-gym-question, "
+        "copied-session-draft, cycling, draft, draft-question, fitness, "
         "fitness-draft, gym, knowledge, stats, two-names" in blocks["admin (account)"]
     )
     assert (
         "Combines with: admin, athlete, catalogue, chats, circuit-draft, climbing, "
-        "climbing-arrival, climbing-correction, climbing-gym-question, copied-session-draft, "
-        "cycling, draft, "
-        "draft-question, fitness, "
+        "climbing-arrival, climbing-arrival-directory, climbing-correction, climbing-gym-question, "
+        "copied-session-draft, cycling, draft, draft-question, fitness, "
         "fitness-draft, knowledge, stats, two-names" in blocks["gym (training)"]
     )
     assert "Combines with: catalogue, knowledge" in blocks["fresh (account)"]

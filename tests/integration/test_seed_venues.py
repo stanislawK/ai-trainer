@@ -16,6 +16,8 @@ type Factory = Callable[[], AsyncSession]
 _EXPECTED_OSM_KEYS = {
     ("node", 1365362489),  # Eiger
     ("node", 4216846912),  # Murall Annopol
+    ("node", 9718263054),  # Murall Krakowska
+    ("node", 13923403985),  # Murall Górczewska
     ("node", 3992530690),  # AVATAR Centrala Ruchu
     ("node", 4222629925),  # Crux Boulder
     ("node", 4335081311),  # Elewator
@@ -47,7 +49,7 @@ async def test_climbing_seed_writes_attributed_directory_venues_without_user_dat
 ) -> None:
     first_code = await _run_seed(monkeypatch, db_session_factory, ["climbing"])
     assert first_code == 0
-    assert "Seeded venues: 6 venues" in capsys.readouterr().out
+    assert "Seeded venues: 8 venues" in capsys.readouterr().out
 
     # Re-running is idempotent and preserves row IDs.
     async with db_session_factory() as db:

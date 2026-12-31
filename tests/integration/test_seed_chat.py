@@ -1,8 +1,8 @@
-"""The `chats`, `draft`, `draft-question`, `climbing-gym-question`, `climbing-arrival` and
-`climbing-correction` seed scenarios on PostgreSQL (ADR-0013, ADR-0015, #883, #981, #1026,
-#1027): seeded through `make seed`'s own
-`main`, then used through the real app's routes. In the `seed_users` group, as every test creates
-the same seed users."""
+"""The `chats`, `draft`, `draft-question`, `climbing-gym-question`, `climbing-arrival`,
+`climbing-arrival-directory` and `climbing-correction` seed scenarios on PostgreSQL
+(ADR-0013, ADR-0015, #883, #981, #1026, #1027, #1028): seeded through `make seed`'s
+own `main`, then used through the real app's routes. In the `seed_users` group, as every test
+creates the same seed users."""
 
 import re
 from datetime import timedelta
@@ -220,6 +220,28 @@ async def test_climbing_arrival_asks_what_the_app_would(
         assert reply.text.strip() in app.page(f"/c/{question.conversation_id}")
 
 
+async def test_climbing_arrival_directory_looks_the_gyms_up(
+    db_session_factory: Factory, tmp_path: Path
+) -> None:
+    user, app = await seeded(db_session_factory, tmp_path, "climbing-arrival-directory")
+    messages = {row.id: row for row in await rows_of(db_session_factory, ChatMessageOrm, user.id)}
+
+    offered = {}
+    for question in await rows_of(db_session_factory, ClarificationOrm, user.id):
+        arrival = read_arrival(messages[question.message_id].text)
+        assert arrival is not None
+        asked = question.clarification
+        named = [option["params"].get("name") for option in asked["options"]]
+        offered[arrival.name] = (asked["context"]["name"], named)
+        assert asked["question"].strip() in app.page(f"/c/{question.conversation_id}")
+
+    assert offered == {
+        "eiger Wroclaw": ("Eiger", [None]),
+        "Murall": ("Murall", ["Murall Annopol", "Murall Górczewska", "Murall Krakowska", None]),
+        "Makak": ("Makak", [None]),
+    }
+
+
 async def test_climbing_correction_asks_what_the_app_would(
     db_session_factory: Factory, tmp_path: Path
 ) -> None:
@@ -269,6 +291,7 @@ async def test_seeding_every_scenario_makes_no_model_call(
         "draft",
         "draft-question",
         "climbing-arrival",
+        "climbing-arrival-directory",
         "climbing-correction",
         "climbing-gym-question",
         "fitness",
