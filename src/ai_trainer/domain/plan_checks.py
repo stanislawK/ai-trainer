@@ -44,9 +44,11 @@ _PERCENTAGE = re.compile(r"\d\s*(?:%|per\s?cent\b)", re.IGNORECASE)
 _INFLECTED = r"(?:s|ed|ing|ally)?"
 # Two real words, so "RPE (7-8)" and "RPE (7 out of 10)" explain nothing.
 _EXPLANATION = r"\([^()]*?[^\W\d_]{3,}[^()]*?[\s-][^()]*?[^\W\d_]{3,}"
-# Problems the plan can still be shown with: `expand` drops the claim, and a hard word or a long
-# text is a worse explanation, not a wrong one.
-_TOLERATED: frozenset[ProblemCode] = frozenset({"unsupported_claim", "jargon", "too_long"})
+# Problems the plan can still be shown with: `expand` drops the claim or the alternative, and a hard
+# word or a long text is a worse explanation, not a wrong one.
+_TOLERATED: frozenset[ProblemCode] = frozenset(
+    {"unsupported_claim", "own_alternative", "jargon", "too_long"}
+)
 
 
 def phase_spans(weeks_count: int) -> tuple[PhaseSpan, ...]:
@@ -129,8 +131,10 @@ def _step_problems(where: str, step: StepDraft, brief: PlanBrief) -> Iterator[Pl
     yield from _science_problems(where, [*texts.values(), *step.amounts])
     if "exercise_key" in needed and not step.exercise_key:
         yield PlanProblem(code="missing", where=where, detail="exercise_key")
-    if "alternative_keys" in needed and not _alternatives(step):
+    if "alternative_keys" in needed and not step.alternative_keys:
         yield PlanProblem(code="missing", where=where, detail="alternative_keys")
+    if step.exercise_key and step.exercise_key in step.alternative_keys:
+        yield PlanProblem(code="own_alternative", where=where, detail=step.exercise_key)
     known = {exercise.key for exercise in brief.exercises}
     for key in (step.exercise_key, *step.alternative_keys):
         if key and key not in known:

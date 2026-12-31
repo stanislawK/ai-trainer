@@ -378,7 +378,6 @@ async def test_a_mismatched_claim_goes_back_once_and_is_then_dropped(
         {"steps": [step("gym", "warm_up"), step("gym", exercise_key="e99")]},
         {"steps": [step("gym", "warm_up"), step("gym", rest=" ")]},
         {"steps": [step("gym", "warm_up"), step("gym", exercise_key=None, alternative_keys=[])]},
-        {"steps": [step("gym", "warm_up"), step("gym", alternative_keys=["e1"])]},
         {"steps": [step("gym", "warm_up"), step("gym", amounts=["a few", "3 sets"])]},
         {"steps": [step("gym", "warm_up"), step("gym", amounts=["3 sets"])]},
         {"steps": [step("gym"), step("gym", "warm_up")]},
@@ -389,7 +388,6 @@ async def test_a_mismatched_claim_goes_back_once_and_is_then_dropped(
         "unknown exercise",
         "no rest",
         "no exercise",
-        "itself as the alternative",
         "no number",
         "a phase without an amount",
         "warm-up last",
@@ -444,6 +442,20 @@ async def test_an_everyday_word_spelled_like_an_acronym_is_not_jargon() -> None:
 
     assert codes("Swing your hips in a small arc.") == []
     assert codes("ARC on easy walls.") == ["jargon"]
+
+
+async def test_an_exercise_as_its_own_alternative_goes_back_once_and_is_then_left_out(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    steps = [step("gym", "warm_up"), step("gym", alternative_keys=["e1"])]
+    written = content("gym", *[workout("gym", steps=steps)] * 2)
+    provider = _Provider(written, written)
+
+    proposal = await provider.generate(monkeypatch)
+
+    main: Any = proposal.sessions[0].workout["steps"]
+    assert "own_alternative" in json.dumps(provider.requests[1]["messages"][-1])
+    assert main[1]["alternatives"] == []
 
 
 # An athlete with no equipment still needs something to pick.

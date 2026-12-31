@@ -21,6 +21,7 @@ type ProblemCode = Literal[
     "no_digit",
     "wrong_count",
     "unknown_exercise",
+    "own_alternative",
     "uncited_science",
     "unsupported_claim",
     "jargon",
