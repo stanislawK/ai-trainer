@@ -1001,7 +1001,18 @@ class ScriptedConversation:
     )
     # The router answers `route_delay` seconds after `route_after` is set (at once when unset).
     route_delay: float = 0.0
+    route_delays: list[float] = field(default_factory=list)
     route_after: asyncio.Event | None = None
+    # Chitchat streaming timing, per-call chunks and gating (for local wait-state replay, #1094).
+    chitchat_first_chunk_delay: float = 0.0
+    chitchat_first_chunk_delays: list[float] = field(default_factory=list)
+    chitchat_chunk_delay: float = 0.0
+    chitchat_after: asyncio.Event | None = None
+    chitchat_after_per_call: dict[int, asyncio.Event] = field(default_factory=dict)
+    chitchat_started: dict[int, asyncio.Event] = field(default_factory=dict)
+    chitchat_chunks_per_call: list[list[str]] = field(default_factory=list)
+    answer_first_chunk_delay: float = 0.0
+    extract_delay: float = 0.0
     # What each extraction call returns: a draft or its question, or `None` with
     # `extract_outcomes`' outcome. A question is only returned to a call that may ask.
     extractions: list[SessionExtraction | ExtractionQuestion | None] = field(
@@ -1044,6 +1055,8 @@ class ScriptedConversation:
     ) -> AsyncGenerator[LlmStreamEvent]:
         call = len(self.answered)
         self.answered.append((context, sport_id))
+        if self.answer_first_chunk_delay > 0:
+            await asyncio.sleep(self.answer_first_chunk_delay)
         outcome = self.answer_outcomes[min(call, len(self.answer_outcomes) - 1)]
         for chunk in self.answer_chunks:
             yield TextChunk(chunk)
@@ -1062,7 +1075,12 @@ class ScriptedConversation:
         self.routed.append(context)
         if self.route_after is not None:
             await self.route_after.wait()
-        await asyncio.sleep(self.route_delay)
+        delay = (
+            self.route_delays[min(call, len(self.route_delays) - 1)]
+            if self.route_delays
+            else self.route_delay
+        )
+        await asyncio.sleep(delay)
         outcome = self.route_outcomes[min(call, len(self.route_outcomes) - 1)]
         if outcome is not LlmCallOutcome.SUCCESS:
             return Routing(intents=(), outcome=outcome)
@@ -1073,11 +1091,29 @@ class ScriptedConversation:
     ) -> AsyncGenerator[LlmStreamEvent]:
         call = len(self.chitchatted)
         self.chitchatted.append(context)
+        self.chitchat_started.setdefault(call, asyncio.Event()).set()
         outcome = self.chitchat_outcomes[min(call, len(self.chitchat_outcomes) - 1)]
+        chunks = (
+            self.chitchat_chunks_per_call[min(call, len(self.chitchat_chunks_per_call) - 1)]
+            if self.chitchat_chunks_per_call
+            else self.chunks
+        )
+        first_delay = (
+            self.chitchat_first_chunk_delays[min(call, len(self.chitchat_first_chunk_delays) - 1)]
+            if self.chitchat_first_chunk_delays
+            else self.chitchat_first_chunk_delay
+        )
+        gate = self.chitchat_after_per_call.get(call, self.chitchat_after)
         try:
-            for chunk in self.chunks:
+            if gate is not None:
+                await gate.wait()
+            if first_delay > 0:
+                await asyncio.sleep(first_delay)
+            for index, chunk in enumerate(chunks):
+                if index > 0 and self.chitchat_chunk_delay > 0:
+                    await asyncio.sleep(self.chitchat_chunk_delay)
                 yield TextChunk(chunk)
-            output = "".join(self.chunks) if outcome is LlmCallOutcome.SUCCESS else None
+            output = "".join(chunks) if outcome is LlmCallOutcome.SUCCESS else None
             yield StreamEnd(
                 LlmGatewayResult(
                     output=output,
@@ -1106,6 +1142,8 @@ class ScriptedConversation:
         self.extract_started.setdefault(sport_id, asyncio.Event()).set()
         if sport_id in self.extract_waits:
             await self.extract_waits[sport_id].wait()
+        if self.extract_delay > 0:
+            await asyncio.sleep(self.extract_delay)
         outcome = self.extract_outcomes[min(call, len(self.extract_outcomes) - 1)]
         if sport_id in self.sport_outcomes:
             scripted = self.sport_outcomes[sport_id]
@@ -1318,6 +1356,7 @@ def include_chat(
     machine_resolver: MachineResolverPort | None = None,
     gyms: MyGyms | None = None,
     venue_settlers: Mapping[str, VenueSettlerPort] | None = None,
+    clock: ClockPort | None = None,
 ) -> InMemoryChatRepository:
     """Mounts the chat router on an in-memory repository and a scripted conversation, and
     returns the repository. Without `card_media` the exercise card is text only (#558),
@@ -1343,6 +1382,7 @@ def include_chat(
         machine_resolver=machine_resolver,
         gyms=gyms,
         venue_settlers=venue_settlers,
+        clock=clock,
     )
     app.include_router(
         build_chat_router(
