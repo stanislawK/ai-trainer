@@ -1,5 +1,6 @@
-"""The `chats`, `draft`, `draft-question`, `climbing-gym-question` and `climbing-arrival` seed
-scenarios on PostgreSQL (ADR-0013, ADR-0015, #883, #981, #1026): seeded through `make seed`'s own
+"""The `chats`, `draft`, `draft-question`, `climbing-gym-question`, `climbing-arrival` and
+`climbing-correction` seed scenarios on PostgreSQL (ADR-0013, ADR-0015, #883, #981, #1026,
+#1027): seeded through `make seed`'s own
 `main`, then used through the real app's routes. In the `seed_users` group, as every test creates
 the same seed users."""
 
@@ -25,11 +26,15 @@ from ai_trainer.adapters.orm import (
 )
 from ai_trainer.adapters.training_session_repository import SqlAlchemyTrainingSessionRepository
 from ai_trainer.adapters.venue_repository import SqlAlchemyVenueRepository
+from ai_trainer.application.exercise_resolution import ResolutionLimits, ResolveExercises
+from ai_trainer.application.ports.exercises import ExerciseNamesPort
 from ai_trainer.application.reply.settle import same_session_question, venue_question
 from ai_trainer.application.reply.venue_proposal import proposal_question
 from ai_trainer.application.venue_settling import ClimbingVenueSettler
 from ai_trainer.application.venues import MyGyms
 from ai_trainer.domain.sports.climbing.arrival import read_arrival
+from ai_trainer.domain.sports.gym.names import unsettled
+from ai_trainer.domain.sports.gym.payload import GymPayload
 from ai_trainer.domain.sports.registry import default_sport_registry
 from ai_trainer.domain.training import SessionDraft, continuity
 from ai_trainer.llm.conversation import LlmConversation, build_prompt_registry
@@ -37,6 +42,7 @@ from ai_trainer.settings import Settings
 from tests.activity_support import STORES
 from tests.chat_support import FROZEN_NOW
 from tests.integration.test_seed_sports import App, Factory, command, rows_of, seeded
+from tests.picker_support import ScriptedPicker
 
 __all__ = ["command"]
 
@@ -214,6 +220,37 @@ async def test_climbing_arrival_asks_what_the_app_would(
         assert reply.text.strip() in app.page(f"/c/{question.conversation_id}")
 
 
+async def test_climbing_correction_asks_what_the_app_would(
+    db_session_factory: Factory, tmp_path: Path
+) -> None:
+    user, app = await seeded(db_session_factory, tmp_path, "climbing-correction")
+    (draft,) = await rows_of(db_session_factory, SessionDraftOrm, user.id)
+    (question,) = await rows_of(db_session_factory, ClarificationOrm, user.id)
+    opener, _ = await rows_of(
+        db_session_factory, ChatMessageOrm, user.id, ChatMessageOrm.created_at
+    )
+
+    # An arrival, read as a gym log whose one exercise the app itself would ask about.
+    assert read_arrival(opener.text) is not None
+    assert (draft.sport_id, draft.status, draft.message_id) == ("gym", "pending", opener.id)
+    registry = build_prompt_registry(_PROMPTS, default_sport_registry())
+    service = cast(LlmConversation, SimpleNamespace(_registry=registry))
+    [exercise] = unsettled(GymPayload.model_validate(draft.draft["payload"]))
+    settler = ResolveExercises(
+        cast(ExerciseNamesPort, None),  # the question alone reads no list
+        ScriptedPicker(),
+        question=lambda: LlmConversation.exercise_question(service),
+        limits=ResolutionLimits(near_match=0.75, candidate_floor=0.25, shortlist_size=4),
+    )
+    asked = settler.question_for(exercise.name_as_typed, ())
+    assert question.clarification == asked.model_dump(mode="json")
+    assert (question.purpose, question.status, question.draft_id) == ("exercise", "open", draft.id)
+
+    page = app.page()
+    assert re.findall(r'data-choice-option="([^"]+)"', page) == ["keep"]
+    assert "lead climbing" in page
+
+
 async def test_seeding_every_scenario_makes_no_model_call(
     db_session_factory: Factory, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -232,6 +269,7 @@ async def test_seeding_every_scenario_makes_no_model_call(
         "draft",
         "draft-question",
         "climbing-arrival",
+        "climbing-correction",
         "climbing-gym-question",
         "fitness",
         "fitness-draft",
