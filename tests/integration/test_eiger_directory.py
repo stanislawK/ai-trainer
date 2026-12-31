@@ -261,6 +261,16 @@ async def test_eiger_directory_without_a_match_keeps_the_typed_name(
     assert question.clarification.allow_free_text
     assert await _written(ada) == (0, 0, 0)
 
+    answered = await _answer(ada, question, "confirm", gym_name="Eiger Fabryczna")
+
+    [gym] = await _gyms(ada)
+    assert gym.name == "Eiger Fabryczna"
+    assert answered.clarification.context == {
+        "name": "Eiger Fabryczna",
+        "discipline": "lead",
+        "venue_id": str(gym.id),
+    }
+
 
 # AC 3 (#1028)
 async def test_eiger_directory_edited_name_is_what_confirm_saves(
