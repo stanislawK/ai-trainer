@@ -55,11 +55,13 @@ class SeedSession:
 class SeedDraft:
     """A log left pending. With `asks_about`, an earlier session of the same day saved first, its
     card asks whether this log belongs to it (B16). With `asks_gym`, names of the athlete's gyms,
-    its card asks which of them it was at (B29); a card asks one question at a time."""
+    its card asks which of them it was at (B29). With `asks_exercise`, a name typed in the log, its
+    card asks which exercise that is (B37). A card asks one question at a time."""
 
     session: SeedSession
     asks_about: SeedSession | None = None
     asks_gym: tuple[str, ...] = ()
+    asks_exercise: str | None = None
 
 
 @dataclass(frozen=True)

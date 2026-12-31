@@ -19,6 +19,7 @@ from ai_trainer.application.reply.chat_resolution import (
 from ai_trainer.application.reply.clarification import ask_sport
 from ai_trainer.application.reply.extract import draft_failed, extract, save
 from ai_trainer.application.reply.photo_turn import run_photo_turn
+from ai_trainer.application.reply.replay import replayed
 from ai_trainer.application.reply.route import question_sport, routed_message, screened_message
 from ai_trainer.application.reply.shared import (
     _QUESTION_KINDS,
@@ -40,13 +41,13 @@ from ai_trainer.application.reply.shared import (
     stream_reply_part,
     with_screened_safety,
 )
+from ai_trainer.application.reply.sport_correction import recover_arrival, rejected_card
 from ai_trainer.application.reply.venue_proposal import arrived, propose_venue
 from ai_trainer.application.routing_decisions import TurnDecisions
 from ai_trainer.domain.chat import ChatMessage
 from ai_trainer.domain.conversation import LOG_KIND, Intent
 from ai_trainer.domain.llm_calls import LlmCallOutcome
 from ai_trainer.domain.open_card_reply import is_card_rejection
-from ai_trainer.domain.training import StoredDraft
 
 # What a part streams: its text, then its answer once it came through, or the failure.
 type _PartEvent = ReplyChunk | ReplyFailed | Answer
@@ -63,7 +64,7 @@ async def find_saved_reply(
         user_id, message_id, chat=services.chat, conversations=services.conversations
     )
     saved = await services.chat.list_replies(user_id, message)
-    return await _replayed(user_id, message, saved, services)
+    return await replayed(user_id, message, saved, services)
 
 
 async def start_reply(
@@ -83,7 +84,7 @@ async def _reply(
     while True:
         saved = await services.chat.list_replies(user_id, message)
         if saved:
-            yield await _replayed(user_id, message, saved, services)
+            yield await replayed(user_id, message, saved, services)
             return
         turn, is_leader = services.turn_locks.acquire(user_id, message.id)
         if not is_leader:
@@ -161,13 +162,18 @@ async def _fresh_reply(
     # slower; cancelled with the reply if the reader leaves while routing.
     screening = asyncio.ensure_future(screened_message(user_id, message.text, services, decisions))
     try:
-        if should_try_resolution:
-            resolved = await _try_open_resolution(
-                user_id, message, timezone=timezone, services=services, screening=screening
-            )
-            if resolved is not None:
-                yield resolved
-                return
+        resolved = await _try_open_card(
+            user_id,
+            message,
+            timezone=timezone,
+            services=services,
+            screening=screening,
+            turn=turn,
+            should_try_resolution=should_try_resolution,
+        )
+        if resolved is not None:
+            yield resolved
+            return
         arrival = arrived(message.text, services)
         if arrival is not None and not await screening:
             yield await _saved_question(propose_venue(user_id, message, *arrival, services), turn)
@@ -258,6 +264,32 @@ def _start_extractions(
     }
 
 
+async def _try_open_card(
+    user_id: UUID,
+    message: ChatMessage,
+    *,
+    timezone: str,
+    services: ReplyServices,
+    screening: asyncio.Future[bool | None],
+    turn: InFlightTurn,
+    should_try_resolution: bool,
+) -> ReplyDone | ReplyFailed | None:
+    """The reply to a message about a card open in its chat: a rejected exercise card first
+    (#1027), then an answer typed in words (#956); none for any other message."""
+    rejected = await rejected_card(user_id, message, services)
+    if rejected is not None and not await screening:
+        recovered = await _saved_question(
+            recover_arrival(user_id, message, rejected, services), turn
+        )
+        if recovered is not None:
+            return recovered
+    if not should_try_resolution:
+        return None
+    return await _try_open_resolution(
+        user_id, message, timezone=timezone, services=services, screening=screening
+    )
+
+
 async def _try_open_resolution(
     user_id: UUID,
     message: ChatMessage,
@@ -279,7 +311,9 @@ async def _try_open_resolution(
     )
 
 
-async def _saved_question(asked: Coroutine[None, None, ReplyDone], turn: InFlightTurn) -> ReplyDone:
+async def _saved_question[Asked: (ReplyDone, ReplyDone | None)](
+    asked: Coroutine[None, None, Asked], turn: InFlightTurn
+) -> Asked:
     """Saved in its own task, as the reply is: a reader who leaves now still finds the card."""
     asking = asyncio.ensure_future(asked)
     turn.pending_save = asking
@@ -354,25 +388,3 @@ async def _fixed(
     if isinstance(answer, ReplyFailed):
         return draft_failed(part.sports[0], services), answer, False
     return answer, None, True
-
-
-async def _replayed(
-    user_id: UUID, message: ChatMessage, saved: Sequence[ChatMessage], services: ReplyServices
-) -> ReplyDone:
-    """What was saved for the message, with the drafts and questions it left; none of either
-    when its reply never finished."""
-    if not saved:
-        return ReplyDone(messages=saved)
-    asked = await services.clarifications.list_shown(user_id, message.conversation_id)
-    return ReplyDone(
-        messages=saved,
-        drafts=await _drafts_of(user_id, message, services),
-        clarifications=tuple(question for question in asked if question.message_id == message.id),
-    )
-
-
-async def _drafts_of(
-    user_id: UUID, message: ChatMessage, services: ReplyServices
-) -> tuple[StoredDraft, ...]:
-    shown = await services.drafts.list_shown(user_id, message.conversation_id)
-    return tuple(draft for draft in shown if draft.message_id == message.id)

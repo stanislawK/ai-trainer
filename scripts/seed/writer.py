@@ -114,6 +114,8 @@ class _SessionWriter:
             )
         elif pending.asks_gym:
             asks = self._venue_question(pending.asks_gym)
+        elif pending.asks_exercise is not None:
+            asks = self._exercise_question(pending.asks_exercise)
         await self._log(user, pending.session, asks=asks)
 
     async def save_chat(self, user: User, chat: SeedChat) -> None:
@@ -217,6 +219,26 @@ class _SessionWriter:
             ),
             pending=LOG_KIND,
             on_card=clarification.VENUE_PURPOSE,
+        )
+
+    def _exercise_question(self, name: str) -> Clarification:
+        """The question `application/exercise_resolution.py` asks of a name that is like none it
+        knows, in the app's own words."""
+        fixed = fixed_reply(
+            llm_conversation.build_prompt_registry(_PROMPTS, self._sports),
+            llm_conversation.EXERCISE_QUESTION_REPLY_ID,
+        )
+        return Clarification(
+            question=fixed.text,
+            options=(
+                ChoiceOption(
+                    id=clarification.KEEP_NAME_OPTION,
+                    copy_key="gym_exercise_keep",
+                    params={"name": name},
+                ),
+            ),
+            pending=LOG_KIND,
+            subject=name,
         )
 
     async def _log(

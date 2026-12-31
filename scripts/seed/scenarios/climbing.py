@@ -16,6 +16,7 @@ from ai_trainer.domain.venues import (
 )
 from scripts.seed.builders.chat import ZONE, at, just_now, local_day, session
 from scripts.seed.builders.climbing import climb, climbing_session, drill
+from scripts.seed.builders.gym import gym_session, lift
 from scripts.seed.scenario import Scenario, SeedArrival, SeedChat, SeedData, SeedDraft, SeedSession
 
 # How each gym grades its walls, for My gyms in Settings (#967) and History (#977).
@@ -182,11 +183,15 @@ def _gym_question(anchor: datetime) -> SeedData:
     )
 
 
+def _opener(gym: str) -> str:
+    return f"I am on {gym} climbing gym for lead climbing"
+
+
 def _arriving(name: str, sent_at: datetime) -> SeedChat:
     return SeedChat(
         arrives=SeedArrival(
             sport_id="climbing",
-            text=f"I am on {name} climbing gym for lead climbing",
+            text=_opener(name),
             sent_at=sent_at,
             read=VenueArrival(name=name, discipline=Discipline.LEAD),
         )
@@ -201,6 +206,28 @@ def _arrival(anchor: datetime) -> SeedData:
             _arriving("murall", at(anchor, 1, time(18))),
             _arriving("eiger Wroclaw", just_now(anchor)),
         ),
+        gyms=_GYMS,
+    )
+
+
+def _correction(anchor: datetime) -> SeedData:
+    # The opener read as a gym log, whose "exercise" the card then asks about (#1027).
+    logged = just_now(anchor)
+    mistaken = lift("lead climbing", sets=1, reps=1).model_copy(update={"keep_name": False})
+    log = session(
+        "gym",
+        _opener("eiger Wroclaw"),
+        logged,
+        gym_session(
+            logged.astimezone(ZONE).date(),
+            mistaken,
+            timezone=ZONE.key,
+            date_source="assumed_today",
+        ),
+    )
+    return SeedData(
+        sport_profiles={"climbing": SportProfile(level="Leads 6b+", sessions_per_week=2)},
+        drafts=(SeedDraft(log, asks_exercise=mistaken.name_as_typed),),
         gyms=_GYMS,
     )
 
@@ -220,6 +247,13 @@ SCENARIOS = (
         "asks whether to use it.",
         "training",
         _arrival,
+    ),
+    Scenario(
+        "climbing-correction",
+        "A pending gym draft wrongly made from being at a gym for lead climbing: its card asks "
+        "which exercise lead climbing is.",
+        "training",
+        _correction,
     ),
     Scenario(
         "climbing-gym-question",

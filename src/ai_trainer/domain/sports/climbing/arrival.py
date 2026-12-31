@@ -1,8 +1,10 @@
 """A message that only says the athlete is at a gym for lead climbing (PRD 0015 B27, B29, #1026),
 read by code, and what the first log after it may take from it. Anything that is more than an
-arrival, such as a grade, a count or a question, is no arrival: it goes on as any message does."""
+arrival, such as a grade, a count or a question, is no arrival: it goes on as any message does.
+Also read here: the correction of an arrival once mistaken for an exercise (#1027)."""
 
 import re
+from difflib import SequenceMatcher
 
 from ai_trainer.domain.sports.climbing.normalize import detect_scale
 from ai_trainer.domain.venues import (
@@ -43,6 +45,18 @@ _NAMELESS_ENDS = frozenset(
     {"a", "an", "the", "my", "our", "this", "that", "some", "any", "new", "local", "climbing"}
 )
 
+_CORRECTION = re.compile(
+    r"(?:no[,.]? )?(?:(?:it|this|that)(?: is|['\u2019]?s) not|(?:it|this|that) isn['\u2019]?t)"
+    r" (?:an? )?(?P<exercise>\w+)[.,;!]? (?:(?:and|but) )?"
+    r"(?:i (?:want|need|wanted) to |i(?: woul|['\u2019]?)d like to )?log(?: in)?"
+    r"(?: (?:some|my|a))?(?: lead)? (?P<sport>\w+)(?: session)?[.!]?",
+    re.IGNORECASE,
+)
+# How alike a misspelt word must be: "excersise" is 0.82 like exercise and "clombing" 0.88 like
+# climbing, while "clubbing" is 0.75 and "cycling" less.
+_EXERCISE_LIKENESS = 0.8
+_CLIMBING_LIKENESS = 0.85
+
 
 def read_arrival(message: str) -> VenueArrival | None:
     """The gym as typed, without an article before it, and lead, when that is all the message
@@ -70,6 +84,21 @@ def _could_be_a_gym(name: str) -> bool:
         )
         and not any(_GRADE_OR_COUNT.fullmatch(word) or detect_scale(word) for word in words)
     )
+
+
+def corrects_to_climbing(message: str) -> bool:
+    """Whether the whole message says "this is not an exercise" and that climbing is what to log
+    (#1027), even with either word misspelt."""
+    found = _CORRECTION.fullmatch(" ".join(message.split()))
+    return (
+        found is not None
+        and _likeness(found["exercise"], "exercise") >= _EXERCISE_LIKENESS
+        and _likeness(found["sport"], "climbing") >= _CLIMBING_LIKENESS
+    )
+
+
+def _likeness(typed: str, word: str) -> float:
+    return SequenceMatcher(None, typed.casefold(), word).ratio()
 
 
 def inherits_gym(message: str) -> bool:

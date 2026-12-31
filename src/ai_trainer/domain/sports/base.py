@@ -163,14 +163,16 @@ class AnswerSpec(BaseModel):
 
 class ArrivalSpec(BaseModel):
     """How a sport done at a gym reads a message that only says the athlete is at one
-    (ADR-0015, #1026), and whether a later log's message leaves the gym and the discipline
-    they confirmed open."""
+    (ADR-0015, #1026), whether a later log's message leaves the gym and the discipline they
+    confirmed open, and whether a message says an arrival read as an exercise was this sport
+    (#1027)."""
 
     model_config = ConfigDict(frozen=True)
 
     read: Callable[[str], VenueArrival | None]
     inherits_gym: Callable[[str], bool]
     inherits_discipline: Callable[[str], bool]
+    claims_correction: Callable[[str], bool]
 
 
 class SportPlugin(BaseModel):
