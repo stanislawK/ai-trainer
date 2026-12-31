@@ -10,6 +10,7 @@ from ai_trainer.domain.sports.base import (
     SportPlugin,
 )
 from ai_trainer.domain.sports.climbing.arrival import (
+    corrects_to_climbing,
     inherits_discipline,
     inherits_gym,
     read_arrival,
@@ -103,6 +104,7 @@ def default_sport_registry() -> SportRegistry:
                     read=read_arrival,
                     inherits_gym=inherits_gym,
                     inherits_discipline=inherits_discipline,
+                    claims_correction=corrects_to_climbing,
                 ),
                 sure_log_question="drill",
             ),

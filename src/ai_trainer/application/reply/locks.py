@@ -18,7 +18,8 @@ class InFlightTurn:
 
     done: asyncio.Event = field(default_factory=asyncio.Event)
     failure: ReplyFailed | None = None
-    pending_save: asyncio.Future[ReplyDone] | None = None
+    # Holds no reply when an exercise card's recovery found its draft confirmed (#1027).
+    pending_save: asyncio.Future[ReplyDone] | asyncio.Future[ReplyDone | None] | None = None
     released: bool = False
 
 
@@ -53,7 +54,9 @@ class ReplyTurnLocks:
         if pending is not None and not pending.done():
             from ai_trainer.application.reply.shared import ReplyFailed
 
-            def _on_saved(done_task: asyncio.Future[ReplyDone]) -> None:
+            def _on_saved(
+                done_task: asyncio.Future[ReplyDone] | asyncio.Future[ReplyDone | None],
+            ) -> None:
                 if not done_task.cancelled() and done_task.exception() is not None:
                     turn.failure = ReplyFailed(outcome=LlmCallOutcome.ERROR)
                 self._release(key, turn)
