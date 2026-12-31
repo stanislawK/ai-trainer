@@ -92,6 +92,7 @@ from ai_trainer.adapters.onboarding_repository import SqlAlchemyOnboardingReposi
 from ai_trainer.adapters.ops_summary_repository import SqlAlchemyOpsSummaryRepository
 from ai_trainer.adapters.picture_subject_repository import SqlAlchemyPictureSubjectsRepository
 from ai_trainer.adapters.pillow_photos import PillowPhotoReencoder
+from ai_trainer.adapters.plans_repository import SqlAlchemyPlansRepository
 from ai_trainer.adapters.pmc import PmcCloudFiles, PmcCloudMetadata
 from ai_trainer.adapters.ride_import_repository import SqlAlchemyRideImportRepository
 from ai_trainer.adapters.routing_decision_repository import SqlAlchemyRoutingDecisionRepository
@@ -164,6 +165,7 @@ from ai_trainer.application.metered_calls import MeteredLlmCallsRepository
 from ai_trainer.application.model_budget import ModelCallBudget
 from ai_trainer.application.operator_admin import resolve_active_admin
 from ai_trainer.application.ops import OpsSummaries
+from ai_trainer.application.plan_schedule import PlanScheduleService
 from ai_trainer.application.pmc_source_file import PmcSourceFile
 from ai_trainer.application.ports.clock import ClockPort
 from ai_trainer.application.ports.conversation import ConversationModelPort, FixedReply, TemplateRef
@@ -243,6 +245,7 @@ from ai_trainer.web.exercise_progress import build_exercise_progress_router
 from ai_trainer.web.health import build_health_router
 from ai_trainer.web.history import build_history_router
 from ai_trainer.web.integrations import build_integrations_router
+from ai_trainer.web.plans import build_plans_router
 from ai_trainer.web.rate_limit import RateLimitMiddleware
 from ai_trainer.web.request_log import log_every_request
 from ai_trainer.web.settings import build_settings_router
@@ -1460,6 +1463,16 @@ def create_app(  # noqa: PLR0915 -- composition root: objects are built only her
     climbing_sessions = SqlAlchemyClimbingSessionReader(session_factory)
     session_editor = SqlAlchemySessionEditor(session_factory, stores=activity_stores, clock=clock)
     session_history = GymSessionHistory(gym_sessions)
+    plans_repository = SqlAlchemyPlansRepository(session_factory)
+    app.include_router(
+        build_plans_router(
+            templates,
+            plans=plans_repository,
+            schedule=PlanScheduleService(plans_repository, sport_registry, clock),
+            sports=sport_registry,
+            clock=clock,
+        )
+    )
     app.include_router(
         build_history_router(
             templates,

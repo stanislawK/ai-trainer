@@ -1,0 +1,66 @@
+{% from "components/icon.html" import icon %}
+{% from "components/sport_copy.html" import sport_copy %}
+{% set card = view.today_card %}
+{% set today_label = card.today.strftime("%A") ~ ", " ~ card.today.day ~ " " ~ card.today.strftime("%b") %}
+
+{% if card.is_rest_day %}
+<section class="mat-content rounded-3xl p-5" aria-label="Today's plan">
+  <div class="flex items-start justify-between gap-3">
+    <div class="flex items-center gap-3 min-w-0">
+      <span class="lg lg-clear lg-mark shrink-0 text-primary [--m:44px]">{{ icon("moon", "size-5") }}</span>
+      <div class="min-w-0">
+        <p class="lbl-2 text-xs font-medium uppercase tracking-wide">Today · {{ today_label }}</p>
+        <h2 class="lbl-1 mt-0.5 text-xl font-semibold">Rest &amp; recovery day</h2>
+      </div>
+    </div>
+    <span class="shrink-0 rounded-full bg-base-content/10 px-2.5 py-1 text-xs font-medium lbl-2">Planned rest</span>
+  </div>
+  <p class="lbl-2 mt-3 text-sm leading-relaxed">
+    Your muscles and tendons rebuild during rest. Taking today off keeps your next workout steady and enjoyable.
+  </p>
+  <p class="lbl-3 mt-2 text-xs">Optional: 15 min easy walk or gentle stretching.</p>
+  <div class="mt-4 flex flex-wrap gap-2">
+    {% if card.next_workout_date %}
+    <a href="#plans-week" class="lg lg-clear min-h-11 text-sm">
+      {{ icon("calendar", "size-4") }}Next workout: {{ card.next_workout_date.strftime("%A") }}
+      {% if card.next_workout_sport_label_key and card.next_workout_sport_label_key in sport_copy %}
+        · {{ sport_copy[card.next_workout_sport_label_key].label }}
+      {% endif %}
+    </a>
+    {% endif %}
+    <a href="#plans-week" class="lg lg-ghost min-h-11 text-sm">See full week</a>
+  </div>
+</section>
+{% else %}
+<section class="mat-content rounded-3xl p-5" aria-label="Today's workout">
+  <div class="flex items-start justify-between gap-3">
+    <div class="flex items-center gap-3 min-w-0">
+      <span class="lg lg-clear lg-mark shrink-0 text-primary [--m:44px]">{{ icon(card.sport_icon, "size-5") }}</span>
+      <div class="min-w-0">
+        <p class="lbl-2 text-xs font-medium uppercase tracking-wide">Today · {{ today_label }}</p>
+        <h2 class="lbl-1 mt-0.5 text-xl font-semibold break-words">{{ card.title }}</h2>
+      </div>
+    </div>
+    <span class="inline-flex shrink-0 items-center gap-1 rounded-full bg-base-content/10 px-2.5 py-1 text-xs font-medium lbl-1">{{ card.duration_min }} min</span>
+  </div>
+  {% if card.why_line %}
+  <p class="lbl-2 mt-3 text-sm leading-relaxed break-words">{{ card.why_line }}</p>
+  {% endif %}
+  <div class="mt-3 flex flex-wrap gap-x-4 gap-y-2 text-xs lbl-2">
+    {% if card.sport_label_key and card.sport_label_key in sport_copy %}
+    <span class="inline-flex items-center gap-1">{{ icon(card.sport_icon, "size-3.5") }}{{ sport_copy[card.sport_label_key].label }}</span>
+    {% endif %}
+    {% if card.effort_label %}
+    <span class="inline-flex items-center gap-1">{{ icon("info", "size-3.5") }}{{ card.effort_label }}</span>
+    {% endif %}
+  </div>
+  <div class="mt-5 flex flex-wrap gap-2.5">
+    <a href="/c/new" class="lg lg-tinted min-h-11 flex-1 sm:flex-none text-sm">
+      {{ icon("check", "size-4") }}Log what I did
+    </a>
+    <a href="#plans-week" class="lg lg-clear min-h-11 flex-1 sm:flex-none text-sm">
+      View steps
+    </a>
+  </div>
+</section>
+{% endif %}

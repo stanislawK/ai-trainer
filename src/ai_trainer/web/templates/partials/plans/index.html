@@ -1,0 +1,15 @@
+<div id="plans-content" class="mx-auto max-w-4xl px-4 pt-4 sm:px-6 lg:px-8 space-y-4">
+  <header class="flex items-center justify-between gap-3">
+    <h1 class="lbl-1 text-2xl font-semibold tracking-tight">Plans</h1>
+  </header>
+
+  {% if view.is_empty %}
+    {% include "partials/plans/empty.html" %}
+  {% else %}
+    <div class="space-y-4">
+      {% include "partials/plans/today.html" %}
+      {% include "partials/plans/week.html" %}
+      {% include "partials/plans/goal.html" %}
+    </div>
+  {% endif %}
+</div>

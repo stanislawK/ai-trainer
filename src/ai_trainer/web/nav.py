@@ -24,6 +24,13 @@ class NavSection:
 NAV_SECTIONS: tuple[NavSection, ...] = (
     NavSection(id="chat", label="Chat", href="/", icon="message-circle", prefixes=("/c/",)),
     NavSection(
+        id="plans",
+        label="Plans",
+        href="/plans",
+        icon="calendar-check",
+        prefixes=("/plans/",),
+    ),
+    NavSection(
         id="history", label="History", href="/history", icon="history", prefixes=("/history/",)
     ),
     NavSection(

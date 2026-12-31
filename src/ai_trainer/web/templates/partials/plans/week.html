@@ -1,0 +1,133 @@
+{% from "components/icon.html" import icon %}
+{% from "components/sport_copy.html" import sport_copy %}
+{% set week = view.week_section %}
+{% set start_label = week.starts_on.day ~ " " ~ week.starts_on.strftime("%b") %}
+{% set end_label = week.ends_on.day ~ " " ~ week.ends_on.strftime("%b") %}
+
+<section id="plans-week" class="mat-content rounded-3xl p-4 sm:p-5 space-y-4" aria-label="This week">
+  <div class="flex flex-wrap items-center justify-between gap-2">
+    <div class="flex items-center gap-2">
+      <h3 class="lbl-1 text-lg font-semibold">This week</h3>
+      <span class="lbl-2 text-xs">{{ start_label }} – {{ end_label }}</span>
+    </div>
+    {% if week.max_weeks > 1 %}
+    <div class="flex items-center gap-1.5" role="group" aria-label="Browse weeks">
+      {% if week.prev_week %}
+      <a
+        href="/plans?sport={{ week.selected_sport }}&week={{ week.prev_week }}"
+        hx-get="/plans?sport={{ week.selected_sport }}&week={{ week.prev_week }}"
+        hx-target="#plans-week"
+        hx-swap="outerHTML"
+        hx-push-url="true"
+        aria-label="Previous week"
+        class="lg lg-clear lg-icon min-h-11 min-w-11"
+      >{{ icon("chevron-left", "size-4") }}</a>
+      {% endif %}
+      <span class="lbl-2 px-1 text-xs font-medium">Week {{ week.week_number }}</span>
+      {% if week.next_week %}
+      <a
+        href="/plans?sport={{ week.selected_sport }}&week={{ week.next_week }}"
+        hx-get="/plans?sport={{ week.selected_sport }}&week={{ week.next_week }}"
+        hx-target="#plans-week"
+        hx-swap="outerHTML"
+        hx-push-url="true"
+        aria-label="Next week"
+        class="lg lg-clear lg-icon min-h-11 min-w-11"
+      >{{ icon("chevron-right", "size-4") }}</a>
+      {% endif %}
+    </div>
+    {% endif %}
+  </div>
+
+  <div class="flex flex-wrap gap-2" role="group" aria-label="Filter week by sport">
+    {% for item in week.filters %}
+    <a
+      href="/plans?sport={{ item.id }}&week={{ week.week_number }}"
+      hx-get="/plans?sport={{ item.id }}&week={{ week.week_number }}"
+      hx-target="#plans-week"
+      hx-swap="outerHTML"
+      hx-push-url="true"
+      aria-pressed="{{ 'true' if item.active else 'false' }}"
+      class="lg {{ 'lg-tinted' if item.active else 'lg-clear' }} min-h-11 px-3.5 text-xs sm:text-sm"
+    >
+      {%- if item.icon %}{{ icon(item.icon, "size-3.5") }}{% endif -%}
+      {%- if item.label_key and item.label_key in sport_copy -%}
+        {{ sport_copy[item.label_key].label }}
+      {%- else -%}
+        All sports
+      {%- endif -%}
+    </a>
+    {% endfor %}
+  </div>
+
+  {% if week.strip_days %}
+  <div class="flex gap-1.5 overflow-x-auto pb-1 sm:grid sm:grid-cols-7 text-center" role="list" aria-label="Day strip">
+    {% for d in week.strip_days %}
+    <a
+      href="/plans?sport={{ week.selected_sport }}&week={{ week.week_number }}&day={{ d.scheduled_date.isoformat() }}"
+      hx-get="/plans?sport={{ week.selected_sport }}&week={{ week.week_number }}&day={{ d.scheduled_date.isoformat() }}"
+      hx-target="#plans-week"
+      hx-swap="outerHTML"
+      hx-push-url="true"
+      role="listitem"
+      aria-pressed="{{ 'true' if d.is_selected else 'false' }}"
+      class="flex min-h-16 min-w-11 flex-1 shrink-0 flex-col items-center justify-center gap-1 rounded-2xl p-1.5 transition {{ 'bg-primary/20 text-primary' if d.is_selected else 'bg-base-content/5 lbl-1 hover:bg-base-content/10' }}"
+    >
+      <span class="text-[10px] font-medium">{{ d.scheduled_date.strftime("%a") }}</span>
+      {{ icon(d.icon, "size-4") }}
+      <span class="text-[10px] truncate max-w-full">
+        {%- if d.status == "completed" -%}Done
+        {%- elif d.status == "rest" -%}Rest
+        {%- elif d.status == "skipped" -%}Skip
+        {%- else -%}•{%- endif -%}
+      </span>
+    </a>
+    {% endfor %}
+  </div>
+  {% endif %}
+
+  <div class="space-y-2 border-t border-base-content/10 pt-3">
+    {% if week.rows %}
+      {% for s in week.rows %}
+      <div class="lg lg-clear lg-row min-h-14">
+        {{ icon(s.icon, "size-5") }}
+        <div class="min-w-0 flex-1">
+          {% if s.is_rest %}
+          <p class="lbl-1 text-sm font-medium truncate">{{ s.scheduled_date.strftime("%a") }} · Rest &amp; recovery</p>
+          <p class="lbl-3 text-xs truncate">Rest · Easy day</p>
+          {% else %}
+          <p class="lbl-1 text-sm font-medium truncate">{{ s.scheduled_date.strftime("%a") }} · {{ s.title }}</p>
+          <p class="lbl-3 text-xs truncate">
+            {%- if s.sport_label_key and s.sport_label_key in sport_copy -%}
+              {{ sport_copy[s.sport_label_key].label }}
+            {%- endif -%}
+            · {{ s.duration_min }} min
+          </p>
+          {% endif %}
+        </div>
+        {% if s.status == "completed" %}
+        <span class="inline-flex shrink-0 items-center gap-1 rounded-full bg-primary/15 px-2.5 py-0.5 text-xs font-medium text-primary">{{ icon("circle-check", "size-3.5") }}Done</span>
+        {% elif s.status == "rest" %}
+        <span class="inline-flex shrink-0 items-center gap-1 rounded-full bg-base-content/10 px-2.5 py-0.5 text-xs font-medium lbl-2">{{ icon("moon", "size-3.5") }}Rest day</span>
+        {% elif s.status == "skipped" %}
+        <span class="inline-flex shrink-0 items-center gap-1 rounded-full bg-base-content/10 px-2.5 py-0.5 text-xs font-medium lbl-2">Skipped</span>
+        {% else %}
+        <span class="inline-flex shrink-0 items-center gap-1 rounded-full bg-base-content/10 px-2.5 py-0.5 text-xs font-medium lbl-1">{{ "Today" if s.is_today else "Planned" }}</span>
+        {% endif %}
+      </div>
+      {% endfor %}
+    {% else %}
+      <div class="rounded-2xl bg-base-content/5 p-4 text-center space-y-2">
+        <p class="lbl-2 text-sm">No sessions scheduled for this sport in week {{ week.week_number }}.</p>
+        <a
+          href="/plans?sport=all&week={{ week.week_number }}"
+          hx-get="/plans?sport=all&week={{ week.week_number }}"
+          hx-target="#plans-week"
+          hx-swap="outerHTML"
+          hx-push-url="true"
+          class="lg lg-clear min-h-11 text-xs"
+        >Show all sports</a>
+      </div>
+    {% endif %}
+  </div>
+</section>
