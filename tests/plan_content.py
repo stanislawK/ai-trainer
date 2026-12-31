@@ -18,6 +18,12 @@ def step(sport_id: str, kind: str = "main", phases: int = 2, **changes: object) 
         "kind": kind,
         "what_to_do": "Move with control.",
         "amounts": [f"3 sets of {10 + phase} repetitions" for phase in range(phases)],
+        "exercise_key": None,
+        "difficulty_guidance": "",
+        "effort_feel": "",
+        "rest": "",
+        "stop_cue": "",
+        "alternative_keys": [],
     }
     if kind == "main":
         written |= {
@@ -47,6 +53,7 @@ def workout(sport_id: str, phases: int = 2, **changes: Any) -> dict[str, Any]:
         "why": "It teaches the movements your goal needs.",
         "personal_tailoring": "It fits your 60 minutes.",
         "scientific_basis": [CLAIM],
+        "sources_conflict": False,
         "uncertainty_or_conflict": "The passage says little about people over 60.",
     } | changes
 

@@ -80,16 +80,18 @@ class PlanBrief(_Frozen):
 # What the model writes.
 
 
+# Every field is required, empty where the step doesn't need it: a model skips what its schema
+# calls optional (#1079's first smoke run).
 class StepDraft(_Frozen):
     kind: StepKind
     what_to_do: str
     amounts: tuple[str, ...]
-    exercise_key: str | None = None
-    difficulty_guidance: str = ""
-    effort_feel: str = ""
-    rest: str = ""
-    stop_cue: str = ""
-    alternative_keys: tuple[str, ...] = ()
+    exercise_key: str | None
+    difficulty_guidance: str
+    effort_feel: str
+    rest: str
+    stop_cue: str
+    alternative_keys: tuple[str, ...]
 
 
 class ClaimDraft(_Frozen):
@@ -102,12 +104,12 @@ class WorkoutDraft(_Frozen):
     title: str
     effort_label: Literal["Easy", "Moderate", "Hard"]
     steps: tuple[StepDraft, ...]
-    heavy: tuple[BodyLoad, ...] = ()
+    heavy: tuple[BodyLoad, ...]
     what: str
     why: str
     personal_tailoring: str
-    scientific_basis: tuple[ClaimDraft, ...] = ()
-    sources_conflict: bool = False
+    scientific_basis: tuple[ClaimDraft, ...]
+    sources_conflict: bool
     uncertainty_or_conflict: str
 
 

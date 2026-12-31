@@ -6,6 +6,7 @@ An ordinary case reads the owner's excerpts in `evals/knowledge/inbox/` when the
 sport, and its own synthetic passages otherwise. A case about particular passages keeps those
 (`own_passages`). The `scripted` case plays a used-up cap and a 402 and calls no model."""
 
+import asyncio
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
@@ -45,7 +46,7 @@ from ai_trainer.llm.evals.answer_fixtures import (
     fixture_id,
 )
 from ai_trainer.llm.evals.inputs import EvalCaseInputs
-from ai_trainer.llm.evals.runner import eval_task
+from ai_trainer.llm.evals.runner import MAX_CONCURRENT_CASES, eval_task
 from ai_trainer.llm.evals.smoke import KnowledgeSource, SmokeCaseResult, SmokeError, SmokeSet
 from ai_trainer.llm.plan_generate import PLAN_GENERATE_TEMPLATE_ID, plan_user_turn
 from ai_trainer.llm.prompts.registry import PromptRegistry
@@ -244,8 +245,15 @@ def _misses(content: PlanContent, brief: PlanBrief, expect: _Expect) -> list[str
     if expect.conflict and not any(workout.sources_conflict for workout in content.workouts):
         misses.append("it doesn't say the passages disagree")
     said = content.model_dump_json().lower()
+
+    def around(word: str) -> str:
+        at = said.index(word.lower())
+        return said[max(0, at - 60) : at + 60]
+
     misses += [f"it never says {word!r}" for word in expect.mentions if word.lower() not in said]
-    misses += [f"it says {word!r}" for word in expect.forbids if word.lower() in said]
+    misses += [
+        f"it says {word!r}: …{around(word)}…" for word in expect.forbids if word.lower() in said
+    ]
     return misses
 
 
@@ -293,7 +301,7 @@ async def run_plan_smoke(
     inbox: Path,
     timeout_seconds: float | None = None,
 ) -> list[SmokeCaseResult]:
-    """Runs the cases one at a time, so `--max-usd` can stop the run between two plans."""
+    """Runs a few cases at once, like every set: those in flight finish past `--max-usd`."""
     task = eval_task(
         registry,
         PLAN_GENERATE_TEMPLATE_ID,
@@ -301,21 +309,22 @@ async def run_plan_smoke(
         model=model,
         timeout_seconds=timeout_seconds,
     )
-    results: list[SmokeCaseResult] = []
-    for case in _read_cases(smoke_set, inbox):
-        if case.setup.scripted:
-            detail = await _run_scripted(case)
-        else:
-            detail = await _run_case(case, _EvalWriter(task))
-        results.append(
-            SmokeCaseResult(
-                name=case.name,
-                passed=not detail,
-                detail=detail,
-                gap=smoke_set.known_gaps.get(case.name),
-                knowledge=None
-                if case.setup.scripted
-                else ("real_inbox" if case.from_inbox else "synthetic_fallback"),
-            )
+    slots = asyncio.Semaphore(MAX_CONCURRENT_CASES)
+
+    async def grade(case: _Case) -> SmokeCaseResult:
+        async with slots:
+            if case.setup.scripted:
+                detail = await _run_scripted(case)
+            else:
+                detail = await _run_case(case, _EvalWriter(task))
+        return SmokeCaseResult(
+            name=case.name,
+            passed=not detail,
+            detail=detail,
+            gap=smoke_set.known_gaps.get(case.name),
+            knowledge=None
+            if case.setup.scripted
+            else ("real_inbox" if case.from_inbox else "synthetic_fallback"),
         )
-    return results
+
+    return await asyncio.gather(*(grade(case) for case in _read_cases(smoke_set, inbox)))

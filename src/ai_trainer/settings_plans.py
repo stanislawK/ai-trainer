@@ -9,9 +9,11 @@ from pydantic import BaseModel, Field, ValidationInfo, field_validator
 from ai_trainer.domain.llm_calls import ProviderPreferences, ReasoningEffort
 from ai_trainer.settings_values import ProviderPreferencesSetting
 
-# `plan.generate` (#1079) starts on what `<sport>.answer` runs on; its smoke set confirms it.
+# `plan.generate` (#1079) runs on `<sport>.answer`'s model, but sorted by throughput: a plan is a
+# few thousand tokens that nobody reads as they arrive, and sorted by latency 2 of 5 smoke plans
+# ran past 120 s (2026-12-31).
 DEFAULT_PLAN_GENERATE_MODEL = "z-ai/glm-5.3-flash"
-DEFAULT_PLAN_GENERATE_PROVIDER = ProviderPreferences(quantizations=["fp8"], sort="latency")
+DEFAULT_PLAN_GENERATE_PROVIDER = ProviderPreferences(quantizations=["fp8"], sort="throughput")
 DEFAULT_PLAN_GENERATE_REASONING_EFFORT: ReasoningEffort = "low"
 
 

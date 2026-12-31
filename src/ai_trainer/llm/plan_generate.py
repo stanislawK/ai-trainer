@@ -7,10 +7,10 @@ and `domain/plan_checks.py`."""
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Self
+from typing import Annotated, Self
 from uuid import UUID
 
-from pydantic import BaseModel, model_validator
+from pydantic import BaseModel, Field, create_model, model_validator
 from pydantic.main import IncEx
 from pydantic_ai import ModelRetry
 
@@ -18,9 +18,12 @@ from ai_trainer.application.ports.llm_gateway import LlmGatewayPort, LlmGatewayR
 from ai_trainer.domain.llm_calls import ProviderPreferences, ReasoningEffort
 from ai_trainer.domain.plan_checks import blocks_plan, find_problems
 from ai_trainer.domain.plan_workouts import (
+    PhaseDraft,
     PlanBrief,
     PlanContent,
     PlanProblem,
+    StepDraft,
+    WorkoutDraft,
 )
 from ai_trainer.llm.prompts.registry import PromptRegistry
 from ai_trainer.llm.prompts.template import PromptTemplate, TextRenderer
@@ -50,6 +53,9 @@ _DATA: dict[str, IncEx | bool] = {
     "passages": {"__all__": _PASSAGE},
 }
 
+# "3 sets of 10", never "a few".
+_Amount = Annotated[str, Field(pattern=r"\d")]
+
 
 class PlanRetryDeps(BaseModel):
     problems: Sequence[PlanProblem]
@@ -57,6 +63,32 @@ class PlanRetryDeps(BaseModel):
 
 def plan_user_turn(brief: PlanBrief) -> str:
     return brief.model_dump_json(include=_DATA, exclude_none=True)
+
+
+def _shaped(brief: PlanBrief) -> type[PlanContent]:
+    """`PlanContent` whose schema states this plan's counts: its phases, its workouts and each
+    step's amounts, which hold a digit."""
+
+    def exactly(count: int) -> object:
+        return Field(min_length=count, max_length=count)
+
+    phases, sessions = len(brief.phases), brief.sessions_per_week
+    step = create_model(
+        StepDraft.__name__,
+        __base__=StepDraft,
+        amounts=(Annotated[tuple[_Amount, ...], exactly(phases)], ...),
+    )
+    workout = create_model(
+        WorkoutDraft.__name__,
+        __base__=WorkoutDraft,
+        steps=(tuple[step, ...], ...),
+    )
+    return create_model(
+        PlanContent.__name__,
+        __base__=PlanContent,
+        phases=(Annotated[tuple[PhaseDraft, ...], exactly(phases)], ...),
+        workouts=(Annotated[tuple[workout, ...], exactly(sessions)], ...),
+    )
 
 
 def plan_output(deps: BaseModel, texts: TextRenderer) -> type[PlanContent]:
@@ -67,7 +99,7 @@ def plan_output(deps: BaseModel, texts: TextRenderer) -> type[PlanContent]:
     brief = PlanBrief.model_validate(deps)
     replies = 0
 
-    class Checked(PlanContent):
+    class Checked(_shaped(brief)):  # type: ignore[misc]  # built from the brief
         __doc__ = PlanContent.__doc__
 
         @model_validator(mode="before")

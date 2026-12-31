@@ -1528,7 +1528,7 @@ def test_plan_generate_call_settings_and_blanks_keep_the_defaults(
 
     assert settings.plan_generate_model == "z-ai/glm-5.3-flash"
     assert settings.plan_generate_provider_preferences == ProviderPreferences(
-        quantizations=["fp8"], sort="latency"
+        quantizations=["fp8"], sort="throughput"
     )
     assert settings.plan_generate_reasoning_effort == "low"
     assert settings.plan_generate_timeout_seconds == 120.0

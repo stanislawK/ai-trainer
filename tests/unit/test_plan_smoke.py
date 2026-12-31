@@ -149,19 +149,19 @@ async def _run_cli(evals_root: Path, model: Model, monkeypatch: pytest.MonkeyPat
 async def test_report_and_output_name_the_knowledge_source_mode_and_count_and_stop_at_the_limit(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], mode: str
 ) -> None:
-    _set(tmp_path, *(_case(f"gym {number}") for number in range(4)))
+    _set(tmp_path, *(_case(f"gym {number}") for number in range(6)))
     if mode == "real_inbox":
         _inbox(tmp_path, yaml.safe_dump(_REAL))
 
-    exit_code = await _run_cli(tmp_path, _priced("0.08"), monkeypatch)
+    exit_code = await _run_cli(tmp_path, _priced("0.04"), monkeypatch)
 
     out = capsys.readouterr().out
     report = json.loads((tmp_path / "reports" / "smoke" / "plan.generate.json").read_text())
     assert exit_code == 1  # stopped early
     assert f"knowledge_source_mode: {mode}, 1 source(s)" in out
     assert (report["knowledge_source_mode"], report["knowledge_source_count"]) == (mode, 1)
-    assert [case["outcome"] for case in report["cases"]] == ["pass", "pass", "not_run", "not_run"]
-    assert report["spend"]["calls"] == 2
+    assert [case["outcome"] for case in report["cases"]] == ["pass"] * 4 + ["not_run"] * 2
+    assert report["spend"]["calls"] == 4
     assert Decimal(report["spend"]["max_usd"]) == Decimal("0.15")
 
 

@@ -124,8 +124,9 @@ def _step_problems(where: str, step: StepDraft, brief: PlanBrief) -> Iterator[Pl
         if key and key not in known:
             yield PlanProblem(code="unknown_exercise", where=where, detail=key)
     yield from _count_problem("amounts", len(step.amounts), len(brief.phases), where=where)
-    if any(not _NUMBER.search(amount) for amount in step.amounts):
-        yield PlanProblem(code="missing", where=where, detail="a number in each of amounts")
+    for amount in step.amounts:
+        if not _NUMBER.search(amount):
+            yield PlanProblem(code="missing", where=where, detail=f"a digit in amount {amount!r}")
 
 
 def _text_problems(

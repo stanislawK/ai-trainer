@@ -46,7 +46,7 @@ from ai_trainer.llm.evals.answer_fixtures import (
     fixture_id,
 )
 from ai_trainer.llm.gateway import OpenRouterGateway
-from ai_trainer.llm.plan_generate import LlmPlanWriter, PlanGenerateCall
+from ai_trainer.llm.plan_generate import LlmPlanWriter, PlanGenerateCall, plan_output
 from ai_trainer.settings import Settings
 from tests.plan_content import CLAIM, PASSAGE, content, plan_content, step, workout
 
@@ -385,6 +385,36 @@ async def test_a_plan_still_incomplete_after_one_retry_is_a_temporary_error(
 async def test_a_writer_that_skips_the_check_still_gives_no_partial_plan() -> None:
     with pytest.raises(PlanTemporaryError):
         await _generator(_Writer(plan_content(phases=1))).generate(_request())
+
+
+def test_the_schema_the_model_sees_states_the_counts_and_every_step_field() -> None:
+    brief = PlanBrief(
+        today=date(2027, 1, 3),
+        now_local=datetime(2027, 1, 3, 10, tzinfo=UTC),
+        timezone="Europe/Warsaw",
+        sport_id="gym",
+        goal_text="Get stronger",
+        level="beginner",
+        limits="none",
+        weeks_count=8,
+        sessions_per_week=2,
+        session_minutes=60,
+        phases=phase_spans(8),
+        required_fields=(),
+        jargon=(),
+    )
+
+    schema = plan_output(brief, _REGISTRY).model_json_schema()
+
+    def count(field: dict[str, Any]) -> tuple[int, int]:
+        return field["minItems"], field["maxItems"]
+
+    step_schema = schema["$defs"]["StepDraft"]
+    assert count(schema["properties"]["phases"]) == (3, 3)
+    assert count(schema["properties"]["workouts"]) == (2, 2)
+    assert count(step_schema["properties"]["amounts"]) == (3, 3)
+    assert step_schema["properties"]["amounts"]["items"]["pattern"] == r"\d"
+    assert set(step_schema["required"]) == set(step_schema["properties"])
 
 
 async def test_exercises_keep_their_catalogue_id_and_name() -> None:
