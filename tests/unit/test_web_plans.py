@@ -170,3 +170,20 @@ def test_rest_day_with_no_future_planned_sessions_omits_next_workout_shortcut() 
     assert "Rest &amp; recovery day" in resp.text
     assert "Next workout:" not in resp.text
     assert "Skipped" in resp.text
+
+
+def test_unequal_length_plans_week_six_uses_week_six_dates() -> None:
+    """When gym has 4 weeks and climbing has 8, ?week=6 renders week 6's dates and session."""
+    gym_plan = training_plan("gym", session(START, sport_id="gym", week_number=1))
+    week6_date = START + timedelta(weeks=5, days=1)
+    week6_session = session(week6_date, sport_id="climbing", week_number=6).model_copy(
+        update={"title": "Peak boulders W6"}
+    )
+    climbing_plan = training_plan("climbing", week6_session).model_copy(update={"weeks_count": 8})
+    client = _client(gym_plan, climbing_plan, now=datetime(2027, 1, 4, 10, 0, tzinfo=UTC))
+
+    resp = client.get("/plans?week=6")
+
+    assert resp.status_code == 200
+    assert "8 Feb \u2013 14 Feb" in resp.text
+    assert "Peak boulders W6" in resp.text

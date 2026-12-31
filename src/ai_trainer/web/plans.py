@@ -334,10 +334,13 @@ def build_plans_router(
             await schedule.plan_week(user.id, primary.sport_id, user.timezone)
         ).week_number
         selected_week = default_week if week is None else max(1, min(week, max_weeks))
-        primary_week = await schedule.plan_week(
-            user.id, primary.sport_id, user.timezone, min(selected_week, primary.weeks_count)
+        anchor_start = (
+            primary.start_date
+            if selected_sport != _ALL_SPORTS and primary.sport_id == selected_sport
+            else min(plan.start_date for plan in active_plans)
         )
-        starts_on, ends_on = primary_week.starts_on, primary_week.ends_on
+        starts_on = anchor_start + timedelta(weeks=selected_week - 1)
+        ends_on = starts_on + timedelta(days=6)
         selected_day = _parse_selected_day(day, today=today, starts_on=starts_on, ends_on=ends_on)
 
         week_sessions = sorted(
