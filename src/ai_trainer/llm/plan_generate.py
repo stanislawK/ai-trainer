@@ -1,0 +1,152 @@
+"""`plan.generate` (ADR-0043, PRD 0019 B10, B58, #1079): a gym or climbing plan's content in one
+structured call. The instructions hold the rules and the time context only. What the athlete
+said, the catalogue's exercises and the knowledge passages go in the user turn as JSON, because
+none of them may give orders (ADR-0043's #1079 amendment); the call has no tools. The content's
+types and checks are in `domain/plan_workouts.py`
+and `domain/plan_checks.py`."""
+
+from collections.abc import Sequence
+from dataclasses import dataclass
+from typing import Self
+from uuid import UUID
+
+from pydantic import BaseModel, model_validator
+from pydantic.main import IncEx
+from pydantic_ai import ModelRetry
+
+from ai_trainer.application.ports.llm_gateway import LlmGatewayPort, LlmGatewayResult
+from ai_trainer.domain.llm_calls import ProviderPreferences, ReasoningEffort
+from ai_trainer.domain.plan_checks import blocks_plan, find_problems
+from ai_trainer.domain.plan_workouts import (
+    PlanBrief,
+    PlanContent,
+    PlanProblem,
+)
+from ai_trainer.llm.prompts.registry import PromptRegistry
+from ai_trainer.llm.prompts.template import PromptTemplate, TextRenderer
+
+PLAN_GENERATE_TEMPLATE_ID = "plan.generate"
+PLAN_GENERATE_VERSION = 1
+# The note a plan with problems goes back with, once, in the same run.
+PLAN_GENERATE_RETRY_ID = "plan.generate.retry"
+PLAN_GENERATE_RETRY_VERSION = 1
+
+# The brief's fields the model reads as data. An exercise's ID and a passage's source record stay
+# in code, which attaches them to the keys the model picks.
+_EXERCISE: IncEx = {"key", "name", "equipment", "target"}
+_SOURCE: IncEx = {"title", "evidence_tier"}
+_PASSAGE: dict[str, IncEx | bool] = {"key": True, "text": True, "source": _SOURCE}
+_DATA: dict[str, IncEx | bool] = {
+    "sport_id": True,
+    "goal_text": True,
+    "goal_target_date": True,
+    "level": True,
+    "limits": True,
+    "equipment": True,
+    "sessions_per_week": True,
+    "session_minutes": True,
+    "phases": True,
+    "exercises": {"__all__": _EXERCISE},
+    "passages": {"__all__": _PASSAGE},
+}
+
+
+class PlanRetryDeps(BaseModel):
+    problems: Sequence[PlanProblem]
+
+
+def plan_user_turn(brief: PlanBrief) -> str:
+    return brief.model_dump_json(include=_DATA, exclude_none=True)
+
+
+def plan_output(deps: BaseModel, texts: TextRenderer) -> type[PlanContent]:
+    """The template's output check: every problem sends the first reply back, and only one that
+    leaves no usable plan refuses the second. What the second still gets wrong otherwise, such as
+    an unsupported claim, is dropped when the plan is expanded. Built once per run: it counts
+    the run's replies."""
+    brief = PlanBrief.model_validate(deps)
+    replies = 0
+
+    class Checked(PlanContent):
+        __doc__ = PlanContent.__doc__
+
+        @model_validator(mode="before")
+        @classmethod
+        def _count(cls, value: object) -> object:
+            nonlocal replies
+            replies += 1
+            return value
+
+        @model_validator(mode="after")
+        def _has_no_problem(self) -> Self:
+            problems = [p for p in find_problems(self, brief) if replies == 1 or blocks_plan(p)]
+            if problems:
+                raise ModelRetry(
+                    texts.render_text(
+                        PLAN_GENERATE_RETRY_ID,
+                        PLAN_GENERATE_RETRY_VERSION,
+                        PlanRetryDeps(problems=problems),
+                    )
+                )
+            return self
+
+    # The output tool's name and schema title come from the class name.
+    Checked.__name__ = Checked.__qualname__ = PlanContent.__name__
+    return Checked
+
+
+def plan_generate_template() -> PromptTemplate[PlanBrief, PlanContent]:
+    return PromptTemplate(
+        id=PLAN_GENERATE_TEMPLATE_ID,
+        version=PLAN_GENERATE_VERSION,
+        locale="en",
+        deps_type=PlanBrief,
+        output_type=PlanContent,
+        model_settings_key="plan_generate_model",
+        provider_settings_key="plan_generate_provider_preferences",
+        reasoning_effort_settings_key="plan_generate_reasoning_effort",
+        timeout_settings_key="plan_generate_timeout_seconds",
+        # The output is checked and laid out by code, not a reply in the trainer's voice.
+        persona=False,
+        output_retries=1,
+        output_check=plan_output,
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class PlanGenerateCall:
+    """The template's call settings from `Settings` (ADR-0026)."""
+
+    model: str
+    provider: ProviderPreferences | None
+    reasoning_effort: ReasoningEffort | None
+    timeout_seconds: float
+
+
+class LlmPlanWriter:
+    """Implements `PlanWriterPort` through the text gateway, which writes the call's `llm_calls`
+    row under the athlete (ADR-0018)."""
+
+    def __init__(
+        self, *, registry: PromptRegistry, gateway: LlmGatewayPort, call: PlanGenerateCall
+    ) -> None:
+        self._registry = registry
+        self._gateway = gateway
+        self._call = call
+
+    async def write(self, *, user_id: UUID, brief: PlanBrief) -> LlmGatewayResult[PlanContent]:
+        template = self._registry.get(PLAN_GENERATE_TEMPLATE_ID, PLAN_GENERATE_VERSION)
+        return await self._gateway.run(
+            user_id=user_id,
+            template_id=template.id,
+            template_version=template.version,
+            model_id=self._call.model,
+            output_type=plan_output(brief, self._registry),
+            instructions=self._registry.render_instructions(template.id, template.version, brief),
+            prompt=plan_user_turn(brief),
+            temperature=template.temperature,
+            output_retries=template.output_retries,
+            provider=self._call.provider,
+            reasoning_effort=self._call.reasoning_effort,
+            timeout_seconds=self._call.timeout_seconds,
+        )

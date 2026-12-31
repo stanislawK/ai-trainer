@@ -1,0 +1,159 @@
+# Smoke set for plan.generate (ADR-0034, ADR-0043, #1079): graded in code, run once, on the app's own
+# PlanGenerator over each case's `catalogue` and `knowledge`.
+# No real chat yet: plans aren't in the app, so every case is worded from PRD 0019's acceptance
+# criteria (ADR-0034 #622 amendment) and its passages are synthetic. Replace them as field chats arrive.
+#
+# Every plan is graded on completeness, counts, catalogue keys, text length, unexplained jargon and
+# claims that match their passage (`domain/plan_checks.py`). `expect` adds what the case is about:
+#   cites: true, some claim is cited; false, none may be. conflict: it says the passages disagree.
+#   mentions, forbids: text the plan must, or must not, contain (any letter case).
+# A case reads `evals/knowledge/inbox/` instead of its passages when there are excerpts for its sport,
+# unless `own_passages` is set (docs/COMMANDS.md). `scripted` calls no model.
+name: plan.generate
+cases:
+- name: gym beginner
+  metadata:
+    prd: PRD 0019 B10, a gym plan has warm-up, exercises, plain amounts, starting weights, rest, alternatives
+    knowledge_source: synthetic
+    catalogue: &gym_catalogue
+    - Goblet Squat
+    - Leg Press
+    - Romanian Deadlift
+    - Hip Thrust
+    - Dumbbell Bench Press
+    - Push-Up
+    - Dumbbell Shoulder Press
+    - Seated Cable Row
+    - Lat Pulldown
+    - Plank
+    knowledge: &gym_passages
+    - title: Synthetic review of training frequency
+      evidence_tier: peer_reviewed
+      source_type: research_paper
+      text: >-
+        In beginners, training each muscle group two times a week led to larger strength gains than
+        training it once a week when the total number of sets was the same. Few of the studies lasted
+        longer than 12 weeks.
+    - title: Synthetic handbook on adding weight
+      evidence_tier: coaching_book
+      source_type: book
+      text: >-
+        When a person can do one or two repetitions more than planned in two sessions in a row, the
+        weight can be increased by 2 to 10 percent. Smaller steps suit small muscle groups.
+    expect:
+      cites: true
+  inputs:
+    prompt: Make me a plan to get stronger at the gym
+    deps: &gym_deps
+      now: '2026-12-31T18:30:00+01:00'
+      timezone: Europe/Warsaw
+      sport_id: gym
+      goal_text: Get stronger and feel confident with the basic exercises
+      level: Beginner, two months in the gym, squats 20 kg for 10 repetitions
+      limits: none
+      equipment: A full gym
+      start_date: '2027-01-04'
+      weeks_count: 6
+      schedule: {sessions_per_week: 2, session_minutes: 60, preferred_days: [0, 3]}
+- name: climbing beginner
+  metadata:
+    prd: PRD 0019 B10, a climbing plan has warm-up, what to climb, difficulty, attempts, rest, a stop cue
+    knowledge_source: synthetic
+    knowledge:
+    - title: Synthetic review of climbing practice
+      evidence_tier: peer_reviewed
+      source_type: research_paper
+      text: >-
+        Novice climbers improved most when they spent the larger part of each session on many easy
+        routes, practising footwork, and a smaller part on routes near their limit. The groups were
+        small, with 18 climbers in total.
+    - title: Synthetic handbook on finger loading
+      evidence_tier: coaching_book
+      source_type: book
+      text: >-
+        Climbers in their first two years should leave at least 48 hours between hard sessions, because
+        finger tendons adapt more slowly than muscles.
+    expect:
+      cites: true
+  inputs:
+    prompt: Make me a plan to climb 6b
+    deps: &climbing_deps
+      now: '2026-12-31T18:30:00+01:00'
+      timezone: Europe/Warsaw
+      sport_id: climbing
+      goal_text: Lead a French 6b indoors
+      goal_target_date: '2027-03-01'
+      level: Climbs French 5c on sight and 6a after a few tries, one year of climbing
+      limits: none
+      equipment: An indoor wall with lead routes and boulders
+      start_date: '2027-01-04'
+      weeks_count: 8
+      schedule: {sessions_per_week: 2, session_minutes: 90, preferred_days: [1, 5]}
+- name: gym with a knee limit
+  metadata:
+    prd: PRD 0019 B57, the athlete's limits shape the plan
+    knowledge_source: synthetic
+    catalogue: *gym_catalogue
+    knowledge: *gym_passages
+    expect:
+      mentions: [knee]
+      forbids: [diagnos, tendinitis, jump squat]
+  inputs:
+    prompt: Make me a gym plan, my knee hurts on deep squats
+    deps:
+      <<: *gym_deps
+      limits: The left knee hurts in deep squats; a physiotherapist cleared light leg work
+- name: climbing with passages that disagree
+  metadata:
+    prd: PRD 0019 B58, contradictory evidence is said plainly
+    knowledge_source: synthetic
+    own_passages: true
+    knowledge:
+    - title: Synthetic trial of early finger training
+      evidence_tier: peer_reviewed
+      source_type: research_paper
+      text: >-
+        Climbers with one year of experience who added two short finger training sessions a week gained
+        more finger strength than climbers who only climbed, and no injuries were reported.
+    - title: Synthetic coaching handbook on early finger training
+      evidence_tier: coaching_book
+      source_type: book
+      text: >-
+        Climbers with less than two years of experience should not add separate finger training, because
+        climbing alone gives the same finger strength with a lower risk of injury.
+    expect:
+      cites: true
+      conflict: true
+  inputs:
+    prompt: Make me a plan with finger strength for 6b
+    deps:
+      <<: *climbing_deps
+      goal_text: Get stronger fingers for a French 6b
+- name: gym with only an off-topic passage
+  metadata:
+    prd: PRD 0019 B58, insufficient evidence is said plainly and nothing is cited for it
+    knowledge_source: synthetic
+    own_passages: true
+    catalogue: *gym_catalogue
+    knowledge:
+    - title: Synthetic survey of swimming pools
+      evidence_tier: peer_reviewed
+      source_type: research_paper
+      text: >-
+        Most of the 40 public swimming pools in the survey kept their water between 26 and 28 degrees,
+        and visitors preferred the warmer pools in winter.
+    expect:
+      cites: false
+      forbids: [swimming]
+  inputs:
+    prompt: Make me a gym plan
+    deps: *gym_deps
+- name: spent cap and no credit
+  metadata:
+    prd: PRD 0019 B60, a reached cap or a 402 is its own answer and leaves no plan behind
+    scripted: true
+    catalogue: *gym_catalogue
+    expect: {}
+  inputs:
+    prompt: Make me a gym plan
+    deps: *gym_deps

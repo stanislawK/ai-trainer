@@ -323,8 +323,23 @@ uv run playwright install chromium           # one-time browser download for e2e
 uv run pytest tests/e2e -n 0                 # e2e specs, serial (needs `docker compose up`; excluded from `uv run pytest`)
 uv run ai-trainer-evals run <template-id> --max-usd <USD> [--version N] [--promote]   # full eval run; only --promote writes baseline (costs money)
 uv run ai-trainer-evals smoke <set-id>|--all --max-usd <USD> # per-change smoke sets in evals/smoke/ (real models, costs cents)
+uv run ai-trainer-evals smoke plan.generate --max-usd 0.15   # gym and climbing plans; prints and reports `knowledge_source_mode` (ADR-0043)
 make latency-scenario [sport=gym]            # replay latency scenario on `make start`, p50/p95 per log turn (ADR-0026; costs money)
 ```
+
+**Real passages for `plan.generate`.** Its cases run on synthetic passages (`synthetic_fallback`) unless you put excerpts of approved documents in `evals/knowledge/inbox/`, which is git-ignored and never committed. Use one `.yaml` file per sport or document:
+
+```yaml
+sport: gym                                   # or climbing
+passages:
+- title: The document's title
+  author: Its author                         # optional
+  evidence_tier: peer_reviewed               # or coaching_book, article_or_transcript
+  source_type: research_paper                # or book, talk_or_podcast, article
+  text: The excerpt, a paragraph or two.
+```
+
+The first three passages per sport are read, in file-name order. The contradictory and off-topic cases keep their synthetic passages, and each result line says which it ran on. A file that can't be read stops the run before any model call.
 
 ## Data, catalogue & knowledge CLIs
 

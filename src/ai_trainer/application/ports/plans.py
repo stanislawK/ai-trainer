@@ -3,6 +3,8 @@ from decimal import Decimal
 from typing import Protocol
 from uuid import UUID
 
+from ai_trainer.application.ports.llm_gateway import LlmGatewayResult
+from ai_trainer.domain.plan_workouts import PlanBrief, PlanContent
 from ai_trainer.domain.plans import (
     NewPlanDraft,
     PlanAction,
@@ -54,4 +56,13 @@ class PlanDaySpendPort(Protocol):
 
     async def spent_between(self, start: datetime, end: datetime) -> Decimal:
         """The cost of every plan call created in `[start, end)`; one with no cost adds zero."""
+        ...
+
+
+class PlanWriterPort(Protocol):
+    """Writes a plan's content with one model call (ADR-0043 *Decision* 2)."""
+
+    async def write(self, *, user_id: UUID, brief: PlanBrief) -> LlmGatewayResult[PlanContent]:
+        """Never raises for a model or provider failure (ADR-0007). `user_id` is only the call's
+        acting user (ADR-0018)."""
         ...

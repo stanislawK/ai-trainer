@@ -175,6 +175,47 @@ class ArrivalSpec(BaseModel):
     claims_correction: Callable[[str], bool]
 
 
+# What a plan's main step can carry beyond what to do and how much (PRD 0019 B10).
+type StepField = Literal[
+    "exercise_key",
+    "alternative_keys",
+    "difficulty_guidance",
+    "effort_feel",
+    "rest",
+    "stop_cue",
+]
+
+# Words a plan explains in brackets wherever it uses them; a sport adds its own.
+TRAINING_JARGON = (
+    "RPE",
+    "DOMS",
+    "VO2max",
+    "anaerobic",
+    "deload",
+    "hypertrophy",
+    "macrocycle",
+    "mesocycle",
+    "microcycle",
+    "periodization",
+    "periodisation",
+    "progressive overload",
+    "supercompensation",
+)
+
+
+class PlanSpec(BaseModel):
+    """What generating a plan in a sport needs (ADR-0043, #1079): the movements its catalogue is
+    searched for (none when it has no catalogue), the knowledge searches, the fields every main
+    step must carry, and its jargon."""
+
+    model_config = ConfigDict(frozen=True)
+
+    movements: tuple[str, ...] = ()
+    knowledge_queries: tuple[str, ...]
+    required_fields: tuple[StepField, ...]
+    jargon: tuple[str, ...]
+
+
 class SportPlugin(BaseModel):
     """What the app knows about a sport (ADR-0006): an ID, the key its label is looked up by
     in templates (G5), its Lucide icon and, once the sport can be logged, its extraction
@@ -196,6 +237,8 @@ class SportPlugin(BaseModel):
     # The `router_fast` yes/no question whose sure answer makes a log this sport's (B23, #984),
     # for wording its sport question leaves split.
     sure_log_question: str | None = None
+    # What a training plan in it needs; a sport without one has no plans yet (#1079).
+    plan: PlanSpec | None = None
 
 
 # Every sport payload carries its activities under this key (ADR-0006, ADR-0022).
