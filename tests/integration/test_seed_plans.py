@@ -1,4 +1,4 @@
-"""The `plans_beginner` seed scenario on PostgreSQL (ADR-0013, ADR-0043, #1077): seeded through
+"""The plan seed scenarios on PostgreSQL (ADR-0013, ADR-0043, #1077): seeded through
 `make seed`'s own `main`. In the `seed_users` group, as it creates the shared seed user."""
 
 from collections.abc import Callable
@@ -9,6 +9,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ai_trainer.adapters.plans_repository import SqlAlchemyPlansRepository
 from ai_trainer.adapters.users_repository import SqlAlchemyUsersRepository
+from ai_trainer.domain.plan_intervals import states_interval
+from ai_trainer.domain.plan_workouts import PlannedWorkout
 from scripts.seed import __main__ as cli
 from tests.chat_support import FROZEN_NOW, FixedClock
 
@@ -41,3 +43,25 @@ async def test_plans_beginner_leaves_one_active_eight_week_gym_plan(
     # Made-up data never claims a source.
     assert all(not s.citations for s in plan.sessions)
     assert "no sources" in plan.evidence_notes
+
+
+async def test_plans_cycling_leaves_an_active_plan_of_timed_rides(
+    monkeypatch: pytest.MonkeyPatch, db_session_factory: Factory
+) -> None:
+    monkeypatch.setattr(cli, "local_checkout", lambda _: True)
+    monkeypatch.setattr(cli, "build_session_factory", lambda _: db_session_factory)
+    monkeypatch.setattr(cli, "UtcClock", FixedClock)
+
+    assert await cli.main(["plans_cycling"]) == 0
+
+    user = await SqlAlchemyUsersRepository(db_session_factory).get_by_sub("seed-athlete")
+    assert user is not None
+    plan = await SqlAlchemyPlansRepository(db_session_factory).active_plan(user.id, "cycling")
+    assert plan is not None
+    assert len(plan.sessions) == 8
+    for planned in plan.sessions:
+        steps = PlannedWorkout.model_validate(planned.workout).steps
+        assert [step.kind for step in steps] == ["warm_up", "main", "cool_down"]
+        for step in steps:
+            assert step.intervals is not None
+            assert states_interval(step.intervals, step.amount, step.rest)

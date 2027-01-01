@@ -1,12 +1,22 @@
-"""A confirmed training plan, with structured steps and recent unlinked gym sessions for
-workout detail and manual linking (ADR-0043, #1077, #1083)."""
+"""Confirmed training plans: a gym one with structured steps and recent unlinked sessions for
+workout detail and manual linking (ADR-0043, #1077, #1083), and a cycling one of timed steps
+(#1080)."""
 
 from datetime import date, datetime, time, timedelta
 
 from pydantic import JsonValue
 
+from ai_trainer.domain.plan_workouts import (
+    PlannedScience,
+    PlannedStep,
+    PlannedWorkout,
+    RideEffort,
+    StepInterval,
+    StepKind,
+)
 from ai_trainer.domain.plans import PlanPhase, PlanProposal, ProposedSession
 from scripts.seed.builders.chat import at, local_day, session
+from scripts.seed.builders.cycling import CYCLING_PROFILE
 from scripts.seed.builders.gym import GYM_PROFILE, gym_session, lift
 from scripts.seed.scenario import Scenario, SeedData, SeedPlan
 
@@ -134,6 +144,121 @@ def _build(anchor: datetime) -> SeedData:
     )
 
 
+_RIDE_WEEKS = 4
+_NO_SOURCES = "Sample data for local testing, written by hand: no sources were read."
+
+
+def _ride_step(
+    kind: StepKind,
+    what: str,
+    amount: str,
+    feel: str,
+    effort: RideEffort,
+    repeats: int,
+    work: int,
+    recovery: int,
+) -> PlannedStep:
+    return PlannedStep(
+        kind=kind,
+        what_to_do=what,
+        amount=amount,
+        exercise=None,
+        difficulty_guidance="Ease off if you can't keep the effort even." if kind == "main" else "",
+        effort_feel=feel,
+        rest="2 minutes of very easy riding after each" if recovery else "None",
+        stop_cue="Stop if a knee hurts or you feel dizzy." if kind == "main" else "",
+        alternatives=(),
+        intervals=StepInterval(
+            repeats=repeats, work_seconds=work, effort=effort, recovery_seconds=recovery
+        ),
+    )
+
+
+_WARM_UP = _ride_step(
+    "warm_up", "Ride gently on a flat road.", "10 minutes", "You can sing.", "easy", 1, 600, 0
+)
+_COOL_DOWN = _ride_step(
+    "cool_down", "Spin home gently.", "5 minutes", "Your breath is calm.", "very_easy", 1, 300, 0
+)
+# Days after Monday, the ride's title, its effort and its main step.
+_RIDES = (
+    (
+        1,
+        "Short hills",
+        "Hard",
+        _ride_step(
+            "main",
+            "Ride up a gentle hill, then roll back down.",
+            "4 times 1 minute",
+            "You can say only a few words.",
+            "hard",
+            4,
+            60,
+            120,
+        ),
+    ),
+    (
+        5,
+        "Steady ride",
+        "Easy",
+        _ride_step(
+            "main",
+            "Ride at an even pace.",
+            "30 minutes",
+            "You can talk in full sentences.",
+            "steady",
+            1,
+            1800,
+            0,
+        ),
+    ),
+)
+
+
+def _build_cycling(anchor: datetime) -> SeedData:
+    today = local_day(anchor, 0)
+    monday = today - timedelta(days=today.weekday())
+    sessions = tuple(
+        ProposedSession(
+            week_number=week,
+            scheduled_date=monday + timedelta(weeks=week - 1, days=offset),
+            title=title,
+            duration_min=45,
+            effort_label=effort,
+            why_line="One harder ride and one easy ride a week.",
+            workout=PlannedWorkout(
+                heavy=(),
+                steps=(_WARM_UP, main, _COOL_DOWN),
+                what=f"{title}: a warm-up, one main part and a cool-down.",
+                why="Mixing easy and harder riding builds fitness without tiring you out.",
+                personal_tailoring="Tuesday and Saturday leave days to recover between rides.",
+                science=PlannedScience(
+                    evidence="insufficient", claims=(), uncertainty_or_conflict=_NO_SOURCES
+                ),
+            ).model_dump(mode="json"),
+        )
+        for week in range(1, _RIDE_WEEKS + 1)
+        for offset, title, effort, main in _RIDES
+    )
+    proposal = PlanProposal(
+        title="First 4 weeks on the bike",
+        goal_text="Ride an hour without getting tired",
+        weeks_count=_RIDE_WEEKS,
+        start_date=monday,
+        assumptions=("Two rides a week, Tuesday and Saturday",),
+        why_summary="One harder ride and one easy ride leave time to recover.",
+        evidence_notes=_NO_SOURCES,
+        phases=(
+            PlanPhase(name="Settle in", start_week=1, end_week=2, focus_summary="Easy riding"),
+            PlanPhase(name="Build", start_week=3, end_week=4, focus_summary="Steady riding"),
+        ),
+        sessions=sessions,
+    )
+    return SeedData(
+        sport_profiles={"cycling": CYCLING_PROFILE}, plans=(SeedPlan("cycling", proposal),)
+    )
+
+
 SCENARIOS = (
     Scenario(
         "plans_beginner",
@@ -141,5 +266,12 @@ SCENARIOS = (
         "with two recent unlinked gym sessions.",
         "training",
         _build,
+    ),
+    Scenario(
+        "plans_cycling",
+        "An active 4-week beginner cycling plan on Tuesdays and Saturdays, in its first week, "
+        "with timed steps.",
+        "training",
+        _build_cycling,
     ),
 )

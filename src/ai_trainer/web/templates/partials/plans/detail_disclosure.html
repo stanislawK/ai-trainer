@@ -15,6 +15,7 @@
     <p class="lbl-2 text-xs font-medium uppercase tracking-wide">Warm-up{% if step.amount %} · {{ step.amount }}{% endif %}</p>
     <p class="lbl-1 mt-1 text-sm">{{ step.title }}</p>
     {% if step.what_to_do %}<p class="lbl-2 mt-0.5 text-xs">{{ step.what_to_do }}</p>{% endif %}
+    {% if step.effort_feel %}<p class="lbl-3 mt-1 text-xs">Effort: {{ step.effort_feel }}</p>{% endif %}
   </div>
   {% endfor %}
 
@@ -34,6 +35,9 @@
           {% endif %}
           {% if step.what_to_do %}
           <p class="lbl-2 mt-0.5 text-sm">{{ step.what_to_do }}</p>
+          {% endif %}
+          {% if step.effort_feel %}
+          <p class="lbl-3 mt-1 text-xs">Effort: {{ step.effort_feel }}</p>
           {% endif %}
           {% if step.difficulty_guidance %}
           <p class="lbl-3 mt-1 text-xs">{{ step.difficulty_guidance }}</p>
@@ -93,6 +97,7 @@
     <p class="lbl-2 text-xs font-medium uppercase tracking-wide">Cool-down{% if step.amount %} · {{ step.amount }}{% endif %}</p>
     <p class="lbl-1 mt-1 text-sm">{{ step.title }}</p>
     {% if step.what_to_do %}<p class="lbl-2 mt-0.5 text-xs">{{ step.what_to_do }}</p>{% endif %}
+    {% if step.effort_feel %}<p class="lbl-3 mt-1 text-xs">Effort: {{ step.effort_feel }}</p>{% endif %}
   </div>
   {% endfor %}
 
