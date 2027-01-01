@@ -31,7 +31,7 @@ from ai_trainer.domain.llm_calls import LlmCallOutcome
 from ai_trainer.domain.onboarding import OnboardingAnswer, OnboardingStep
 from ai_trainer.domain.plan_workouts import PlanBrief, PlanContent
 from ai_trainer.domain.sport_profile import SportProfile
-from ai_trainer.domain.sports.registry import default_sport_registry
+from ai_trainer.domain.sports.registry import SportRegistry, default_sport_registry
 from ai_trainer.domain.users import NewUser, User, UserStatus
 from ai_trainer.llm.conversation import build_prompt_registry
 from ai_trainer.llm.evals.answer_fixtures import EMBEDDING_MODEL, CaseHistory, CaseKnowledge
@@ -114,13 +114,13 @@ def refusal(*, credit_exhausted: bool) -> LlmGatewayResult[PlanContent]:
 class World:
     """One athlete and the flow they use."""
 
-    def __init__(self, factory: Factory, user: User) -> None:
+    def __init__(self, factory: Factory, user: User, sports: SportRegistry | None = None) -> None:
         self.factory = factory
         self.user = user
         self.clock, self.spend, self.reader, self.writer = Clock(), Spend(), Reader(), Writer()
         self.plans = SqlAlchemyPlansRepository(factory)
         self.profiles = SqlAlchemyOnboardingRepository(factory)
-        sports, knowledge = default_sport_registry(), CaseKnowledge([])
+        sports, knowledge = sports or default_sport_registry(), CaseKnowledge([])
         self.flow = PlanCreation(
             sports=sports,
             facts=PlanFacts(profiles=self.profiles, reader=self.reader),

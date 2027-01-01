@@ -33,7 +33,7 @@ from tests.plan_creation_support import (
     question,
     refusal,
 )
-from tests.plan_support import proposal
+from tests.plan_support import proposal, sports_without_cycling_plans
 
 _GOAL = Goal(text="Squat my bodyweight", sport_id="gym")
 _ASSUMED: tuple[PlanAssumptionKey, ...] = ("equipment", "weeks", "start_date")
@@ -477,7 +477,14 @@ async def test_an_option_the_card_never_offered_is_refused(ada: World) -> None:
         await ada.flow.answer(ada.user, card.inputs, card.purpose, "Get stronger")
 
 
+async def test_a_cycling_plan_starts_with_its_goal(ada: World) -> None:
+    asked = question(await ada.flow.start(ada.user, "cycling"))
+
+    assert (asked.purpose, asked.inputs.sport_id) == ("plan_goal", "cycling")
+
+
 async def test_a_sport_without_plans_is_refused_before_anything_is_read(ada: World) -> None:
+    ada = World(ada.factory, ada.user, sports_without_cycling_plans())
     with pytest.raises(PlansNotSupportedError):
         await ada.flow.start(ada.user, "cycling", text="A cycling plan")
     assert ada.reader.reads == []

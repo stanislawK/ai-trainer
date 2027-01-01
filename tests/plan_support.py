@@ -24,6 +24,7 @@ from ai_trainer.domain.plans import (
     StoredPhase,
     TrainingPlan,
 )
+from ai_trainer.domain.sports.registry import SportRegistry, default_sport_registry
 
 START = date(2027, 1, 4)
 CREATED = datetime(2026, 12, 31, 12, tzinfo=UTC)
@@ -109,6 +110,14 @@ def cited_source(title: str = "Strength twice a week") -> CitedSource:
         source_type=SourceType.RESEARCH_PAPER,
         attribution=None,
         locator=PageLocator(page=1),
+    )
+
+
+def sports_without_cycling_plans() -> SportRegistry:
+    """The real sports, with cycling as a sport that has no plans yet."""
+    return SportRegistry(
+        sport.model_copy(update={"plan": None}) if sport.id == "cycling" else sport
+        for sport in default_sport_registry().all()
     )
 
 
