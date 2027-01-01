@@ -5,13 +5,13 @@ none of them may give orders (ADR-0043's #1079 amendment); the call has no tools
 types and checks are in `domain/plan_workouts.py`
 and `domain/plan_checks.py`."""
 
+import json
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import suppress
 from dataclasses import dataclass
 from typing import Annotated, Any, Literal, Self
 from uuid import UUID
 
-import pydantic_core
 from pydantic import BaseModel, Field, create_model, model_validator
 from pydantic.json_schema import SkipJsonSchema
 from pydantic.main import IncEx
@@ -72,6 +72,9 @@ _FILLED: Mapping[StepField, type] = {
 }
 
 
+_JSON = json.JSONDecoder()
+
+
 class PlanRetryDeps(BaseModel):
     problems: Sequence[PlanProblem]
     timed_steps: bool
@@ -83,14 +86,15 @@ def plan_user_turn(brief: PlanBrief) -> str:
 
 def _lists_read(value: object) -> object:
     """The reply with a list it sent as JSON text decoded, which glm-5.3-flash sometimes does with
-    `workouts`. Text that isn't JSON stays, and the schema refuses it."""
+    `workouts`, at times with a stray bracket after the whole list. Text that isn't JSON stays,
+    and the schema refuses it."""
     if not isinstance(value, Mapping):
         return value
     read = dict(value)
     for name in ("phases", "workouts"):
         if isinstance(text := read.get(name), str):
             with suppress(ValueError):
-                read[name] = pydantic_core.from_json(text)
+                read[name], _ = _JSON.raw_decode(text.strip())
     return read
 
 

@@ -686,9 +686,13 @@ async def test_an_amount_without_a_number_goes_back(monkeypatch: pytest.MonkeyPa
     assert "`no_digit` a few" in json.dumps(provider.requests[1]["messages"][-1])
 
 
-async def test_lists_the_model_sent_as_json_text_are_read(monkeypatch: pytest.MonkeyPatch) -> None:
+# The model sometimes closes the plan inside the text too: a whole list, then a stray bracket.
+@pytest.mark.parametrize("after", ["", "}", " ]}"])
+async def test_lists_the_model_sent_as_json_text_are_read(
+    monkeypatch: pytest.MonkeyPatch, after: str
+) -> None:
     written = content("gym")
-    provider = _Provider(written | {"workouts": json.dumps(written["workouts"])})
+    provider = _Provider(written | {"workouts": json.dumps(written["workouts"]) + after})
 
     proposal = await provider.generate(monkeypatch)
 
@@ -696,8 +700,11 @@ async def test_lists_the_model_sent_as_json_text_are_read(monkeypatch: pytest.Mo
     assert proposal.sessions[0].title == "Full body"
 
 
-async def test_text_that_is_no_json_list_goes_back(monkeypatch: pytest.MonkeyPatch) -> None:
-    provider = _Provider(content("gym", workouts="two workouts"), content("gym"))
+@pytest.mark.parametrize("text", ["two workouts", '[{"title": "Cut off"', "[{title: 1}]"])
+async def test_text_that_is_no_json_list_goes_back(
+    monkeypatch: pytest.MonkeyPatch, text: str
+) -> None:
+    provider = _Provider(content("gym", workouts=text), content("gym"))
 
     await provider.generate(monkeypatch)
 
