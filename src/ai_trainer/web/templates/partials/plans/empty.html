@@ -1,0 +1,17 @@
+{% from "components/icon.html" import icon %}
+<section class="mat-content rounded-3xl p-6 text-center space-y-4" aria-label="No training plans yet">
+  <div class="mx-auto flex justify-center">
+    <span class="lg lg-clear lg-mark text-primary [--m:64px]">{{ icon("calendar-check", "size-8") }}</span>
+  </div>
+  <div class="mx-auto max-w-md space-y-2">
+    <h2 class="lbl-1 text-2xl font-semibold">No training plan yet</h2>
+    <p class="lbl-2 text-sm leading-relaxed">
+      Plans are completely optional. Tell us your goal in plain words and we'll build a gentle weekly schedule using what you already shared.
+    </p>
+  </div>
+  <div class="flex flex-wrap justify-center gap-2.5 pt-1">
+    <a href="/c/new" class="lg lg-tinted min-h-11 text-sm">{{ icon("plus", "size-4") }}Create a training plan</a>
+    <a href="/c/new" class="lg lg-clear min-h-11 text-sm">Ask in chat</a>
+  </div>
+  <p class="lbl-3 text-xs">You can keep logging workouts anytime without a plan.</p>
+</section>
