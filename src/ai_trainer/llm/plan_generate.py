@@ -60,6 +60,8 @@ _DATA: dict[str, IncEx | bool] = {
 
 # "3 sets of 10", never "a few".
 _Amount = Annotated[str, Field(pattern=r"\d")]
+# "4 times 2 minutes": beside `intervals` a model leaves the time out of the athlete's text.
+_TimedAmount = Annotated[str, Field(pattern=r"\d.*(?:hour|min|sec)")]
 
 
 _MainKind = Literal["main"]
@@ -101,7 +103,8 @@ def _lists_read(value: object) -> object:
 def _shaped(brief: PlanBrief) -> type[PlanContent]:
     """`PlanContent` whose schema states this plan's counts: its phases, its workouts and each
     step's amounts, which hold a digit. A main step is a type of its own, with the fields its
-    sport requires not empty. Only a sport with timed steps is shown `intervals`, one per phase."""
+    sport requires not empty. Only a sport with timed steps is shown `intervals`, one per phase,
+    and its amounts hold a time too."""
 
     def exactly(count: int) -> object:
         return Field(min_length=count, max_length=count)
@@ -112,10 +115,11 @@ def _shaped(brief: PlanBrief) -> type[PlanContent]:
         if brief.timed_steps
         else (SkipJsonSchema[tuple[StepInterval, ...]], ())
     )
+    amount: Any = _TimedAmount if brief.timed_steps else _Amount
     step = create_model(
         StepDraft.__name__,
         __base__=StepDraft,
-        amounts=(Annotated[tuple[_Amount, ...], exactly(phases)], ...),
+        amounts=(Annotated[tuple[amount, ...], exactly(phases)], ...),
         intervals=intervals,
     )
     required: dict[str, Any] = {
