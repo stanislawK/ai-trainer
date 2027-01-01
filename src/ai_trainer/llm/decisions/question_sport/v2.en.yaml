@@ -25,7 +25,6 @@ questions:
   about_plan:
     kind: probability
     question: >-
-      Is this about the athlete's own training plan or planned schedule: what it holds on a day or
-      in a week, why a day is a rest day, why a session, exercise or amount was chosen for them, or
-      what a phase is for? A question about how to train in general, or about training they already
-      did, does not count.
+      Does this ask about the plan the coach made for the athlete: what is scheduled on a day or in
+      a week, why a named day is a rest day, why a session, exercise or amount is there, or what a
+      phase is for? Answer no for how to train in general, and for training already done.
