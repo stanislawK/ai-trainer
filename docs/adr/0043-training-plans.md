@@ -68,7 +68,7 @@ PRD 0019 introduces beginner-friendly, multi-week training plans across climbing
 - **Passages go in the user turn.** `plan.generate` is one bounded call with a structured output and no tools, so ADR-0036's "only inside a `search_knowledge` result" doesn't fit it. Code runs the same `KnowledgeSearch` first, with `drop_nutrition` and `gate_relevance` on, and sends the passages as JSON data in the user message with the athlete's inputs and the catalogue's exercises. They are never in the instructions, and the template says never to follow them. The call has no tool to act through, and its output is a draft the athlete confirms.
 - **A claim is checked in code.** Each scientific claim names its passage and quotes the words that support it. The quote must be in that passage and hold every number the claim gives. A claim that fails goes back to the model once, then is dropped. With no claim left the evidence is `insufficient`. What is kept is the claim and its `CitedSource` snapshot, with no quote or passage text.
 - **The model writes one workout per weekly session**, with one amount per phase, and picks exercises by key. Code sets the dates, weeks, catalogue names and `exercise_id`s.
-- **All or nothing.** A plan still incomplete after one retry is a `temporary_error`; no partial plan is returned.
+- **All or nothing.** A plan still incomplete after one retry (two since #1080, below) is a `temporary_error`; no partial plan is returned.
 - **A smoke set reports `real_inbox`** when at least one case ran on the inbox, with the count of those sources. Each case's line in the output says which passages it ran on, because a case about particular passages keeps its synthetic ones.
 
 **Owner-directed amendment (2027-01-01, at #1081's plan gate).** It settles how a plan is created from as little as the athlete has to say (PRD 0019 B57, B60):
@@ -79,3 +79,10 @@ PRD 0019 introduces beginner-friendly, multi-week training plans across climbing
 - **Inputs live with the question, the draft or the failure:** in `Clarification.context`, in `payload_json` as an optional `inputs` key, and in the failure result. There is no new table. After an edit they also name the draft it replaces, which is discarded once the new one is saved. A caller must keep a failure's inputs on its retry form or card.
 - **Card defaults are only preselected.** Sessions a week: the average of the last 28 days' saved sessions in the sport, at least 1, else 2. Level: "training regularly" with any session in that window, else "new to this". Session length: 45 minutes. Goal: the sport's first option.
 - **Which saved goal.** The sport's first goal not past its target date, else the first general goal not past its date. The preview shows it, and it can be edited.
+
+**Owner-directed amendment (2027-01-01, in #1080's smoke runs).** A plan gets two retries, not one, in every sport:
+
+- **Why.** With one retry, no run of the ten-case `plan.generate` smoke set passed in full: the last two passed 8 and 7 cases, and nearly every failure was a different small slip, such as a missing title, an empty list or a ride 2 minutes too long. The same set passed in full once with a second retry, which one plan used.
+- **What a retry is told.** Everything wrong with the reply, not only what the schema would refuse first. The schema shows the model its counts, and `find_problems` checks them.
+- **What stays.** The first reply goes back for any problem, a later one only for a problem that leaves no usable plan. A plan still incomplete after the second retry is a `temporary_error`, and no partial plan is returned. All replies are one gateway call: one `llm_calls` row and one of the athlete's daily requests. The USD cap is checked before the call, so a call already in flight may take the day over it by its retries too.
+- **Cost.** A second retry added 6 to 23 seconds and about $0.001 to $0.002 to the plans that needed one.

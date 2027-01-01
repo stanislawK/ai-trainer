@@ -268,10 +268,10 @@ async def _refused(monkeypatch: pytest.MonkeyPatch, **main: Any) -> str:
     """The note a ride with this main step goes back with, before it is refused."""
     steps = _ride_steps(**main)
     written = content("cycling", *[workout("cycling", steps=steps)] * 2)
-    provider = _Provider(written, written)
+    provider = _Provider(written, written, written)
     with pytest.raises(PlanTemporaryError):
         await provider.generate(monkeypatch, "cycling")
-    assert len(provider.requests) == 2
+    assert len(provider.requests) == 3
     return json.dumps(provider.requests[1]["messages"][-1])
 
 
@@ -517,30 +517,47 @@ async def test_a_mismatched_claim_goes_back_once_and_is_then_dropped(
         "no uncertainty",
     ],
 )
-async def test_a_plan_still_incomplete_after_one_retry_is_a_temporary_error(
+async def test_a_plan_still_incomplete_after_two_retries_is_a_temporary_error(
     monkeypatch: pytest.MonkeyPatch, broken: dict[str, Any]
 ) -> None:
     written = content("gym", workout("gym"), workout("gym", **broken))
-    provider = _Provider(written, written)
+    provider = _Provider(written, written, written)
 
     with pytest.raises(PlanTemporaryError):
         await provider.generate(monkeypatch)
 
-    assert len(provider.requests) == 2
+    assert len(provider.requests) == 3
+
+
+async def test_a_plan_put_right_in_its_second_retry_is_kept(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """ADR-0043's #1080 amendment: the second retry is told what the first left wrong."""
+    untitled = content("gym", workout("gym", title=""), workout("gym"))
+    restless = content("gym", workout("gym", steps=[step("gym", "warm_up")]), workout("gym"))
+    provider = _Provider(untitled, restless, content("gym"))
+
+    proposal = await provider.generate(monkeypatch)
+
+    assert len(provider.requests) == 3
+    assert "workout 1: `no_main_step`" in json.dumps(provider.requests[2]["messages"][-1])
+    assert proposal.sessions[0].title == "Full body"
 
 
 # A plan that could be shown is never lost to a retry that went wrong.
 @pytest.mark.parametrize(
-    "second", [402, content("gym", workouts="two workouts")], ids=["no credit", "unreadable"]
+    "retries",
+    [[402], [content("gym", workouts="two workouts")] * 2],
+    ids=["no credit", "unreadable"],
 )
 async def test_a_usable_first_reply_is_kept_when_its_retry_fails(
-    monkeypatch: pytest.MonkeyPatch, second: int | dict[str, Any]
+    monkeypatch: pytest.MonkeyPatch, retries: list[int | dict[str, Any]]
 ) -> None:
-    provider = _Provider(content("gym", why_summary="More hypertrophy."), second)
+    provider = _Provider(content("gym", why_summary="More hypertrophy."), *retries)
 
     proposal = await provider.generate(monkeypatch)
 
-    assert len(provider.requests) == 2
+    assert len(provider.requests) == 1 + len(retries)
     assert proposal.why_summary == "More hypertrophy."
 
 
@@ -761,7 +778,7 @@ async def test_text_that_is_no_json_list_goes_back(
 async def test_everything_wrong_with_the_first_reply_goes_back_at_once(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """There is one retry, so a slip in the shape must not hide what else is wrong (#1080)."""
+    """Retries are few, so a slip in the shape must not hide what else is wrong (#1080)."""
     short = workout("gym", steps=[step("gym", "warm_up", amounts=["5 minutes"]), step("gym")])
     bare = workout("gym", steps=[step("gym", "warm_up"), step("gym", alternative_keys=[])])
     del bare["sources_conflict"], bare["title"]
@@ -796,17 +813,17 @@ async def test_a_ride_told_for_one_phase_only_is_asked_for_each(
     assert "one entry for each phase" in note
 
 
-async def test_a_plan_that_twice_leaves_out_a_disagreement_is_refused(
+async def test_a_plan_that_always_leaves_out_a_disagreement_is_refused(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     silent = workout("gym")
     del silent["sources_conflict"]
-    provider = _Provider(content("gym", silent, silent), content("gym", silent, silent))
+    provider = _Provider(*[content("gym", silent, silent)] * 3)
 
     with pytest.raises(PlanTemporaryError):
         await provider.generate(monkeypatch)
 
-    assert len(provider.requests) == 2
+    assert len(provider.requests) == 3
 
 
 async def test_exercises_keep_their_catalogue_id_and_name() -> None:

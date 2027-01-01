@@ -36,7 +36,7 @@ from ai_trainer.llm.prompts.template import PromptTemplate, TextRenderer
 
 PLAN_GENERATE_TEMPLATE_ID = "plan.generate"
 PLAN_GENERATE_VERSION = 2
-# The note a plan with problems goes back with, once, in the same run.
+# The note a plan with problems goes back with, at most twice, in the same run.
 PLAN_GENERATE_RETRY_ID = "plan.generate.retry"
 PLAN_GENERATE_RETRY_VERSION = 2
 
@@ -146,7 +146,7 @@ def _shaped(brief: PlanBrief) -> type[PlanContent]:
     text; `find_problems` checks an amount's digit. A main step is a type of its own, with
     the fields its sport requires not empty. Only a sport with timed steps is shown `intervals`, one
     per phase. The counts are only shown: `find_problems` checks them with everything else, because
-    a reply the schema refuses uses up the one retry before its other problems are found."""
+    a reply the schema refuses uses up a retry before its other problems are found."""
 
     def exactly(count: int) -> object:
         return Field(json_schema_extra={"minItems": count, "maxItems": count})
@@ -192,7 +192,7 @@ def plan_output(
     deps: BaseModel, texts: TextRenderer, *, keep: Callable[[PlanContent], None] | None = None
 ) -> type[PlanContent]:
     """The template's output check: every problem sends the first reply back, and only one that
-    leaves no usable plan refuses the second. What the second still gets wrong otherwise, such as
+    leaves no usable plan refuses a later one. What that one still gets wrong otherwise, such as
     an unsupported claim, is dropped when the plan is expanded. Built once per run: it counts
     the run's replies. `keep` is given a first reply that goes back but could be shown."""
     brief = PlanBrief.model_validate(deps)
@@ -244,7 +244,7 @@ def plan_generate_template() -> PromptTemplate[PlanBrief, PlanContent]:
         timeout_settings_key="plan_generate_timeout_seconds",
         # The output is checked and laid out by code, not a reply in the trainer's voice.
         persona=False,
-        output_retries=1,
+        output_retries=2,
         output_check=plan_output,
     )
 
