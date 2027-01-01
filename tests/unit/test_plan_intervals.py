@@ -54,6 +54,17 @@ def _ride(repeats: int, work: int, recovery: int = 0) -> StepInterval:
         ("20 minutes in total: 5 times 3 minutes", "1 minute", _ride(5, 180, 60)),
         ("10 times 30 seconds", "No rest", _ride(10, 30)),
         ("2 minutes hard, then 1 minute easy, 6 times", "", _ride(6, 120, 60)),
+        ("10 easy minutes", "", _ride(1, 600)),
+        ("10 more minutes", "", _ride(1, 600)),
+        ("4 times 2 hard minutes", "1 very easy minute", _ride(4, 120, 60)),
+        ("Seventy minutes", "", _ride(1, 4200)),
+        ("Eighty-five minutes", "", _ride(1, 5100)),
+        ("A quarter of an hour", "", _ride(1, 900)),
+        ("Three quarters of an hour", "", _ride(1, 2700)),
+        ("4 times 1 minute hard, and then ride easy for 2 minutes", "", _ride(4, 60, 120)),
+        ("2 minutes hard and 1 minute easy, 6 times", "", _ride(6, 120, 60)),
+        ("20 minutes: 5 minutes easy, then 15 minutes steady", "", _ride(1, 1200)),
+        ("Sit tall and ride for 20 minutes", "", _ride(1, 1200)),
         # Repeats with no recovery are one continuous ride.
         ("5 minutes of easy spinning", "No rest needed; just keep pedalling.", _ride(2, 150)),
     ],
@@ -88,6 +99,9 @@ def test_ordinary_wordings_of_the_right_ride_pass(
         ("4 times 30 seconds, then 20 minutes easy", "2 minutes", _ride(4, 30, 120)),
         ("4 times 2 minutes, then 5 minutes easy", "1 minute", _ride(4, 120, 60)),
         ("4 times 30 seconds and 20 minutes easy", "2 minutes", _ride(4, 30, 120)),
+        ("4 times 5 minutes, then ride easy for 10 minutes", "1 minute", _ride(4, 300, 60)),
+        ("20 minutes and 10 minutes", "", _ride(1, 1200)),
+        ("20 minutes, then 20 minutes", "", _ride(1, 1200)),
     ],
 )
 def test_words_that_give_another_ride_do_not(
