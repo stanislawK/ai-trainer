@@ -37,11 +37,13 @@ _NUMBER_WORDS = {
 }
 _COUNT = rf"(?<!\w)(\d{{1,2}}|{'|'.join(_NUMBER_WORDS)})[\s-]*(?:weeks?|tygodni\w*)\b"
 _PLAN = r"(?:plan\w*|program\w*)"
+# Words that make "6 weeks … plan" a span in the athlete's story: "6 weeks off my plan".
+_STORY = r"(?!(?:off|on|into|in|of|with|without|before|from|my|this|that|the|last|old)\b)"
 # "6-week gym plan", "plan for 6 weeks", "6-tygodniowy plan", "plan na 6 tygodni"; never "6 weeks
 # ago" or "6 weeks after surgery".
 _PLAN_WEEKS = (
     re.compile(
-        rf"{_COUNT}(?!\s+(?:ago|after|since|temu|po)\b)\s+(?:[^\W\d_]+\s+){{0,2}}{_PLAN}\b",
+        rf"{_COUNT}(?!\s+(?:ago|after|since|temu|po)\b)\s+(?:{_STORY}[^\W\d_]+\s+){{0,2}}{_PLAN}\b",
         re.IGNORECASE,
     ),
     re.compile(
@@ -210,10 +212,11 @@ def goal_for(goals: Sequence[Goal], sport_id: str, *, today: date) -> Goal | Non
 
 
 def stated_weeks(text: str) -> int | None:
-    """The plan length a request names, when a plan can have it. No template reads one."""
-    for pattern in _PLAN_WEEKS:
-        if (match := pattern.search(text)) is not None:
-            said = match.group(1).casefold()
-            weeks = _NUMBER_WORDS[said] if said in _NUMBER_WORDS else int(said)
-            return weeks if MIN_WEEKS <= weeks <= MAX_WEEKS else None
-    return None
+    """The plan length a request names, when a plan can have it. Two such lengths are none: the
+    default is then shown as assumed. No template reads one."""
+    said = {
+        match.group(1).casefold() for pattern in _PLAN_WEEKS for match in pattern.finditer(text)
+    }
+    counts = {_NUMBER_WORDS[word] if word in _NUMBER_WORDS else int(word) for word in said}
+    possible = [weeks for weeks in counts if MIN_WEEKS <= weeks <= MAX_WEEKS]
+    return possible[0] if len(possible) == 1 else None

@@ -153,6 +153,12 @@ def test_the_sports_first_current_goal_is_used_else_a_general_one() -> None:
         ("I stopped 6 weeks ago plan me something", None),
         ("plan 3 days a week", None),
         ("make me a plan", None),
+        # A span in the athlete's story is not the plan's length.
+        ("I took 6 weeks off my plan, make me a new one", None),
+        ("after 8 weeks on this program I stalled", None),
+        ("I did a 3-week program, now I want a 6 week plan", 6),
+        # Two lengths a plan could have: neither is taken, so the length is shown as assumed.
+        ("I did a 6-week program, now I want a 4 week plan", None),
     ],
 )
 def test_the_length_a_request_names_is_read(said: str, weeks: int | None) -> None:
