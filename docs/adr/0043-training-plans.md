@@ -62,3 +62,11 @@ PRD 0019 introduces beginner-friendly, multi-week training plans across climbing
 - The USD cap sums every athlete's plan calls and is checked before each call. Calls already in flight may take the day over it by their own cost.
 - `plan_phases` and `plan_sessions` carry `user_id` too (invariant 1).
 - A replacement starts a new lineage at version 1. An adjusted plan's earlier version is `archived`. Only an active plan can be adjusted or replaced.
+
+**Owner-directed amendment (2026-12-31, at #1079's plan gate).** It settles how a generated plan reads the knowledge base and is written:
+
+- **Passages go in the user turn.** `plan.generate` is one bounded call with a structured output and no tools, so ADR-0036's "only inside a `search_knowledge` result" doesn't fit it. Code runs the same `KnowledgeSearch` first, with `drop_nutrition` and `gate_relevance` on, and sends the passages as JSON data in the user message with the athlete's inputs and the catalogue's exercises. They are never in the instructions, and the template says never to follow them. The call has no tool to act through, and its output is a draft the athlete confirms.
+- **A claim is checked in code.** Each scientific claim names its passage and quotes the words that support it. The quote must be in that passage and hold every number the claim gives. A claim that fails goes back to the model once, then is dropped. With no claim left the evidence is `insufficient`. What is kept is the claim and its `CitedSource` snapshot, with no quote or passage text.
+- **The model writes one workout per weekly session**, with one amount per phase, and picks exercises by key. Code sets the dates, weeks, catalogue names and `exercise_id`s.
+- **All or nothing.** A plan still incomplete after one retry is a `temporary_error`; no partial plan is returned.
+- **A smoke set reports `real_inbox`** when at least one case ran on the inbox, with the count of those sources. Each case's line in the output says which passages it ran on, because a case about particular passages keeps its synthetic ones.

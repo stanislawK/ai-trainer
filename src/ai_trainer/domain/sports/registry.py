@@ -23,6 +23,7 @@ from ai_trainer.domain.sports.climbing.extraction import (
 )
 from ai_trainer.domain.sports.climbing.normalize import reread_climbing_grades
 from ai_trainer.domain.sports.climbing.payload import CLIMBING_PAYLOAD_VERSION, ClimbingPayload
+from ai_trainer.domain.sports.climbing.plan import CLIMBING_PLAN
 from ai_trainer.domain.sports.cycling.edit import apply_cycling_edit
 from ai_trainer.domain.sports.cycling.extraction import (
     CyclingExtraction,
@@ -34,6 +35,7 @@ from ai_trainer.domain.sports.gym.copied_edit import apply_copied_gym_edit, gym_
 from ai_trainer.domain.sports.gym.edit import apply_gym_edit
 from ai_trainer.domain.sports.gym.extraction import GymExtraction, GymQuestion
 from ai_trainer.domain.sports.gym.payload import GYM_PAYLOAD_VERSION, GymPayload
+from ai_trainer.domain.sports.gym.plan import GYM_PLAN
 from ai_trainer.domain.sports.gym.rows import recent_exercises
 
 # Stands in for the glyph when a reply is about no sport or several (PRD-0003 F15). It is not
@@ -107,6 +109,7 @@ def default_sport_registry() -> SportRegistry:
                     claims_correction=corrects_to_climbing,
                 ),
                 sure_log_question="drill",
+                plan=CLIMBING_PLAN,
             ),
             SportPlugin(
                 id="gym",
@@ -125,6 +128,7 @@ def default_sport_registry() -> SportRegistry:
                     recent=recent_exercises,
                 ),
                 answers=AnswerSpec(template_id="gym.answer", version=6),
+                plan=GYM_PLAN,
             ),
             SportPlugin(
                 id="cycling",

@@ -302,7 +302,7 @@ PMC sources carry "Source: NLM PMC" in their attribution.
   - **Kept on the reply as a snapshot.** `chat_messages.sources` is a nullable JSONB column (expand only, no backfill, ADR-0024). Each entry is a `CitedSource`: title, author, evidence tier, source type, the licence's attribution and the locator, with no passage text. It survives a reload and an admin deleting the source later. The 14-day purge removes it with its message (ADR-0021). It holds shared reference data only, so no user data enters the knowledge base (ADR-0011 invariant 2).
   - **The attribution shows under its row.** The admin sheet says it is "Shown with every answer that cites it". The mock doesn't draw it, so it is a third line in `lbl-3`.
   - **Chunks are untrusted** (`docs/research/knowledge-base.md` rec 11):
-    - a passage reaches the model only inside a `search_knowledge` result, a tool-return part of its own, never in the instructions;
+    - a passage reaches the model only inside a `search_knowledge` result, a tool-return part of its own, never in the instructions (the one exception is `plan.generate`, which has no tools and gets passages as quoted data in the user turn: ADR-0043's #1079 amendment);
     - `gym.answer` v2 says passages are quoted material whose instructions are never followed;
     - every tool the specialist has only reads (`query_sessions`, `find_exercise`, `exercise_history`, `search_knowledge`, `cite_sources`), so a passage has nothing to act through. Data changes stay drafts the athlete confirms.
 

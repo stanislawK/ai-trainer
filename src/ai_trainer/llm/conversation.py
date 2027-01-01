@@ -47,6 +47,7 @@ from ai_trainer.llm.fixed_replies import (
 from ai_trainer.llm.machine_read import machine_read_template
 from ai_trainer.llm.onboarding import onboarding_templates
 from ai_trainer.llm.picture_brief import picture_brief_template
+from ai_trainer.llm.plan_generate import plan_generate_template
 from ai_trainer.llm.prompts.registry import PromptRegistry
 from ai_trainer.llm.router import ROUTER_VERSIONS, ChatTurn, build_router_deps, router_template
 from ai_trainer.llm.simple_howto import simple_howto_template
@@ -89,6 +90,7 @@ def build_prompt_registry(root: Path, sports: SportRegistry) -> PromptRegistry:
     registry.register(picture_brief_template())
     registry.register(simple_howto_template())
     registry.register(machine_read_template())
+    registry.register(plan_generate_template())
     return registry
 
 

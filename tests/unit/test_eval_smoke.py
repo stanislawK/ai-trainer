@@ -493,6 +493,7 @@ _TEMPLATE_SMOKE_IDS = (
     "onboarding.goals",
     "onboarding.level",
     "onboarding.schedule",
+    "plan.generate",
 )
 
 
@@ -530,10 +531,9 @@ def _check_origin(smoke_id: str, case: SmokeCase) -> None:
         # Worded by the Approved PRD until field chats replace it (ADR-0034, #421), or
         # by a requirement's acceptance criteria for new scope (ADR-0034's #622
         # amendment, first used here at #624).
-        assert str(case.metadata["prd"]).startswith(("PRD 0011", "PRD 0013 B", "PRD 0015 B")), (
-            smoke_id,
-            case.name,
-        )
+        assert str(case.metadata["prd"]).startswith(
+            ("PRD 0011", "PRD 0013 B", "PRD 0015 B", "PRD 0019 B")
+        ), (smoke_id, case.name)
         return
     origin = ROOT / str(case.metadata["dataset"])
     assert origin.is_file(), (smoke_id, case.metadata["dataset"])

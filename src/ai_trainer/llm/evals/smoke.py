@@ -60,12 +60,26 @@ class SmokeSet:
     dataset: Mapping[str, object]
 
 
+type KnowledgeSourceMode = Literal["real_inbox", "synthetic_fallback"]
+
+
+@dataclass(frozen=True, slots=True)
+class KnowledgeSource:
+    """Whose passages a plan set ran on, so a synthetic pass is never taken for a check against
+    real documents (ADR-0043 invariant 4)."""
+
+    mode: KnowledgeSourceMode
+    source_count: int
+
+
 @dataclass(frozen=True, slots=True)
 class SmokeCaseResult:
     name: str
     passed: bool
     detail: str
     gap: str | None
+    # Where this case's passages came from, in a set that reports it.
+    knowledge: KnowledgeSourceMode | None = None
 
     @property
     def not_run(self) -> bool:
@@ -96,6 +110,8 @@ class _SmokeReport(BaseModel):
     model: str
     cases: list[_ReportCase]
     spend: SpendRecord
+    knowledge_source_mode: KnowledgeSourceMode | None = None
+    knowledge_source_count: int | None = None
 
 
 def write_smoke_report(
@@ -106,6 +122,7 @@ def write_smoke_report(
     version: int,
     model_id: str,
     spend: SpendRecord,
+    knowledge: KnowledgeSource | None = None,
 ) -> None:
     report = _SmokeReport(
         set_id=set_id,
@@ -113,9 +130,13 @@ def write_smoke_report(
         model=model_id,
         cases=[_ReportCase(name=result.name, outcome=result.outcome) for result in results],
         spend=spend,
+        knowledge_source_mode=knowledge.mode if knowledge else None,
+        knowledge_source_count=knowledge.source_count if knowledge else None,
     )
+    # Only a set that runs on knowledge passages says where they came from.
+    unset = {"knowledge_source_mode", "knowledge_source_count"} if knowledge is None else None
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(report.model_dump_json(indent=2) + "\n")
+    path.write_text(report.model_dump_json(indent=2, exclude=unset) + "\n")
 
 
 def smoke_ids(smoke_root: Path) -> list[str]:

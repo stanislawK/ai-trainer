@@ -56,6 +56,7 @@ from ai_trainer.llm.evals.machine_pick_smoke import run_machine_pick_smoke
 from ai_trainer.llm.evals.machine_read_smoke import run_machine_read_smoke
 from ai_trainer.llm.evals.passage_relevance_smoke import run_passage_relevance_smoke
 from ai_trainer.llm.evals.picture_brief_check_smoke import run_picture_brief_check_smoke
+from ai_trainer.llm.evals.plan_smoke import plan_knowledge, run_plan_smoke
 from ai_trainer.llm.evals.planned_calls import PlannedCalls, planned_calls
 from ai_trainer.llm.evals.question_sport_smoke import run_question_sport_smoke
 from ai_trainer.llm.evals.router_fast import FastPathAccuracyError, run_router_fast_eval
@@ -69,6 +70,7 @@ from ai_trainer.llm.evals.runner import (
 )
 from ai_trainer.llm.evals.simple_howto_check_smoke import run_simple_howto_check_smoke
 from ai_trainer.llm.evals.smoke import (
+    KnowledgeSource,
     SmokeCaseResult,
     SmokeError,
     SmokeSet,
@@ -120,6 +122,7 @@ from ai_trainer.llm.picture_brief_check import (
     PICTURE_BRIEF_CHECK_VERSION,
     BriefCheckThresholds,
 )
+from ai_trainer.llm.plan_generate import PLAN_GENERATE_TEMPLATE_ID, PLAN_GENERATE_VERSION
 from ai_trainer.llm.prompts.registry import PromptRegistry
 from ai_trainer.llm.prompts.template import PromptTemplate, TemplateOutput
 from ai_trainer.llm.question_sport import QUESTION_SPORT_ID, QUESTION_SPORT_VERSION
@@ -254,6 +257,7 @@ def _active_versions(sports: SportRegistry) -> dict[str, int]:
         MACHINE_PICK_ID: MACHINE_PICK_VERSION,
         MACHINE_READ_TEMPLATE_ID: MACHINE_READ_VERSION,
         PASSAGE_RELEVANCE_ID: PASSAGE_RELEVANCE_VERSION,
+        PLAN_GENERATE_TEMPLATE_ID: PLAN_GENERATE_VERSION,
     }
 
 
@@ -413,6 +417,7 @@ async def execute_smoke(
     model_for: Callable[[str], tuple[Model, str]],
     judge: Callable[[], tuple[Model, str]],
     decision_runners: Mapping[str, DecisionSmokeRunner] | None = None,
+    knowledge_for: Mapping[str, Callable[[SmokeSet], KnowledgeSource]] | None = None,
     timeout_for: Callable[[str], float] | None = None,
     reports_root: Path | None = None,
     meter: SpendMeter | None = None,
@@ -421,6 +426,7 @@ async def execute_smoke(
     checked first; `model_for` and `judge` are called only after that, so a typo or a bad set
     makes no model call. A test injects scripted models through them. A set named in
     `decision_runners` is a decision set: its runner grades it on Jev, with no prompt template.
+    A template in `knowledge_for` reports whose passages its set runs on, read before any call.
     With `reports_root`, each set run writes `<reports_root>/smoke/<id>.json`."""
     meter = meter or SpendMeter(args.max_usd)
     runners = decision_runners or {}
@@ -430,6 +436,7 @@ async def execute_smoke(
         return 1
     try:
         sets = [read_smoke_set(i, smoke_root=smoke_root, known_templates=versions) for i in ids]
+        knowledge = _knowledge_sources(sets, knowledge_for or {})
         # Models are built, never called, and the judge is checked before the first call, so a
         # clash can't surface after earlier sets have already cost money.
         planned = [(smoke_set, *model_for(smoke_set.template_id)) for smoke_set in sets]
@@ -442,7 +449,7 @@ async def execute_smoke(
         for smoke_set in sets:
             _print_plan(
                 smoke_set.id,
-                planned_calls(smoke_set.dataset, tool_loop=_is_answer_set(smoke_set)),
+                planned_calls(smoke_set.dataset, tool_loop=_calls_vary(smoke_set)),
                 meter,
                 _smoke_report_path(reports_root, smoke_set.id),
             )
@@ -454,6 +461,8 @@ async def execute_smoke(
                 continue
             runner = runners.get(smoke_set.template_id)
             before = meter.record()
+            source = knowledge.get(smoke_set.id)
+            _print_knowledge(source)
             results = await _run_one_smoke_set(
                 smoke_set,
                 registry=registry,
@@ -478,6 +487,7 @@ async def execute_smoke(
                     version=versions[smoke_set.template_id],
                     model_id=model_id,
                     spend=meter.record().since(before),
+                    knowledge=source,
                 )
     except SmokeError as exc:
         print(str(exc), file=sys.stderr)
@@ -492,6 +502,21 @@ async def execute_smoke(
             f"{cases_not_run} case(s) not run"
         )
     return 1 if failures or meter.stopped is not None else 0
+
+
+def _knowledge_sources(
+    sets: Sequence[SmokeSet], knowledge_for: Mapping[str, Callable[[SmokeSet], KnowledgeSource]]
+) -> dict[str, KnowledgeSource]:
+    return {
+        smoke_set.id: knowledge_for[smoke_set.template_id](smoke_set)
+        for smoke_set in sets
+        if smoke_set.template_id in knowledge_for
+    }
+
+
+def _print_knowledge(source: KnowledgeSource | None) -> None:
+    if source is not None:
+        print(f"knowledge_source_mode: {source.mode}, {source.source_count} source(s)", flush=True)
 
 
 async def _run_one_smoke_set(
@@ -526,6 +551,11 @@ async def _run_one_smoke_set(
 
 def _smoke_report_path(reports_root: Path | None, smoke_id: str) -> Path | None:
     return None if reports_root is None else reports_root / "smoke" / f"{smoke_id}.json"
+
+
+def _calls_vary(smoke_set: SmokeSet) -> bool:
+    """A tool loop asks as often as it likes, and a plan's passages each go to Jev first."""
+    return _is_answer_set(smoke_set) or smoke_set.template_id == PLAN_GENERATE_TEMPLATE_ID
 
 
 def _is_answer_set(smoke_set: SmokeSet) -> bool:
@@ -566,6 +596,11 @@ def _print_spent(meter: SpendMeter) -> None:
 
 
 def _smoke_line(result: SmokeCaseResult) -> str:
+    line = _outcome_line(result)
+    return line if result.knowledge is None else f"{line} [{result.knowledge}]"
+
+
+def _outcome_line(result: SmokeCaseResult) -> str:
     if result.not_run:
         return f"NOT RUN {result.name}"
     if result.gap is not None:
@@ -751,13 +786,18 @@ def _model_under_test(
     return OpenRouterModel(model_id, provider=provider, settings=model_settings or None)
 
 
+def _knowledge_inbox() -> Path:
+    """The owner's local excerpts of approved documents, gitignored (ADR-0043 *Decision* 4)."""
+    return _EVALS_ROOT / "knowledge" / "inbox"
+
+
 def _template_runners(
     settings: Settings,
     registry: PromptRegistry,
     versions: Mapping[str, int],
     meter: SpendMeter | None,
 ) -> dict[str, DecisionSmokeRunner]:
-    """Prompt templates with custom smoke runners (answers and machine_read)."""
+    """Prompt templates with custom smoke runners (answers, machine_read and plans)."""
 
     async def answer(smoke_set: SmokeSet, model: Model) -> list[SmokeCaseResult]:
         version = versions[smoke_set.template_id]
@@ -787,12 +827,29 @@ def _template_runners(
             timeout_seconds=call_timeout_seconds(template, settings),
         )
 
+    async def plan(smoke_set: SmokeSet, model: Model) -> list[SmokeCaseResult]:
+        version = versions[smoke_set.template_id]
+        jev = _decision_model(settings, model_override=None, api_key=_require_api_key(settings))
+        return await run_plan_smoke(
+            smoke_set,
+            model,
+            registry=registry,
+            version=version,
+            inbox=_knowledge_inbox(),
+            decision_model=jev if meter is None else MeteredModel(jev, meter),
+            relevance_threshold=settings.passage_relevance_threshold,
+            timeout_seconds=call_timeout_seconds(
+                registry.get(smoke_set.template_id, version), settings
+            ),
+        )
+
     runners: dict[str, DecisionSmokeRunner] = {
         plugin.answers.template_id: answer
         for plugin in default_sport_registry().all()
         if plugin.answers is not None
     }
     runners[MACHINE_READ_TEMPLATE_ID] = machine_read
+    runners[PLAN_GENERATE_TEMPLATE_ID] = plan
     return runners
 
 
@@ -923,6 +980,11 @@ def _main_smoke(
             model_for=model_for,
             judge=judge,
             decision_runners={**decision_runners, **answer_runners},
+            knowledge_for={
+                PLAN_GENERATE_TEMPLATE_ID: lambda smoke_set: plan_knowledge(
+                    smoke_set, _knowledge_inbox()
+                )
+            },
             timeout_for=timeout_for,
             reports_root=_EVALS_ROOT / "reports",
             meter=meter,

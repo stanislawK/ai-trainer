@@ -1515,3 +1515,28 @@ def test_plan_generation_limits_are_never_below_their_floor(
 
     with pytest.raises(ValidationError, match=variable.lower()):
         Settings(_env_file=None)
+
+
+def test_plan_generate_call_settings_and_blanks_keep_the_defaults(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _set_required_keys(monkeypatch)
+    for name in ("MODEL", "PROVIDER_PREFERENCES", "REASONING_EFFORT", "TIMEOUT_SECONDS"):
+        monkeypatch.setenv(f"PLAN_GENERATE_{name}", " ")
+
+    settings = Settings(_env_file=None)
+
+    assert settings.plan_generate_model == "z-ai/glm-5.3-flash"
+    assert settings.plan_generate_provider_preferences == ProviderPreferences(
+        quantizations=["fp8"], sort="throughput"
+    )
+    assert settings.plan_generate_reasoning_effort == "low"
+    assert settings.plan_generate_timeout_seconds == 120.0
+
+    monkeypatch.setenv("PLAN_GENERATE_MODEL", "test/model")
+    monkeypatch.setenv("PLAN_GENERATE_TIMEOUT_SECONDS", "30")
+
+    settings = Settings(_env_file=None)
+
+    assert settings.plan_generate_model == "test/model"
+    assert settings.plan_generate_timeout_seconds == 30.0
