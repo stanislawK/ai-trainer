@@ -58,10 +58,6 @@ _DATA: dict[str, IncEx | bool] = {
     "passages": {"__all__": _PASSAGE},
 }
 
-# "3 sets of 10", never "a few".
-_Amount = Annotated[str, Field(pattern=r"\d")]
-
-
 _MainKind = Literal["main"]
 _OtherKind = Literal["warm_up", "cool_down"]
 _BY_KIND = Field(discriminator="kind")
@@ -100,8 +96,10 @@ def _lists_read(value: object) -> object:
 
 def _shaped(brief: PlanBrief) -> type[PlanContent]:
     """`PlanContent` whose schema states this plan's counts: its phases, its workouts and each
-    step's amounts, which hold a digit. A main step is a type of its own, with the fields its
-    sport requires not empty. Only a sport with timed steps is shown `intervals`, one per phase."""
+    step's amounts. No text has a `pattern`, because some providers match it against the whole
+    text; `find_problems` checks an amount's digit. A main step is a type of its own, with
+    the fields its sport requires not empty. Only a sport with timed steps is shown `intervals`, one
+    per phase."""
 
     def exactly(count: int) -> object:
         return Field(min_length=count, max_length=count)
@@ -115,7 +113,7 @@ def _shaped(brief: PlanBrief) -> type[PlanContent]:
     step = create_model(
         StepDraft.__name__,
         __base__=StepDraft,
-        amounts=(Annotated[tuple[_Amount, ...], exactly(phases)], ...),
+        amounts=(Annotated[tuple[str, ...], exactly(phases)], ...),
         intervals=intervals,
     )
     required: dict[str, Any] = {

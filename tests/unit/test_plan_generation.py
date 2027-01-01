@@ -667,13 +667,23 @@ def test_the_schema_the_model_sees_states_the_counts_and_every_step_field() -> N
     assert count(schema["properties"]["phases"]) == (3, 3)
     assert count(schema["properties"]["workouts"]) == (2, 2)
     assert count(step_schema["properties"]["amounts"]) == (3, 3)
-    assert step_schema["properties"]["amounts"]["items"]["pattern"] == r"\d"
+    # Matched against the whole text, `\d` allows only "3" (#1080).
+    assert '"pattern"' not in json.dumps(schema)
     assert set(step_schema["required"]) == set(step_schema["properties"])
     assert step_schema["properties"]["kind"]["enum"] == ["warm_up", "cool_down"]
     assert main["properties"]["kind"]["const"] == "main"
     assert main["properties"]["alternative_keys"]["minItems"] == 1
     assert main["properties"]["rest"]["minLength"] == 1
     assert "minLength" not in main["properties"]["stop_cue"]
+
+
+async def test_an_amount_without_a_number_goes_back(monkeypatch: pytest.MonkeyPatch) -> None:
+    vague = workout("gym", steps=[step("gym", "warm_up"), step("gym", amounts=["a few", "10"])])
+    provider = _Provider(content("gym", vague, vague), content("gym"))
+
+    await provider.generate(monkeypatch)
+
+    assert "`no_digit` a few" in json.dumps(provider.requests[1]["messages"][-1])
 
 
 async def test_lists_the_model_sent_as_json_text_are_read(monkeypatch: pytest.MonkeyPatch) -> None:
