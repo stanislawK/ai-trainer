@@ -1,0 +1,235 @@
+<!doctype html>
+<html lang="en" data-theme="trainer-dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Chat waiting indicator · Design options · ai-trainer</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/studio.css">
+  <script src="/mocks/studio-shell.js" defer></script>
+</head>
+<body class="wallpaper min-h-screen py-6 text-base-content antialiased">
+  <header class="px-4 mb-10">
+    <div class="mat-content rounded-3xl p-6 flex flex-col gap-3 max-w-[960px] mx-auto text-[15px]/[22px]">
+      <p class="text-[13px] lbl-2">Design options · #1095 · PRD 0015 F14, F15, G14 · ADR-0019 · Liquid Glass v4</p>
+      <h1 class="text-[24px]/[30px] font-semibold tracking-tight lbl-1">What the chat shows while you wait</h1>
+      <p class="lbl-2">Press a replay. Reading lasts until 2.2 s, the first words arrive at 9 s, and the failure case gives up at 12.5 s. While one runs, scroll up to an earlier answer and type your next message.</p>
+      <p class="lbl-2">Then tell us: A, B, C or a mix, and for your pick how clear it is what is happening, how saving the session feels (direct draft card), how stopping feels, and whether it distracts you while rereading or typing.</p>
+      <ul class="list-disc pl-5 lbl-2">
+        <li><strong class="lbl-1">A · Current UI</strong> (control): glass ball, cycling sport words, “Writing your reply…”, “Still working · 8 s”. Its 320 px defect is kept.</li>
+        <li><strong class="lbl-1">B · Refined ball</strong>: same ball at half speed, sport words only when no step is reported, then a silent timer under the text.</li>
+        <li><strong class="lbl-1">C · Quiet trainer mark</strong>: the app tile breathes in place and becomes the reply’s avatar; one still, neutral line.</li>
+      </ul>
+      <h2 class="text-[17px] font-semibold lbl-1">Departures from ADR-0019 (to settle before any build ticket)</h2>
+      <ul class="list-disc pl-5 lbl-2" data-departures>
+        <li>C replaces the Loading v4 ball (2026-10-25 amendment).</li>
+        <li>C replaces the cycling sport words with a neutral line (Decision, “Loading and thinking”).</li>
+        <li>B has none: ball, cycling fallback and the 8 s elapsed hint stay; only wording and speed change.</li>
+      </ul>
+      <p class="lbl-2">Direct draft card: today it has no avatar, so the leading 28 px slot vanishes (see A). B and C keep a sport-glyph tile in that slot, on the line above the card. This changes the card’s layout, not only the indicator. The replay thread scrolls down only if you are already at the bottom.</p>
+      <nav class="flex flex-wrap gap-2" aria-label="Sections">
+        <a href="#option-A" class="lg lg-clear">Option A</a><a href="#option-B" class="lg lg-clear">Option B</a><a href="#option-C" class="lg lg-clear">Option C</a><a href="#enter" class="lg lg-clear">Not part of the choice</a>
+      </nav>
+    </div>
+  </header>
+  <main class="flex flex-col gap-16 pb-24"></main>
+  <script>
+    const ico = (name, cls = "size-4") => `<studio-icon name="${name}" class="${cls} shrink-0"></studio-icon>`;
+    const hit = (cls) => `<span class="absolute ${cls}" aria-hidden="true"></span>`;
+    const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+    const WORDS = ["Chalking up…", "Clipping in…", "Warming up…", "Spotting…", "Spinning up…", "Reading the route…", "Counting reps…"];
+    const LABELS = { A: { routing: "Reading your message…", replying: "Writing your reply…" }, B: { routing: "Reading your message…", replying: "Preparing your reply…" } };
+    LABELS.C = LABELS.B;
+    const NAMES = { A: "Current UI (control)", B: "Refined ball", C: "Quiet trainer mark" };
+    const REPLY = "Keep two limit sessions a week, at least 48 h apart. On Tuesday, stop the boulders at 6C+ quality, not at failure.";
+    const SHIMMER = "skeleton skeleton-text bg-transparent bg-[linear-gradient(105deg,color-mix(in_oklch,var(--color-base-content)_70%,transparent)_0%_40%,var(--color-base-content)_50%,color-mix(in_oklch,var(--color-base-content)_70%,transparent)_60%_100%)] rounded-none";
+    const BUMP = "transition-all duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] data-[bump=out]:-translate-y-3 data-[bump=out]:opacity-0 data-[bump=pre]:translate-y-3 data-[bump=pre]:opacity-0 data-[bump=pre]:transition-none motion-reduce:animate-none motion-reduce:transition-none";
+    const SIZES = { normal: { text: "text-[16px] leading-6", box: "h-6", small: "text-[13px] leading-5" }, big: { text: "text-[32px] leading-[48px]", box: "h-12", small: "text-[26px] leading-10" } };
+
+    const ball = (cls = "") => `<span data-slot class="ld-ball ${cls}" aria-hidden="true"><span class="ld-ball-floor"></span><span class="ld-ball-sphere"><span class="ld-ball-caustic"></span><span class="ld-ball-orbit"><span class="ld-ball-ox"><span class="ld-ball-oy"><span class="ld-ball-photon"></span></span></span></span><span class="ld-ball-spec"></span><span class="ld-ball-hot"></span></span></span>`;
+    const avatar = (glyph, cls = "") => `<span data-slot data-avatar="${glyph}" class="lg lg-clear lg-mark shrink-0 text-primary" aria-hidden="true">${ico(glyph, "size-4 " + cls)}</span>`;
+    const user = (text, z) => `<div data-user class="self-end max-w-[80%] mat-bubble rounded-3xl rounded-br-lg px-4 py-2.5 ${z.text} break-words">${text}</div>`;
+    const prose = (text, z, extra = "") => `<p class="min-w-0 max-w-[65ch] ${z.text} break-words">${text}${extra}</p>`;
+    const cursor = `<span class="inline-block w-2 h-5 ml-0.5 align-text-bottom rounded-sm bg-primary animate-pulse motion-reduce:animate-none" aria-hidden="true"></span>`;
+
+    const card = () => `<article class="mat-content rounded-box p-4 flex flex-col gap-3" aria-label="Draft session">
+      <header class="flex flex-col gap-1"><span class="flex items-center gap-2 text-[13px] font-medium text-base-content/70">${ico("dumbbell")}Gym · draft</span><span class="flex gap-3 text-[14px] tabular-nums"><span class="flex items-center gap-1">${ico("clock", "size-3.5")}55 min</span><span class="flex items-center gap-1">${ico("gauge", "size-3.5")}RPE 8</span></span></header>
+      <ul class="flex flex-col divide-y divide-base-content/10" aria-label="Exercises">${[["Back squat", "3 × 5 · 100 kg"], ["Bench press", "3 × 8 · 70 kg"]].map(([name, line]) => `<li class="flex flex-col gap-0.5 py-3 first:pt-0 last:pb-0"><span class="text-[16px] font-medium lbl-1">${name}</span><span class="text-[13px] lbl-2 tabular-nums">${line}</span></li>`).join("")}</ul>
+      <button type="button" class="lg lg-clear lg-chip self-start">${hit("-inset-x-px -inset-y-[6px]")}${ico("calendar", "size-3.5")}Assumed: today, Fri 1 Jan${ico("pencil", "size-3")}</button>
+      <div class="flex gap-2"><button type="button" class="lg lg-tinted flex-1">${ico("check")}Confirm</button><button type="button" class="lg lg-clear">Edit</button><button type="button" class="lg lg-quiet">Discard</button></div>
+    </article>`;
+
+    const notice = (icon, tone, text) => `<div class="flex flex-wrap items-center gap-2 min-h-7 text-[13px]">${ico(icon, "size-4 " + tone)}<span class="text-base-content/70">${text}</span><button type="button" class="lg lg-clear lg-xs" data-control="retry">${hit("-inset-x-px -inset-y-2")}Retry</button></div>`;
+
+    function waiting(opt, s, z) {
+      const label = s.phase ? LABELS[opt][s.phase] : opt === "C" ? "Working on your reply…" : s.word;
+      const cycling = !s.phase && opt !== "C";
+      const word = `<span data-wait-text ${cycling ? 'data-word aria-hidden="true"' : ""} class="block ${opt === "C" ? "text-base-content/80" : SHIMMER} ${z.text} font-medium ${opt === "A" ? "whitespace-nowrap" : "break-words"} ${BUMP}">${label}</span>`;
+      const sr = cycling ? `<span class="sr-only">Thinking…</span>` : "";
+      const late = s.sec >= 8 ? "" : "hidden";
+      if (opt === "A") return `<div class="flex flex-wrap items-center gap-x-2.5 gap-y-1 min-h-7">${ball()}<span data-text-box class="relative ${z.box} overflow-hidden">${sr}${word}</span><span data-timer ${late} aria-hidden="true" class="${z.small} text-base-content/70">Still working · <span data-sec class="tabular-nums">${s.sec}</span> s</span></div>`;
+      return `<div class="flex flex-col items-start py-0.5"><span data-text-box class="relative w-full overflow-hidden">${sr}${word}</span><span data-timer ${late} aria-hidden="true" class="${z.small} tabular-nums text-base-content/70"><span data-sec>${s.sec}</span> s</span></div>`;
+    }
+
+    // A rebuilds the row as the app does; B and C keep one row, so the slot never moves.
+    function parts(opt, s, z) {
+      const mark = s.kind === "done" ? "mountain" : s.kind === "card" ? "dumbbell" : "trending-up";
+      const slot = s.kind !== "wait" ? avatar(mark) : opt === "B" ? ball("[--ld-dur:2.2s]") : avatar("trending-up", "motion-safe:animate-pulse");
+      const body = {
+        wait: () => waiting(opt, s, z),
+        token: () => prose("Keep two limit", z, cursor),
+        done: () => prose(REPLY, z),
+        card: () => prose("Here’s the session. Check it before it’s saved.", z),
+        failed: () => notice("circle-alert", "text-error", "The reply took too long."),
+        stopped: () => notice("square", "text-base-content/70", "Stopped"),
+      }[s.kind]();
+      return { slot, body };
+    }
+
+    function paintReply(wrap, opt, s, z) {
+      const key = `${s.kind}|${s.phase}`;
+      if (wrap.dataset.key !== key) {
+        wrap.dataset.key = key;
+        if (opt === "A") {
+          const { slot, body } = parts(opt, s, z);
+          wrap.innerHTML = s.kind === "wait" ? body : s.kind === "card" ? `<div class="pl-9">${body}</div>${card()}` : `<div class="flex gap-2.5">${slot}${body}</div>`;
+          return;
+        }
+        if (!wrap.firstElementChild) wrap.innerHTML = `<div class="flex items-start gap-2.5"><span data-lead class="flex shrink-0"></span><div data-body class="min-w-0 flex-1"></div></div><div data-extra class="contents"></div>`;
+        const { slot, body } = parts(opt, s, z);
+        const lead = wrap.querySelector("[data-lead]");
+        const slotKey = s.kind + (s.kind === "wait" ? "" : "-avatar");
+        if (lead.dataset.key !== slotKey) { lead.dataset.key = slotKey; lead.innerHTML = slot; }
+        wrap.querySelector("[data-body]").innerHTML = body;
+        wrap.querySelector("[data-extra]").innerHTML = s.kind === "card" ? card() : "";
+        return;
+      }
+      if (s.kind !== "wait") return;
+      const timer = wrap.querySelector("[data-timer]");
+      timer.hidden = s.sec < 8;
+      timer.querySelector("[data-sec]").textContent = s.sec;
+      const word = wrap.querySelector("[data-word]");
+      if (word && word.textContent !== s.word) {
+        if (reduced.matches) { word.textContent = s.word; return; }
+        word.dataset.bump = "out";
+        setTimeout(() => { word.textContent = s.word; word.dataset.bump = "pre"; requestAnimationFrame(() => requestAnimationFrame(() => delete word.dataset.bump)); }, 180);
+      }
+    }
+
+    const action = (busy) => busy
+      ? `<button type="button" class="lg lg-clear lg-icon" aria-label="Stop generating" data-control="stop">${ico("square")}</button>`
+      : `<button type="button" class="lg lg-tinted lg-icon" aria-label="Send">${ico("arrow-up", "size-5")}</button>`;
+    const kbd = (key) => `<kbd class="kbd kbd-xs">${key}</kbd>`;
+    const GUIDE = { current: `${kbd("⏎")} send · ${kbd("⇧")}${kbd("⏎")} new line`, corrected: `${kbd("⇧")}${kbd("⏎")} new line · you can send when this reply ends` };
+    // The app's own composer markup, including its lg controls on the lgs surface.
+    const composer = (desktop, busy = false, guide = GUIDE.current) => `<div class="pt-2 ${desktop ? "pb-4" : "pb-5"}"><form class="lgs relative rounded-[26px] flex flex-col gap-1 p-1.5">
+      <div class="flex items-end gap-1"><button type="button" class="lg lg-ghost lg-icon shrink-0" aria-label="Photo of a machine">${ico("camera", "size-5")}</button>
+      <textarea class="flex-1 min-w-0 min-h-11 field-sizing-content max-h-40 resize-none bg-transparent border-0 py-2.5 text-[16px] leading-6 outline-none placeholder:text-base-content/60" rows="1" placeholder="Log a session or ask anything" aria-label="Message"></textarea>
+      <span data-action class="contents">${action(busy)}</span></div>
+      ${desktop ? `<span data-guide class="flex flex-wrap items-center gap-1 pb-1 pl-3 text-[12px] text-base-content/70">${guide}</span>` : ""}
+    </form></div>`;
+
+    const HISTORY = [["How did last week’s climbing go?", "Three sessions, 5 h 10 min. Your hardest send was 6C on the slab, and volume was up 12% on the week before."], ["And my fingers? They felt stiff on Sunday.", "You hung 20 mm edges two days in a row. Leave 48 h between finger sessions and warm up with 10 min of easy hangs."], ["What should I eat before an evening session?", "A carb-based snack 60 to 90 minutes before: about 40 g of carbs, such as a banana and a slice of bread with honey."], ["Was Saturday’s ride too hard?", "A little. 64 km with 780 m of climbing at 172 bpm average is a tempo day, not the easy spin in your plan."], ["Can I move leg day to Wednesday?", "Yes. Keep squats light then, because you have a long ride on Thursday."]];
+    const history = (z) => HISTORY.map(([q, a]) => `${user(q, z)}<div class="flex gap-2.5">${avatar("trending-up").replace("data-slot ", "")}${prose(a, z)}</div>`).join("");
+    const header = `<div class="flex items-center justify-between h-11 px-4 mt-4"><button type="button" class="lg lg-clear lg-icon" aria-label="Sections">${ico("menu", "size-5")}</button><span class="text-[17px] font-semibold">Chat</span><span class="size-11" aria-hidden="true"></span></div>`;
+    const sidebar = `<aside class="mat-content absolute inset-y-4 left-4 w-72 rounded-[28px] p-5 flex flex-col gap-4 text-[14px]"><span class="flex items-center gap-2 text-[17px] font-semibold lbl-1">${ico("trending-up", "size-5")}ai-trainer</span><span class="lbl-2">Chat · History · Plans · Stats</span><span class="text-[13px] lbl-2">Conversations</span><span class="lbl-1">Finger recovery</span></aside>`;
+
+    const SHAPES = { phone: "w-[390px] h-[844px]", desktop: "w-[1440px] h-[900px]", narrow: "w-[320px] h-[440px]", doubled: "w-[320px] h-[640px]", reduced: "w-[390px] h-[440px] [&_*]:[animation:none] [&_.ld-ball-oy]:translate-y-[2px]" };
+    const TITLES = { phone: "Phone 390×844", desktop: "Desktop 1440×900", narrow: "320 px, 12 s", doubled: "320 px, doubled message text, 12 s", reduced: "Reduced motion, shown still" };
+
+    function frame(opt, shape) {
+      const desktop = shape === "desktop", live = desktop || shape === "phone", z = SIZES[shape === "doubled" ? "big" : "normal"];
+      return `<figure class="flex flex-col gap-2 min-w-0 max-w-full"><figcaption class="px-4 text-[13px] font-medium lbl-2">${opt} · ${TITLES[shape]}</figcaption>
+        <div class="max-w-full overflow-x-auto"><section data-screen-label="Option ${opt} — ${TITLES[shape]}" data-frame="${shape}" class="wallpaper relative ${SHAPES[shape]} overflow-hidden ${live ? "" : "rounded-3xl"} flex flex-col">
+          ${desktop ? sidebar : live ? header : ""}
+          <div class="flex-1 min-h-0 flex flex-col ${desktop ? "ml-80" : ""}"><div class="mx-auto w-full max-w-[752px] px-4 flex-1 min-h-0 flex flex-col">
+            <div data-thread class="flex-1 min-h-0 overflow-y-auto overflow-x-hidden" tabindex="0" aria-label="Messages"><div data-history class="flex flex-col gap-4 py-4">${live ? history(z) : user("Pace my next block?", z)}</div></div>
+            ${composer(desktop, !live)}
+          </div></div>
+        </section></div></figure>`;
+    }
+
+    const REPLAYS = [["phased", "Phased reply"], ["nophase", "No phases"], ["direct", "Direct draft card"], ["failure", "Failure, then Retry"], ["reset", "Reset"]];
+    document.querySelector("main").innerHTML = ["A", "B", "C"].map((opt) => `<section id="option-${opt}" data-option="${opt}" class="flex flex-col gap-6">
+      <div class="px-4 flex flex-col gap-3"><h2 class="text-[20px] font-semibold lbl-1">Option ${opt} · ${NAMES[opt]}</h2>
+        <div class="flex flex-wrap gap-2">${REPLAYS.map(([id, label]) => `<button type="button" class="lg lg-clear" data-control="${id}">${label}</button>`).join("")}</div></div>
+      <div class="flex flex-wrap items-start gap-8">${["phone", "narrow", "doubled", "reduced", "desktop"].map((shape) => frame(opt, shape)).join("")}</div>
+    </section>`).join("") + `<section id="enter" data-section="enter" class="px-4 flex flex-col gap-4 max-w-[784px]">
+      <h2 class="text-[20px] font-semibold lbl-1">Not part of the choice</h2>
+      <p class="text-[15px]/[22px] lbl-2">A desktop fix that applies whichever option you pick; all three use the same composer above. Today the hint still says Enter sends while Stop is showing, and Enter does nothing.</p>
+      ${[["Today, while Stop shows", true, GUIDE.current], ["Corrected, while Stop shows", true, GUIDE.corrected], ["Corrected, when idle (unchanged)", false, GUIDE.current]].map(([title, busy, guide]) => `<div data-screen-label="Enter guidance — ${title}" class="wallpaper rounded-3xl px-4"><p class="pt-3 text-[13px] font-medium lbl-2">${title}</p>${composer(true, busy, guide)}</div>`).join("")}
+    </section>`;
+
+    const timers = {};
+    function apply(section, s, sent) {
+      const opt = section.dataset.option;
+      section.querySelectorAll('[data-frame="phone"], [data-frame="desktop"]').forEach((screen) => {
+        const thread = screen.querySelector("[data-thread]"), box = screen.querySelector("[data-history]");
+        const atBottom = sent || thread.scrollHeight - thread.scrollTop - thread.clientHeight < 24;
+        let wrap = box.querySelector("[data-reply]");
+        if (s.kind === "idle" || sent) { box.querySelectorAll("[data-sent]").forEach((el) => el.remove()); wrap = null; }
+        if (s.kind !== "idle") {
+          if (!wrap) {
+            box.insertAdjacentHTML("beforeend", `<div data-sent class="contents">${user(s.message, SIZES.normal)}<div data-reply class="flex flex-col gap-4"></div></div>`);
+            wrap = box.querySelector("[data-reply]");
+          }
+          paintReply(wrap, opt, s, SIZES.normal);
+        }
+        const busy = s.kind === "wait" || s.kind === "token";
+        const slot = screen.querySelector("[data-action]");
+        if (slot.dataset.busy !== String(busy)) { slot.dataset.busy = busy; slot.innerHTML = action(busy); }
+        if (atBottom) thread.scrollTop = thread.scrollHeight;
+      });
+    }
+
+    function stopTimers(opt) { (timers[opt] || []).forEach(clearTimeout); timers[opt] = []; }
+
+    function play(section, kind) {
+      const opt = section.dataset.option;
+      stopTimers(opt);
+      const message = kind === "direct" ? "Back squat 3×5 100 kg, bench 3×8 70 kg, RPE 8" : "How should I pace my next block?";
+      if (kind === "reset") return apply(section, { kind: "idle" });
+      const s = { kind: "wait", phase: kind === "nophase" ? null : "routing", sec: 0, word: WORDS[0], message };
+      const at = (ms, change, sent) => { const run = () => { Object.assign(s, change); apply(section, s, sent); }; if (ms) timers[opt].push(setTimeout(run, ms)); else run(); };
+      at(0, {}, true);
+      const end = { failure: 12500, direct: 9000 }[kind] || 9000;
+      for (let n = 1; n * 1000 < end; n++) at(n * 1000, { sec: n });
+      for (let i = 1; i * 2500 < end; i++) at(i * 2500, { word: WORDS[i] });
+      if (kind !== "nophase") at(2200, { phase: "replying" });
+      if (kind === "direct") at(end, { kind: "card" });
+      else if (kind === "failure") at(end, { kind: "failed" });
+      else { at(end, { kind: "token" }); at(end + 900, { kind: "done" }); }
+    }
+
+    document.querySelectorAll('[data-frame="narrow"], [data-frame="doubled"], [data-frame="reduced"]').forEach((screen) => {
+      const opt = screen.closest("[data-option]").dataset.option, z = SIZES[screen.dataset.frame === "doubled" ? "big" : "normal"];
+      screen.querySelector("[data-history]").insertAdjacentHTML("beforeend", `<div data-reply class="flex flex-col gap-4"></div>`);
+      paintReply(screen.querySelector("[data-reply]"), opt, { kind: "wait", phase: "replying", sec: 12, word: WORDS[0] }, z);
+    });
+    document.querySelectorAll("[data-thread]").forEach((thread) => (thread.scrollTop = thread.scrollHeight));
+
+    document.addEventListener("submit", (event) => event.preventDefault());
+    document.addEventListener("keydown", (event) => {
+      // As in the app, Enter alone never adds a line; this mock sends nothing.
+      if (event.target.matches("textarea") && event.key === "Enter" && !event.shiftKey) event.preventDefault();
+    });
+    document.addEventListener("click", (event) => {
+      const button = event.target.closest("[data-control]");
+      const section = button && button.closest("[data-option]");
+      const screen = button && button.closest("[data-frame]");
+      // The still frames show a state; only the phone and desktop frames are live.
+      if (!section || (screen && !["phone", "desktop"].includes(screen.dataset.frame))) return;
+      const control = button.dataset.control;
+      if (control === "stop" || control === "retry") {
+        stopTimers(section.dataset.option);
+        const message = section.querySelector("[data-sent] [data-user]");
+        if (!message) return;
+        if (control === "stop") apply(section, { kind: "stopped", message: message.textContent });
+        else play(section, message.textContent.startsWith("Back squat") ? "direct" : "phased");
+        return;
+      }
+      play(section, control);
+    });
+  </script>
+</body>
+</html>

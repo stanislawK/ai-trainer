@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="en" data-theme="trainer-dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Chat waiting indicator · Refined ball · ai-trainer</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/studio.css">
+  <script src="/mocks/studio-shell.js" defer></script>
+</head>
+<body class="wallpaper min-h-screen py-6 text-base-content antialiased">
+  <header class="px-4 mb-10">
+    <div class="mat-content rounded-3xl p-6 flex flex-col gap-3 max-w-[960px] mx-auto text-[15px]/[22px]">
+      <p class="text-[13px] lbl-2">#1095 · PRD 0015 F14, F15, G14 · ADR-0019 · Liquid Glass v4</p>
+      <h1 class="text-[24px]/[30px] font-semibold tracking-tight lbl-1">Chat waiting indicator · Refined ball</h1>
+      <p class="lbl-2">Option B: the glass ball at half speed, sport words only when no step is reported, then a silent timer under the text after 8 s. A direct draft card gains a sport-glyph tile beside the lead line it already has.</p>
+      <p class="lbl-2" data-note="enter">Separate from the indicator choice: while Stop shows, the desktop composer no longer says that Enter sends. The hint is also 80% instead of 70% text colour: at 70% it measured 4.39:1 on dark.</p>
+      <a href="/mocks/chat-waiting-options.html" class="lg lg-clear self-start">Compared options</a>
+    </div>
+  </header>
+  <main class="pb-24"></main>
+  <script>
+    const ico = (name, cls = "size-4") => `<studio-icon name="${name}" class="${cls} shrink-0"></studio-icon>`;
+    const hit = (cls) => `<span class="absolute ${cls}" aria-hidden="true"></span>`;
+    const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+    const WORDS = ["Chalking up…", "Clipping in…", "Warming up…", "Spotting…", "Spinning up…", "Reading the route…", "Counting reps…"];
+    const LABELS = { routing: "Reading your message…", replying: "Preparing your reply…" };
+    const REPLY = "Keep two limit sessions a week, at least 48 h apart. On Tuesday, stop the boulders at 6C+ quality, not at failure.";
+    const ASK = "How should I pace my next block?", LOG = "Back squat 3×5 100 kg, bench 3×8 70 kg, RPE 8";
+    const SHIMMER = "skeleton skeleton-text bg-transparent bg-[linear-gradient(105deg,color-mix(in_oklch,var(--color-base-content)_70%,transparent)_0%_40%,var(--color-base-content)_50%,color-mix(in_oklch,var(--color-base-content)_70%,transparent)_60%_100%)] rounded-none";
+    const BUMP = "transition-all duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] data-[bump=out]:-translate-y-3 data-[bump=out]:opacity-0 data-[bump=pre]:translate-y-3 data-[bump=pre]:opacity-0 data-[bump=pre]:transition-none motion-reduce:animate-none motion-reduce:transition-none";
+    const SIZES = { normal: { text: "text-[16px] leading-6", small: "text-[13px] leading-5" }, big: { text: "text-[32px] leading-[48px]", small: "text-[26px] leading-10" } };
+
+    const ball = `<span data-slot class="ld-ball [--ld-dur:2.2s]" aria-hidden="true"><span class="ld-ball-floor"></span><span class="ld-ball-sphere"><span class="ld-ball-caustic"></span><span class="ld-ball-orbit"><span class="ld-ball-ox"><span class="ld-ball-oy"><span class="ld-ball-photon"></span></span></span></span><span class="ld-ball-spec"></span><span class="ld-ball-hot"></span></span></span>`;
+    const avatar = (glyph) => `<span data-slot data-avatar="${glyph}" class="lg lg-clear lg-mark shrink-0 text-primary" aria-hidden="true">${ico(glyph)}</span>`;
+    const user = (text, z) => `<div data-user class="self-end max-w-[80%] mat-bubble rounded-3xl rounded-br-lg px-4 py-2.5 ${z.text} break-words">${text}</div>`;
+    const prose = (text, z, extra = "") => `<p class="min-w-0 max-w-[65ch] ${z.text} break-words">${text}${extra}</p>`;
+    const cursor = `<span class="inline-block w-2 h-5 ml-0.5 align-text-bottom rounded-sm bg-primary animate-pulse motion-reduce:animate-none" aria-hidden="true"></span>`;
+    const card = () => `<article class="mat-content rounded-box p-4 flex flex-col gap-3" aria-label="Draft session">
+      <header class="flex flex-col gap-1"><span class="flex items-center gap-2 text-[13px] font-medium text-base-content/70">${ico("dumbbell")}Gym · draft</span><span class="flex gap-3 text-[14px] tabular-nums"><span class="flex items-center gap-1">${ico("clock", "size-3.5")}55 min</span><span class="flex items-center gap-1">${ico("gauge", "size-3.5")}RPE 8</span></span></header>
+      <ul class="flex flex-col divide-y divide-base-content/10" aria-label="Exercises">${[["Back squat", "3 × 5 · 100 kg"], ["Bench press", "3 × 8 · 70 kg"]].map(([name, line]) => `<li class="flex flex-col gap-0.5 py-3 first:pt-0 last:pb-0"><span class="text-[16px] font-medium lbl-1">${name}</span><span class="text-[13px] lbl-2 tabular-nums">${line}</span></li>`).join("")}</ul>
+      <button type="button" class="lg lg-clear lg-chip self-start">${hit("-inset-x-px -inset-y-[6px]")}${ico("calendar", "size-3.5")}Assumed: today, Fri 1 Jan${ico("pencil", "size-3")}</button>
+      <div class="flex gap-2"><button type="button" class="lg lg-tinted flex-1">${ico("check")}Confirm</button><button type="button" class="lg lg-clear">Edit</button><button type="button" class="lg lg-quiet">Discard</button></div>
+    </article>`;
+    const notice = (icon, tone, text) => `<div data-notice class="flex flex-wrap items-center gap-2 min-h-7 text-[13px]">${ico(icon, "size-4 " + tone)}<span class="text-base-content/70">${text}</span><button type="button" class="lg lg-clear lg-xs" data-control="retry">${hit("-inset-x-px -inset-y-2")}Retry</button></div>`;
+
+    function waiting(s, z) {
+      const cycling = !s.phase;
+      return `<div class="flex flex-col items-start py-0.5"><span data-text-box class="relative w-full overflow-hidden">${cycling ? `<span class="sr-only">Thinking…</span>` : ""}<span data-wait-text ${cycling ? 'data-word aria-hidden="true"' : ""} class="block ${SHIMMER} ${z.text} font-medium break-words ${BUMP}">${cycling ? s.word : LABELS[s.phase]}</span></span><span data-timer ${s.sec >= 8 ? "" : "hidden"} aria-hidden="true" class="${z.small} tabular-nums text-base-content/70"><span data-sec>${s.sec}</span> s</span></div>`;
+    }
+
+    // One row for every state, so the 28 px slot never moves.
+    function paintReply(wrap, s, z) {
+      const key = `${s.kind}|${s.phase}`;
+      if (wrap.dataset.key !== key) {
+        wrap.dataset.key = key;
+        if (!wrap.firstElementChild) wrap.innerHTML = `<div class="flex items-start gap-2.5"><span data-lead class="flex shrink-0"></span><div data-body class="min-w-0 flex-1"></div></div><div data-extra class="contents"></div>`;
+        const lead = wrap.querySelector("[data-lead]");
+        const slotKey = s.kind + (s.kind === "wait" ? "" : "-avatar");
+        if (lead.dataset.key !== slotKey) {
+          lead.dataset.key = slotKey;
+          lead.innerHTML = s.kind === "wait" ? ball : avatar(s.kind === "done" ? "mountain" : s.kind === "card" ? "dumbbell" : "trending-up");
+        }
+        wrap.querySelector("[data-body]").innerHTML = {
+          wait: () => waiting(s, z),
+          token: () => prose("Keep two limit", z, cursor),
+          done: () => prose(REPLY, z),
+          card: () => prose("Here’s the session. Check it before it’s saved.", z),
+          failed: () => notice("circle-alert", "text-error", "The reply took too long."),
+          stopped: () => notice("square", "text-base-content/70", "Stopped"),
+        }[s.kind]();
+        wrap.querySelector("[data-extra]").innerHTML = s.kind === "card" ? card() : "";
+        return;
+      }
+      if (s.kind !== "wait") return;
+      const timer = wrap.querySelector("[data-timer]");
+      timer.hidden = s.sec < 8;
+      timer.querySelector("[data-sec]").textContent = s.sec;
+      const word = wrap.querySelector("[data-word]");
+      if (word && word.textContent !== s.word) {
+        if (reduced.matches) { word.textContent = s.word; return; }
+        word.dataset.bump = "out";
+        setTimeout(() => { word.textContent = s.word; word.dataset.bump = "pre"; requestAnimationFrame(() => requestAnimationFrame(() => delete word.dataset.bump)); }, 180);
+      }
+    }
+
+    const action = (busy) => busy
+      ? `<button type="button" class="lg lg-clear lg-icon" aria-label="Stop generating" data-control="stop">${ico("square")}</button>`
+      : `<button type="button" class="lg lg-tinted lg-icon" aria-label="Send">${ico("arrow-up", "size-5")}</button>`;
+    const kbd = (key) => `<kbd class="kbd kbd-xs">${key}</kbd>`;
+    const guide = (busy) => busy ? `${kbd("⇧")}${kbd("⏎")} new line · you can send when this reply ends` : `${kbd("⏎")} send · ${kbd("⇧")}${kbd("⏎")} new line`;
+    // The app's own composer markup, including its lg controls on the lgs surface.
+    const composer = (desktop, busy) => `<div class="pt-2 ${desktop ? "pb-4" : "pb-5"}"><form class="lgs relative rounded-[26px] flex flex-col gap-1 p-1.5">
+      <div class="flex items-end gap-1"><button type="button" class="lg lg-ghost lg-icon shrink-0" aria-label="Photo of a machine">${ico("camera", "size-5")}</button>
+      <textarea class="flex-1 min-w-0 min-h-11 field-sizing-content max-h-40 resize-none bg-transparent border-0 py-2.5 text-[16px] leading-6 outline-none placeholder:text-base-content/60" rows="1" placeholder="Log a session or ask anything" aria-label="Message"></textarea>
+      <span data-action data-busy="${busy}" class="contents">${action(busy)}</span></div>
+      ${desktop ? `<span data-guide class="flex flex-wrap items-center gap-1 pb-1 pl-3 text-[12px] text-base-content/80">${guide(busy)}</span>` : ""}
+    </form></div>`;
+
+    const HISTORY = [["How did last week’s climbing go?", "Three sessions, 5 h 10 min. Your hardest send was 6C on the slab, and volume was up 12% on the week before."], ["And my fingers? They felt stiff on Sunday.", "You hung 20 mm edges two days in a row. Leave 48 h between finger sessions and warm up with 10 min of easy hangs."], ["What should I eat before an evening session?", "A carb-based snack 60 to 90 minutes before: about 40 g of carbs, such as a banana and a slice of bread with honey."], ["Was Saturday’s ride too hard?", "A little. 64 km with 780 m of climbing at 172 bpm average is a tempo day, not the easy spin in your plan."], ["Can I move leg day to Wednesday?", "Yes. Keep squats light then, because you have a long ride on Thursday."]];
+    const history = (z) => HISTORY.map(([q, a]) => `${user(q, z)}<div class="flex gap-2.5">${avatar("trending-up").replace("data-slot ", "")}${prose(a, z)}</div>`).join("");
+    const empty = `<div data-empty class="flex-1 flex flex-col items-center justify-center text-center gap-3 px-6"><span class="size-14 rounded-[22%] grid place-items-center bg-[radial-gradient(120%_120%_at_22%_0%,color-mix(in_oklch,var(--color-primary)_38%,var(--color-base-100)),var(--color-base-300))]" aria-hidden="true">${ico("trending-up", "size-8")}</span><h3 class="text-[22px]/[28px] font-semibold tracking-tight">Good evening, Sam</h3><p class="text-[16px] leading-6 text-base-content/80">Tell me what you trained, or ask anything about your week.</p></div>`;
+    const header = `<div class="flex items-center justify-between h-11 px-4 mt-4"><button type="button" class="lg lg-clear lg-icon" aria-label="Sections">${ico("menu", "size-5")}</button><span class="text-[17px] font-semibold">Chat</span><span class="size-11" aria-hidden="true"></span></div>`;
+    const sidebar = `<aside class="mat-content absolute inset-y-4 left-4 w-72 rounded-[28px] p-5 flex flex-col gap-4 text-[14px]"><span class="flex items-center gap-2 text-[17px] font-semibold lbl-1">${ico("trending-up", "size-5")}ai-trainer</span><span class="lbl-2">Chat · History · Plans · Stats</span><span class="text-[13px] lbl-2">Conversations</span><span class="lbl-1">Finger recovery</span></aside>`;
+
+    const SHAPES = { phone: "w-[390px] h-[844px]", desktop: "w-[1440px] h-[900px]", narrow: "w-[320px] h-[440px]", doubled: "w-[320px] h-[640px]", reduced: "w-[390px] h-[440px] [&_*]:[animation:none] [&_.ld-ball-oy]:translate-y-[2px]" };
+    const wait = (phase, sec) => ({ kind: "wait", phase, sec, word: WORDS[0] });
+    const STATES = {
+      empty: ["Before sending (empty)", null], reading: ["Reading", wait("routing", 1)], preparing: ["Preparing", wait("replying", 4)],
+      timer: ["Preparing with timer", wait("replying", 12)], nophase: ["No-phase fallback", wait(null, 3)], token: ["First token", { kind: "token" }],
+      done: ["Final reply with sport glyph", { kind: "done" }], card: ["Direct draft card", { kind: "card", message: LOG }],
+      error: ["Error with Retry", { kind: "failed" }], stopped: ["Stopped", { kind: "stopped" }],
+    };
+    const busyKind = (s) => !!s && (s.kind === "wait" || s.kind === "token");
+
+    // size: phone or desktop frames keep the history; narrow, doubled and reduced show one turn.
+    function frame(shape, id, live) {
+      const desktop = shape === "desktop", full = desktop || shape === "phone";
+      const [title, state] = STATES[id], name = { narrow: "320 px", doubled: "Doubled text", reduced: "Reduced motion, shown still" }[shape] ?? (live ? "Live replay" : title);
+      const label = `${name} — ${desktop ? "1440×900" : shape === "phone" ? "390×844" : title.toLowerCase()}`;
+      return `<figure class="flex flex-col gap-2 min-w-0 max-w-full"><figcaption class="px-4 text-[13px] font-medium lbl-2">${label}</figcaption>
+        <div class="max-w-full overflow-x-auto"><section data-screen-label="${label}" data-frame="${live ? shape : full ? "still" : shape}" data-state="${live ? "live" : id}" data-size="${shape}" class="wallpaper relative ${SHAPES[shape]} overflow-hidden rounded-3xl flex flex-col">
+          ${desktop ? sidebar : full ? header : ""}
+          <div class="flex-1 min-h-0 flex flex-col ${desktop ? "ml-80" : ""}"><div class="mx-auto w-full max-w-[752px] px-4 flex-1 min-h-0 flex flex-col">
+            <div data-thread class="flex-1 min-h-0 overflow-y-auto overflow-x-hidden" tabindex="0" aria-label="Messages"><div data-history class="flex flex-col gap-4 py-4 ${state || live ? "" : "h-full"}">${!state && !live ? empty : full ? history(SIZES.normal) : ""}</div></div>
+            ${composer(desktop, !live && busyKind(state))}
+          </div></div>
+        </section></div></figure>`;
+    }
+
+    const REPLAYS = [["phased", "Phased reply"], ["nophase", "No phases"], ["direct", "Direct draft card"], ["failure", "Failure, then Retry"], ["reset", "Reset"]];
+    const group = (title, frames) => `<div class="flex flex-col gap-3"><h2 class="px-4 text-[20px] font-semibold lbl-1">${title}</h2><div class="flex flex-wrap items-start gap-8">${frames.join("")}</div></div>`;
+    document.querySelector("main").innerHTML = `<section data-option="B" class="flex flex-col gap-12">
+      <div class="flex flex-col gap-3"><div class="px-4 flex flex-wrap gap-2">${REPLAYS.map(([id, label]) => `<button type="button" class="lg lg-clear" data-control="${id}">${label}</button>`).join("")}</div>
+        ${group("Live replay", [frame("phone", "empty", true), frame("desktop", "empty", true)])}</div>
+      ${group("States, 390×844", Object.keys(STATES).map((id) => frame("phone", id)))}
+      ${group("Narrow, doubled text and reduced motion", [frame("narrow", "timer"), frame("doubled", "timer"), frame("reduced", "timer")])}
+      ${group("Key states, 1440×900", ["empty", "timer", "done", "card", "error"].map((id) => frame("desktop", id)))}
+    </section>`;
+
+    document.querySelectorAll('[data-frame]:not([data-state="live"])').forEach((screen) => {
+      const state = STATES[screen.dataset.state][1], z = SIZES[screen.dataset.size === "doubled" ? "big" : "normal"];
+      if (!state) return;
+      screen.querySelector("[data-history]").insertAdjacentHTML("beforeend", `${user(state.message ?? (z === SIZES.big ? "Pace my next block?" : ASK), z)}<div data-reply class="flex flex-col gap-4"></div>`);
+      paintReply(screen.querySelector("[data-reply]"), state, z);
+    });
+
+    let timers = [];
+    function apply(section, s, sent) {
+      section.querySelectorAll('[data-state="live"]').forEach((screen) => {
+        const thread = screen.querySelector("[data-thread]"), box = screen.querySelector("[data-history]");
+        const atBottom = sent || thread.scrollHeight - thread.scrollTop - thread.clientHeight < 24;
+        let wrap = box.querySelector("[data-reply]");
+        if (s.kind === "idle" || sent) { box.querySelectorAll("[data-sent]").forEach((el) => el.remove()); wrap = null; }
+        if (s.kind !== "idle") {
+          if (!wrap) {
+            box.insertAdjacentHTML("beforeend", `<div data-sent class="contents">${user(s.message, SIZES.normal)}<div data-reply class="flex flex-col gap-4"></div></div>`);
+            wrap = box.querySelector("[data-reply]");
+          }
+          paintReply(wrap, s, SIZES.normal);
+        }
+        const busy = busyKind(s), slot = screen.querySelector("[data-action]"), hint = screen.querySelector("[data-guide]");
+        if (slot.dataset.busy !== String(busy)) {
+          slot.dataset.busy = busy;
+          slot.innerHTML = action(busy);
+          if (hint) hint.innerHTML = guide(busy);
+        }
+        if (atBottom) thread.scrollTop = thread.scrollHeight;
+      });
+    }
+
+    function stopTimers() { timers.forEach(clearTimeout); timers = []; }
+
+    function play(section, kind) {
+      stopTimers();
+      if (kind === "reset") return apply(section, { kind: "idle" });
+      const s = { kind: "wait", phase: kind === "nophase" ? null : "routing", sec: 0, word: WORDS[0], message: kind === "direct" ? LOG : ASK };
+      const at = (ms, change, sent) => { const run = () => { Object.assign(s, change); apply(section, s, sent); }; if (ms) timers.push(setTimeout(run, ms)); else run(); };
+      at(0, {}, true);
+      const end = kind === "failure" ? 12500 : 9000;
+      for (let n = 1; n * 1000 < end; n++) at(n * 1000, { sec: n });
+      for (let i = 1; i * 2500 < end; i++) at(i * 2500, { word: WORDS[i] });
+      if (kind !== "nophase") at(2200, { phase: "replying" });
+      if (kind === "direct") at(end, { kind: "card" });
+      else if (kind === "failure") at(end, { kind: "failed" });
+      else { at(end, { kind: "token" }); at(end + 900, { kind: "done" }); }
+    }
+
+    document.querySelectorAll("[data-thread]").forEach((thread) => (thread.scrollTop = thread.scrollHeight));
+
+    document.addEventListener("submit", (event) => event.preventDefault());
+    document.addEventListener("keydown", (event) => {
+      // As in the app, Enter alone never adds a line; this mock sends nothing.
+      if (event.target.matches("textarea") && event.key === "Enter" && !event.shiftKey) event.preventDefault();
+    });
+    document.addEventListener("click", (event) => {
+      const button = event.target.closest("[data-control]");
+      // Stop and Retry act only in the live frames; the state frames stay still.
+      if (!button || button.closest('[data-frame]:not([data-state="live"])')) return;
+      const section = button.closest("[data-option]"), control = button.dataset.control;
+      if (control === "stop" || control === "retry") {
+        stopTimers();
+        const message = section.querySelector("[data-sent] [data-user]");
+        if (!message) return;
+        if (control === "stop") apply(section, { kind: "stopped", message: message.textContent });
+        else play(section, message.textContent === LOG ? "direct" : "phased");
+        return;
+      }
+      play(section, control);
+    });
+  </script>
+</body>
+</html>
