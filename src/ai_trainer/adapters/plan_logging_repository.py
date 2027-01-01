@@ -194,8 +194,28 @@ class SqlAlchemyPlanLoggingRepository:
                 )
                 .with_for_update()
             )
-            if training is None or training.sport_id != plan_session.sport_id:
+            if (
+                training is None
+                or training.sport_id != plan_session.sport_id
+                or (
+                    training.plan_session_id is not None
+                    and training.plan_session_id != plan_session.id
+                )
+            ):
                 raise SessionNotFoundError(training_session_id)
+            prior_links = (
+                await db.scalars(
+                    select(TrainingSessionOrm)
+                    .where(
+                        TrainingSessionOrm.user_id == user_id,
+                        TrainingSessionOrm.plan_session_id == plan_session.id,
+                        TrainingSessionOrm.id != training.id,
+                    )
+                    .with_for_update()
+                )
+            ).all()
+            for prior in prior_links:
+                prior.plan_session_id = None
             plan_row = await db.scalar(
                 select(TrainingPlanOrm).where(
                     TrainingPlanOrm.id == plan_session.plan_id,

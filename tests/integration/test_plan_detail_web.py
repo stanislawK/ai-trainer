@@ -776,3 +776,91 @@ async def test_non_htmx_posts_and_malformed_workout_fields_render_safely(
     resp2 = TestClient(app2).get(f"/plans/sessions/{planned_weird.id}")
     assert resp2.status_code == 200
     assert "Goblet squat" in resp2.text
+
+
+async def test_link_rejects_session_linked_to_another_plan_session_and_replaces_prior_link(
+    db_session_factory: Factory,
+) -> None:
+    """Review fix: linking a training session already linked to plan session A into B returns
+    404, while re-linking A to a fresh session clears A's previous link."""
+    user = await _user(db_session_factory)
+    plans_repo = SqlAlchemyPlansRepository(db_session_factory)
+    draft = await plans_repo.save_draft(
+        user.id,
+        NewPlanDraft(
+            sport_id="gym",
+            kind="create",
+            proposal=PlanProposal(
+                title="Two-day plan",
+                goal_text="Strength",
+                weeks_count=4,
+                start_date=date(2026, 12, 28),
+                why_summary="Two sessions",
+                phases=(PlanPhase(name="Base", start_week=1, end_week=4, focus_summary="Base"),),
+                sessions=(
+                    ProposedSession(
+                        week_number=1,
+                        scheduled_date=date(2026, 12, 28),
+                        title="Session A",
+                        duration_min=45,
+                        effort_label="Easy",
+                        why_line="A",
+                        workout={"steps": []},
+                    ),
+                    ProposedSession(
+                        week_number=1,
+                        scheduled_date=date(2026, 12, 31),
+                        title="Session B",
+                        duration_min=45,
+                        effort_label="Easy",
+                        why_line="B",
+                        workout={"steps": []},
+                    ),
+                ),
+            ),
+        ),
+        when=_MON_NOW,
+    )
+    plan = await plans_repo.confirm_draft(user.id, draft.id, when=_MON_NOW)
+    session_a, session_b = plan.sessions[0], plan.sessions[1]
+    logged_1 = await _log_saved_session(
+        db_session_factory, user, sport_id="gym", occurred_on=date(2026, 12, 28)
+    )
+    logged_2 = await _log_saved_session(
+        db_session_factory, user, sport_id="gym", occurred_on=date(2026, 12, 29)
+    )
+
+    app, _ = _build_app(db_session_factory, user)
+    client = TestClient(app)
+
+    # Link logged_1 to session_a
+    r1 = client.post(
+        f"/plans/sessions/{session_a.id}/link",
+        data={"training_session_id": str(logged_1)},
+        headers={"HX-Request": "true"},
+    )
+    assert r1.status_code == 200
+
+    # Trying to link logged_1 to session_b is rejected with 404
+    r2 = client.post(
+        f"/plans/sessions/{session_b.id}/link",
+        data={"training_session_id": str(logged_1)},
+        headers={"HX-Request": "true"},
+    )
+    assert r2.status_code == 404
+
+    # Re-linking session_a to logged_2 clears logged_1's link so logged_1 becomes linkable again
+    r3 = client.post(
+        f"/plans/sessions/{session_a.id}/link",
+        data={"training_session_id": str(logged_2)},
+        headers={"HX-Request": "true"},
+    )
+    assert r3.status_code == 200
+
+    # Now logged_1 can be linked to session_b
+    r4 = client.post(
+        f"/plans/sessions/{session_b.id}/link",
+        data={"training_session_id": str(logged_1)},
+        headers={"HX-Request": "true"},
+    )
+    assert r4.status_code == 200
