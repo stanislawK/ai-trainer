@@ -28,6 +28,7 @@ from ai_trainer.application.venues import MyGyms
 from ai_trainer.domain.chat import ChatMessage, ChatRole, Conversation
 from ai_trainer.domain.llm_calls import LlmCallOutcome, NewLlmCall
 from ai_trainer.domain.sessions import NewSession
+from ai_trainer.domain.sports.registry import default_sport_registry
 from ai_trainer.domain.training import SessionDraft
 from ai_trainer.domain.users import NewUser, User, UserStatus
 from ai_trainer.web.active_user_gate import ActiveUserGateMiddleware
@@ -40,7 +41,7 @@ from tests.chat_support import FixedClock
 from tests.integration.test_gym_activity_store import _gym
 from tests.integration.test_session_continuity_repository import _START, _athlete
 from tests.unit.test_external_connections import FakeConnections
-from tests.unit.test_settings_route import FakeSports, NoGyms
+from tests.unit.test_settings_route import FakeSports, NoGyms, NoPlans
 
 FROZEN_NOW = datetime(2026, 9, 25, 12, 0, tzinfo=UTC)
 SECRET = b"integration-test-secret"
@@ -66,6 +67,9 @@ def _client(
             connections=FakeConnections(),
             sync_window_days=14,
             gyms=MyGyms(NoGyms(), FakeClock()),
+            plans=NoPlans(),
+            sports=default_sport_registry(),
+            clock=FakeClock(),
         )
     )
     app.add_middleware(

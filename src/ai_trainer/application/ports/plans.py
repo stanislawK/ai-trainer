@@ -25,6 +25,10 @@ class PlansRepositoryPort(ActivePlansPort, Protocol):
     raises `PlanNotFoundError`, and their draft `PlanDraftNotFoundError`. A refused change
     leaves every row as it was."""
 
+    async def current_plans(self, user_id: UUID) -> list[TrainingPlan]:
+        """Active and paused plans for `user_id`, excluding archived."""
+        ...
+
     async def save_draft(self, user_id: UUID, draft: NewPlanDraft, *, when: datetime) -> PlanDraft:
         """A pending draft. `PlanNotFoundError` when its base isn't a plan in this sport."""
         ...

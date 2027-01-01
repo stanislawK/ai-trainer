@@ -1,0 +1,318 @@
+{% from "components/icon.html" import icon %}
+{% from "components/sport_copy.html" import sport_copy %}
+{#- Training plans section in Settings (PRD 0019 B11, F29; ADR-0019; ADR-0043; #1085; mock `plans.html` `settings`, `draft-preview`, `draft-replace`, `cap-reached`). -#}
+{%- set day_names = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"] -%}
+{%- set swap %}hx-target="#settings-plans" hx-swap="outerHTML" hx-status:404="swap:outerHTML" hx-status:422="swap:outerHTML"{% endset -%}
+{%- macro format_days(weekdays) -%}
+  {%- if weekdays | length == 1 -%}{{ day_names[weekdays[0]] }}
+  {%- elif weekdays | length == 2 -%}{{ day_names[weekdays[0]] }} &amp; {{ day_names[weekdays[1]] }}
+  {%- elif weekdays | length > 2 -%}
+    {%- for d in weekdays[:-1] %}{{ day_names[d] }}{% if not loop.last %}, {% endif %}{% endfor %} &amp; {{ day_names[weekdays[-1]] }}
+  {%- endif -%}
+{%- endmacro -%}
+<section id="settings-plans" class="mat-content rounded-3xl p-5 space-y-4" aria-label="Training plans settings">
+  <div class="flex flex-wrap items-start justify-between gap-3">
+    <div>
+      <h2 class="lbl-1 text-xl font-semibold">Training plans</h2>
+      <p class="lbl-2 mt-0.5 text-sm">Start, pause, replace, or archive a plan for each sport.</p>
+    </div>
+    {%- if training_plans.default_create_sport_id %}
+    <button
+      type="button"
+      class="lg lg-tinted min-h-11 shrink-0 text-sm"
+      hx-post="/settings/plans/create"
+      hx-vals='{{ {"sport_id": training_plans.default_create_sport_id} | tojson }}'
+      {{ swap }}
+    >{{ icon("plus", "size-4") }}New plan</button>
+    {%- endif %}
+  </div>
+
+  {%- if training_plans.error_code %}
+  <div class="rounded-2xl border border-error/30 bg-error/10 p-3.5 flex items-start gap-2.5 text-sm" role="alert">
+    {{ icon("circle-alert", "size-5 shrink-0 text-error") }}
+    <p class="lbl-1">
+      {%- if training_plans.error_code == "not_found" %}That training plan could not be found.
+      {%- elif training_plans.error_code == "draft_not_found" %}That draft plan could not be found.
+      {%- elif training_plans.error_code == "invalid_transition" %}That plan can't be changed from its current state.
+      {%- elif training_plans.error_code == "active_plan_exists" %}You already have an active plan for this sport. Pause or archive it first, or replace it.
+      {%- elif training_plans.error_code == "stale_draft" %}Your plan changed after this draft was created. Start a fresh draft to continue.
+      {%- elif training_plans.error_code == "draft_resolved" %}This draft has already been confirmed or discarded.
+      {%- elif training_plans.error_code == "assumptions_not_confirmed" %}Please review and confirm every assumption below before saving your plan.
+      {%- elif training_plans.error_code == "draft_outdated" %}This draft's start date has already passed. Edit the start date or start a new draft.
+      {%- elif training_plans.error_code == "plans_not_supported" %}Training plans aren't available for this sport yet.
+      {%- else %}Please check your input and try again.
+      {%- endif %}
+    </p>
+  </div>
+  {%- endif %}
+
+  <div class="space-y-2.5">
+    {%- for row in training_plans.rows %}
+    {%- set sport_label = sport_copy.get(row.sport_label_key, {}).get("label", row.sport_id | capitalize) %}
+    {%- if row.plan_id %}
+    <div class="rounded-2xl bg-base-content/5 p-3.5 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3 min-w-0">
+        {{ icon(row.sport_icon, "size-5 shrink-0") }}
+        <div class="min-w-0">
+          <p class="lbl-1 text-sm font-semibold truncate">{{ sport_label }} · {{ row.plan_title }}</p>
+          <p class="lbl-2 text-xs">
+            {%- if row.status == "paused" -%}
+            Paused · won't show in Today
+            {%- else -%}
+            Active{% if row.weekdays %} · {{ format_days(row.weekdays) }}{% endif %} · Week {{ row.week_number }} of {{ row.weeks_count }}
+            {%- endif -%}
+          </p>
+        </div>
+      </div>
+      <div class="flex flex-wrap gap-2">
+        {%- if row.status == "paused" %}
+        <button
+          type="button"
+          class="lg lg-clear min-h-11 px-3.5 text-xs"
+          hx-post="/settings/plans/{{ row.plan_id }}/resume"
+          {{ swap }}
+        >Resume</button>
+        {%- else %}
+        <button
+          type="button"
+          class="lg lg-clear min-h-11 px-3.5 text-xs"
+          hx-post="/settings/plans/{{ row.plan_id }}/pause"
+          {{ swap }}
+        >Pause</button>
+        {%- endif %}
+        <button
+          type="button"
+          class="lg lg-ghost min-h-11 px-3 text-xs"
+          hx-post="/settings/plans/create"
+          hx-vals='{{ {"sport_id": row.sport_id} | tojson }}'
+          {{ swap }}
+        >Replace</button>
+        <button
+          type="button"
+          class="lg lg-quiet min-h-11 px-3 text-xs"
+          data-plan-dialog="plan-{{ row.plan_id }}-archive"
+        >Archive</button>
+      </div>
+    </div>
+    <dialog id="plan-{{ row.plan_id }}-archive" class="modal modal-bottom lg:modal-middle" aria-label="Archive {{ row.plan_title }}">
+      <div class="modal-box mat-content flex max-w-none flex-col gap-4 rounded-3xl p-6 pb-10 lg:max-w-md lg:pb-6">
+        <span class="grid size-12 place-items-center rounded-[22%] bg-warning/20 text-warning">{{ icon("triangle-alert", "size-6") }}</span>
+        <h3 class="text-[22px]/[28px] font-semibold tracking-tight break-words">Archive {{ row.plan_title }}?</h3>
+        <p class="lbl-2 text-[15px] leading-[22px] break-words">This removes the plan from Today and your active schedule. Your past workout logs stay safe.</p>
+        <div class="flex flex-col-reverse gap-2 lg:flex-row lg:justify-end">
+          <form method="dialog"><button class="lg lg-ghost min-h-11 w-full lg:w-auto">Cancel</button></form>
+          <button
+            type="button"
+            class="lg lg-tinted min-h-11 w-full lg:w-auto"
+            hx-post="/settings/plans/{{ row.plan_id }}/archive"
+            {{ swap }}
+          >Archive plan</button>
+        </div>
+      </div>
+      <form method="dialog" class="modal-backdrop"><button>close</button></form>
+    </dialog>
+    {%- else %}
+    <div class="rounded-2xl border border-dashed border-base-content/20 p-3.5 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3 min-w-0">
+        {{ icon(row.sport_icon, "size-5 shrink-0") }}
+        <div class="min-w-0">
+          <p class="lbl-1 text-sm font-semibold">{{ sport_label }}</p>
+          <p class="lbl-3 text-xs">No active plan</p>
+        </div>
+      </div>
+      <button
+        type="button"
+        class="lg lg-clear min-h-11 px-3.5 text-xs"
+        hx-post="/settings/plans/create"
+        hx-vals='{{ {"sport_id": row.sport_id} | tojson }}'
+        {{ swap }}
+      >{{ icon("plus", "size-3.5") }}Create a plan</button>
+    </div>
+    {%- endif %}
+    {%- endfor %}
+  </div>
+
+  {%- if training_plans.question %}
+  {%- set q = training_plans.question %}
+  <div id="settings-plans-flow" class="rounded-2xl border border-base-content/10 p-4 space-y-3" role="region" aria-label="Plan question">
+    <p class="lbl-1 text-base font-medium">{{ q.question }}</p>
+    <div class="flex flex-col gap-2">
+      {%- for opt in q.options %}
+      <button
+        type="button"
+        class="lg lg-clear lg-row min-h-11 justify-between text-left"
+        hx-post="/settings/plans/answer"
+        hx-vals='{{ {"inputs_json": q.inputs_json, "purpose": q.purpose, "option_id": opt.id} | tojson }}'
+        {{ swap }}
+        data-plan-option="{{ opt.id }}"
+      >
+        <span class="lbl-1 text-sm font-medium">{{ opt.params.get("value", opt.id) }}</span>
+        {%- if opt.id == q.default_option_id %}<span class="badge badge-soft badge-sm shrink-0">Suggested</span>{% endif %}
+      </button>
+      {%- endfor %}
+    </div>
+    <form class="flex flex-wrap items-center gap-2 pt-1" hx-post="/settings/plans/answer" {{ swap }}>
+      <input type="hidden" name="inputs_json" value="{{ q.inputs_json }}">
+      <input type="hidden" name="purpose" value="{{ q.purpose }}">
+      <input type="text" name="text" class="lg-field flex-1 min-w-0 text-sm" placeholder="Or type your answer…" aria-label="Type your answer">
+      <button type="submit" class="lg lg-tinted min-h-11 text-xs">Send</button>
+    </form>
+  </div>
+  {%- endif %}
+
+  {%- if training_plans.preview %}
+  {%- set p = training_plans.preview %}
+  {%- set p_sport_label = sport_copy.get(p.sport_label_key, {}).get("label", p.sport_id | capitalize) %}
+  <div id="settings-plans-flow" class="rounded-2xl border border-base-content/10 p-4 space-y-4" role="region" aria-label="Draft training plan preview">
+    <div class="flex items-start justify-between gap-3">
+      <div class="flex items-start gap-3 min-w-0">
+        <span class="lg lg-clear lg-mark shrink-0 text-primary [--m:40px]">{{ icon(p.sport_icon, "size-5") }}</span>
+        <div class="min-w-0">
+          <p class="lbl-2 text-xs font-medium">Draft plan · Review before saving</p>
+          <h3 class="lbl-1 text-lg font-semibold">{{ p.title }}</h3>
+        </div>
+      </div>
+      <span class="shrink-0 rounded-full bg-base-content/10 px-2.5 py-1 text-xs font-medium lbl-2">Draft</span>
+    </div>
+
+    {%- if p.replaces_title %}
+    <div class="rounded-2xl border border-warning/40 bg-warning/10 p-3.5 flex items-start gap-2.5" role="alert">
+      {{ icon("triangle-alert", "size-5 shrink-0") }}
+      <div class="text-sm">
+        <p class="lbl-1 font-semibold">Replaces your active {{ p_sport_label | lower }} plan</p>
+        <p class="lbl-2 mt-0.5 leading-relaxed">
+          This will archive <strong>{{ p.replaces_title }}{% if p.replaces_weeks_left is not none %} ({{ p.replaces_weeks_left }} {% if p.replaces_weeks_left == 1 %}week{% else %}weeks{% endif %} left){% endif %}</strong> and switch to this {{ p.weeks_count }}-week plan. Your past workout logs stay safe.
+        </p>
+      </div>
+    </div>
+    {%- endif %}
+
+    <div class="grid gap-2.5 sm:grid-cols-2 text-sm">
+      <div class="rounded-2xl bg-base-content/5 p-3">
+        <p class="lbl-3 text-xs">Schedule</p>
+        <p class="lbl-1 mt-0.5 font-medium">{{ format_days(p.weekdays) }}{% if p.duration_min %} · ~{{ p.duration_min }} min{% endif %}</p>
+      </div>
+      <div class="rounded-2xl bg-base-content/5 p-3">
+        <p class="lbl-3 text-xs">What's coming next</p>
+        <p class="lbl-1 mt-0.5 font-medium">{{ p.phases_count }} {% if p.phases_count == 1 %}stage{% else %}simple stages{% endif %} ({{ p.weeks_count }} wks)</p>
+      </div>
+    </div>
+
+    {%- if p.week1_sessions %}
+    <div class="rounded-2xl bg-base-content/5 p-3.5 space-y-2">
+      <p class="lbl-2 text-xs font-medium uppercase tracking-wide">Week 1 overview</p>
+      {%- for sess in p.week1_sessions %}
+      <div class="flex items-center justify-between gap-2 text-sm{% if not loop.first %} border-t border-base-content/10 pt-2{% endif %}">
+        <span class="lbl-1 font-medium">{{ day_names[sess.weekday] }} · {{ sess.title }}</span>
+        <span class="lbl-2 shrink-0">{{ sess.duration_min }} min</span>
+      </div>
+      {%- endfor %}
+    </div>
+    {%- endif %}
+
+    <form class="space-y-4" hx-post="/settings/plans/drafts/{{ p.draft_id }}/confirm" {{ swap }}>
+      {%- if p.assumptions %}
+      <div class="rounded-2xl border border-base-content/10 p-3.5 space-y-2.5">
+        <p class="lbl-2 text-xs font-medium">Assumptions we used — confirm each before saving</p>
+        {%- for assumption in p.assumptions %}
+        <label class="flex items-start gap-2.5 text-sm cursor-pointer min-h-11 py-1">
+          <input type="checkbox" name="accepted" value="{{ assumption.key }}" class="checkbox checkbox-sm mt-0.5">
+          <span class="lbl-1">
+            {%- if assumption.key == "limits" -%}
+              {%- if assumption.value %}Known limits: {{ assumption.value }} (no other injuries or limits).{% else %}No injuries or limits noted yet — I confirm this is fine or will edit below.{% endif -%}
+            {%- elif assumption.key == "equipment" -%}
+              Standard equipment access assumed.
+            {%- elif assumption.key == "weeks" -%}
+              Plan length: {{ assumption.value }} weeks.
+            {%- elif assumption.key == "start_date" -%}
+              Starts on {{ assumption.value }}.
+            {%- endif -%}
+          </span>
+        </label>
+        {%- endfor %}
+      </div>
+      {%- endif %}
+
+      <div class="flex flex-wrap gap-2.5">
+        <button type="submit" class="lg lg-tinted min-h-11 flex-1 sm:flex-none text-sm">
+          {{ icon("check", "size-4") }}{% if p.replaces_title %}Replace with this plan{% else %}Use this plan{% endif %}
+        </button>
+        <button
+          type="button"
+          class="lg lg-quiet min-h-11 text-sm"
+          hx-post="/settings/plans/drafts/{{ p.draft_id }}/discard"
+          {{ swap }}
+        >Discard</button>
+      </div>
+    </form>
+
+    <details class="rounded-2xl border border-base-content/10 p-3.5">
+      <summary class="flex min-h-11 cursor-pointer list-none items-center justify-between text-xs font-medium lbl-2">
+        <span>Edit assumptions &amp; regenerate</span>
+        {{ icon("pencil", "size-3.5") }}
+      </summary>
+      <form class="mt-3 space-y-3" hx-post="/settings/plans/drafts/{{ p.draft_id }}/revise" {{ swap }}>
+        <label class="flex flex-col gap-1 text-xs lbl-2">
+          <span>Injuries or limits</span>
+          <input type="text" name="limits" class="lg-field text-sm" value="{{ p.inputs.limits or '' if p.inputs else '' }}" placeholder="e.g. None, or mild shoulder soreness">
+        </label>
+        <label class="flex flex-col gap-1 text-xs lbl-2">
+          <span>Equipment</span>
+          <input type="text" name="equipment" class="lg-field text-sm" value="{{ p.inputs.equipment or '' if p.inputs else '' }}" placeholder="e.g. Basic gym machines">
+        </label>
+        <div class="grid gap-3 sm:grid-cols-2">
+          <label class="flex flex-col gap-1 text-xs lbl-2">
+            <span>Weeks (4–12)</span>
+            <input type="number" name="weeks_count" min="4" max="12" class="lg-field text-sm" value="{{ p.weeks_count }}">
+          </label>
+          <label class="flex flex-col gap-1 text-xs lbl-2">
+            <span>Start date</span>
+            <input type="date" name="start_date" class="lg-field text-sm" value="{{ p.inputs.start_date.isoformat() if p.inputs and p.inputs.start_date else '' }}">
+          </label>
+        </div>
+        <button type="submit" class="lg lg-clear min-h-11 text-xs">Update draft</button>
+      </form>
+    </details>
+  </div>
+  {%- endif %}
+
+  {%- if training_plans.not_created %}
+  {%- set nc = training_plans.not_created %}
+  <div id="settings-plans-flow" class="rounded-2xl border border-base-content/10 p-4 space-y-4" role="alert" aria-label="Plan generation unavailable">
+    <div class="flex items-start gap-3">
+      <span class="lg lg-clear lg-mark shrink-0 text-primary [--m:44px]">{{ icon("circle-alert", "size-5") }}</span>
+      <div>
+        <p class="lbl-2 text-xs font-medium uppercase tracking-wide">
+          {%- if nc.code == "daily_cap_reached" %}Daily AI limit reached
+          {%- elif nc.code == "provider_credit_exhausted" %}AI credit temporarily unavailable
+          {%- else %}Temporary problem
+          {%- endif %}
+        </p>
+        <h3 class="lbl-1 mt-0.5 text-lg font-semibold">We saved your choices</h3>
+        <p class="lbl-2 mt-1.5 text-sm leading-relaxed">
+          {%- if nc.code == "daily_cap_reached" -%}
+          New AI plan creation is paused until tomorrow (00:00 UTC). Your inputs and current draft are safely kept, and you can retry anytime.
+          {%- elif nc.code == "provider_credit_exhausted" -%}
+          Plan generation is temporarily unavailable right now. Your inputs are safely kept so you can retry without typing them again.
+          {%- else -%}
+          Something interrupted plan generation. Your inputs are safely kept — try again in a moment.
+          {%- endif -%}
+        </p>
+      </div>
+    </div>
+    <div class="rounded-2xl bg-base-content/5 p-3.5 text-sm space-y-1.5">
+      <p class="lbl-1 font-medium">Still works right now (no AI needed):</p>
+      <ul class="lbl-2 space-y-1 text-sm list-disc list-inside">
+        <li>View every week of your active plan</li>
+        <li>Log today's workout or link an existing session</li>
+        <li>Pause, resume, or archive a plan right here</li>
+      </ul>
+    </div>
+    <form class="flex flex-wrap gap-2.5" hx-post="/settings/plans/create" {{ swap }}>
+      <input type="hidden" name="sport_id" value="{{ nc.sport_id }}">
+      <input type="hidden" name="inputs_json" value="{{ nc.inputs_json }}">
+      <button type="submit" class="lg lg-clear min-h-11 text-sm">Try again</button>
+    </form>
+  </div>
+  {%- endif %}
+</section>

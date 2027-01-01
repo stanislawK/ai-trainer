@@ -23,6 +23,7 @@
       </div>
     </div>
   </section>
+  {%- if training_plans is defined and training_plans %}{% include "partials/settings/plans.html" %}{% endif %}
   {%- if cycling is defined and cycling %}{% include "partials/settings/cycling_sync.html" %}{% endif %}
   {%- if gyms is defined and gyms %}{% include "partials/settings/my_gyms.html" %}{% endif %}
   {#- Add to home screen (PRD 0009 F22, #307, the "Add to home screen" mock): every state rendered
@@ -132,6 +133,7 @@
     <button>close</button>
   </form>
 </dialog>
+{% if training_plans is defined and training_plans %}<script src="/static/js/settings_plans.js" defer></script>{% endif %}
 {% if cycling is defined and cycling %}<script src="/static/js/cycling_sync.js" defer></script>{% endif %}
 {% if gyms is defined and gyms %}<script src="/static/js/my_gyms.js" defer></script>{% endif %}
 <script src="/static/js/delete_account.js" defer></script>
