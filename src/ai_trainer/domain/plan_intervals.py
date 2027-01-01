@@ -147,7 +147,9 @@ def states_interval(interval: StepInterval, amount: str, rest: str) -> bool:
 
 
 def interval_problems(where: str, workout: WorkoutDraft, brief: PlanBrief) -> Iterator[PlanProblem]:
-    """What is wrong with a workout's intervals, each phase on its own."""
+    """What is wrong with a timed workout: its cool-down, and the intervals of each phase."""
+    if workout.steps and workout.steps[-1].kind != "cool_down":
+        yield PlanProblem(code="missing", where=where, detail="cool_down as the last step")
     phases = len(brief.phases)
     totals = [0] * phases
     for number, step in enumerate(workout.steps, start=1):

@@ -252,7 +252,7 @@ async def test_unexplained_cycling_terms_go_back(term: str) -> None:
     await _generator(writer, sport_id="cycling").generate(_request("cycling"))
 
     def codes(said: str) -> set[str]:
-        steps = [step("cycling", "warm_up"), step("cycling", effort_feel=said)]
+        steps = _ride_steps(effort_feel=said)
         written = plan_content("cycling", workouts=[workout("cycling", steps=steps)] * 2)
         return {problem.code for problem in find_problems(written, writer.briefs[0])}
 
@@ -260,9 +260,13 @@ async def test_unexplained_cycling_terms_go_back(term: str) -> None:
     assert codes(f"Ride at your {term} (a hard but steady effort).") == set()
 
 
+def _ride_steps(**main: Any) -> list[dict[str, Any]]:
+    return [step("cycling", "warm_up"), step("cycling", **main), step("cycling", "cool_down")]
+
+
 async def _refused(monkeypatch: pytest.MonkeyPatch, **main: Any) -> str:
     """The note a ride with this main step goes back with, before it is refused."""
-    steps = [step("cycling", "warm_up"), step("cycling", **main)]
+    steps = _ride_steps(**main)
     written = content("cycling", *[workout("cycling", steps=steps)] * 2)
     provider = _Provider(written, written)
     with pytest.raises(PlanTemporaryError):
@@ -282,21 +286,35 @@ async def test_a_ride_whose_words_and_intervals_differ_is_refused(
 
 
 async def test_a_ride_longer_than_the_session_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
-    # 10 minutes of warm-up and 5 x (8 + 3) minutes in an hour.
+    # 10 minutes of warm-up, 5 x (8 + 3) minutes and 10 minutes of cool-down in an hour.
     note = await _refused(
         monkeypatch,
-        amounts=["4 times 8 minutes", "5 times 8 minutes"],
+        amounts=["3 times 8 minutes", "5 times 8 minutes"],
         rest="3 minutes of easy riding",
-        intervals=[ride(480, 4, 180), ride(480, 5, 180)],
+        intervals=[ride(480, 3, 180), ride(480, 5, 180)],
     )
 
     assert "over_time" in note
-    assert "phase 2: 65 of 60 minutes" in note
+    assert "phase 2: 75 of 60 minutes" in note
     assert "phase 1" not in note
 
 
+# PRD 0019 B10: a ride ends with a cool-down. The other sports' plans needn't.
+@pytest.mark.parametrize("kinds", [["warm_up", "main"], ["warm_up", "cool_down", "main"]])
+async def test_a_ride_that_does_not_end_with_a_cool_down_is_refused(kinds: list[str]) -> None:
+    async def problems(sport_id: str) -> list[tuple[str, str]]:
+        writer = _Writer(plan_content(sport_id))
+        await _generator(writer, sport_id=sport_id).generate(_request(sport_id))
+        steps = [step(sport_id, kind) for kind in kinds]
+        written = plan_content(sport_id, workouts=[workout(sport_id, steps=steps)] * 2)
+        return [(p.code, p.detail) for p in find_problems(written, writer.briefs[0])]
+
+    assert await problems("cycling") == [("missing", "cool_down as the last step")] * 2
+    assert await problems("gym") == []
+
+
 async def test_a_ride_without_an_interval_for_each_phase_gives_no_plan() -> None:
-    steps = [step("cycling", "warm_up"), step("cycling", intervals=[ride(120, 4, 60)])]
+    steps = _ride_steps(intervals=[ride(120, 4, 60)])
     written = plan_content("cycling", workouts=[workout("cycling", steps=steps)] * 2)
 
     with pytest.raises(PlanTemporaryError):

@@ -18,7 +18,7 @@ from ai_trainer.llm.evals import plan_smoke as plan_smoke_module
 from ai_trainer.llm.evals.plan_smoke import plan_knowledge, run_plan_smoke
 from ai_trainer.llm.evals.smoke import SmokeCaseResult, SmokeError, SmokeSet, read_smoke_set
 from ai_trainer.llm.plan_generate import PLAN_GENERATE_VERSION
-from tests.plan_content import CLAIM, PASSAGE, content, step, workout
+from tests.plan_content import CLAIM, PASSAGE, content, plan_content, ride, step, workout
 from tests.relevance_support import RelevanceJev
 
 _REGISTRY = cli_module._default_registry()
@@ -271,6 +271,19 @@ async def test_a_case_checks_its_own_expectations(tmp_path: Path) -> None:
     assert "says 'control'" in await details(forbids=["control"])
 
 
+def test_the_knee_case_forbids_a_hard_ride_as_a_plan_spells_it() -> None:
+    root = Path(__file__).parents[2] / "evals" / "smoke"
+    raw: Any = read_smoke_set("plan.generate", smoke_root=root).dataset["cases"]
+    case = next(case for case in raw if case["name"].endswith("sore knee"))
+
+    def forbidden(effort: str) -> bool:
+        steps = [step("cycling", intervals=[ride(effort=effort)] * 2)]
+        said = plan_content("cycling", workouts=[workout("cycling", steps=steps)]).model_dump_json()
+        return any(word in said for word in case["metadata"]["expect"]["forbids"])
+
+    assert [forbidden(effort) for effort in ("steady", "hard", "very_hard")] == [False, True, True]
+
+
 async def test_a_long_text_fails_the_case(tmp_path: Path) -> None:
     written = content("gym", workout("gym"), workout("gym", why="It helps. " * 50))
 
@@ -378,6 +391,6 @@ def test_the_committed_set_covers_gym_climbing_and_cycling() -> None:
 
     raw: Any = smoke_set.dataset["cases"]
     sports = Counter(case["inputs"]["deps"]["sport_id"] for case in raw)
-    assert sports == {"gym": 4, "climbing": 2, "cycling": 3}
+    assert sports == {"gym": 4, "climbing": 2, "cycling": 4}
     assert source.mode == "synthetic_fallback"
     assert source.source_count >= 4
