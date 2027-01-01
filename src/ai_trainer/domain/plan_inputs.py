@@ -5,6 +5,7 @@ import re
 from collections.abc import Mapping, Sequence
 from datetime import date, timedelta
 from typing import Annotated, Literal, TypedDict
+from uuid import UUID
 
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field
 
@@ -125,6 +126,8 @@ class PlanInputs(BaseModel):
     start_date: date | None = None
     # The athlete's text where its read failed, so a retry can read it again.
     unread: dict[OnboardingStep, str] = Field(default_factory=dict)
+    # The draft an edit started from: discarded once a new one is saved, however many steps later.
+    replaces_draft_id: UUID | None = None
 
     def missing(self) -> PlanPurpose | None:
         """The next thing to ask: one at a time (ADR-0015 invariant 1)."""

@@ -119,16 +119,12 @@ class PlanCreation:
 
     async def revise(self, user: User, draft_id: UUID, changes: PlanInputChanges) -> PlanStep:
         """A new draft from the edited inputs. The old one is discarded once the new one is saved,
-        so any other outcome leaves it pending."""
+        here or after the question or the failure this gives instead, whose inputs name it."""
         _, inputs = await self._pending(user, draft_id)
         inputs.changed(changes)
         known = await self._reread(user, inputs)
-        step = await self._next(user, known.changed(changes))
-        if isinstance(step, PlanPreview):
-            # Confirmed or discarded meanwhile: the new draft stands on its own either way.
-            with suppress(PlanDraftResolvedError):
-                await self._plans.discard_draft(user.id, draft_id)
-        return step
+        edited = known.changed(changes)
+        return await self._next(user, edited.model_copy(update={"replaces_draft_id": draft_id}))
 
     async def confirm(
         self, user: User, draft_id: UUID, accepted: Collection[PlanAssumptionKey]
@@ -170,16 +166,21 @@ class PlanCreation:
             return PlanNotCreated(code=error.code, scope=scope, inputs=inputs)
         # Read after the slow call, so the draft is based on the plan as it is now.
         active = await self._plans.active_plan(user.id, inputs.sport_id)
+        kept = inputs.model_copy(update={"replaces_draft_id": None})
         draft = await self._plans.save_draft(
             user.id,
             NewPlanDraft(
                 sport_id=inputs.sport_id,
                 kind="replace" if active else "create",
                 base=PlanBase(plan_id=active.id, version=active.version) if active else None,
-                proposal=proposal.model_copy(update={"inputs": inputs}),
+                proposal=proposal.model_copy(update={"inputs": kept}),
             ),
             when=self._clock.now(),
         )
+        if inputs.replaces_draft_id is not None:
+            # Confirmed, discarded or not this athlete's: the new draft stands on its own.
+            with suppress(PlanDraftResolvedError, PlanDraftNotFoundError):
+                await self._plans.discard_draft(user.id, inputs.replaces_draft_id)
         return PlanPreview(draft=draft, assumptions=_assumptions(draft, inputs), replaces=active)
 
 

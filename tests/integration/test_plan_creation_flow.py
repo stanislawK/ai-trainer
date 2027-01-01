@@ -365,6 +365,49 @@ async def test_a_tap_or_an_edit_reads_an_unread_text_again_and_the_athlete_wins(
     assert "limits" not in _assumed(edited)
 
 
+async def test_an_edit_that_failed_still_replaces_the_old_draft_on_its_retry(ada: World) -> None:
+    await ada.has(COMPLETE, _GOAL, limits="none")
+    old = preview(await ada.flow.start(ada.user, "gym")).draft
+    ada.writer.failures = [refusal(credit_exhausted=True)]
+    failed = failure(await ada.flow.revise(ada.user, old.id, {"limits": "bad shoulder"}))
+    assert (await ada.plans.get_draft(ada.user.id, old.id)).status == "pending"
+
+    shown = preview(await ada.flow.start(ada.user, "gym", inputs=failed.inputs))
+
+    assert (await ada.plans.get_draft(ada.user.id, old.id)).status == "discarded"
+    assert shown.draft.proposal.inputs is not None
+    assert shown.draft.proposal.inputs.replaces_draft_id is None
+
+
+async def test_an_edit_that_needs_an_answer_replaces_the_old_draft_once_answered(
+    ada: World,
+) -> None:
+    await ada.has(COMPLETE, _GOAL, limits="none")
+    old = preview(await ada.flow.start(ada.user, "gym")).draft
+    card = question(await ada.flow.revise(ada.user, old.id, {"session_minutes": None}))
+    assert (await ada.plans.get_draft(ada.user.id, old.id)).status == "pending"
+
+    preview(await ada.flow.answer(ada.user, card.inputs, card.purpose, "30"))
+
+    assert (await ada.plans.get_draft(ada.user.id, old.id)).status == "discarded"
+
+
+async def test_inputs_cannot_discard_another_athletes_draft(
+    ada: World, db_session_factory: Factory
+) -> None:
+    await ada.has(COMPLETE, _GOAL, limits="none")
+    hers = preview(await ada.flow.start(ada.user, "gym")).draft
+    bob = await World.create(db_session_factory)
+    await bob.has(COMPLETE, _GOAL, limits="none")
+    inputs = hers.proposal.inputs
+    assert inputs is not None
+
+    forged = inputs.model_copy(update={"replaces_draft_id": hers.id})
+    preview(await bob.flow.start(bob.user, "gym", inputs=forged))
+
+    assert await ada.plans.get_draft(ada.user.id, hers.id) == hers
+
+
 async def test_typed_text_answers_a_card_and_keeps_what_was_known(ada: World) -> None:
     await ada.has(SportProfile(level="beginner", session_minutes=60), _GOAL, limits="none")
     card = question(await ada.flow.start(ada.user, "gym"))
