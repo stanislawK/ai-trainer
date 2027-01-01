@@ -22,7 +22,6 @@ from ai_trainer.application.ports.clock import ClockPort
 from ai_trainer.application.ports.plans import PlansRepositoryPort
 from ai_trainer.domain.clarification import PlanPurpose
 from ai_trainer.domain.plan_inputs import (
-    UNKNOWN_LIMITS,
     PlanAssumption,
     PlanAssumptionKey,
     PlanInputChanges,
@@ -189,7 +188,7 @@ def _request(user: User, inputs: PlanInputs, today: date) -> PlanRequest:
         goal_text=inputs.goal_text or "",
         goal_target_date=inputs.goal_target_date,
         level=inputs.level or "",
-        limits=inputs.limits or UNKNOWN_LIMITS,
+        limits=inputs.limits_to_plan_for(),
         equipment=inputs.equipment,
         start_date=first_day,
         weeks_count=inputs.length(first_day),

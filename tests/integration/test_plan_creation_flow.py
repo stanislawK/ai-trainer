@@ -320,6 +320,24 @@ async def test_a_text_that_was_not_read_is_kept_flagged_and_read_again_on_a_retr
     assert "limits" not in _assumed(shown)
 
 
+async def test_an_unread_text_never_lets_the_generator_hear_that_there_are_no_limits(
+    ada: World,
+) -> None:
+    await ada.has(COMPLETE, _GOAL, limits="none")
+    ada.reader.found = {OnboardingStep.ABOUT_YOU: None}
+
+    shown = preview(await ada.flow.start(ada.user, "gym", text="Gym plan, my knee hurts"))
+
+    assert ada.writer.briefs[-1].limits == "unknown"
+    assert _assumed(shown)["limits"] is None
+
+    await ada.has(COMPLETE, _GOAL, limits="asthma")
+    shown = preview(await ada.flow.start(ada.user, "gym", text="Gym plan, my knee hurts"))
+
+    assert ada.writer.briefs[-1].limits == "asthma, unknown"
+    assert _assumed(shown)["limits"] == "asthma"
+
+
 async def test_typed_text_answers_a_card_and_keeps_what_was_known(ada: World) -> None:
     await ada.has(SportProfile(level="beginner", session_minutes=60), _GOAL, limits="none")
     card = question(await ada.flow.start(ada.user, "gym"))

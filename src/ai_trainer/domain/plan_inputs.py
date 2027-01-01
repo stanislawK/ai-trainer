@@ -149,12 +149,26 @@ class PlanInputs(BaseModel):
         weeks = ((self.goal_target_date - first_day).days + 1) // 7
         return min(max(weeks, MIN_WEEKS), MAX_WEEKS)
 
+    def limits_to_plan_for(self) -> str:
+        """The limits the generator is told, with `UNKNOWN_LIMITS` while there may be more."""
+        if not self._limits_unsure():
+            return self.limits or UNKNOWN_LIMITS
+        named = self._named_limits()
+        return f"{named}, {UNKNOWN_LIMITS}" if named else UNKNOWN_LIMITS
+
+    def _limits_unsure(self) -> bool:
+        return self.limits is None or OnboardingStep.ABOUT_YOU in self.unread
+
+    def _named_limits(self) -> str | None:
+        """The limits known for sure; a "none" from before an unread text isn't one."""
+        return None if self.limits is None or _names_none(self.limits) else self.limits
+
     def assumptions(self, *, weeks_count: int, start_date: date) -> tuple[PlanAssumption, ...]:
         """What a plan of this length and start takes for granted. Limits are among them while
         nobody gave any, or while a text that may name one is unread."""
         found: list[PlanAssumption] = []
-        if self.limits is None or OnboardingStep.ABOUT_YOU in self.unread:
-            found.append(PlanAssumption(key="limits", value=self.limits))
+        if self._limits_unsure():
+            found.append(PlanAssumption(key="limits", value=self._named_limits()))
         if self.equipment is None:
             found.append(PlanAssumption(key="equipment", value=None))
         if self.weeks_count is None:
@@ -171,11 +185,15 @@ class PlanInputs(BaseModel):
         return PlanInputs.model_validate({**self.model_dump(), **changes, "unread": unread})
 
 
+def _names_none(limits: str) -> bool:
+    return limits.strip(" .").casefold() in _NO_LIMIT_NAMED
+
+
 def joined_limits(known: str | None, read: str | None) -> str | None:
     """Both, so a known limit is never dropped. A read that names none adds nothing."""
-    if read is None or read.strip(" .").casefold() in _NO_LIMIT_NAMED:
+    if read is None or _names_none(read):
         return known
-    if known is None or known.strip(" .").casefold() in _NO_LIMIT_NAMED:
+    if known is None or _names_none(known):
         return read
     said = re.search(rf"(?<!\w){re.escape(read)}(?!\w)", known, re.IGNORECASE)
     return known if said else f"{known}, {read}"
