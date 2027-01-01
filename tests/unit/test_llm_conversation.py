@@ -25,6 +25,7 @@ from ai_trainer.domain.goals import Goal, GoalKind
 from ai_trainer.domain.llm_calls import LlmCallOutcome, ProviderPreferences
 from ai_trainer.domain.sports.climbing.extraction import ClimbingExtraction, ClimbingQuestion
 from ai_trainer.domain.sports.registry import SportRegistry, default_sport_registry
+from ai_trainer.llm.answer import SPORT_ANSWER_TOOLS
 from ai_trainer.llm.chitchat import build_chitchat_deps
 from ai_trainer.llm.conversation import (
     DRAFT_FAILED_REPLY_ID,
@@ -40,6 +41,7 @@ from ai_trainer.llm.conversation import (
     session_id,
 )
 from ai_trainer.llm.extract import build_extract_deps
+from ai_trainer.llm.plan_answer import PLAN_ANSWER_TOOLS
 from ai_trainer.llm.router import (
     ACTIVE_ROUTER_VERSION,
     ChatTurn,
@@ -324,7 +326,7 @@ async def test_stream_answer_reads_the_sports_template_with_its_settings_and_too
     assert call["user_id"] == context.user_id
     assert (call["template_id"], call["template_version"]) == ("gym.answer", 6)
     assert call["model_id"] == "test/answer-model"
-    assert call["tool_loop"] == ToolLoop(max_requests=5)
+    assert call["tool_loop"] == ToolLoop(max_requests=5, tools=SPORT_ANSWER_TOOLS)
     assert call["provider"] == _ANSWER_PREFERENCES
     assert call["reasoning_effort"] == "high"
     assert call["timeout_seconds"] == 11.0
@@ -385,6 +387,44 @@ async def test_answer_and_chitchat_runs_send_the_message_as_the_user_prompt() ->
     for call in (answer, chitchat):
         assert call["prompt"] == context.message
         assert context.message not in call["instructions"]
+
+
+async def test_stream_plan_answer_uses_the_answer_settings_and_its_own_tools() -> None:
+    gateway = RecordingGateway()
+    context = _context()
+    conversation = _conversation(gateway)
+
+    [_ async for _ in conversation.stream_plan_answer(context, "climbing")]
+
+    (call,) = gateway.streams
+    assert conversation.plan_answer_template == TemplateRef(id="plan.answer", version=1)
+    assert (call["template_id"], call["template_version"]) == ("plan.answer", 1)
+    assert call["model_id"] == "test/answer-model"
+    assert call["tool_loop"] == ToolLoop(max_requests=5, tools=PLAN_ANSWER_TOOLS)
+    assert call["provider"] == _ANSWER_PREFERENCES
+    assert call["prompt"] == context.message
+    assert context.message not in call["instructions"]
+    assert str(context.user_id) not in call["instructions"]
+
+
+@pytest.mark.parametrize("sport_id", ["climbing", None])
+async def test_a_plan_answer_reads_the_sport_the_weekday_and_the_goals_it_may_need(
+    sport_id: str | None,
+) -> None:
+    """With no sport named, a goal of any sport may matter, so none is left out."""
+    gateway = RecordingGateway()
+    stretch = Goal(text="Touch my toes", sport_id="gym", kind=GoalKind.MOBILITY)
+    context = replace(_context(), goals=[_GOAL, stretch], limits="sore left shoulder")
+
+    [_ async for _ in _conversation(gateway).stream_plan_answer(context, sport_id)]
+
+    instructions = gateway.streams[0]["instructions"]
+    # 23:30 UTC on 30 Sep is already Thursday 1 Oct in Warsaw (ADR-0014).
+    assert "today is Thursday 2026-10-01" in instructions
+    assert "sore left shoulder" in instructions
+    assert _GOAL.text in instructions
+    assert (stretch.text in instructions) is (sport_id is None)
+    assert ("`sport` `climbing`" in instructions) is (sport_id is not None)
 
 
 def test_answer_template_names_the_sports_template() -> None:

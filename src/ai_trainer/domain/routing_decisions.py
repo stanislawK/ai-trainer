@@ -15,7 +15,12 @@ SafetyResult = Literal["pain", "no_pain"]
 ToolOutcome = Literal["success", "unsuccessful"]
 # The MCP server's registered tools (ADR-0010).
 ToolName = Literal[
-    "query_sessions", "find_exercise", "exercise_history", "search_knowledge", "cite_sources"
+    "query_sessions",
+    "find_exercise",
+    "exercise_history",
+    "search_knowledge",
+    "cite_sources",
+    "get_active_plan",
 ]
 TOOL_NAMES: tuple[ToolName, ...] = get_args(ToolName)
 

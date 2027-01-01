@@ -127,6 +127,27 @@ async def test_tool_stream_yields_text_as_it_comes() -> None:
     assert end.result.outcome is LlmCallOutcome.SUCCESS
 
 
+@pytest.mark.parametrize(
+    ("tools", "offered"),
+    [(None, {"lookup", "broken"}), (frozenset({"lookup"}), {"lookup"})],
+)
+async def test_the_model_is_offered_only_the_loops_tools(
+    tools: frozenset[str] | None, offered: set[str]
+) -> None:
+    seen: list[set[str]] = []
+
+    async def answers(messages: list[ModelMessage], info: AgentInfo) -> _Stream:
+        seen.append({tool.name for tool in info.function_tools})
+        yield "Hello."
+
+    gateway = _gateway(FakeLlmCallsRepository())
+
+    with gateway.tool_agent.override(model=FunctionModel(stream_function=answers)):
+        await _collect(_stream(gateway, tool_loop=ToolLoop(max_requests=4, tools=tools)))
+
+    assert seen == [offered]
+
+
 async def test_text_before_a_tool_call_does_not_end_the_run() -> None:
     """`run_stream` would take "Let me check." as the final output and never run the tool."""
     seen: list[UUID] = []

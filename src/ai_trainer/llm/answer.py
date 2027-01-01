@@ -14,6 +14,18 @@ from ai_trainer.domain.sports.registry import SportRegistry
 from ai_trainer.llm.prompts.template import PromptTemplate
 from ai_trainer.llm.router import ChatTurn, recent_turns
 
+# The tools a sport's answer specialist is offered: what the athlete did, and the knowledge base.
+# Their plan has its own specialist (`plan_answer.py`, ADR-0008 amendment 2027-01-01).
+SPORT_ANSWER_TOOLS = frozenset(
+    {
+        "query_sessions",
+        "find_exercise",
+        "exercise_history",
+        "search_knowledge",
+        "cite_sources",
+    }
+)
+
 
 class AnswerGoal(BaseModel):
     """A goal as an answer frames its reply around it (B46): its words and its confirmed kind,

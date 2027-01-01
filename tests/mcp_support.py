@@ -7,6 +7,7 @@ from uuid import UUID
 
 from fastmcp import FastMCP
 
+from ai_trainer.application.active_plan import ActivePlanReader
 from ai_trainer.application.exercise_lookup import ExerciseFinder
 from ai_trainer.application.exercise_resolution import ResolutionLimits
 from ai_trainer.application.knowledge_search import KnowledgeSearch
@@ -153,8 +154,10 @@ def knowledge_server(
     embeddings: QueryEmbeddings | None = None,
     *,
     relevance: PassageRelevancePort | None = None,
+    plans: ActivePlanReader | None = None,
 ) -> FastMCP:
-    """The real server with `search_knowledge` over `hits` and no training data."""
+    """The real server with `search_knowledge` over `hits` and no training data, and
+    `get_active_plan` when `plans` is given."""
     registry = default_sport_registry()
     return build_mcp_server(
         TrainingHistory(NoSessions(), registry, NoSessions()),
@@ -167,4 +170,5 @@ def knowledge_server(
             depth=20,
             relevance=relevance,
         ),
+        plans=plans,
     )

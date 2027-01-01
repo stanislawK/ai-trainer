@@ -36,13 +36,14 @@ from pydantic_ai.providers.openrouter import OpenRouterProvider
 from pydantic_evals.evaluators import Evaluator
 from pydantic_evals.evaluators.llm_as_a_judge import set_default_judge_model
 
+from ai_trainer.application.ports.conversation import PLAN_ANSWER_TEMPLATE_ID
 from ai_trainer.domain.llm_calls import ProviderPreferences, ReasoningEffort
 from ai_trainer.domain.sports.registry import SportRegistry, default_sport_registry
 from ai_trainer.llm.chitchat import CHITCHAT_TEMPLATE_ID, chitchat_template
 from ai_trainer.llm.conversation import build_prompt_registry
 from ai_trainer.llm.decision_gateway import openrouter_jev_provider
 from ai_trainer.llm.decisions.loader import DECISIONS_ROOT, DecisionSetLoader
-from ai_trainer.llm.evals.answer_smoke import run_answer_smoke
+from ai_trainer.llm.evals.answer_smoke import plan_answer_knowledge, run_answer_smoke
 from ai_trainer.llm.evals.chitchat_check import ChitchatBoundaryCheck
 from ai_trainer.llm.evals.decisions import run_decision_eval
 from ai_trainer.llm.evals.exercise_shortlist_smoke import (
@@ -122,6 +123,7 @@ from ai_trainer.llm.picture_brief_check import (
     PICTURE_BRIEF_CHECK_VERSION,
     BriefCheckThresholds,
 )
+from ai_trainer.llm.plan_answer import PLAN_ANSWER_VERSION
 from ai_trainer.llm.plan_generate import PLAN_GENERATE_TEMPLATE_ID, PLAN_GENERATE_VERSION
 from ai_trainer.llm.prompts.registry import PromptRegistry
 from ai_trainer.llm.prompts.template import PromptTemplate, TemplateOutput
@@ -258,6 +260,7 @@ def _active_versions(sports: SportRegistry) -> dict[str, int]:
         MACHINE_READ_TEMPLATE_ID: MACHINE_READ_VERSION,
         PASSAGE_RELEVANCE_ID: PASSAGE_RELEVANCE_VERSION,
         PLAN_GENERATE_TEMPLATE_ID: PLAN_GENERATE_VERSION,
+        PLAN_ANSWER_TEMPLATE_ID: PLAN_ANSWER_VERSION,
     }
 
 
@@ -559,7 +562,7 @@ def _calls_vary(smoke_set: SmokeSet) -> bool:
 
 
 def _is_answer_set(smoke_set: SmokeSet) -> bool:
-    return any(
+    return smoke_set.template_id == PLAN_ANSWER_TEMPLATE_ID or any(
         plugin.answers is not None and plugin.answers.template_id == smoke_set.template_id
         for plugin in default_sport_registry().all()
     )
@@ -810,6 +813,7 @@ def _template_runners(
             registry=registry,
             version=version,
             max_requests=settings.answer_max_requests,
+            inbox=_knowledge_inbox() if smoke_set.template_id == PLAN_ANSWER_TEMPLATE_ID else None,
             decision_model=jev if meter is None else MeteredModel(jev, meter),
             relevance_threshold=settings.passage_relevance_threshold,
             timeout_seconds=call_timeout_seconds(template, settings),
@@ -850,6 +854,7 @@ def _template_runners(
     }
     runners[MACHINE_READ_TEMPLATE_ID] = machine_read
     runners[PLAN_GENERATE_TEMPLATE_ID] = plan
+    runners[PLAN_ANSWER_TEMPLATE_ID] = answer
     return runners
 
 
@@ -885,7 +890,11 @@ def _own_runners(
 
     async def question_sport(smoke_set: SmokeSet, model: Model) -> list[SmokeCaseResult]:
         return await run_question_sport_smoke(
-            smoke_set, model, threshold=settings.question_sport_threshold
+            smoke_set,
+            model,
+            threshold=settings.question_sport_threshold,
+            plan_threshold=settings.question_plan_threshold,
+            plan_floor=settings.question_plan_floor,
         )
 
     async def simple_howto_check(smoke_set: SmokeSet, model: Model) -> list[SmokeCaseResult]:
@@ -983,7 +992,10 @@ def _main_smoke(
             knowledge_for={
                 PLAN_GENERATE_TEMPLATE_ID: lambda smoke_set: plan_knowledge(
                     smoke_set, _knowledge_inbox()
-                )
+                ),
+                PLAN_ANSWER_TEMPLATE_ID: lambda smoke_set: plan_answer_knowledge(
+                    smoke_set, _knowledge_inbox()
+                ),
             },
             timeout_for=timeout_for,
             reports_root=_EVALS_ROOT / "reports",

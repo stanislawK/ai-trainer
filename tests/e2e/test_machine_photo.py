@@ -669,7 +669,12 @@ def machine_flow_app(page: Page) -> Iterator[_FlowBrowserApp]:
             sport_questions=default_sport_registry().sure_log_questions(),
         ),
         safety_screen=JevSafetyScreen(decisions, threshold=settings.safety_screen_pain_threshold),
-        question_sport=JevQuestionSport(decisions, threshold=settings.question_sport_threshold),
+        question_sport=JevQuestionSport(
+            decisions,
+            threshold=settings.question_sport_threshold,
+            plan_threshold=settings.question_plan_threshold,
+            plan_floor=settings.question_plan_floor,
+        ),
         clock=clock,
         history_turns=settings.chat_history_turns,
         merge_window=timedelta(minutes=settings.session_merge_window_min),

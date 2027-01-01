@@ -109,6 +109,7 @@ from ai_trainer.adapters.user_status_changer import SqlAlchemyUserStatusChanger
 from ai_trainer.adapters.users_repository import SqlAlchemyUsersRepository
 from ai_trainer.adapters.venue_repository import SqlAlchemyVenueRepository
 from ai_trainer.adapters.wger import HttpxWgerImages
+from ai_trainer.application.active_plan import ActivePlanReader
 from ai_trainer.application.admin_api_reads import AdminApiReadRecorder
 from ai_trainer.application.admin_tokens import AdminTokens, TokenAuthenticator
 from ai_trainer.application.background_reads import BackgroundReads
@@ -912,6 +913,7 @@ def build_app_mcp_server(
             http_client=http_client,
             decisions=decisions,
         ),
+        plans=ActivePlanReader(SqlAlchemyPlansRepository(session_factory), sports),
     )
 
 
@@ -1330,8 +1332,14 @@ def create_app(  # noqa: PLR0915 -- composition root: objects are built only her
             decisions,
             threshold=settings.safety_screen_pain_threshold,
         ),
-        # Names the sport of a training question (ADR-0008 amendment at #421's plan gate).
-        question_sport=JevQuestionSport(decisions, threshold=settings.question_sport_threshold),
+        # Names a training question's sport and whether it asks about the athlete's own plan
+        # (ADR-0008 amendments at #421's and #1087's plan gates).
+        question_sport=JevQuestionSport(
+            decisions,
+            threshold=settings.question_sport_threshold,
+            plan_threshold=settings.question_plan_threshold,
+            plan_floor=settings.question_plan_floor,
+        ),
         clock=clock,
         history_turns=settings.chat_history_turns,
         merge_window=timedelta(minutes=settings.session_merge_window_min),

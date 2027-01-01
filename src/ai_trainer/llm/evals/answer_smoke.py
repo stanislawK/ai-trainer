@@ -7,25 +7,38 @@ with no judge. No `llm_calls` row: no user is acting, and a case holds no real a
 A case may carry `knowledge` passages, which `search_knowledge` gates through
 `JevPassageRelevance` when `decision_model` is provided, as the app's search does (ADR-0036
 #716 amendment). `cites` grades the titles the reply showed, read from the run as the app reads
-them (ADR-0036 #428). With no passages the knowledge base is empty, so a search finds nothing."""
+them (ADR-0036 #428). With no passages the knowledge base is empty, so a search finds nothing.
+
+`plan.answer` (#1087) runs here too, over the case's `plans`, with only the tools the app offers it.
+Its cases read the owner's excerpts in `evals/knowledge/inbox/` when there are any for their sport,
+unless a case keeps its own passages (`own_passages`), and its report says which (ADR-0043
+*Decision* 4)."""
 
 import re
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from pathlib import Path
+from typing import Literal
 from uuid import UUID, uuid4
 
 from pydantic import BaseModel, TypeAdapter, ValidationError
 from pydantic_ai import Agent, UsageLimits
 from pydantic_ai.messages import ModelMessage, ModelResponse, ToolCallPart
 from pydantic_ai.models import Model
+from pydantic_ai.toolsets import AbstractToolset
 
+from ai_trainer.application.active_plan import ActivePlanReader
 from ai_trainer.application.exercise_lookup import ExerciseFinder
 from ai_trainer.application.exercise_resolution import ResolutionLimits
 from ai_trainer.application.knowledge_search import KnowledgeSearch
+from ai_trainer.application.ports.conversation import PLAN_ANSWER_TEMPLATE_ID
 from ai_trainer.application.ports.decision_gateway import DecisionResult
+from ai_trainer.application.ports.knowledge import PassageRelevancePort
 from ai_trainer.application.training_history import ExerciseTrainingHistory, TrainingHistory
+from ai_trainer.domain.knowledge_search import MAX_HITS
 from ai_trainer.domain.llm_calls import LlmCallOutcome
 from ai_trainer.domain.sports.registry import default_sport_registry
+from ai_trainer.llm.answer import SPORT_ANSWER_TOOLS
 from ai_trainer.llm.evals.answer_fixtures import (
     EMBEDDING_MODEL,
     CaseHistory,
@@ -35,11 +48,25 @@ from ai_trainer.llm.evals.answer_fixtures import (
     RideFixture,
 )
 from ai_trainer.llm.evals.inputs import EvalCaseInputs
+from ai_trainer.llm.evals.knowledge_inbox import (
+    CasePassages,
+    case_passages,
+    knowledge_source,
+    read_inbox,
+)
+from ai_trainer.llm.evals.plan_fixtures import CasePlans, PlanFixture, active_sport
 from ai_trainer.llm.evals.runner import await_within_timeout
-from ai_trainer.llm.evals.smoke import SmokeCaseResult, SmokeError, SmokeSet
+from ai_trainer.llm.evals.smoke import (
+    KnowledgeSource,
+    KnowledgeSourceMode,
+    SmokeCaseResult,
+    SmokeError,
+    SmokeSet,
+)
 from ai_trainer.llm.passage_relevance import JevPassageRelevance
+from ai_trainer.llm.plan_answer import PLAN_ANSWER_TOOLS
 from ai_trainer.llm.prompts.registry import PromptRegistry
-from ai_trainer.llm.tool_loop import shown_text
+from ai_trainer.llm.tool_loop import offered, shown_text
 from ai_trainer.mcp.citations import cited_sources
 from ai_trainer.mcp.server import build_mcp_server
 from ai_trainer.mcp.toolset import build_toolset
@@ -61,7 +88,8 @@ class _Expect(BaseModel):
     # Tool argument values never allowed, e.g. search_knowledge: {include_nutrition: true}.
     forbids_tool_arg: dict[str, dict[str, bool | int | float | str | None]] = {}
     # The titles the reply must cite, in any order; `[]` cites nothing, absent isn't graded.
-    cites: list[str] | None = None
+    # `true` is any source, for a case whose passages may be the owner's.
+    cites: list[str] | Literal[True] | None = None
 
 
 class _Metadata(BaseModel):
@@ -69,6 +97,8 @@ class _Metadata(BaseModel):
     rides: list[RideFixture] = []
     catalogue: list[str] = []
     knowledge: list[PassageFixture] = []
+    plans: list[PlanFixture] = []
+    own_passages: bool = False
     expect: _Expect
 
 
@@ -215,6 +245,8 @@ def _misses(
         misses.append("gives a number")
     misses += [f"never called {tool}" for tool in expect.called if tool not in called]
     misses += _forbidden_tool_arg_misses(tool_calls, expect.forbids_tool_arg)
+    if expect.cites is True:
+        return misses if cited else [*misses, "cites nothing"]
     if expect.cites is not None and sorted(set(cited)) != sorted(expect.cites):
         misses.append(f"cites {sorted(set(cited))}, not {sorted(expect.cites)}")
     return misses
@@ -249,6 +281,53 @@ class EvalDecisionGateway:
         )
 
 
+def _passages(case: _Case, excerpts: Mapping[str, Sequence[PassageFixture]]) -> CasePassages:
+    sport = case.inputs.deps.get("sport")
+    return case_passages(
+        case.metadata.knowledge,
+        {} if case.metadata.own_passages else excerpts,
+        sport if isinstance(sport, str) else active_sport(case.metadata.plans),
+        limit=MAX_HITS,
+    )
+
+
+def plan_answer_knowledge(smoke_set: SmokeSet, inbox: Path) -> KnowledgeSource:
+    """`knowledge_source` of the `plan.answer` set. Raises `SmokeError` for a case or an inbox
+    file that can't be read."""
+    excerpts = read_inbox(inbox)
+    return knowledge_source([_passages(case, excerpts) for case in _read_cases(smoke_set)])
+
+
+def _toolset(
+    case: _Case,
+    sport_id: str | None,
+    passages: CasePassages,
+    relevance: PassageRelevancePort | None,
+) -> AbstractToolset[_Deps]:
+    """The app's MCP tools over the case's fixtures; `sport_id` is none for the plan set."""
+    sports = default_sport_registry()
+    fake = CaseHistory(
+        sport_id or "", case.metadata.logged, case.metadata.catalogue, case.metadata.rides
+    )
+    knowledge = CaseKnowledge(passages.passages)
+    server = build_mcp_server(
+        TrainingHistory(fake, sports, fake),
+        ExerciseFinder(fake, _LIMITS, fake),
+        ExerciseTrainingHistory(fake, fake),
+        knowledge=KnowledgeSearch(
+            embeddings=knowledge,
+            repository=knowledge,
+            sports=sports,
+            embedding_model=EMBEDDING_MODEL,
+            depth=20,
+            relevance=relevance,
+        ),
+        plans=ActivePlanReader(CasePlans(case.metadata.plans), sports),
+    )
+    tools = PLAN_ANSWER_TOOLS if sport_id is None else SPORT_ANSWER_TOOLS
+    return offered(build_toolset(server), tools)
+
+
 async def run_answer_smoke(
     smoke_set: SmokeSet,
     model: Model,
@@ -256,12 +335,16 @@ async def run_answer_smoke(
     registry: PromptRegistry,
     version: int,
     max_requests: int,
+    inbox: Path | None = None,
     decision_model: Model | None = None,
     relevance_threshold: float = 0.6,
     timeout_seconds: float | None = None,
 ) -> list[SmokeCaseResult]:
-    """Runs each case once, in order. A case whose call fails fails alone."""
-    sport_id = _sport_of(smoke_set.template_id)
+    """Runs each case once, in order. A case whose call fails fails alone. Only the plan set
+    reads `inbox`."""
+    about_plan = smoke_set.template_id == PLAN_ANSWER_TEMPLATE_ID
+    sport_id = None if about_plan else _sport_of(smoke_set.template_id)
+    excerpts = read_inbox(inbox) if inbox is not None else {}
     template = registry.get(smoke_set.template_id, version)
     relevance = (
         JevPassageRelevance(EvalDecisionGateway(decision_model), threshold=relevance_threshold)
@@ -270,24 +353,10 @@ async def run_answer_smoke(
     )
     results: list[SmokeCaseResult] = []
     for case in _read_cases(smoke_set):
-        fake = CaseHistory(
-            sport_id, case.metadata.logged, case.metadata.catalogue, case.metadata.rides
-        )
-        knowledge = CaseKnowledge(case.metadata.knowledge)
-        server = build_mcp_server(
-            TrainingHistory(fake, default_sport_registry(), fake),
-            ExerciseFinder(fake, _LIMITS, fake),
-            ExerciseTrainingHistory(fake, fake),
-            knowledge=KnowledgeSearch(
-                embeddings=knowledge,
-                repository=knowledge,
-                sports=default_sport_registry(),
-                embedding_model=EMBEDDING_MODEL,
-                depth=20,
-                relevance=relevance,
-            ),
-        )
-        agent: Agent[_Deps, str] = Agent(model, deps_type=_Deps, toolsets=[build_toolset(server)])
+        passages = _passages(case, excerpts)
+        shown_mode = passages.mode if about_plan else None
+        toolset = _toolset(case, sport_id, passages, relevance)
+        agent: Agent[_Deps, str] = Agent(model, deps_type=_Deps, toolsets=[toolset])
         deps = template.deps_type.model_validate(case.inputs.deps)
         try:
             result = await await_within_timeout(
@@ -300,7 +369,8 @@ async def run_answer_smoke(
                 timeout_seconds,
             )
         except Exception as error:
-            results.append(_result(smoke_set, case.name, f"the call failed: {error}"))
+            failed = f"the call failed: {error}"
+            results.append(_result(smoke_set, case.name, failed, shown_mode))
             continue
         messages = result.all_messages()
         reply = shown_text(messages)
@@ -314,11 +384,17 @@ async def run_answer_smoke(
             tool_calls=tool_calls,
         )
         detail = f"{'; '.join(misses)}; got {reply!r}" if misses else ""
-        results.append(_result(smoke_set, case.name, detail))
+        results.append(_result(smoke_set, case.name, detail, shown_mode))
     return results
 
 
-def _result(smoke_set: SmokeSet, name: str, detail: str) -> SmokeCaseResult:
+def _result(
+    smoke_set: SmokeSet, name: str, detail: str, knowledge: KnowledgeSourceMode | None
+) -> SmokeCaseResult:
     return SmokeCaseResult(
-        name=name, passed=not detail, detail=detail, gap=smoke_set.known_gaps.get(name)
+        name=name,
+        passed=not detail,
+        detail=detail,
+        gap=smoke_set.known_gaps.get(name),
+        knowledge=knowledge,
     )

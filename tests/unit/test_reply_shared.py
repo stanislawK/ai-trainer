@@ -5,13 +5,14 @@ pass `answer_follows` when an answer part runs in the same turn (#1005)."""
 from collections.abc import AsyncGenerator
 from uuid import uuid4
 
+import pytest
+
 from ai_trainer.application.ports.conversation import ReplyContext
 from ai_trainer.application.ports.llm_gateway import LlmStreamEvent
+from ai_trainer.application.reply.parts import AskedAbout, ReplyPart, plan_reply
 from ai_trainer.application.reply.shared import (
     Answer,
     ReplyChunk,
-    ReplyPart,
-    plan_reply,
     reply_context,
     stream_reply_part,
 )
@@ -80,7 +81,7 @@ def test_plan_reply_sets_answer_follows_for_chitchat_with_answer() -> None:
         intents,
         frozenset({"gym"}),
         answering=frozenset({"gym"}),
-        asked_sport="gym",
+        asked=AskedAbout(sport="gym"),
     )
 
     assert parts == [
@@ -99,7 +100,7 @@ def test_plan_reply_orders_safety_chitchat_before_answer_with_boundary_flag() ->
         intents,
         frozenset({"gym"}),
         answering=frozenset({"gym"}),
-        asked_sport="gym",
+        asked=AskedAbout(sport="gym"),
     )
 
     assert parts == [
@@ -113,10 +114,28 @@ def test_plan_reply_leaves_answer_follows_false_without_answer() -> None:
         [Intent(kind="wellbeing_or_injury")],
         frozenset({"gym"}),
         answering=frozenset({"gym"}),
-        asked_sport="gym",
+        asked=AskedAbout(sport="gym"),
     )
 
     assert parts == [ReplyPart("chitchat", (), answer_follows=False)]
+
+
+@pytest.mark.parametrize("sport", ["climbing", None])
+def test_plan_reply_sends_a_plan_question_to_the_plan_specialist_after_safety(
+    sport: str | None,
+) -> None:
+    """Neither a sport nor that sport's own answer template is needed (ticket #1087)."""
+    parts = plan_reply(
+        [Intent(kind="ask_training_question"), Intent(kind="wellbeing_or_injury")],
+        frozenset({"gym"}),
+        answering=frozenset({"gym"}),
+        asked=AskedAbout(sport=sport, plan=True),
+    )
+
+    assert parts == [
+        ReplyPart("chitchat", (), answer_follows=True),
+        ReplyPart("plan_answer", (sport,) if sport else ()),
+    ]
 
 
 async def test_stream_reply_part_forwards_answer_follows_to_chitchat() -> None:

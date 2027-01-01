@@ -12,6 +12,9 @@ from ai_trainer.domain.llm_calls import LlmCallOutcome
 from ai_trainer.domain.sports.base import DateSource, ExtractionQuestion, SessionExtraction
 from ai_trainer.domain.venues import Venue
 
+# The answer specialist for the athlete's own plan, in any sport (ADR-0008 amendment 2027-01-01).
+PLAN_ANSWER_TEMPLATE_ID = "plan.answer"
+
 
 @dataclass(frozen=True, slots=True)
 class ReplyContext:
@@ -101,6 +104,18 @@ class ConversationModelPort(Protocol):
     def stream_answer(self, context: ReplyContext, sport_id: str) -> AsyncGenerator[LlmStreamEvent]:
         """The sport's answer specialist's reply, read from the athlete's own saved training
         through its tools; the sport must name one (B40)."""
+        ...
+
+    @property
+    def plan_answer_template(self) -> TemplateRef:
+        """The template that answers questions about the athlete's own plan, in any sport."""
+        ...
+
+    def stream_plan_answer(
+        self, context: ReplyContext, sport_id: str | None
+    ) -> AsyncGenerator[LlmStreamEvent]:
+        """The plan specialist's reply, read from the athlete's active plan in the sport, or from
+        every active plan when none is named (PRD 0019 B58)."""
         ...
 
     async def extract(

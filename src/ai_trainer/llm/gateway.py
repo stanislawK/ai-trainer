@@ -36,7 +36,7 @@ from ai_trainer.llm.debug_log import CallRecorder, LlmDebugLog
 from ai_trainer.llm.image_inputs import check_images, user_prompt
 from ai_trainer.llm.openrouter_settings import model_settings_for
 from ai_trainer.llm.prompts.registry import PromptRegistry, output_types
-from ai_trainer.llm.tool_loop import CitationReader, read_citations, stream_run_text
+from ai_trainer.llm.tool_loop import CitationReader, offered, read_citations, stream_run_text
 from ai_trainer.settings import Settings
 
 TIMEOUT_MESSAGE = "The AI assistant is taking too long to respond. Please try again in a moment."
@@ -330,7 +330,7 @@ class OpenRouterGateway:
             instructions=call.instructions,
             model_settings=call.model_settings,
             deps=_ToolDeps(call.user_id, loop.observer),
-            toolsets=[self._toolset],
+            toolsets=[offered(self._toolset, loop.tools)],
             usage_limits=UsageLimits(request_limit=loop.max_requests),
             capabilities=[call.recorder] if call.recorder is not None else None,
         ) as run:

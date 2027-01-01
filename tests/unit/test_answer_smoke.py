@@ -19,7 +19,12 @@ from ai_trainer.domain.nutrition_guard import strip_nutrition
 from ai_trainer.domain.sports.registry import default_sport_registry
 from ai_trainer.llm.conversation import build_prompt_registry
 from ai_trainer.llm.evals import cli as cli_module
-from ai_trainer.llm.evals.answer_smoke import _misses, _read_cases, run_answer_smoke
+from ai_trainer.llm.evals.answer_smoke import (
+    _matches_arg_value,
+    _misses,
+    _read_cases,
+    run_answer_smoke,
+)
 from ai_trainer.llm.evals.cli import main
 from ai_trainer.llm.evals.smoke import SmokeError, read_smoke_set
 from ai_trainer.settings import Settings
@@ -1125,6 +1130,8 @@ def test_the_committed_cycling_patterns_take_fair_wording_and_fail_a_wrong_reply
     cases = _read_cases(read_smoke_set("cycling.answer", smoke_root=_CYCLING_SET.parent))
     expect = next(case for case in cases if case.name == name).metadata.expect
 
+    assert isinstance(expect.cites, list | None)
+
     misses = _misses(reply, set(expect.called), expect.cites or [], expect)
 
     assert (not misses) is passes, misses
@@ -1287,3 +1294,7 @@ async def test_forbids_tool_arg_ignores_other_tools_and_matches_non_bool_values(
 
     assert not result.passed
     assert "called search_knowledge with sport='climbing'" in result.detail
+
+
+def test_an_argument_that_is_no_boolean_never_matches_a_forbidden_one() -> None:
+    assert _matches_arg_value("maybe", True) is False

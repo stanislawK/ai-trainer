@@ -13,6 +13,7 @@ from pydantic_ai.models import Model
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
 from ai_trainer.llm.evals import cli as cli_module
+from ai_trainer.llm.evals import plan_smoke as plan_smoke_module
 from ai_trainer.llm.evals.plan_smoke import plan_knowledge, run_plan_smoke
 from ai_trainer.llm.evals.smoke import SmokeCaseResult, SmokeError, SmokeSet, read_smoke_set
 from tests.plan_content import CLAIM, PASSAGE, content, step, workout
@@ -224,6 +225,8 @@ async def _run_cli(evals_root: Path, model: Model, monkeypatch: pytest.MonkeyPat
 async def test_report_and_output_name_the_knowledge_source_mode_and_count_and_stop_at_the_limit(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], mode: str
 ) -> None:
+    # One case at a time: side by side, the last two may make calls before the fourth plan is paid.
+    monkeypatch.setattr(plan_smoke_module, "MAX_CONCURRENT_CASES", 1)
     _set(tmp_path, *(_case(f"gym {number}") for number in range(6)))
     if mode == "real_inbox":
         _inbox(tmp_path, yaml.safe_dump(_REAL))

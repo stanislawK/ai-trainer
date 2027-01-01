@@ -6,13 +6,15 @@ import re
 from html.parser import HTMLParser
 from uuid import UUID, uuid4
 
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from ai_trainer.application.chat import PHOTO_MESSAGE_LABEL
 from ai_trainer.application.machine_photos import PendingPhotoStore
 from ai_trainer.application.ports.conversation import ReplyContext
-from ai_trainer.application.reply.route import question_sport
+from ai_trainer.application.reply.parts import AskedAbout
+from ai_trainer.application.reply.route import asked_about
 from ai_trainer.domain.chat import ChatMessage, ChatRole
 from ai_trainer.domain.conversation import Intent
 from ai_trainer.domain.llm_calls import LlmCallOutcome
@@ -586,6 +588,19 @@ async def _question_sport(
     athlete_sports: tuple[str, ...] = ("climbing", "gym"),
     jev: str | None = None,
 ) -> str | None:
+    asked = await _asked_about(history, athlete_sports, jev)
+    assert not asked.plan
+    return asked.sport
+
+
+async def _asked_about(
+    history: list[ChatMessage],
+    athlete_sports: tuple[str, ...] = ("climbing", "gym"),
+    jev: str | None = None,
+    *,
+    about_plan: bool = False,
+    leaves_plan: bool = False,
+) -> AskedAbout:
     context = ReplyContext(
         user_id=uuid4(),
         conversation_id=_THREAD_ID,
@@ -597,9 +612,12 @@ async def _question_sport(
         timezone="Europe/Warsaw",
     )
     services = reply_services(
-        InMemoryChatRepository(), question_sport=ScriptedQuestionSport(sport=jev)
+        InMemoryChatRepository(),
+        question_sport=ScriptedQuestionSport(
+            sport=jev, about_plan=about_plan, leaves_plan=leaves_plan
+        ),
     )
-    return await question_sport(context, services)
+    return await asked_about(context, [Intent(kind="ask_training_question")], services)
 
 
 async def test_a_follow_up_question_goes_to_the_latest_answers_sport() -> None:
@@ -636,8 +654,77 @@ async def test_two_answer_sports_in_the_latest_reply_give_no_sport() -> None:
     assert await _question_sport(history) is None
 
 
+async def test_an_answer_row_with_no_sports_counts_as_its_templates_sport() -> None:
+    assert await _question_sport([_turn(_USER), _turn(_BOT, "gym.answer")]) == "gym"
+
+
 async def test_a_history_with_no_athlete_turn_gives_no_sport() -> None:
     assert await _question_sport([_gym_answer()]) is None
+
+
+def _plan_answer(*sports: str) -> ChatMessage:
+    return _turn(_BOT, "plan.answer", sports)
+
+
+@pytest.mark.parametrize("jev", ["gym", "cycling", None])
+async def test_a_question_about_the_plan_keeps_only_the_sport_jev_is_sure_of(
+    jev: str | None,
+) -> None:
+    history = [_turn(_USER), _gym_answer()]
+    asked = await _asked_about(history, ("gym",), jev, about_plan=True)
+    assert asked == AskedAbout(sport=jev, plan=True)
+
+
+async def test_a_follow_up_to_a_plan_answer_stays_about_the_plan() -> None:
+    assert await _asked_about([_turn(_USER), _plan_answer("gym")]) == AskedAbout("gym", plan=True)
+
+
+async def test_a_follow_up_to_an_answer_about_every_plan_names_no_sport() -> None:
+    assert await _asked_about([_turn(_USER), _plan_answer()]) == AskedAbout(plan=True)
+
+
+@pytest.mark.parametrize(
+    ("planned", "athlete_sports", "sport"),
+    [
+        (("gym",), ("climbing", "gym"), "gym"),
+        ((), ("climbing", "gym"), None),
+        ((), ("gym",), "gym"),
+    ],
+    ids=["the-plans-sport", "every-plan", "every-plan-only-sport"],
+)
+async def test_a_question_clearly_not_about_the_plan_leaves_it(
+    planned: tuple[str, ...], athlete_sports: tuple[str, ...], sport: str | None
+) -> None:
+    """ "How was my week?" after a plan answer needs the history `plan.answer` can't read."""
+    history = [_turn(_USER), _plan_answer(*planned)]
+    asked = await _asked_about(history, athlete_sports, leaves_plan=True)
+    assert asked == AskedAbout(sport=sport)
+
+
+async def test_a_plan_follow_up_drops_a_sport_the_athlete_no_longer_does() -> None:
+    history = [_turn(_USER), _plan_answer("gym")]
+    assert await _asked_about(history, ("climbing",)) == AskedAbout(plan=True)
+
+
+async def test_a_confident_sport_leaves_the_plan_for_that_sports_answer() -> None:
+    assert await _question_sport([_turn(_USER), _plan_answer("gym")], jev="gym") == "gym"
+
+
+async def test_a_message_with_no_question_asks_jev_nothing() -> None:
+    reader = ScriptedQuestionSport(sport="gym", about_plan=True)
+    context = ReplyContext(
+        user_id=uuid4(),
+        conversation_id=_THREAD_ID,
+        message="Hi",
+        history=(),
+        athlete_sports=("gym",),
+        goals=(),
+        now=FROZEN_NOW,
+        timezone="Europe/Warsaw",
+    )
+    services = reply_services(InMemoryChatRepository(), question_sport=reader)
+    assert await asked_about(context, [Intent(kind="chitchat")], services) == AskedAbout()
+    assert reader.asked == []
 
 
 async def test_photo_lost_shows_resend_text_and_no_retry_button() -> None:

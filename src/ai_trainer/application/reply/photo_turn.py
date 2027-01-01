@@ -15,6 +15,7 @@ from ai_trainer.application.machine_photos import AcceptedPhoto, CachedMachineRe
 from ai_trainer.application.machine_resolution import MachineChoice, MachineDrafted
 from ai_trainer.application.ports.conversation import ReplyContext, TemplateRef
 from ai_trainer.application.reply.extract import draft_failed, recent_context, save
+from ai_trainer.application.reply.parts import AskedAbout, ReplyPart, plan_reply
 from ai_trainer.application.reply.route import route_photo_message
 from ai_trainer.application.reply.shared import (
     PART_BREAK,
@@ -22,12 +23,10 @@ from ai_trainer.application.reply.shared import (
     ReplyChunk,
     ReplyEvent,
     ReplyFailed,
-    ReplyPart,
     ReplyPhase,
     ReplyServices,
     answerable,
     extractable,
-    plan_reply,
     reply_context,
     stream_reply_part,
 )
@@ -385,7 +384,7 @@ async def run_photo_turn(
         routing.intents,
         extractable(services.sports),
         answering=answerable(services.sports),
-        asked_sport=GYM_SPORT_ID,
+        asked=AskedAbout(sport=GYM_SPORT_ID),
     )
     photo = _PhotoContext(
         user_id=user_id,

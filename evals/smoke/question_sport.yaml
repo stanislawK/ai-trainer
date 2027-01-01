@@ -1,6 +1,10 @@
 # Smoke set for the question_sport decision (ADR-0034, #421): graded in code, run once on Jev. Each
 # case is a training question, and `sport` is what the app should read at the Settings threshold:
 # a sport, or `none` when it names none or Jev is unsure. A miss costs a "not yet" reply.
+# `about_plan: true` is a question about the athlete's own plan, which goes to `plan.answer` (#1087);
+# every other case is graded as not about it, such as the two on deloads and rest days in general.
+# `leaves_plan` is whether the question would leave the plan right after a plan answer; it is graded
+# only where a case gives it.
 # Sources (ADR-0034 and its #421 amendment): the Approved PRD's acceptance criteria and flows, the
 # `ask_training_question` cases of evals/datasets/router.yaml, and the owner's field transcript.
 name: question_sport
@@ -63,6 +67,7 @@ cases:
     deps: {}
   expected_output:
     sport: none
+    leaves_plan: true
 - name: last week's distance, a ride
   metadata:
     prd: PRD 0015 B54, "How far did I ride last week?" (#944)
@@ -71,3 +76,75 @@ cases:
     deps: {}
   expected_output:
     sport: cycling
+- name: why is Thursday a rest day, no sport
+  metadata:
+    prd: PRD 0019 B58
+  inputs:
+    prompt: Why is Thursday a rest day?
+    deps: {}
+  expected_output:
+    sport: none
+    about_plan: true
+- name: what's on in the climbing plan
+  metadata:
+    prd: PRD 0019 B8
+  inputs:
+    prompt: What does my climbing plan have me do on Saturday?
+    deps: {}
+  expected_output:
+    sport: climbing
+    about_plan: true
+- name: why an exercise is in the gym plan
+  metadata:
+    prd: PRD 0019 B58
+  inputs:
+    prompt: Why did you put goblet squats in my gym plan?
+    deps: {}
+  expected_output:
+    sport: gym
+    about_plan: true
+- name: a Polish question about the plan
+  metadata:
+    prd: PRD 0019 B58, Polish
+  inputs:
+    prompt: Dlaczego w moim planie czwartek jest dniem odpoczynku?
+    deps: {}
+  expected_output:
+    sport: none
+    about_plan: true
+- name: what a phase is for
+  metadata:
+    prd: PRD 0019 B8
+  inputs:
+    prompt: What is the first phase of my plan for?
+    deps: {}
+  expected_output:
+    sport: none
+    about_plan: true
+- name: last week's training, after a plan answer
+  metadata:
+    prd: PRD 0019 B58, ADR-0008 2027-01-01 (follow-up)
+  inputs:
+    prompt: What did I do last week?
+    deps: {}
+  expected_output:
+    sport: none
+    leaves_plan: true
+- name: a short follow-up on a planned session
+  metadata:
+    prd: PRD 0019 B58, ADR-0008 2027-01-01 (follow-up)
+  inputs:
+    prompt: Why so easy?
+    deps: {}
+  expected_output:
+    sport: none
+    leaves_plan: false
+- name: a follow-up on another week of the plan
+  metadata:
+    prd: PRD 0019 B58, ADR-0008 2027-01-01 (follow-up)
+  inputs:
+    prompt: What about next week?
+    deps: {}
+  expected_output:
+    sport: none
+    leaves_plan: false
