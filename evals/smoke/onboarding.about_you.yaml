@@ -1,6 +1,7 @@
 # Smoke set for onboarding.about_you (ADR-0034, #374): 5 cases taken from
 # evals/datasets/onboarding.about_you.yaml, named in each case's `metadata.dataset`, until real chats
-# arrive in evals/field/. Graded in code, run once, no judge.
+# arrive in evals/field/. Graded in code, run once, no judge. #1081 adds 2 plan requests, which the
+# plan flow reads with this same template (ADR-0043).
 name: onboarding.about_you
 cases:
 - name: 'units: the AC answer, metric with a decimal comma'
@@ -83,5 +84,35 @@ cases:
     height: null
     weight: null
     limits: Recovering from an A2 pulley injury on the ring finger
+- name: 'plan request: an injury beside the days'
+  inputs:
+    prompt: Make me a 2-day gym plan, my left knee hurts
+    deps:
+      sport: gym
+      today: '2027-01-01'
+      timezone: Europe/Warsaw
+  metadata:
+    prd: PRD 0019 B57
+    reported: '#1081'
+  expected_output:
+    age: null
+    height: null
+    weight: null
+    limits: Left knee hurts
+- name: 'plan request: no limit named'
+  inputs:
+    prompt: Build me a 6-week climbing plan for 3 days a week
+    deps:
+      sport: climbing
+      today: '2027-01-01'
+      timezone: Europe/Warsaw
+  metadata:
+    prd: PRD 0019 B57
+    reported: '#1081'
+  expected_output:
+    age: null
+    height: null
+    weight: null
+    limits: null
 evaluators:
 - AboutYouMatch
