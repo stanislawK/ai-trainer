@@ -5,6 +5,7 @@ from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import timedelta
+from functools import partial
 from pathlib import Path
 from urllib.parse import urlsplit
 from uuid import UUID
@@ -82,6 +83,7 @@ from ai_trainer.adapters.knowledge_search_repository import SqlAlchemyKnowledgeS
 from ai_trainer.adapters.llm_calls_repository import (
     SqlAlchemyLlmCallsRepository,
     SqlAlchemyPictureDaySpend,
+    SqlAlchemyPlanDaySpend,
 )
 from ai_trainer.adapters.log_records import configure_logging
 from ai_trainer.adapters.machine_repository import SqlAlchemyMachineRepository
@@ -123,6 +125,7 @@ from ai_trainer.application.catalogue_ingestion import CatalogueIngestion
 from ai_trainer.application.cycling_report import CyclingReportService
 from ai_trainer.application.cycling_stats import CyclingStatsService
 from ai_trainer.application.cycling_sync import SyncCyclingRides
+from ai_trainer.application.daily_limit import DailyLimit
 from ai_trainer.application.exercise_candidates import (
     KnowledgeExerciseSearch,
     SearchedExerciseNames,
@@ -167,8 +170,13 @@ from ai_trainer.application.metered_calls import MeteredLlmCallsRepository
 from ai_trainer.application.model_budget import ModelCallBudget
 from ai_trainer.application.operator_admin import resolve_active_admin
 from ai_trainer.application.ops import OpsSummaries
+from ai_trainer.application.plan_creation import PlanCreation
+from ai_trainer.application.plan_facts import PlanFacts
+from ai_trainer.application.plan_generation import PlanGenerator
 from ai_trainer.application.plan_logging import PlanLoggingService
+from ai_trainer.application.plan_questions import PlanQuestions
 from ai_trainer.application.plan_schedule import PlanScheduleService
+from ai_trainer.application.plan_spend import PlanSpendGuard
 from ai_trainer.application.pmc_source_file import PmcSourceFile
 from ai_trainer.application.ports.clock import ClockPort
 from ai_trainer.application.ports.conversation import ConversationModelPort, FixedReply, TemplateRef
@@ -213,6 +221,7 @@ from ai_trainer.llm.debug_log import build_debug_log
 from ai_trainer.llm.decision_gateway import OpenRouterDecisionGateway
 from ai_trainer.llm.embeddings import OpenRouterEmbeddingGateway
 from ai_trainer.llm.exercise_shortlist import JevExercisePicker
+from ai_trainer.llm.fixed_replies import fixed_reply
 from ai_trainer.llm.gateway import OpenRouterGateway
 from ai_trainer.llm.goal_kind import GOAL_KIND_ID, GOAL_KIND_VERSION, JevGoalKind
 from ai_trainer.llm.images import PICTURE_TEMPLATE_ID, OpenRouterImageGenerator
@@ -225,6 +234,11 @@ from ai_trainer.llm.picture_brief_check import (
     PICTURE_BRIEF_CHECK_ID,
     BriefCheckThresholds,
     JevPictureBriefCheck,
+)
+from ai_trainer.llm.plan_generate import (
+    PLAN_GENERATE_TEMPLATE_ID,
+    LlmPlanWriter,
+    PlanGenerateCall,
 )
 from ai_trainer.llm.question_sport import JevQuestionSport
 from ai_trainer.llm.router_fast import JevFastRouter, RouterFastThresholds
@@ -253,6 +267,7 @@ from ai_trainer.web.plans import build_plans_router
 from ai_trainer.web.rate_limit import RateLimitMiddleware
 from ai_trainer.web.request_log import log_every_request
 from ai_trainer.web.settings import build_settings_router
+from ai_trainer.web.settings_plans import build_settings_plans_router
 from ai_trainer.web.sign_in import build_sign_in_router
 from ai_trainer.web.stats import build_stats_router
 from ai_trainer.web.templating import STATIC_DIR, build_templates
@@ -1266,6 +1281,7 @@ def create_app(  # noqa: PLR0915 -- composition root: objects are built only her
             decisions=decisions,
         )
     )
+    prompt_registry = build_prompt_registry(_PROMPTS_ROOT, sport_registry)
     gateway = BudgetedLlmGateway(
         OpenRouterGateway(
             settings,
@@ -1273,7 +1289,7 @@ def create_app(  # noqa: PLR0915 -- composition root: objects are built only her
             debug_log=debug_log,
             toolset=app.state.mcp_toolset,
             citations=cited_sources,
-            registry=build_prompt_registry(_PROMPTS_ROOT, sport_registry),
+            registry=prompt_registry,
         ),
         budget,
     )
@@ -1595,6 +1611,64 @@ def create_app(  # noqa: PLR0915 -- composition root: objects are built only her
         retention_days=settings.conversation_retention_days,
     )
     app.include_router(build_gyms_router(templates, gyms=gyms))
+    plan_creation = PlanCreation(
+        sports=sport_registry,
+        facts=PlanFacts(
+            profiles=onboarding,
+            reader=build_onboarding_reader(
+                settings, sport_registry, gateway, clock, decisions=decisions
+            ),
+        ),
+        questions=PlanQuestions(
+            sports=sport_registry,
+            history=training_sessions,
+            question_text=partial(fixed_reply, prompt_registry),
+        ),
+        generator=PlanGenerator(
+            sports=sport_registry,
+            exercises=build_exercise_names(
+                settings,
+                session_factory,
+                sport_registry,
+                calls_repository=llm_calls,
+                http_client=search_http,
+                clock=clock,
+                budget=budget,
+            ),
+            candidate_floor=settings.exercise_candidate_floor,
+            knowledge=build_knowledge_search(
+                settings,
+                session_factory,
+                sport_registry,
+                calls_repository=llm_calls,
+                http_client=search_http,
+                decisions=decisions,
+            ),
+            writer=LlmPlanWriter(
+                registry=prompt_registry,
+                gateway=gateway,
+                call=PlanGenerateCall(
+                    model=settings.plan_generate_model,
+                    provider=settings.plan_generate_provider_preferences,
+                    reasoning_effort=settings.plan_generate_reasoning_effort,
+                    timeout_seconds=settings.plan_generate_timeout_seconds,
+                ),
+            ),
+            guard=PlanSpendGuard(
+                spend=SqlAlchemyPlanDaySpend(
+                    session_factory, templates=(PLAN_GENERATE_TEMPLATE_ID,)
+                ),
+                clock=clock,
+                daily_cap_usd=settings.plan_generation_daily_cap_usd,
+                athlete_limit=DailyLimit(
+                    limit=settings.plan_generation_daily_user_limit, clock=clock
+                ),
+            ),
+            clock=clock,
+        ),
+        plans=plans_repository,
+        clock=clock,
+    )
     app.include_router(
         build_settings_router(
             templates,
@@ -1603,6 +1677,19 @@ def create_app(  # noqa: PLR0915 -- composition root: objects are built only her
             connections=connections,
             sync_window_days=sync_rides.recent_days,
             gyms=gyms,
+            plans=plans_repository,
+            sports=sport_registry,
+            clock=clock,
+        )
+    )
+    app.include_router(
+        build_settings_plans_router(
+            templates,
+            profile=onboarding,
+            plans=plans_repository,
+            creation=plan_creation,
+            sports=sport_registry,
+            clock=clock,
         )
     )
     app.include_router(

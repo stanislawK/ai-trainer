@@ -131,6 +131,25 @@ async def test_a_confirmed_draft_is_the_active_plan(ada: _Athlete) -> None:
     assert (await ada.plans.get_draft(ada.user_id, draft.id)).status == "confirmed"
 
 
+async def test_current_plans_returns_active_and_paused_user_scoped(
+    ada: _Athlete, db_session_factory: Factory
+) -> None:
+    bob = await _Athlete.create(db_session_factory)
+    gym = await ada.plan("Gym Active", "gym")
+    climbing = await ada.plan("Climbing Paused", "climbing")
+    paused_climbing = await ada.plans.change_status(ada.user_id, climbing.id, "pause", when=_LATER)
+    old_gym = await ada.plan("Other Sport Archived", "cycling")
+    await ada.plans.change_status(ada.user_id, old_gym.id, "archive", when=_LATER)
+    await bob.plan("Bob Secret Plan", "gym")
+
+    found = await ada.plans.current_plans(ada.user_id)
+
+    assert [(p.id, p.status) for p in found] == [
+        (gym.id, "active"),
+        (paused_climbing.id, "paused"),
+    ]
+
+
 async def test_confirm_rejects_draft_based_on_older_version(ada: _Athlete) -> None:
     first = await ada.plan()
     stale = await ada.change_draft(first, "adjust", "Stale")

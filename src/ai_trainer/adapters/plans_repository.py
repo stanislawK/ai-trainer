@@ -6,7 +6,7 @@ from collections.abc import Callable
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import case, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ai_trainer.adapters.orm import (
@@ -313,6 +313,21 @@ class SqlAlchemyPlansRepository:
         async with self._session_factory() as db:
             row = await _active_row(db, user_id, sport_id)
             return None if row is None else await _whole_plan(db, row)
+
+    async def current_plans(self, user_id: UUID) -> list[TrainingPlan]:
+        async with self._session_factory() as db:
+            rows = await db.scalars(
+                select(TrainingPlanOrm)
+                .where(
+                    TrainingPlanOrm.user_id == user_id,
+                    TrainingPlanOrm.status.in_(("active", "paused")),
+                )
+                .order_by(
+                    case((TrainingPlanOrm.status == "active", 0), else_=1),
+                    TrainingPlanOrm.updated_at.desc(),
+                )
+            )
+            return [await _whole_plan(db, row) for row in rows]
 
     async def history(self, user_id: UUID, plan_id: UUID) -> list[PlanVersion]:
         line = (

@@ -12,7 +12,9 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.testclient import TestClient
 
 from ai_trainer.application.venues import MyGyms
+from ai_trainer.domain.plans import NewPlanDraft, PlanAction, PlanDraft, PlanVersion, TrainingPlan
 from ai_trainer.domain.sessions import NewSession, Session
+from ai_trainer.domain.sports.registry import default_sport_registry
 from ai_trainer.domain.users import NewUser, User, UserStatus
 from ai_trainer.domain.venues import Venue, VenueDetails
 from ai_trainer.web.active_user_gate import ActiveUserGateMiddleware
@@ -100,6 +102,36 @@ class NoGyms:
         raise NotImplementedError
 
 
+class NoPlans:
+    """Implements `PlansRepositoryPort` for an athlete with no plans."""
+
+    async def active_plan(self, user_id: UUID, sport_id: str) -> TrainingPlan | None:
+        return None
+
+    async def current_plans(self, user_id: UUID) -> list[TrainingPlan]:
+        return []
+
+    async def save_draft(self, user_id: UUID, draft: NewPlanDraft, *, when: datetime) -> PlanDraft:
+        raise NotImplementedError
+
+    async def get_draft(self, user_id: UUID, draft_id: UUID) -> PlanDraft:
+        raise NotImplementedError
+
+    async def discard_draft(self, user_id: UUID, draft_id: UUID) -> PlanDraft:
+        raise NotImplementedError
+
+    async def confirm_draft(self, user_id: UUID, draft_id: UUID, *, when: datetime) -> TrainingPlan:
+        raise NotImplementedError
+
+    async def history(self, user_id: UUID, plan_id: UUID) -> list[PlanVersion]:
+        raise NotImplementedError
+
+    async def change_status(
+        self, user_id: UUID, plan_id: UUID, action: PlanAction, *, when: datetime
+    ) -> TrainingPlan:
+        raise NotImplementedError
+
+
 def _user() -> User:
     return User(
         id=uuid4(),
@@ -139,6 +171,9 @@ def _authenticated_client() -> tuple[TestClient, User, FakeUsersRepository]:
             connections=FakeConnections(),
             sync_window_days=14,
             gyms=MyGyms(NoGyms(), FakeClock()),
+            plans=NoPlans(),
+            sports=default_sport_registry(),
+            clock=FakeClock(),
         )
     )
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")

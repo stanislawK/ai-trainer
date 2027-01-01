@@ -52,6 +52,10 @@ class _MemoryPlans:
         del user_id
         return self._plans.get(sport_id)
 
+    async def current_plans(self, user_id: UUID) -> list[TrainingPlan]:
+        del user_id
+        return list(self._plans.values())
+
     async def history(self, user_id: UUID, plan_id: UUID) -> list[PlanVersion]:
         raise NotImplementedError
 

@@ -19,6 +19,7 @@ from ai_trainer.application.ports.cycling_platform import (
 from ai_trainer.application.venues import MyGyms
 from ai_trainer.domain.external_connections import ExternalGrant, ExternalProvider
 from ai_trainer.domain.sports.cycling.imports import PlatformRide
+from ai_trainer.domain.sports.registry import default_sport_registry
 from ai_trainer.domain.users import User
 from ai_trainer.web.active_user_gate import ActiveUserGateMiddleware
 from ai_trainer.web.auth import SESSION_COOKIE_NAME
@@ -33,6 +34,7 @@ from tests.unit.test_settings_route import (
     FakeSports,
     FakeUsersRepository,
     NoGyms,
+    NoPlans,
     _session,
     _user,
 )
@@ -120,6 +122,9 @@ def _client(
             connections=connections,
             sync_window_days=sync_rides.recent_days,
             gyms=MyGyms(NoGyms(), FakeClock()),
+            plans=NoPlans(),
+            sports=default_sport_registry(),
+            clock=FakeClock(),
         )
     )
     app.include_router(
