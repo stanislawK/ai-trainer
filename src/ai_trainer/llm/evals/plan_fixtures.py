@@ -137,6 +137,7 @@ def _session(plan: PlanFixture, session: PlannedFixture, week: int, phase_id: UU
                 rest="",
                 stop_cue="",
                 alternatives=(),
+                intervals=None,
             ),
         ),
         what="",

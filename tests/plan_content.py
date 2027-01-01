@@ -1,5 +1,5 @@
-"""What `plan.generate` writes, for the tests of #1079: a sound gym or climbing plan, which a test
-breaks in one place."""
+"""What `plan.generate` writes, for the tests of #1079 and #1080: a sound gym, climbing or cycling
+plan, which a test breaks in one place."""
 
 from typing import Any
 
@@ -11,6 +11,31 @@ CLAIM = {
     "passage_key": "p1",
     "quote": "trained each muscle twice a week gained more strength",
 }
+
+
+def ride(
+    work_seconds: int = 600, repeats: int = 1, recovery_seconds: int = 0, effort: str = "easy"
+) -> dict[str, Any]:
+    return {
+        "repeats": repeats,
+        "work_seconds": work_seconds,
+        "effort": effort,
+        "recovery_seconds": recovery_seconds,
+    }
+
+
+def _riding(kind: str, phases: int) -> dict[str, Any]:
+    """A cycling step: ten easy minutes, or 4 times 2 minutes and one more in each later phase."""
+    if kind != "main":
+        return {"amounts": ["10 minutes"] * phases, "intervals": [ride()] * phases}
+    return {
+        "amounts": [f"{4 + phase} times 2 minutes" for phase in range(phases)],
+        "intervals": [ride(120, 4 + phase, 60, "hard") for phase in range(phases)],
+        "difficulty_guidance": "Pick a gear you can keep turning smoothly.",
+        "effort_feel": "You can say only a few words.",
+        "rest": "1 minute of very easy riding after each",
+        "stop_cue": "Stop if your back hurts.",
+    }
 
 
 def step(sport_id: str, kind: str = "main", phases: int = 2, **changes: object) -> dict[str, Any]:
@@ -25,7 +50,9 @@ def step(sport_id: str, kind: str = "main", phases: int = 2, **changes: object) 
         "stop_cue": "",
         "alternative_keys": [],
     }
-    if kind == "main":
+    if sport_id == "cycling":
+        written |= _riding(kind, phases)
+    elif kind == "main":
         written |= {
             "difficulty_guidance": "Start with a weight you could lift 15 times.",
             "effort_feel": "You could do three more.",

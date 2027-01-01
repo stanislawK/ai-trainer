@@ -42,6 +42,7 @@ from ai_trainer.domain.media import (
     MediaLinkStatus,
     MediaRights,
 )
+from ai_trainer.domain.plan_workouts import PlannedStep, StepInterval, StepKind
 from ai_trainer.domain.plans import (
     NewPlanDraft,
     PlanPhase,
@@ -109,6 +110,7 @@ async def _confirm_gym_plan(
     workout: dict[str, JsonValue] | None = None,
     citations: tuple[dict[str, JsonValue], ...] = (),
     evidence_notes: str = "Evidence on machine vs free weight order is mixed for beginners.",
+    sport_id: str = "gym",
 ) -> PlanSession:
     repo = SqlAlchemyPlansRepository(factory)
     default_workout: dict[str, JsonValue] = {
@@ -178,7 +180,7 @@ async def _confirm_gym_plan(
     )
     draft = await repo.save_draft(
         user.id,
-        NewPlanDraft(sport_id="gym", kind="create", proposal=proposal),
+        NewPlanDraft(sport_id=sport_id, kind="create", proposal=proposal),
         when=_CREATED,
     )
     confirmed = await repo.confirm_draft(user.id, draft.id, when=_CREATED + timedelta(minutes=1))
@@ -381,6 +383,52 @@ async def test_log_as_planned_opens_confirmable_draft_and_confirm_marks_complete
     assert after_confirm.detail.session.status == "completed"
     assert after_confirm.detail.linked_session is not None
     assert after_confirm.detail.session.title == planned.title
+
+
+def _riding_step(
+    kind: StepKind, what: str, amount: str, feel: str, ride: StepInterval
+) -> JsonValue:
+    return PlannedStep(
+        kind=kind,
+        what_to_do=what,
+        amount=amount,
+        exercise=None,
+        difficulty_guidance="",
+        effort_feel=feel,
+        rest="2 minutes very easy" if ride.recovery_seconds else "",
+        stop_cue="",
+        alternatives=(),
+        intervals=ride,
+    ).model_dump(mode="json")
+
+
+async def test_a_planned_ride_shows_its_effort_cues_and_can_be_logged(
+    db_session_factory: Factory,
+) -> None:
+    """#1080 AC1: every section of a ride says how hard it should feel, in plain words."""
+    user = await _user(db_session_factory)
+    easy = StepInterval(repeats=1, work_seconds=600, effort="easy", recovery_seconds=0)
+    hard = StepInterval(repeats=4, work_seconds=60, effort="hard", recovery_seconds=120)
+    steps = [
+        _riding_step("warm_up", "Ride gently", "10 minutes", "You can sing", easy),
+        _riding_step("main", "Ride uphill", "4 times 1 minute", "You can say a few words", hard),
+        _riding_step("cool_down", "Spin home", "10 minutes", "You breathe calmly", easy),
+    ]
+    planned = await _confirm_gym_plan(
+        db_session_factory, user, workout={"steps": steps}, sport_id="cycling"
+    )
+    app, _ = _build_app(db_session_factory, user)
+    client = TestClient(app)
+
+    page = client.get(f"/plans/sessions/{planned.id}").text
+
+    for feel in ("You can sing", "You can say a few words", "You breathe calmly"):
+        assert f"Effort: {feel}" in page
+    logged = client.post(
+        f"/plans/sessions/{planned.id}/log-as-planned", headers={"HX-Request": "true"}
+    )
+    assert logged.status_code == 200
+    assert "data-draft-id=" in logged.text
 
 
 async def test_difficulty_feedback_endpoint_saves_and_logging_without_it_succeeds(

@@ -194,7 +194,7 @@ async def test_an_inbox_file_that_cannot_be_read_stops_the_run_before_any_call(
         raise AssertionError("the model was called")
 
     _set(tmp_path, _case())
-    _inbox(tmp_path, sport="cycling")
+    _inbox(tmp_path, sport="running")
 
     exit_code = await _run_cli(tmp_path, FunctionModel(never), monkeypatch)
 

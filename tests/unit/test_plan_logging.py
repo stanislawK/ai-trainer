@@ -27,7 +27,7 @@ from ai_trainer.domain.plans import (
 )
 from ai_trainer.domain.sports.climbing.payload import ClimbingPayload
 from ai_trainer.domain.sports.gym.payload import GymPayload
-from ai_trainer.domain.sports.registry import default_sport_registry
+from ai_trainer.domain.sports.registry import SportRegistry, default_sport_registry
 from ai_trainer.domain.training import (
     PLAN_LOGGED_TEMPLATE_ID,
     SessionDraft,
@@ -368,6 +368,7 @@ def _make_service(
     card_media: ExerciseCardMedia | None = None,
     simple_texts: FakeSimpleTextsPort | None = None,
     exercises: FakeExerciseLookupPort | None = None,
+    sports: SportRegistry | None = None,
 ) -> PlanLoggingService:
     return PlanLoggingService(
         plan_logging=repo,
@@ -375,7 +376,7 @@ def _make_service(
         conversations=conversations or FakeConversations(),
         chat=chat or FakeChat(),
         clock=FakeClock(),
-        sports=default_sport_registry(),
+        sports=sports or default_sport_registry(),
         card_media=card_media,
         simple_texts=simple_texts,  # type: ignore[arg-type]
         exercises=exercises,  # type: ignore[arg-type]
@@ -412,6 +413,16 @@ async def test_open_prefilled_draft_prefills_without_overwriting_planned_session
     after = await repo.get_session_detail(USER_A, detail.session.id)
     assert after.session == detail.session
     assert after.linked_session is None
+
+
+async def test_a_planned_ride_opens_a_prefilled_draft() -> None:
+    detail = _make_detail(sport_id="cycling", workout={"steps": []})
+    service = _make_service(FakePlanLoggingRepo(details={(USER_A, detail.session.id): detail}))
+
+    stored = await service.open_prefilled_draft(USER_A, detail.session.id, timezone="UTC")
+
+    assert (stored.sport_id, stored.status) == ("cycling", "pending")
+    assert stored.draft.duration_min == detail.session.duration_min
 
 
 @pytest.mark.asyncio
@@ -686,6 +697,8 @@ async def test_plan_logging_edge_cases_cover_empty_steps_invalid_tz_and_unsuppor
     )
 
     # Sport without plan prefill raises ValueError.
+    unplanned = default_sport_registry().get("cycling").model_copy(update={"plan": None})
+    service = _make_service(repo, sports=SportRegistry([unplanned]))
     with pytest.raises(ValueError, match="does not support plan prefill"):
         await service.open_prefilled_draft(USER_A, cycling_detail.session.id, timezone="UTC")
 

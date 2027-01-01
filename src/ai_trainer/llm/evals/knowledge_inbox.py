@@ -17,7 +17,7 @@ from ai_trainer.llm.evals.smoke import KnowledgeSource, KnowledgeSourceMode, Smo
 class _InboxFile(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    sport: Literal["climbing", "gym"]
+    sport: Literal["climbing", "cycling", "gym"]
     passages: list[PassageFixture]
 
 

@@ -37,7 +37,8 @@ from ai_trainer.domain.plans import (
     PlanTemporaryError,
 )
 from ai_trainer.domain.report import SportSchedule
-from ai_trainer.domain.sports.registry import default_sport_registry
+from ai_trainer.domain.sports.base import SportPlugin
+from ai_trainer.domain.sports.registry import SportRegistry, default_sport_registry
 from ai_trainer.llm.conversation import build_prompt_registry
 from ai_trainer.llm.evals.answer_fixtures import (
     EMBEDDING_MODEL,
@@ -47,9 +48,15 @@ from ai_trainer.llm.evals.answer_fixtures import (
     fixture_id,
 )
 from ai_trainer.llm.gateway import OpenRouterGateway
-from ai_trainer.llm.plan_generate import LlmPlanWriter, PlanGenerateCall, plan_output
+from ai_trainer.llm.plan_generate import (
+    PLAN_GENERATE_TEMPLATE_ID,
+    PLAN_GENERATE_VERSION,
+    LlmPlanWriter,
+    PlanGenerateCall,
+    plan_output,
+)
 from ai_trainer.settings import Settings
-from tests.plan_content import CLAIM, PASSAGE, content, plan_content, step, workout
+from tests.plan_content import CLAIM, PASSAGE, content, plan_content, ride, step, workout
 
 _USER = uuid4()
 _NOW = datetime(2027, 1, 3, 23, 30, tzinfo=UTC)
@@ -128,11 +135,12 @@ def _generator(
     catalogue: Sequence[str] = ("Goblet Squat", "Leg Press"),
     spent: str = "0",
     history: type[CaseHistory] = CaseHistory,
+    sports: SportRegistry | None = None,
 ) -> PlanGenerator:
     knowledge = CaseKnowledge([_passage()] if passages is None else passages)
     clock = _Clock()
     return PlanGenerator(
-        sports=default_sport_registry(),
+        sports=sports or default_sport_registry(),
         exercises=history(sport_id, [], catalogue),
         candidate_floor=0.25,
         knowledge=KnowledgeSearch(
@@ -197,6 +205,152 @@ async def test_gym_and_climbing_plans_have_every_required_part(
         assert session.why_line == session.workout["why"]
         assert session.workout["heavy"] == ["pulling"]
     assert [(p.start_week, p.end_week) for p in proposal.phases] == [(1, 2), (3, 4)]
+
+
+# #1080 AC 1: a ride is a warm-up, riding sections with their time, effort and recovery, and a
+# cool-down, each also kept as numbers for its own phase.
+async def test_cycling_plans_have_riding_sections_with_effort_and_recovery() -> None:
+    writer = _Writer(plan_content("cycling"))
+
+    proposal = await _generator(writer, sport_id="cycling").generate(_request("cycling"))
+
+    assert find_problems(writer.written, writer.briefs[0]) == ()
+    assert len(proposal.sessions) == 8
+    for session in proposal.sessions:
+        steps: Any = session.workout["steps"]
+        repeats = 4 if session.week_number <= 2 else 5
+        assert [s["kind"] for s in steps] == ["warm_up", "main", "cool_down"]
+        assert [s["intervals"] for s in steps] == [ride(), ride(120, repeats, 60, "hard"), ride()]
+        assert [s["amount"] for s in steps] == [
+            "10 minutes",
+            f"{repeats} times 2 minutes",
+            "10 minutes",
+        ]
+        assert all(steps[1][field] for field in ("effort_feel", "rest", "stop_cue"))
+
+
+# #1080 AC 1: power and lab terms are explained or sent back, however they are spelled.
+@pytest.mark.parametrize(
+    "term",
+    [
+        "FTP",
+        "TSS",
+        "VO2max",
+        "VO2 max",
+        "VO2-max",
+        "VO₂ max",
+        "sweet spot",
+        "Sweetspot",
+        "over-unders",
+        "zone 2",
+        "functional threshold",
+        "polarised",
+    ],
+)
+async def test_unexplained_cycling_terms_go_back(term: str) -> None:
+    writer = _Writer(plan_content("cycling"))
+    await _generator(writer, sport_id="cycling").generate(_request("cycling"))
+
+    def codes(said: str) -> set[str]:
+        steps = _ride_steps(effort_feel=said)
+        written = plan_content("cycling", workouts=[workout("cycling", steps=steps)] * 2)
+        return {problem.code for problem in find_problems(written, writer.briefs[0])}
+
+    assert codes(f"Ride at your {term} today.") == {"jargon"}
+    assert codes(f"Ride at your {term} (a hard but steady effort).") == set()
+
+
+def _ride_steps(**main: Any) -> list[dict[str, Any]]:
+    return [step("cycling", "warm_up"), step("cycling", **main), step("cycling", "cool_down")]
+
+
+async def _refused(monkeypatch: pytest.MonkeyPatch, **main: Any) -> str:
+    """The note a ride with this main step goes back with, before it is refused."""
+    steps = _ride_steps(**main)
+    written = content("cycling", *[workout("cycling", steps=steps)] * 2)
+    provider = _Provider(written, written, written)
+    with pytest.raises(PlanTemporaryError):
+        await provider.generate(monkeypatch, "cycling")
+    assert len(provider.requests) == 3
+    sent = json.loads(provider.requests[1]["messages"][-1]["content"])
+    assert isinstance(sent["error"], str)
+    return sent["error"]
+
+
+# #1080 AC 1 and 2: the words the athlete follows and the numbers a device would get are one ride.
+async def test_a_ride_whose_words_and_intervals_differ_is_refused(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    note = await _refused(monkeypatch, amounts=["4 times 2 minutes", "5 times 3 minutes"])
+
+    assert "interval_mismatch" in note
+    assert '"5 times 3 minutes" with rest' in note
+    assert "is not 5 x 120 s" in note
+
+
+async def test_a_total_in_place_of_the_repeats_goes_back_quoted(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The last failure of #1080's smoke runs: told only the numbers, the model mended the total."""
+    note = await _refused(
+        monkeypatch,
+        amounts=["16 minutes", "20 minutes"],
+        rest="2 minutes of very easy riding after each",
+        intervals=[ride(120, 4, 120), ride(120, 5, 120)],
+    )
+
+    assert 'phase 1: "16 minutes" with rest "2 minutes' in note
+    assert "is not 4 x 120 s, 120 s recovery" in note
+    assert "never the total" in note
+
+
+async def test_a_wrong_rest_goes_back_beside_the_right_amount(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    note = await _refused(
+        monkeypatch,
+        amounts=["4 times 2 minutes", "5 times 2 minutes"],
+        rest="1 minute",
+        intervals=[ride(120, 4, 120), ride(120, 5, 120)],
+    )
+
+    assert '"4 times 2 minutes" with rest "1 minute" is not 4 x 120 s, 120 s recovery' in note
+
+
+async def test_a_ride_longer_than_the_session_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
+    # 10 minutes of warm-up, 5 x (8 + 3) minutes and 10 minutes of cool-down in an hour.
+    note = await _refused(
+        monkeypatch,
+        amounts=["3 times 8 minutes", "5 times 8 minutes"],
+        rest="3 minutes of easy riding",
+        intervals=[ride(480, 3, 180), ride(480, 5, 180)],
+    )
+
+    assert "over_time" in note
+    assert "phase 2: 75 of 60 minutes" in note
+    assert "phase 1" not in note
+
+
+# PRD 0019 B10: a ride ends with a cool-down. The other sports' plans needn't.
+@pytest.mark.parametrize("kinds", [["warm_up", "main"], ["warm_up", "cool_down", "main"]])
+async def test_a_ride_that_does_not_end_with_a_cool_down_is_refused(kinds: list[str]) -> None:
+    async def problems(sport_id: str) -> list[tuple[str, str]]:
+        writer = _Writer(plan_content(sport_id))
+        await _generator(writer, sport_id=sport_id).generate(_request(sport_id))
+        steps = [step(sport_id, kind) for kind in kinds]
+        written = plan_content(sport_id, workouts=[workout(sport_id, steps=steps)] * 2)
+        return [(p.code, p.detail) for p in find_problems(written, writer.briefs[0])]
+
+    assert await problems("cycling") == [("missing", "cool_down as the last step")] * 2
+    assert await problems("gym") == []
+
+
+async def test_a_ride_without_an_interval_for_each_phase_gives_no_plan() -> None:
+    steps = _ride_steps(intervals=[ride(120, 4, 60)])
+    written = plan_content("cycling", workouts=[workout("cycling", steps=steps)] * 2)
+
+    with pytest.raises(PlanTemporaryError):
+        await _generator(_Writer(written), sport_id="cycling").generate(_request("cycling"))
 
 
 class _Calls:
@@ -395,30 +549,47 @@ async def test_a_mismatched_claim_goes_back_once_and_is_then_dropped(
         "no uncertainty",
     ],
 )
-async def test_a_plan_still_incomplete_after_one_retry_is_a_temporary_error(
+async def test_a_plan_still_incomplete_after_two_retries_is_a_temporary_error(
     monkeypatch: pytest.MonkeyPatch, broken: dict[str, Any]
 ) -> None:
     written = content("gym", workout("gym"), workout("gym", **broken))
-    provider = _Provider(written, written)
+    provider = _Provider(written, written, written)
 
     with pytest.raises(PlanTemporaryError):
         await provider.generate(monkeypatch)
 
-    assert len(provider.requests) == 2
+    assert len(provider.requests) == 3
+
+
+async def test_a_plan_put_right_in_its_second_retry_is_kept(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """ADR-0043's #1080 amendment: the second retry is told what the first left wrong."""
+    untitled = content("gym", workout("gym", title=""), workout("gym"))
+    restless = content("gym", workout("gym", steps=[step("gym", "warm_up")]), workout("gym"))
+    provider = _Provider(untitled, restless, content("gym"))
+
+    proposal = await provider.generate(monkeypatch)
+
+    assert len(provider.requests) == 3
+    assert "workout 1: `no_main_step`" in json.dumps(provider.requests[2]["messages"][-1])
+    assert proposal.sessions[0].title == "Full body"
 
 
 # A plan that could be shown is never lost to a retry that went wrong.
 @pytest.mark.parametrize(
-    "second", [402, content("gym", workouts="two workouts")], ids=["no credit", "unreadable"]
+    "retries",
+    [[402], [content("gym", workouts="two workouts")] * 2],
+    ids=["no credit", "unreadable"],
 )
 async def test_a_usable_first_reply_is_kept_when_its_retry_fails(
-    monkeypatch: pytest.MonkeyPatch, second: int | dict[str, Any]
+    monkeypatch: pytest.MonkeyPatch, retries: list[int | dict[str, Any]]
 ) -> None:
-    provider = _Provider(content("gym", why_summary="More hypertrophy."), second)
+    provider = _Provider(content("gym", why_summary="More hypertrophy."), *retries)
 
     proposal = await provider.generate(monkeypatch)
 
-    assert len(provider.requests) == 2
+    assert len(provider.requests) == 1 + len(retries)
     assert proposal.why_summary == "More hypertrophy."
 
 
@@ -487,8 +658,8 @@ async def test_a_writer_that_skips_the_check_still_gives_no_partial_plan() -> No
             await _generator(_Writer(unclear)).generate(_request())
 
 
-def test_the_schema_the_model_sees_states_the_counts_and_every_step_field() -> None:
-    brief = PlanBrief(
+def _brief(**changes: Any) -> PlanBrief:
+    fields: dict[str, Any] = dict(
         today=date(2027, 1, 3),
         now_local=datetime(2027, 1, 3, 10, tzinfo=UTC),
         timezone="Europe/Warsaw",
@@ -503,6 +674,35 @@ def test_the_schema_the_model_sees_states_the_counts_and_every_step_field() -> N
         required_fields=("alternative_keys", "rest"),
         jargon=(),
     )
+    return PlanBrief(**(fields | changes))
+
+
+# #1080 AC 2: the numbers are required of a timed sport, one per phase, and unseen by the others.
+def test_only_a_timed_sport_is_asked_for_intervals() -> None:
+    timed = plan_output(_brief(timed_steps=True), _REGISTRY).model_json_schema()
+    untimed = plan_output(_brief(), _REGISTRY).model_json_schema()
+
+    for name in ("StepDraft", "MainStepDraft"):
+        intervals = timed["$defs"][name]["properties"]["intervals"]
+        assert "intervals" in timed["$defs"][name]["required"]
+        assert (intervals["minItems"], intervals["maxItems"]) == (3, 3)
+    interval = timed["$defs"]["StepInterval"]
+    assert set(interval["required"]) == set(interval["properties"])
+    assert "nterval" not in json.dumps(untimed)
+
+
+# #1080: only a ride is told how to fill them; the other sports' instructions are version 1's.
+def test_only_a_timed_sport_is_told_about_intervals() -> None:
+    def told(version: int, *, timed: bool) -> str:
+        brief = _brief(timed_steps=timed)
+        return _REGISTRY.render_text(PLAN_GENERATE_TEMPLATE_ID, version, brief)
+
+    assert told(PLAN_GENERATE_VERSION, timed=False) == told(1, timed=False)
+    assert "`recovery_seconds`" in told(PLAN_GENERATE_VERSION, timed=True)
+
+
+def test_the_schema_the_model_sees_states_the_counts_and_every_step_field() -> None:
+    brief = _brief()
 
     output = plan_output(brief, _REGISTRY)
     schema = output.model_json_schema()
@@ -516,7 +716,8 @@ def test_the_schema_the_model_sees_states_the_counts_and_every_step_field() -> N
     assert count(schema["properties"]["phases"]) == (3, 3)
     assert count(schema["properties"]["workouts"]) == (2, 2)
     assert count(step_schema["properties"]["amounts"]) == (3, 3)
-    assert step_schema["properties"]["amounts"]["items"]["pattern"] == r"\d"
+    # Matched against the whole text, `\d` allows only "3" (#1080).
+    assert '"pattern"' not in json.dumps(schema)
     assert set(step_schema["required"]) == set(step_schema["properties"])
     assert step_schema["properties"]["kind"]["enum"] == ["warm_up", "cool_down"]
     assert main["properties"]["kind"]["const"] == "main"
@@ -525,9 +726,22 @@ def test_the_schema_the_model_sees_states_the_counts_and_every_step_field() -> N
     assert "minLength" not in main["properties"]["stop_cue"]
 
 
-async def test_lists_the_model_sent_as_json_text_are_read(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_an_amount_without_a_number_goes_back(monkeypatch: pytest.MonkeyPatch) -> None:
+    vague = workout("gym", steps=[step("gym", "warm_up"), step("gym", amounts=["a few", "10"])])
+    provider = _Provider(content("gym", vague, vague), content("gym"))
+
+    await provider.generate(monkeypatch)
+
+    assert "`no_digit` a few" in json.dumps(provider.requests[1]["messages"][-1])
+
+
+# The model sometimes closes the plan inside the text too: a whole list, then a stray bracket.
+@pytest.mark.parametrize("after", ["", "}", " ]}"])
+async def test_lists_the_model_sent_as_json_text_are_read(
+    monkeypatch: pytest.MonkeyPatch, after: str
+) -> None:
     written = content("gym")
-    provider = _Provider(written | {"workouts": json.dumps(written["workouts"])})
+    provider = _Provider(written | {"workouts": json.dumps(written["workouts"]) + after})
 
     proposal = await provider.generate(monkeypatch)
 
@@ -535,12 +749,113 @@ async def test_lists_the_model_sent_as_json_text_are_read(monkeypatch: pytest.Mo
     assert proposal.sessions[0].title == "Full body"
 
 
-async def test_text_that_is_no_json_list_goes_back(monkeypatch: pytest.MonkeyPatch) -> None:
-    provider = _Provider(content("gym", workouts="two workouts"), content("gym"))
+@pytest.mark.parametrize("end", ["", "}"])
+async def test_a_reply_written_on_inside_its_first_list_is_read(
+    monkeypatch: pytest.MonkeyPatch, end: str
+) -> None:
+    written = content("gym")
+    others = {name: value for name, value in written.items() if name != "phases"}
+    text = f"{json.dumps(written['phases'])}, {json.dumps(others)[1:-1]}{end}"
+    provider = _Provider({"phases": text})
+
+    proposal = await provider.generate(monkeypatch)
+
+    assert len(provider.requests) == 1
+    assert proposal.sessions[0].title == "Full body"
+
+
+@pytest.mark.parametrize(
+    ("valid", "slip"), [('"steps": ', "steps: "), ("}]", ", }]")], ids=["unquoted", "comma"]
+)
+async def test_a_list_with_a_slip_in_its_json_is_read(
+    monkeypatch: pytest.MonkeyPatch, valid: str, slip: str
+) -> None:
+    written = content("gym")
+    text = json.dumps(written["workouts"])
+    assert valid in text
+    provider = _Provider(written | {"workouts": text.replace(valid, slip)})
+
+    proposal = await provider.generate(monkeypatch)
+
+    assert len(provider.requests) == 1
+    assert proposal.sessions[0].title == "Full body"
+
+
+async def test_a_list_given_outright_beats_one_written_inside_another(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    written = content("gym")
+    text = f'{json.dumps(written["phases"])}, "title": "Inside"}}'
+    provider = _Provider(written | {"phases": text, "title": "Outright"})
+
+    proposal = await provider.generate(monkeypatch)
+
+    assert len(provider.requests) == 1
+    assert proposal.title == "Outright"
+
+
+@pytest.mark.parametrize(
+    "text", ["two workouts", '[{"title": "Cut off"', "[{title: 1}]", '["a ride"]']
+)
+async def test_text_that_is_no_json_list_goes_back(
+    monkeypatch: pytest.MonkeyPatch, text: str
+) -> None:
+    provider = _Provider(content("gym", workouts=text), content("gym"))
 
     await provider.generate(monkeypatch)
 
     assert len(provider.requests) == 2
+
+
+async def test_everything_wrong_with_the_first_reply_goes_back_at_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Retries are few, so a slip in the shape must not hide what else is wrong (#1080)."""
+    short = workout("gym", steps=[step("gym", "warm_up", amounts=["5 minutes"]), step("gym")])
+    bare = workout("gym", steps=[step("gym", "warm_up"), step("gym", alternative_keys=[])])
+    del bare["sources_conflict"], bare["title"]
+    vague = content("gym", short, bare, why_summary="Research shows two days are enough.")
+    provider = _Provider(vague, content("gym"))
+
+    await provider.generate(monkeypatch)
+
+    note = json.dumps(provider.requests[1]["messages"][-1])
+    for problem in (
+        "plan: `uncited_science`",
+        "workout 1 step 1: `wrong_count` amounts: 1/2",
+        "workout 2 step 2: `missing` alternative_keys",
+        "workout 2: `missing` sources_conflict",
+        "workout 2: `missing` title",
+    ):
+        assert problem in note
+
+
+async def test_a_ride_told_for_one_phase_only_is_asked_for_each(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    steps = _ride_steps()
+    steps[0] |= {"intervals": steps[0]["intervals"][:1]}
+    once = workout("cycling", steps=steps)
+    provider = _Provider(content("cycling", once, once), content("cycling"))
+
+    await provider.generate(monkeypatch, "cycling")
+
+    note = json.dumps(provider.requests[1]["messages"][-1])
+    assert "workout 1 step 1: `wrong_count` intervals: 1/2" in note
+    assert "one entry for each phase" in note
+
+
+async def test_a_plan_that_always_leaves_out_a_disagreement_is_refused(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    silent = workout("gym")
+    del silent["sources_conflict"]
+    provider = _Provider(*[content("gym", silent, silent)] * 3)
+
+    with pytest.raises(PlanTemporaryError):
+        await provider.generate(monkeypatch)
+
+    assert len(provider.requests) == 3
 
 
 async def test_exercises_keep_their_catalogue_id_and_name() -> None:
@@ -557,11 +872,12 @@ async def test_exercises_keep_their_catalogue_id_and_name() -> None:
 
 async def test_no_plan_is_paid_for_when_it_cannot_be_made() -> None:
     writer = _Writer(plan_content())
+    planless = SportRegistry([SportPlugin(id="rowing", label_key="sport.rowing", icon="waves")])
 
     with pytest.raises(PlanTemporaryError):
         await _generator(writer, catalogue=()).generate(_request())
     with pytest.raises(PlansNotSupportedError):
-        await _generator(writer).generate(_request("cycling"))
+        await _generator(writer, sports=planless).generate(_request("rowing"))
     with pytest.raises(MissingAvailabilityError):
         await _generator(writer).generate(_request(schedule=SportSchedule()))
 

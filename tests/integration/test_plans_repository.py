@@ -5,7 +5,7 @@ import asyncio
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
-from typing import Literal
+from typing import Any, Literal
 from uuid import UUID, uuid4
 
 import pytest
@@ -37,7 +37,9 @@ from ai_trainer.domain.plans import (
 from ai_trainer.domain.users import NewUser, UserStatus
 from ai_trainer.settings import Settings
 from tests.chat_support import FixedClock
+from tests.plan_content import plan_content, ride
 from tests.plan_support import proposal
+from tests.unit.test_plan_generation import _generator, _request, _Writer
 
 type Factory = Callable[[], AsyncSession]
 
@@ -148,6 +150,23 @@ async def test_current_plans_returns_active_and_paused_user_scoped(
         (gym.id, "active"),
         (paused_climbing.id, "paused"),
     ]
+
+
+# #1080 AC 2: the numbers a ride could be exported from are saved with each planned session.
+async def test_a_cycling_plan_keeps_its_intervals(ada: _Athlete) -> None:
+    generator = _generator(_Writer(plan_content("cycling")), sport_id="cycling")
+    generated = await generator.generate(_request("cycling", user_id=ada.user_id))
+    draft = NewPlanDraft(sport_id="cycling", kind="create", proposal=generated)
+    await ada.confirm(await ada.plans.save_draft(ada.user_id, draft, when=_WHEN))
+
+    plan = await ada.plans.active_plan(ada.user_id, "cycling")
+
+    assert plan is not None
+    assert len(plan.sessions) == 8
+    for session in plan.sessions:
+        steps: Any = session.workout["steps"]
+        repeats = 4 if session.week_number <= 2 else 5
+        assert [s["intervals"] for s in steps] == [ride(), ride(120, repeats, 60, "hard"), ride()]
 
 
 async def test_confirm_rejects_draft_based_on_older_version(ada: _Athlete) -> None:

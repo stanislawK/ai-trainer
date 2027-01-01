@@ -17,13 +17,19 @@ from pydantic_ai.models.test import TestModel
 from ai_trainer.application.active_plan import ActivePlanPage, ActivePlanReader
 from ai_trainer.application.training_history import TrainingHistory
 from ai_trainer.domain.plans import TrainingPlan
-from ai_trainer.domain.sports.registry import default_sport_registry
+from ai_trainer.domain.sports.registry import SportRegistry, default_sport_registry
 from ai_trainer.mcp.identity import USER_ID_META_KEY
 from ai_trainer.mcp.results import ToolResult
 from ai_trainer.mcp.server import build_mcp_server
 from ai_trainer.mcp.toolset import build_toolset
 from tests.mcp_support import NoSessions, no_exercise_tools
-from tests.plan_support import START, FixedPlans, explained_plan, stored_plan
+from tests.plan_support import (
+    START,
+    FixedPlans,
+    explained_plan,
+    sports_without_cycling_plans,
+    stored_plan,
+)
 
 _ALICE = UUID("00000000-0000-4000-8000-000000001087")
 _BOB = UUID("00000000-0000-4000-8000-000000001088")
@@ -31,8 +37,10 @@ _TOOL = "get_active_plan"
 _MONDAY = START.isoformat()
 
 
-def _server(plans: dict[UUID, list[TrainingPlan]] | None = None) -> FastMCP:
-    sports = default_sport_registry()
+def _server(
+    plans: dict[UUID, list[TrainingPlan]] | None = None, sports: SportRegistry | None = None
+) -> FastMCP:
+    sports = sports or default_sport_registry()
     if plans is None:
         plans = {_ALICE: [stored_plan("gym", explained_plan("Alice's gym base"))]}
     return build_mcp_server(
@@ -67,7 +75,7 @@ async def test_a_sport_with_no_active_plan_fails_with_a_hint_to_offer_one() -> N
 
 
 async def test_an_athlete_with_no_plan_at_all_is_offered_the_sports_that_have_plans() -> None:
-    result = await _call(server=_server({}))
+    result = await _call(server=_server({}, sports_without_cycling_plans()))
 
     assert result.success is False
     assert result.recovery_hint is not None
@@ -77,11 +85,20 @@ async def test_an_athlete_with_no_plan_at_all_is_offered_the_sports_that_have_pl
 
 
 async def test_a_sport_that_has_no_plans_yet_is_not_offered_one() -> None:
-    result = await _call(sport="cycling")
+    result = await _call(sport="cycling", server=_server(sports=sports_without_cycling_plans()))
 
     assert result.success is False
     assert result.recovery_hint is not None
     assert "can't be made" in result.recovery_hint
+
+
+async def test_a_cycling_plan_is_offered() -> None:
+    result = await _call(sport="cycling")
+
+    assert result.success is False
+    assert result.recovery_hint is not None
+    assert "cycling plan" in result.recovery_hint
+    assert "can't be made" not in result.recovery_hint
 
 
 async def test_the_week_names_every_day_and_its_rest_days() -> None:

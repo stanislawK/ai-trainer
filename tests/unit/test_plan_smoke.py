@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+from collections import Counter
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -16,7 +17,8 @@ from ai_trainer.llm.evals import cli as cli_module
 from ai_trainer.llm.evals import plan_smoke as plan_smoke_module
 from ai_trainer.llm.evals.plan_smoke import plan_knowledge, run_plan_smoke
 from ai_trainer.llm.evals.smoke import SmokeCaseResult, SmokeError, SmokeSet, read_smoke_set
-from tests.plan_content import CLAIM, PASSAGE, content, step, workout
+from ai_trainer.llm.plan_generate import PLAN_GENERATE_VERSION
+from tests.plan_content import CLAIM, PASSAGE, content, plan_content, ride, step, workout
 from tests.relevance_support import RelevanceJev
 
 _REGISTRY = cli_module._default_registry()
@@ -81,7 +83,11 @@ def _writes(written: dict[str, Any], asked: list[str] | None = None) -> Model:
 
 async def _grade(tmp_path: Path, case: dict[str, Any], model: Model) -> SmokeCaseResult:
     (result,) = await run_plan_smoke(
-        _set(tmp_path, case), model, registry=_REGISTRY, version=1, inbox=tmp_path / "none"
+        _set(tmp_path, case),
+        model,
+        registry=_REGISTRY,
+        version=PLAN_GENERATE_VERSION,
+        inbox=tmp_path / "none",
     )
     return result
 
@@ -194,7 +200,7 @@ async def test_an_unrelated_passage_is_dropped_before_the_model_reads_it(
         cases,
         _writes(content(), asked),
         registry=_REGISTRY,
-        version=1,
+        version=PLAN_GENERATE_VERSION,
         inbox=tmp_path / "none",
         decision_model=jev,
         relevance_threshold=0.6,
@@ -263,6 +269,19 @@ async def test_a_case_checks_its_own_expectations(tmp_path: Path) -> None:
     assert "disagree" in await details(conflict=True)
     assert "never says 'knee'" in await details(mentions=["knee"])
     assert "says 'control'" in await details(forbids=["control"])
+
+
+def test_the_knee_case_forbids_a_hard_ride_as_a_plan_spells_it() -> None:
+    root = Path(__file__).parents[2] / "evals" / "smoke"
+    raw: Any = read_smoke_set("plan.generate", smoke_root=root).dataset["cases"]
+    case = next(case for case in raw if case["name"].endswith("sore knee"))
+
+    def forbidden(effort: str) -> bool:
+        steps = [step("cycling", intervals=[ride(effort=effort)] * 2)]
+        said = plan_content("cycling", workouts=[workout("cycling", steps=steps)]).model_dump_json()
+        return any(word in said for word in case["metadata"]["expect"]["forbids"])
+
+    assert [forbidden(effort) for effort in ("steady", "hard", "very_hard")] == [False, True, True]
 
 
 async def test_a_long_text_fails_the_case(tmp_path: Path) -> None:
@@ -345,12 +364,33 @@ def test_a_case_that_cannot_be_read_is_refused(tmp_path: Path) -> None:
         plan_knowledge(_set(tmp_path, _case(own_passage=True)), tmp_path / "none")
 
 
-def test_the_committed_set_covers_the_six_cases() -> None:
+# #1080 AC 3: a cycling case reads the owner's cycling excerpts, and its report says so.
+async def test_a_cycling_case_reads_the_inbox(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    asked: list[str] = []
+    case = _case("ride", catalogue=[])
+    case["inputs"]["deps"]["sport_id"] = "cycling"
+    _set(tmp_path, case)
+    _inbox(tmp_path, yaml.safe_dump(_REAL | {"sport": "cycling"}))
+
+    exit_code = await _run_cli(tmp_path, _writes(content("cycling"), asked), monkeypatch)
+
+    out = capsys.readouterr().out
+    assert exit_code == 0, out
+    assert "PASS ride [real_inbox]" in out
+    assert "knowledge_source_mode: real_inbox, 1 source(s)" in out
+    assert "Real paper" in asked[0]
+
+
+def test_the_committed_set_covers_gym_climbing_and_cycling() -> None:
     root = Path(__file__).parents[2] / "evals" / "smoke"
     smoke_set = read_smoke_set("plan.generate", smoke_root=root)
 
     source = plan_knowledge(smoke_set, root / "no-inbox")
 
-    assert len(smoke_set.cases) == 6
+    raw: Any = smoke_set.dataset["cases"]
+    sports = Counter(case["inputs"]["deps"]["sport_id"] for case in raw)
+    assert sports == {"gym": 4, "climbing": 2, "cycling": 4}
     assert source.mode == "synthetic_fallback"
     assert source.source_count >= 4
