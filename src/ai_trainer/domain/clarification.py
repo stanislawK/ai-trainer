@@ -2,6 +2,7 @@
 answers by tapping one of a few concrete options. Asking writes nothing but the question itself
 (ADR-0015 invariant 3), and the answer is option IDs, never text (invariant 4)."""
 
+from collections.abc import Mapping
 from datetime import datetime
 from typing import Literal, Self
 from uuid import UUID
@@ -72,6 +73,17 @@ COPY_SESSION_GYM_ONLY_TEMPLATE_ID = "copy_session_gym_only"
 # Fixed replies for resolving open cards and filtering pending drafts from typed chat (#956).
 OPEN_CARD_CLARIFY_TEMPLATE_ID = "open_card_clarify"
 DRAFT_FILTERED_TEMPLATE_ID = "draft_filtered"
+# What a new plan still needs (B57, ADR-0043, #1081), asked one card at a time. Each purpose is also
+# its options' copy key, whose `value` param is the answer; the card's `context` is a `PlanInputs`.
+type PlanPurpose = Literal["plan_goal", "plan_level", "plan_sessions", "plan_minutes"]
+PLAN_QUESTION_TEMPLATE_IDS: Mapping[PlanPurpose, str] = {
+    "plan_goal": "plan_goal_question",
+    "plan_level": "plan_level_question",
+    "plan_sessions": "plan_sessions_question",
+    "plan_minutes": "plan_minutes_question",
+}
+# What those questions block: no draft exists yet.
+PLAN_PENDING = "create_plan"
 
 type ClarificationMode = Literal["single", "multi"]
 type ClarificationStatus = Literal["open", "answered", "abandoned"]
