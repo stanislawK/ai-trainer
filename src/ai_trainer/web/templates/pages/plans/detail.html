@@ -3,5 +3,14 @@
 {% block title %}{{ view.title }} · Plans · AI Trainer{% endblock %}
 
 {% block app_content %}
+<div class="mx-auto max-w-4xl px-4 pt-4 pb-8 sm:px-6 lg:px-8 space-y-4">
   {% include "partials/plans/detail.html" %}
+  <div id="plan-draft-slot">
+    {% if draft_card is defined and draft_card %}
+      {% set card = draft_card %}
+      {% set draft = draft_card.draft %}
+      {% include "partials/plans/draft_slot.html" %}
+    {% endif %}
+  </div>
+</div>
 {% endblock %}

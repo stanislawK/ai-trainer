@@ -3,7 +3,7 @@
 {% set day_label = view.scheduled_date.strftime("%A") %}
 {% set sport_label = sport_copy[view.sport_label_key].label if view.sport_label_key in sport_copy else view.sport_id %}
 
-<div id="plan-session-detail" class="mx-auto max-w-4xl px-4 pt-4 pb-8 sm:px-6 lg:px-8 space-y-4">
+<div id="plan-session-detail" class="space-y-4">
   <div class="flex items-center justify-between gap-3">
     <a href="/plans" class="lg lg-ghost min-h-11 px-3 text-sm">
       {{ icon("chevron-left", "size-4") }}Back to plans
@@ -84,6 +84,7 @@
         hx-post="/plans/sessions/{{ view.session_id }}/log-as-planned"
         hx-target="#plan-draft-slot"
         hx-swap="innerHTML"
+        hx-disabled-elt="this"
         class="lg lg-tinted min-h-11 flex-1 sm:flex-none text-sm"
       >
         {{ icon("check", "size-4") }}Log as planned
@@ -131,14 +132,6 @@
       {% endif %}
     </div>
     {% endif %}
-
-    <div id="plan-draft-slot" class="mt-4">
-      {% if draft_card is defined and draft_card %}
-        {% set card = draft_card %}
-        {% set draft = draft_card.draft %}
-        {% include "partials/plans/draft_slot.html" %}
-      {% endif %}
-    </div>
 
     <div class="mt-4 border-t border-base-content/10 pt-4">
       <p class="lbl-3 mb-2 text-xs font-medium">Quick adjustments</p>

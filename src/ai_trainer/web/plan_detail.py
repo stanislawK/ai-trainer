@@ -291,7 +291,7 @@ class _PlanDetailRoutes:
             )
         except PlanSessionNotFoundError:
             raise HTTPException(status_code=NOT_FOUND) from None
-        today = self._clock.now().astimezone(ZoneInfo(user.timezone)).date()
+        today = self._clock.now().astimezone(ZoneInfo(draft.draft.timezone)).date()
         card = draft_card(draft, sports=self._sports, today=today)
         if is_htmx(request):
             return self._templates.TemplateResponse(
