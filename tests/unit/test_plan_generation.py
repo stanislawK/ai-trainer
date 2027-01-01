@@ -700,6 +700,51 @@ async def test_lists_the_model_sent_as_json_text_are_read(
     assert proposal.sessions[0].title == "Full body"
 
 
+@pytest.mark.parametrize("end", ["", "}"])
+async def test_a_reply_written_on_inside_its_first_list_is_read(
+    monkeypatch: pytest.MonkeyPatch, end: str
+) -> None:
+    written = content("gym")
+    others = {name: value for name, value in written.items() if name != "phases"}
+    text = f"{json.dumps(written['phases'])}, {json.dumps(others)[1:-1]}{end}"
+    provider = _Provider({"phases": text})
+
+    proposal = await provider.generate(monkeypatch)
+
+    assert len(provider.requests) == 1
+    assert proposal.sessions[0].title == "Full body"
+
+
+@pytest.mark.parametrize(
+    ("valid", "slip"), [('"steps": ', "steps: "), ("}]", ", }]")], ids=["unquoted", "comma"]
+)
+async def test_a_list_with_a_slip_in_its_json_is_read(
+    monkeypatch: pytest.MonkeyPatch, valid: str, slip: str
+) -> None:
+    written = content("gym")
+    text = json.dumps(written["workouts"])
+    assert valid in text
+    provider = _Provider(written | {"workouts": text.replace(valid, slip)})
+
+    proposal = await provider.generate(monkeypatch)
+
+    assert len(provider.requests) == 1
+    assert proposal.sessions[0].title == "Full body"
+
+
+async def test_a_list_given_outright_beats_one_written_inside_another(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    written = content("gym")
+    text = f'{json.dumps(written["phases"])}, "title": "Inside"}}'
+    provider = _Provider(written | {"phases": text, "title": "Outright"})
+
+    proposal = await provider.generate(monkeypatch)
+
+    assert len(provider.requests) == 1
+    assert proposal.title == "Outright"
+
+
 @pytest.mark.parametrize("text", ["two workouts", '[{"title": "Cut off"', "[{title: 1}]"])
 async def test_text_that_is_no_json_list_goes_back(
     monkeypatch: pytest.MonkeyPatch, text: str

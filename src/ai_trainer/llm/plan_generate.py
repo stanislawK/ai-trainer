@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from typing import Annotated, Any, Literal, Self
 from uuid import UUID
 
+import yaml
 from pydantic import BaseModel, Field, create_model, model_validator
 from pydantic.json_schema import SkipJsonSchema
 from pydantic.main import IncEx
@@ -85,17 +86,31 @@ def plan_user_turn(brief: PlanBrief) -> str:
 
 
 def _lists_read(value: object) -> object:
-    """The reply with a list it sent as JSON text decoded, which glm-5.3-flash sometimes does with
-    `workouts`, at times with a stray bracket after the whole list. Text that isn't JSON stays,
-    and the schema refuses it."""
+    """The reply with a list it sent as text decoded, which glm-5.3-flash sometimes does with
+    `phases` or `workouts`. The text may run on into the rest of the reply, whose fields are then
+    read from it unless given outright. Text that can't be read stays, and the schema refuses it."""
     if not isinstance(value, Mapping):
         return value
     read = dict(value)
     for name in ("phases", "workouts"):
         if isinstance(text := read.get(name), str):
-            with suppress(ValueError):
-                read[name], _ = _JSON.raw_decode(text.strip())
+            inside = _reply_from(name, text)
+            read = inside | read | {name: inside.get(name, text)}
     return read
+
+
+def _reply_from(name: str, text: str) -> dict[str, Any]:
+    """The fields in a text that starts with the value of `name`. YAML reads the JSON slips the
+    model makes: a key without quotes, a comma before a closing bracket."""
+    reply = f'{{"{name}": {text}'
+    for whole in (reply, reply + "}"):
+        with suppress(ValueError):
+            return dict(_JSON.raw_decode(whole)[0])
+        with suppress(ValueError, yaml.YAMLError):
+            return dict(yaml.safe_load(whole))
+    with suppress(ValueError):
+        return {name: _JSON.raw_decode(text.strip())[0]}
+    return {}
 
 
 def _shaped(brief: PlanBrief) -> type[PlanContent]:
