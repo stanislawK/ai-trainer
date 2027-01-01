@@ -270,6 +270,11 @@ jobs:
           echo "app src/:      $app"
           test "$checkout" = "$app"
 
+      # The chat waiting-state replay (#1094) runs its own server on this runner, from the
+      # checkout's static files, so it needs the stylesheet the image compiled.
+      - name: Copy the compiled stylesheet from the app
+        run: docker compose cp app:/app/src/ai_trainer/web/static/css/app.css src/ai_trainer/web/static/css/app.css
+
       - name: Run e2e specs (pytest-playwright)
         run: make e2e
 

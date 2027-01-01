@@ -319,8 +319,9 @@ If either hook is untrusted, has the wrong source or revision, fails to dispatch
 ## E2E & evals (ADR-0009, ADR-0034)
 
 ```bash
-uv run playwright install chromium           # one-time browser download for e2e
+uv run playwright install chromium           # one-time browser download for e2e (`make e2e-install`)
 uv run pytest tests/e2e -n 0                 # e2e specs, serial (needs `docker compose up`; excluded from `uv run pytest`)
+uv run pytest tests/e2e -k chat_wait_replay -n 0 -s # local chat waiting-state replay (needs `make css` + `make e2e-install`, no Docker/paid calls; `-k "chat_wait_replay and <case>"` picks one; writes `.webm`/`.png`/`report.json` to `.acceptance/chat-wait-replay/` or `CHAT_WAIT_REPLAY_DIR`)
 uv run ai-trainer-evals run <template-id> --max-usd <USD> [--version N] [--promote]   # full eval run; only --promote writes baseline (costs money)
 uv run ai-trainer-evals smoke <set-id>|--all --max-usd <USD> # per-change smoke sets in evals/smoke/ (real models, costs cents)
 uv run ai-trainer-evals smoke plan.generate --max-usd 0.15   # gym and climbing plans; prints and reports `knowledge_source_mode` (ADR-0043)
