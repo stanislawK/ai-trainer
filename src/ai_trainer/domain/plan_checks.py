@@ -8,6 +8,7 @@ from datetime import date
 from itertools import groupby
 
 from ai_trainer.domain.knowledge_search import CitedSource
+from ai_trainer.domain.plan_intervals import interval_problems
 from ai_trainer.domain.plan_scheduler import Slot
 from ai_trainer.domain.plan_workouts import (
     ClaimDraft,
@@ -42,6 +43,8 @@ _SCIENCE = re.compile(
 _PERCENTAGE = re.compile(r"\d\s*(?:%|per\s?cent\b)", re.IGNORECASE)
 # "Supersets" and "deloading" are the same hard words.
 _INFLECTED = r"(?:s|ed|ing|ally)?"
+# Between the parts of a term. Never a line break, which ends a text.
+_GAP = r"[ \u00a0\u2011-]?"
 # Two real words, so "RPE (7-8)" and "RPE (7 out of 10)" explain nothing.
 _EXPLANATION = r"\([^()]*?[^\W\d_]{3,}[^()]*?[\s-][^()]*?[^\W\d_]{3,}"
 # Problems the plan can still be shown with: `expand` drops the claim or the alternative, and a hard
@@ -108,6 +111,8 @@ def _workout_problems(where: str, workout: WorkoutDraft, brief: PlanBrief) -> It
         yield PlanProblem(code="warm_up_not_first", where=where, detail="steps")
     for number, step in enumerate(workout.steps, start=1):
         yield from _step_problems(f"{where} step {number}", step, brief)
+    if brief.timed_steps:
+        yield from interval_problems(where, workout, brief)
     for claim in workout.scientific_basis:
         if _supporting_source(claim, brief) is None:
             yield PlanProblem(code="unsupported_claim", where=where, detail=claim.claim)
@@ -181,10 +186,11 @@ def _count_problem(
 
 def _jargon_problems(where: str, texts: Sequence[str], brief: PlanBrief) -> Iterator[PlanProblem]:
     """A term is explained once per workout, beside brackets on either side: "RPE (how hard it
-    feels)" or "how hard it feels (RPE)"."""
-    said = "\n".join(texts)
+    feels)" or "how hard it feels (RPE)". "Sweetspot" and "sweet-spot" are "sweet spot"."""
+    said = "\n".join(texts).replace("₂", "2")
     for term in brief.jargon:
-        word = rf"(?<!\w){re.escape(term)}{_INFLECTED}(?!\w)"
+        spelled = _GAP.join(re.escape(part) for part in re.split(r"[ -]", term))
+        word = rf"(?<!\w){spelled}{_INFLECTED}(?!\w)"
         # An acronym counts only in capitals: an "arc" isn't ARC.
         flags = re.NOFLAG if term.isupper() else re.IGNORECASE
         if re.search(word, said, flags) and not re.search(
@@ -286,6 +292,7 @@ def _planned(
                 rest=step.rest,
                 stop_cue=step.stop_cue,
                 alternatives=tuple(links[key] for key in _alternatives(step) if key),
+                intervals=step.intervals[phase] if brief.timed_steps else None,
             )
             for step in workout.steps
         ),

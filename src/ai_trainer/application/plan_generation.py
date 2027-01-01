@@ -116,6 +116,7 @@ class PlanGenerator:
             phases=phase_spans(request.weeks_count),
             required_fields=spec.required_fields,
             jargon=spec.jargon,
+            timed_steps=spec.timed_steps,
             exercises=exercises,
         )
 

@@ -1,5 +1,5 @@
-"""`plan.generate` (ADR-0043, PRD 0019 B10, B58, #1079): a gym or climbing plan's content in one
-structured call. The instructions hold the rules and the time context only. What the athlete
+"""`plan.generate` (ADR-0043, PRD 0019 B10, B58, #1079, #1080): a plan's content in one structured
+call. The instructions hold the rules and the time context only. What the athlete
 said, the catalogue's exercises and the knowledge passages go in the user turn as JSON, because
 none of them may give orders (ADR-0043's #1079 amendment); the call has no tools. The content's
 types and checks are in `domain/plan_workouts.py`
@@ -13,6 +13,7 @@ from uuid import UUID
 
 import pydantic_core
 from pydantic import BaseModel, Field, create_model, model_validator
+from pydantic.json_schema import SkipJsonSchema
 from pydantic.main import IncEx
 from pydantic_ai import ModelRetry
 
@@ -25,6 +26,7 @@ from ai_trainer.domain.plan_workouts import (
     PlanContent,
     PlanProblem,
     StepDraft,
+    StepInterval,
     WorkoutDraft,
 )
 from ai_trainer.domain.sports.base import StepField
@@ -32,10 +34,10 @@ from ai_trainer.llm.prompts.registry import PromptRegistry
 from ai_trainer.llm.prompts.template import PromptTemplate, TextRenderer
 
 PLAN_GENERATE_TEMPLATE_ID = "plan.generate"
-PLAN_GENERATE_VERSION = 1
+PLAN_GENERATE_VERSION = 2
 # The note a plan with problems goes back with, once, in the same run.
 PLAN_GENERATE_RETRY_ID = "plan.generate.retry"
-PLAN_GENERATE_RETRY_VERSION = 1
+PLAN_GENERATE_RETRY_VERSION = 2
 
 # The brief's fields the model reads as data. An exercise's ID and a passage's source record stay
 # in code, which attaches them to the keys the model picks.
@@ -76,6 +78,7 @@ _FILLED: Mapping[StepField, type] = {
 
 class PlanRetryDeps(BaseModel):
     problems: Sequence[PlanProblem]
+    timed_steps: bool
 
 
 def plan_user_turn(brief: PlanBrief) -> str:
@@ -98,16 +101,22 @@ def _lists_read(value: object) -> object:
 def _shaped(brief: PlanBrief) -> type[PlanContent]:
     """`PlanContent` whose schema states this plan's counts: its phases, its workouts and each
     step's amounts, which hold a digit. A main step is a type of its own, with the fields its
-    sport requires not empty."""
+    sport requires not empty. Only a sport with timed steps is shown `intervals`, one per phase."""
 
     def exactly(count: int) -> object:
         return Field(min_length=count, max_length=count)
 
     phases, sessions = len(brief.phases), brief.sessions_per_week
+    intervals: Any = (
+        (Annotated[tuple[StepInterval, ...], exactly(phases)], ...)
+        if brief.timed_steps
+        else (SkipJsonSchema[tuple[StepInterval, ...]], ())
+    )
     step = create_model(
         StepDraft.__name__,
         __base__=StepDraft,
         amounts=(Annotated[tuple[_Amount, ...], exactly(phases)], ...),
+        intervals=intervals,
     )
     required: dict[str, Any] = {
         name: (Annotated[_FILLED[name], Field(min_length=1)], ...) for name in brief.required_fields
@@ -160,7 +169,7 @@ def plan_output(
                     texts.render_text(
                         PLAN_GENERATE_RETRY_ID,
                         PLAN_GENERATE_RETRY_VERSION,
-                        PlanRetryDeps(problems=problems),
+                        PlanRetryDeps(problems=problems, timed_steps=brief.timed_steps),
                     )
                 )
             return self

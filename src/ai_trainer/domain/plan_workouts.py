@@ -6,13 +6,14 @@ from datetime import date, datetime
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from ai_trainer.domain.knowledge_search import CitedSource
 from ai_trainer.domain.plan_scheduler import BodyLoad
 from ai_trainer.domain.sports.base import StepField
 
 type StepKind = Literal["warm_up", "main", "cool_down"]
+type RideEffort = Literal["very_easy", "easy", "steady", "hard", "very_hard"]
 type EvidenceLevel = Literal["supported", "conflicting", "insufficient"]
 type ProblemCode = Literal[
     "missing",
@@ -22,6 +23,8 @@ type ProblemCode = Literal[
     "wrong_count",
     "unknown_exercise",
     "own_alternative",
+    "interval_mismatch",
+    "over_time",
     "uncited_science",
     "unsupported_claim",
     "jargon",
@@ -77,11 +80,22 @@ class PlanBrief(_Frozen):
     phases: tuple[PhaseSpan, ...]
     required_fields: tuple[StepField, ...]
     jargon: tuple[str, ...]
+    timed_steps: bool = False
     exercises: tuple[PlanExercise, ...] = ()
     passages: tuple[PlanPassage, ...] = ()
 
 
 # What the model writes.
+
+
+class StepInterval(_Frozen):
+    """A timed step as numbers, for a device: `repeats` times `work_seconds`, each followed by
+    `recovery_seconds` of very easy riding."""
+
+    repeats: int = Field(ge=1, le=20)
+    work_seconds: int = Field(gt=0)
+    effort: RideEffort
+    recovery_seconds: int = Field(ge=0)
 
 
 # Every field is required, empty where the step doesn't need it: a model skips what its schema
@@ -96,6 +110,8 @@ class StepDraft(_Frozen):
     rest: str
     stop_cue: str
     alternative_keys: tuple[str, ...]
+    # One for each phase in a sport with `timed_steps`; the others are never asked for it.
+    intervals: tuple[StepInterval, ...] = ()
 
 
 class ClaimDraft(_Frozen):
@@ -156,6 +172,7 @@ class PlannedStep(_Frozen):
     rest: str
     stop_cue: str
     alternatives: tuple[ExerciseLink, ...]
+    intervals: StepInterval | None
 
 
 class PlannedScience(_Frozen):

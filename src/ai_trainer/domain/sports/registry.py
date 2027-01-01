@@ -31,6 +31,7 @@ from ai_trainer.domain.sports.cycling.extraction import (
     recent_units,
 )
 from ai_trainer.domain.sports.cycling.payload import CYCLING_PAYLOAD_VERSION, CyclingPayload
+from ai_trainer.domain.sports.cycling.plan import CYCLING_PLAN
 from ai_trainer.domain.sports.gym.copied_edit import apply_copied_gym_edit, gym_activity_names
 from ai_trainer.domain.sports.gym.edit import apply_gym_edit
 from ai_trainer.domain.sports.gym.extraction import GymExtraction, GymQuestion
@@ -145,6 +146,7 @@ def default_sport_registry() -> SportRegistry:
                     recent=recent_units,
                 ),
                 answers=AnswerSpec(template_id="cycling.answer", version=2),
+                plan=CYCLING_PLAN,
             ),
         ]
     )

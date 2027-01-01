@@ -37,7 +37,8 @@ from ai_trainer.domain.plans import (
     PlanTemporaryError,
 )
 from ai_trainer.domain.report import SportSchedule
-from ai_trainer.domain.sports.registry import default_sport_registry
+from ai_trainer.domain.sports.base import SportPlugin
+from ai_trainer.domain.sports.registry import SportRegistry, default_sport_registry
 from ai_trainer.llm.conversation import build_prompt_registry
 from ai_trainer.llm.evals.answer_fixtures import (
     EMBEDDING_MODEL,
@@ -47,9 +48,15 @@ from ai_trainer.llm.evals.answer_fixtures import (
     fixture_id,
 )
 from ai_trainer.llm.gateway import OpenRouterGateway
-from ai_trainer.llm.plan_generate import LlmPlanWriter, PlanGenerateCall, plan_output
+from ai_trainer.llm.plan_generate import (
+    PLAN_GENERATE_TEMPLATE_ID,
+    PLAN_GENERATE_VERSION,
+    LlmPlanWriter,
+    PlanGenerateCall,
+    plan_output,
+)
 from ai_trainer.settings import Settings
-from tests.plan_content import CLAIM, PASSAGE, content, plan_content, step, workout
+from tests.plan_content import CLAIM, PASSAGE, content, plan_content, ride, step, workout
 
 _USER = uuid4()
 _NOW = datetime(2027, 1, 3, 23, 30, tzinfo=UTC)
@@ -128,11 +135,12 @@ def _generator(
     catalogue: Sequence[str] = ("Goblet Squat", "Leg Press"),
     spent: str = "0",
     history: type[CaseHistory] = CaseHistory,
+    sports: SportRegistry | None = None,
 ) -> PlanGenerator:
     knowledge = CaseKnowledge([_passage()] if passages is None else passages)
     clock = _Clock()
     return PlanGenerator(
-        sports=default_sport_registry(),
+        sports=sports or default_sport_registry(),
         exercises=history(sport_id, [], catalogue),
         candidate_floor=0.25,
         knowledge=KnowledgeSearch(
@@ -197,6 +205,102 @@ async def test_gym_and_climbing_plans_have_every_required_part(
         assert session.why_line == session.workout["why"]
         assert session.workout["heavy"] == ["pulling"]
     assert [(p.start_week, p.end_week) for p in proposal.phases] == [(1, 2), (3, 4)]
+
+
+# #1080 AC 1: a ride is a warm-up, riding sections with their time, effort and recovery, and a
+# cool-down, each also kept as numbers for its own phase.
+async def test_cycling_plans_have_riding_sections_with_effort_and_recovery() -> None:
+    writer = _Writer(plan_content("cycling"))
+
+    proposal = await _generator(writer, sport_id="cycling").generate(_request("cycling"))
+
+    assert find_problems(writer.written, writer.briefs[0]) == ()
+    assert len(proposal.sessions) == 8
+    for session in proposal.sessions:
+        steps: Any = session.workout["steps"]
+        repeats = 4 if session.week_number <= 2 else 5
+        assert [s["kind"] for s in steps] == ["warm_up", "main", "cool_down"]
+        assert [s["intervals"] for s in steps] == [ride(), ride(120, repeats, 60, "hard"), ride()]
+        assert [s["amount"] for s in steps] == [
+            "10 minutes",
+            f"{repeats} times 2 minutes",
+            "10 minutes",
+        ]
+        assert all(steps[1][field] for field in ("effort_feel", "rest", "stop_cue"))
+
+
+# #1080 AC 1: power and lab terms are explained or sent back, however they are spelled.
+@pytest.mark.parametrize(
+    "term",
+    [
+        "FTP",
+        "TSS",
+        "VO2max",
+        "VO2 max",
+        "VO2-max",
+        "VO₂ max",
+        "sweet spot",
+        "Sweetspot",
+        "over-unders",
+        "zone 2",
+        "functional threshold",
+        "polarised",
+    ],
+)
+async def test_unexplained_cycling_terms_go_back(term: str) -> None:
+    writer = _Writer(plan_content("cycling"))
+    await _generator(writer, sport_id="cycling").generate(_request("cycling"))
+
+    def codes(said: str) -> set[str]:
+        steps = [step("cycling", "warm_up"), step("cycling", effort_feel=said)]
+        written = plan_content("cycling", workouts=[workout("cycling", steps=steps)] * 2)
+        return {problem.code for problem in find_problems(written, writer.briefs[0])}
+
+    assert codes(f"Ride at your {term} today.") == {"jargon"}
+    assert codes(f"Ride at your {term} (a hard but steady effort).") == set()
+
+
+async def _refused(monkeypatch: pytest.MonkeyPatch, **main: Any) -> str:
+    """The note a ride with this main step goes back with, before it is refused."""
+    steps = [step("cycling", "warm_up"), step("cycling", **main)]
+    written = content("cycling", *[workout("cycling", steps=steps)] * 2)
+    provider = _Provider(written, written)
+    with pytest.raises(PlanTemporaryError):
+        await provider.generate(monkeypatch, "cycling")
+    assert len(provider.requests) == 2
+    return json.dumps(provider.requests[1]["messages"][-1])
+
+
+# #1080 AC 1 and 2: the words the athlete follows and the numbers a device would get are one ride.
+async def test_a_ride_whose_words_and_intervals_differ_is_refused(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    note = await _refused(monkeypatch, amounts=["4 times 2 minutes", "5 times 3 minutes"])
+
+    assert "interval_mismatch" in note
+    assert "phase 2: 5 x 120 s" in note
+
+
+async def test_a_ride_longer_than_the_session_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
+    # 10 minutes of warm-up and 5 x (8 + 3) minutes in an hour.
+    note = await _refused(
+        monkeypatch,
+        amounts=["4 times 8 minutes", "5 times 8 minutes"],
+        rest="3 minutes of easy riding",
+        intervals=[ride(480, 4, 180), ride(480, 5, 180)],
+    )
+
+    assert "over_time" in note
+    assert "phase 2: 65 of 60 minutes" in note
+    assert "phase 1" not in note
+
+
+async def test_a_ride_without_an_interval_for_each_phase_gives_no_plan() -> None:
+    steps = [step("cycling", "warm_up"), step("cycling", intervals=[ride(120, 4, 60)])]
+    written = plan_content("cycling", workouts=[workout("cycling", steps=steps)] * 2)
+
+    with pytest.raises(PlanTemporaryError):
+        await _generator(_Writer(written), sport_id="cycling").generate(_request("cycling"))
 
 
 class _Calls:
@@ -487,8 +591,8 @@ async def test_a_writer_that_skips_the_check_still_gives_no_partial_plan() -> No
             await _generator(_Writer(unclear)).generate(_request())
 
 
-def test_the_schema_the_model_sees_states_the_counts_and_every_step_field() -> None:
-    brief = PlanBrief(
+def _brief(**changes: Any) -> PlanBrief:
+    fields: dict[str, Any] = dict(
         today=date(2027, 1, 3),
         now_local=datetime(2027, 1, 3, 10, tzinfo=UTC),
         timezone="Europe/Warsaw",
@@ -503,6 +607,35 @@ def test_the_schema_the_model_sees_states_the_counts_and_every_step_field() -> N
         required_fields=("alternative_keys", "rest"),
         jargon=(),
     )
+    return PlanBrief(**(fields | changes))
+
+
+# #1080 AC 2: the numbers are required of a timed sport, one per phase, and unseen by the others.
+def test_only_a_timed_sport_is_asked_for_intervals() -> None:
+    timed = plan_output(_brief(timed_steps=True), _REGISTRY).model_json_schema()
+    untimed = plan_output(_brief(), _REGISTRY).model_json_schema()
+
+    for name in ("StepDraft", "MainStepDraft"):
+        intervals = timed["$defs"][name]["properties"]["intervals"]
+        assert "intervals" in timed["$defs"][name]["required"]
+        assert (intervals["minItems"], intervals["maxItems"]) == (3, 3)
+    interval = timed["$defs"]["StepInterval"]
+    assert set(interval["required"]) == set(interval["properties"])
+    assert "nterval" not in json.dumps(untimed)
+
+
+# #1080: only a ride is told how to fill them; the other sports' instructions are version 1's.
+def test_only_a_timed_sport_is_told_about_intervals() -> None:
+    def told(version: int, *, timed: bool) -> str:
+        brief = _brief(timed_steps=timed)
+        return _REGISTRY.render_text(PLAN_GENERATE_TEMPLATE_ID, version, brief)
+
+    assert told(PLAN_GENERATE_VERSION, timed=False) == told(1, timed=False)
+    assert "`recovery_seconds`" in told(PLAN_GENERATE_VERSION, timed=True)
+
+
+def test_the_schema_the_model_sees_states_the_counts_and_every_step_field() -> None:
+    brief = _brief()
 
     output = plan_output(brief, _REGISTRY)
     schema = output.model_json_schema()
@@ -557,11 +690,12 @@ async def test_exercises_keep_their_catalogue_id_and_name() -> None:
 
 async def test_no_plan_is_paid_for_when_it_cannot_be_made() -> None:
     writer = _Writer(plan_content())
+    planless = SportRegistry([SportPlugin(id="rowing", label_key="sport.rowing", icon="waves")])
 
     with pytest.raises(PlanTemporaryError):
         await _generator(writer, catalogue=()).generate(_request())
     with pytest.raises(PlansNotSupportedError):
-        await _generator(writer).generate(_request("cycling"))
+        await _generator(writer, sports=planless).generate(_request("rowing"))
     with pytest.raises(MissingAvailabilityError):
         await _generator(writer).generate(_request(schedule=SportSchedule()))
 
