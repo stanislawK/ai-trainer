@@ -92,7 +92,7 @@
     // The app's own composer markup, including its lg controls on the lgs surface.
     const composer = (desktop, busy) => `<div class="pt-2 ${desktop ? "pb-4" : "pb-5"}"><form class="lgs relative rounded-[26px] flex flex-col gap-1 p-1.5">
       <div class="flex items-end gap-1"><button type="button" class="lg lg-ghost lg-icon shrink-0" aria-label="Photo of a machine">${ico("camera", "size-5")}</button>
-      <textarea class="flex-1 min-w-0 min-h-11 h-11 max-h-40 resize-none bg-transparent border-0 py-2.5 text-[16px] leading-6 outline-none placeholder:text-base-content/60" rows="1" placeholder="Log a session or ask anything" aria-label="Message"></textarea>
+      <textarea class="flex-1 min-w-0 min-h-11 field-sizing-content max-h-40 resize-none bg-transparent border-0 py-2.5 text-[16px] leading-6 outline-none placeholder:text-base-content/60" rows="1" placeholder="Log a session or ask anything" aria-label="Message"></textarea>
       <span data-action data-busy="${busy}" class="contents">${action(busy)}</span></div>
       ${desktop ? `<span data-guide class="flex flex-wrap items-center gap-1 pb-1 pl-3 text-[12px] text-base-content/80">${guide(busy)}</span>` : ""}
     </form></div>`;
