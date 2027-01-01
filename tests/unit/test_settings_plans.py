@@ -718,3 +718,19 @@ def test_paused_plan_hides_replace_and_coexists_with_active_plan() -> None:
     assert "Active Gym" in html_both
     assert "Paused Gym" in html_both
     assert ">Replace<" in html_both
+
+
+def test_domain_error_matches_exception_subclasses() -> None:
+    """Subclassing a mapped domain error still resolves via isinstance rather than KeyError."""
+
+    class _CustomNotFoundError(PlanDraftNotFoundError):
+        pass
+
+    user = _make_user()
+    repo = _FakePlansRepo({user.id: []})
+    creation = _FakePlanCreation(repo)
+    creation.raise_on_revise = _CustomNotFoundError()
+    client = _client(user, sports=("gym",), repo=repo, creation=creation)
+
+    resp = client.post(f"/settings/plans/drafts/{uuid4()}/revise", data={})
+    assert resp.status_code == 404

@@ -121,7 +121,9 @@ class _SettingsPlansHandlers:
         )
 
     async def _domain_error(self, request: Request, exc: Exception) -> HTMLResponse:
-        code, status = _DOMAIN_ERRORS[type(exc)]
+        code, status = next(
+            mapped for err_type, mapped in _DOMAIN_ERRORS.items() if isinstance(exc, err_type)
+        )
         return await self.render(request, error_code=code, status_code=status)
 
     async def transition(self, request: Request, plan_id: UUID, action: PlanAction) -> HTMLResponse:
