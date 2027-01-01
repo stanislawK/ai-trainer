@@ -234,6 +234,8 @@ async def test_a_plan_question_with_no_sport_reads_every_active_plan(
         alice,
         "Why is Thursday a rest day?",
         ("get_active_plan", {"day": "2027-01-05"}),
+        _SEARCH,
+        _CITE,
         asked=ScriptedQuestionSport(about_plan=True),
     )
 
@@ -241,6 +243,7 @@ async def test_a_plan_question_with_no_sport_reads_every_active_plan(
     assert titles == {"Gym base", "Climbing base"}
     (reply,) = turn.messages
     assert (reply.template_id, reply.sports) == ("plan.answer", ())
+    assert reply.sources == (CitedSource.of(_REST),)
 
 
 @pytest.mark.parametrize(

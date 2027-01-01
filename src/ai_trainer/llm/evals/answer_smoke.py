@@ -54,7 +54,7 @@ from ai_trainer.llm.evals.knowledge_inbox import (
     knowledge_source,
     read_inbox,
 )
-from ai_trainer.llm.evals.plan_fixtures import CasePlans, PlanFixture
+from ai_trainer.llm.evals.plan_fixtures import CasePlans, PlanFixture, active_sport
 from ai_trainer.llm.evals.runner import await_within_timeout
 from ai_trainer.llm.evals.smoke import (
     KnowledgeSource,
@@ -286,7 +286,7 @@ def _passages(case: _Case, excerpts: Mapping[str, Sequence[PassageFixture]]) -> 
     return case_passages(
         case.metadata.knowledge,
         {} if case.metadata.own_passages else excerpts,
-        sport if isinstance(sport, str) else None,
+        sport if isinstance(sport, str) else active_sport(case.metadata.plans),
         limit=MAX_HITS,
     )
 

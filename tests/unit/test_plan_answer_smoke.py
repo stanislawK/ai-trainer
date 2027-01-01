@@ -134,6 +134,16 @@ async def test_the_report_names_the_knowledge_source_mode_and_count(
     assert report["spend"]["max_usd"] in ("0.10", "0.1", 0.1)
 
 
+def test_a_case_with_no_sport_reads_the_inbox_for_its_active_plans_sport(tmp_path: Path) -> None:
+    case = _case(plans=[_GYM | {"sport": "climbing", "status": "archived"}, _GYM])
+    del case["inputs"]["deps"]["sport"]
+    _inbox(tmp_path)
+
+    source = plan_answer_knowledge(_set(tmp_path, case), tmp_path / "knowledge" / "inbox")
+
+    assert (source.mode, source.source_count) == ("real_inbox", 1)
+
+
 async def test_a_case_that_wants_a_source_fails_when_nothing_is_cited(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -215,6 +225,14 @@ def test_the_committed_set_covers_the_five_cases() -> None:
         "sources disagree",
     ]
     assert [case.metadata.own_passages for case in cases] == [False, True, False, True, True]
+    # As the app asks it: Jev reads no sport in "Why is Thursday a rest day?".
+    assert [case.inputs.deps.get("sport") for case in cases] == [
+        None,
+        "climbing",
+        "climbing",
+        "gym",
+        "climbing",
+    ]
     source = plan_answer_knowledge(_COMMITTED, Path("no-inbox"))
     assert (source.mode, source.source_count) == ("synthetic_fallback", 5)
 

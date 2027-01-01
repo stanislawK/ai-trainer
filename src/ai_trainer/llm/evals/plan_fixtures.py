@@ -64,6 +64,11 @@ class PlanFixture(_Fixture):
     sessions: list[PlannedFixture]
 
 
+def active_sport(plans: Sequence[PlanFixture]) -> str | None:
+    """The first active plan's sport: what a question that names no sport is most likely about."""
+    return next((plan.sport for plan in plans if plan.status == "active"), None)
+
+
 class CasePlans:
     """Implements `ActivePlansPort` over one case's plans. The case has one athlete."""
 
