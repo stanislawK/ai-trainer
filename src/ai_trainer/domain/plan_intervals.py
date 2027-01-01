@@ -67,6 +67,8 @@ _TIME = re.compile(
 _COUNT = re.compile(r"(\d+)(?:\s*(?:-|to|or)\s*(\d+))?")
 # "4 times", "4 x" or "4 rounds of", right before a time.
 _COUNTED = re.compile(r"(\d+)\s*(?:x|times|[a-z]+ of)\s*(?:for\s+)?\(?\s*$")
+# "then", "followed by another 2 times", right before a time: one more part of the ride.
+_NEXT = re.compile(r"\b(?:then|followed by|plus)\s+(?:another\s+)?(?:\d+\s*(?:x|times)\s*)?$")
 _SECONDS = {"h": 3600, "m": 60, "s": 1}
 _AND = re.compile(r"\s*(?:and\s+)?")
 _TO = re.compile(r"\s*(?:-|to|or)\s*")
@@ -120,9 +122,21 @@ def _says_count(said: str, times: Sequence[_Time], count: int) -> bool:
     return any(int(low) <= count <= int(high or low) for low, high in _COUNT.findall(said))
 
 
+def _leaves_out(interval: StepInterval, said: str, times: Sequence[_Time]) -> bool:
+    """Whether the text adds a part the interval lacks: "4 times 30 seconds, then 20 minutes"."""
+    parts = (interval.work_seconds, interval.recovery_seconds)
+    whole = interval.repeats * sum(parts)
+    return any(
+        time.low > whole + 1
+        or (_NEXT.search(said[: time.start]) and not any(time.covers(part) for part in parts))
+        for time in times
+    )
+
+
 def states_interval(interval: StepInterval, amount: str, rest: str) -> bool:
     """Whether the amount gives the interval's repeats and work time, and the amount or the rest its
-    recovery. A time right after "4 times" is the work, so a swapped recovery isn't taken for it."""
+    recovery. A time right after "4 times" is the work, so a swapped recovery isn't taken for it.
+    Repeats with no recovery are also one ride as long as all of them."""
     said = _spelled_out(amount)
     times = _times(said)
     counted = [
@@ -130,10 +144,13 @@ def states_interval(interval: StepInterval, amount: str, rest: str) -> bool:
         for time in times
         if (count := _COUNTED.search(said[: time.start])) and int(count[1]) != 1
     ]
-    if interval.repeats == 1:
-        candidates = [time for time in times if time not in counted]
-    else:
-        candidates = counted or times
+    single = [time for time in times if time not in counted]
+    whole = interval.repeats * interval.work_seconds
+    if not interval.recovery_seconds and any(time.covers(whole) for time in single):
+        interval = interval.model_copy(update={"repeats": 1, "work_seconds": whole})
+    if _leaves_out(interval, said, times):
+        return False
+    candidates = single if interval.repeats == 1 else counted or times
     work = next((time for time in candidates if time.covers(interval.work_seconds)), None)
     if work is None:
         return False
