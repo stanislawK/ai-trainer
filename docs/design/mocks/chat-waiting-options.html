@@ -79,7 +79,7 @@
         wait: () => waiting(opt, s, z),
         token: () => prose("Keep two limit", z, cursor),
         done: () => prose(REPLY, z),
-        card: () => prose("Here’s your session. Check it before saving.", z),
+        card: () => prose("Here’s the session. Check it before it’s saved.", z),
         failed: () => notice("circle-alert", "text-error", "The reply took too long."),
         stopped: () => notice("square", "text-base-content/70", "Stopped"),
       }[s.kind]();
@@ -216,7 +216,9 @@
     document.addEventListener("click", (event) => {
       const button = event.target.closest("[data-control]");
       const section = button && button.closest("[data-option]");
-      if (!section) return;
+      const screen = button && button.closest("[data-frame]");
+      // The still frames show a state; only the phone and desktop frames are live.
+      if (!section || (screen && !["phone", "desktop"].includes(screen.dataset.frame))) return;
       const control = button.dataset.control;
       if (control === "stop" || control === "retry") {
         stopTimers(section.dataset.option);

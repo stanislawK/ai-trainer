@@ -13,7 +13,7 @@
     <div class="mat-content rounded-3xl p-6 flex flex-col gap-3 max-w-[960px] mx-auto text-[15px]/[22px]">
       <p class="text-[13px] lbl-2">#1095 · PRD 0015 F14, F15, G14 · ADR-0019 · Liquid Glass v4</p>
       <h1 class="text-[24px]/[30px] font-semibold tracking-tight lbl-1">Chat waiting indicator · Refined ball</h1>
-      <p class="lbl-2">Option B: the glass ball at half speed, sport words only when no step is reported, then a silent timer under the text after 8 s. A direct draft card keeps a sport-glyph tile and a lead line above it.</p>
+      <p class="lbl-2">Option B: the glass ball at half speed, sport words only when no step is reported, then a silent timer under the text after 8 s. A direct draft card gains a sport-glyph tile beside the lead line it already has.</p>
       <p class="lbl-2" data-note="enter">Separate from the indicator choice: while Stop shows, the desktop composer no longer says that Enter sends. The hint is also 80% instead of 70% text colour: at 70% it measured 4.39:1 on dark.</p>
       <a href="/mocks/chat-waiting-options.html" class="lg lg-clear self-start">Compared options</a>
     </div>
@@ -65,7 +65,7 @@
           wait: () => waiting(s, z),
           token: () => prose("Keep two limit", z, cursor),
           done: () => prose(REPLY, z),
-          card: () => prose("Here’s your session. Check it before saving.", z),
+          card: () => prose("Here’s the session. Check it before it’s saved.", z),
           failed: () => notice("circle-alert", "text-error", "The reply took too long."),
           stopped: () => notice("square", "text-base-content/70", "Stopped"),
         }[s.kind]();
