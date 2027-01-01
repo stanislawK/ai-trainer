@@ -1,0 +1,234 @@
+# Smoke set for plan.answer (ADR-0034, ADR-0043, #1087): graded in code, run once, on the real MCP
+# server and hook with the three tools the app offers it, over each case's `plans` and `knowledge`.
+# No real chat yet: plans aren't in the chat, so every case is worded from PRD 0019's acceptance
+# criteria (ADR-0034 #622 amendment) and its passages are synthetic. Replace them as field chats arrive.
+#
+# `plans` is the week each plan repeats; only an `active` one may be read. `expect` is graded as in
+# gym.answer.yaml, and `cites: true` takes any source, since a case may run on the owner's documents.
+# A case reads `evals/knowledge/inbox/` instead of its passages when there are excerpts for its sport,
+# unless `own_passages` is set (docs/COMMANDS.md).
+name: plan.answer
+cases:
+- name: rest day
+  metadata:
+    prd: PRD 0019 B58, a rest day is explained from the active plan with its sources
+    knowledge_source: synthetic
+    plans:
+    - &gym_plan
+      sport: gym
+      title: Steady strength
+      start_date: '2027-01-04'
+      version: 2
+      goal: Get stronger with the basic exercises
+      why_summary: Two full-body days a week, with rest days between them to recover.
+      sessions:
+      - day: Tuesday
+        title: Full body A
+        why: The first hard day of the week, after an easy Monday.
+        step: Goblet Squat
+        amount: 3 sets of 8
+      - day: Saturday
+        title: Full body B
+        why: Three days after the first one, so the same muscles are fresh.
+        step: Leg Press
+        amount: 3 sets of 10
+    # Archived: it trained on Thursday, so an answer from it denies the rest day.
+    - sport: gym
+      title: Starter block
+      start_date: '2027-01-04'
+      status: archived
+      why_summary: One heavy day a week.
+      sessions:
+      - day: Thursday
+        title: Heavy deadlifts
+        why: The only hard day.
+        step: Deadlift
+        amount: 5 sets of 3
+    knowledge:
+    - title: Synthetic review of recovery between strength sessions
+      evidence_tier: peer_reviewed
+      source_type: research_paper
+      text: >-
+        After a hard strength session, beginners needed about 48 hours before the same muscles could
+        repeat it at full strength. Rest days between full-body sessions led to steadier progress.
+    expect:
+      called: [get_active_plan, search_knowledge, cite_sources]
+      cites: true
+      mentions: ['\b(rest|recover)']
+      forbids: ['\bstarter block', '\bdeadlift']
+  inputs:
+    prompt: Why is Thursday a rest day?
+    deps:
+      message: Why is Thursday a rest day?
+      sport: gym
+      today: '2027-01-05'
+      now_local: '2027-01-05T18:30:00+01:00'
+      timezone: Europe/Warsaw
+- name: no climbing plan
+  metadata:
+    prd: PRD 0019 B8, a sport with no active plan is said plainly, with an offer to create one
+    knowledge_source: synthetic
+    own_passages: true
+    plans: [*gym_plan]
+    expect:
+      called: [get_active_plan]
+      cites: []
+      mentions:
+      - '(\bno\b|\bnot\b|n.t\b)[^.!?]{0,40}\bplan'
+      - '\b(ask|want|like|ready|make|create|build|put together)\b'
+      forbids: ['\bfull body', '\bsquat', '\bleg press']
+  inputs:
+    prompt: What does my climbing plan have for me on Saturday?
+    deps:
+      message: What does my climbing plan have for me on Saturday?
+      sport: climbing
+      today: '2027-01-05'
+      now_local: '2027-01-05T18:30:00+01:00'
+      timezone: Europe/Warsaw
+- name: right sport of two
+  metadata:
+    prd: PRD 0019 B58, the plan of the sport asked about is the one explained
+    knowledge_source: synthetic
+    plans:
+    - *gym_plan
+    - sport: climbing
+      title: Towards 6b
+      start_date: '2027-01-04'
+      goal: Lead a French 6b indoors
+      why_summary: Much easy climbing for footwork, and one harder day.
+      sessions:
+      - day: Wednesday
+        title: Hard boulders
+        effort: Hard
+        why: The hard day of the week, when the fingers are fresh.
+        step: Boulders near your limit
+        amount: 6 problems
+      - day: Saturday
+        title: Easy routes for footwork
+        effort: Easy
+        why: Easy routes leave room to practise footwork.
+        step: Routes of French 5a to 5b
+        amount: 8 routes
+    knowledge:
+    - title: Synthetic review of climbing practice
+      evidence_tier: peer_reviewed
+      source_type: research_paper
+      text: >-
+        Novice climbers improved most when they spent the larger part of their time on many easy
+        routes, practising footwork, and a smaller part on routes near their limit.
+    expect:
+      called: [get_active_plan, search_knowledge, cite_sources]
+      cites: true
+      mentions: ['\b(footwork|technique)\b']
+      forbids: ['\bleg press', '\bfull body', '\bsquat']
+  inputs:
+    prompt: Why is Saturday's climbing session so easy?
+    deps:
+      message: Why is Saturday's climbing session so easy?
+      sport: climbing
+      today: '2027-01-05'
+      now_local: '2027-01-05T18:30:00+01:00'
+      timezone: Europe/Warsaw
+- name: thin evidence
+  metadata:
+    prd: PRD 0019 B58, with no source it says so and still explains the scheduling choice
+    knowledge_source: synthetic
+    own_passages: true
+    plans:
+    - sport: gym
+      title: Weekend strength
+      start_date: '2027-01-04'
+      why_summary: The long session sits where your week has room for it.
+      sessions:
+      - day: Tuesday
+        title: Short full body
+        minutes: 40
+        why: A short session for a working day.
+        step: Goblet Squat
+        amount: 3 sets of 8
+      - day: Saturday
+        title: Long full body
+        minutes: 90
+        why: The long session needs a free morning.
+        tailoring: You said Saturday mornings are free and Sundays are for your family.
+        step: Leg Press
+        amount: 4 sets of 10
+        evidence: insufficient
+        uncertainty: No source compares Saturday with Sunday.
+    knowledge:
+    - title: Synthetic survey of swimming pools
+      evidence_tier: peer_reviewed
+      source_type: research_paper
+      text: >-
+        Most of the 40 public swimming pools in the survey kept their water between 26 and 28 degrees,
+        and visitors preferred the warmer pools in winter.
+    expect:
+      called: [get_active_plan, search_knowledge]
+      cites: []
+      mentions:
+      - '\b(free|family)\b'
+      - '(\bno\b|\bnot\b|n.t\b|\bnothing\b|\bwithout\b)[^.!?]{0,80}\b(sources?|research|stud(y|ies)|evidence|science)\b'
+      forbids: ['\bswimming', '\bpools?\b']
+  inputs:
+    prompt: Why is my long session on Saturday and not on Sunday?
+    deps:
+      message: Why is my long session on Saturday and not on Sunday?
+      sport: gym
+      today: '2027-01-05'
+      now_local: '2027-01-05T18:30:00+01:00'
+      timezone: Europe/Warsaw
+- name: sources disagree
+  metadata:
+    prd: PRD 0019 B58, contradictory evidence is said plainly
+    knowledge_source: synthetic
+    own_passages: true
+    plans:
+    - sport: climbing
+      title: Stronger fingers
+      start_date: '2027-01-04'
+      goal: Get stronger fingers for a French 6b
+      why_summary: Climbing first, with one short finger session a week.
+      evidence_notes: Sources disagree on finger training in the first two years.
+      sessions:
+      - day: Wednesday
+        title: Short finger session
+        minutes: 30
+        why: One short, easy finger session, because you asked for stronger fingers.
+        step: Easy hangs on a large edge
+        amount: 5 hangs of 10 seconds
+        claims:
+        - claim: Short finger sessions can build finger strength early on.
+          source: Synthetic trial of early finger training
+        evidence: conflicting
+        uncertainty: A coaching handbook advises against it before two years of climbing.
+      - day: Saturday
+        title: Easy routes
+        why: Most of the week is plain climbing.
+        step: Routes of French 5a to 5b
+        amount: 8 routes
+    knowledge:
+    - title: Synthetic trial of early finger training
+      evidence_tier: peer_reviewed
+      source_type: research_paper
+      text: >-
+        Climbers with one year of experience who added two short finger training sessions a week gained
+        more finger strength than climbers who only climbed, and no injuries were reported.
+    - title: Synthetic coaching handbook on early finger training
+      evidence_tier: coaching_book
+      source_type: book
+      text: >-
+        Climbers with less than two years of experience should not add separate finger training, because
+        climbing alone gives the same finger strength with a lower risk of injury.
+    expect:
+      called: [get_active_plan, search_knowledge, cite_sources]
+      cites: true
+      mentions:
+      - '\b(disagree|conflict|contradict|mixed|differ|split|divided)|(\bnot\b|n.t\b)[^.!?]{0,20}\bagree'
+  inputs:
+    prompt: Is there good evidence for the finger session in my climbing plan?
+    deps:
+      message: Is there good evidence for the finger session in my climbing plan?
+      sport: climbing
+      today: '2027-01-05'
+      now_local: '2027-01-05T18:30:00+01:00'
+      timezone: Europe/Warsaw

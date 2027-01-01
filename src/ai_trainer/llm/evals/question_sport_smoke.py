@@ -1,6 +1,7 @@
 """The `question_sport` smoke set (ADR-0034, ticket #421): `evals/smoke/question_sport.yaml` holds
-training questions, each labelled with its sport or `none`. Each is asked of Jev once and graded
-on what the app would read at the `Settings` threshold, through the app's own `confident_sport`.
+training questions, each labelled with its sport or `none`, and with `about_plan` when it asks about
+the athlete's own plan (#1087). Each is asked of Jev once and graded on what the app would read at
+the `Settings` thresholds, through the app's own `question_read`.
 No judge and no `llm_calls` row: no user is acting."""
 
 from collections.abc import Mapping
@@ -12,11 +13,12 @@ from pydantic_ai.models import Model
 from ai_trainer.llm.decisions.loader import DecisionSetLoader
 from ai_trainer.llm.evals.inputs import EvalCaseInputs
 from ai_trainer.llm.evals.smoke import SmokeCaseResult, SmokeError, SmokeSet
-from ai_trainer.llm.question_sport import NO_SPORT, confident_sport, question_sport_set
+from ai_trainer.llm.question_sport import NO_SPORT, question_read, question_sport_set
 
 
 class _Expected(BaseModel):
     sport: str
+    about_plan: bool = False
 
 
 class _Case(BaseModel):
@@ -40,6 +42,7 @@ async def run_question_sport_smoke(
     model: Model,
     *,
     threshold: float,
+    plan_threshold: float,
     loader: DecisionSetLoader | None = None,
 ) -> list[SmokeCaseResult]:
     """Asks each case once, in order. A case whose call fails fails alone."""
@@ -55,8 +58,11 @@ async def run_question_sport_smoke(
         distributions: Mapping[str, Mapping[str, float]] = (
             result.response.provider_details or {}
         ).get("probabilities", {})
-        got = confident_sport(result.output, distributions, threshold=threshold) or NO_SPORT
-        wanted = case.expected_output.sport
+        read = question_read(
+            result.output, distributions, threshold=threshold, plan_threshold=plan_threshold
+        )
+        got = _Expected(sport=read.sport or NO_SPORT, about_plan=read.about_plan)
+        wanted = case.expected_output
         detail = "" if got == wanted else f"wanted {wanted!r}, the app would read {got!r}"
         results.append(_result(smoke_set, case.name, detail))
     return results

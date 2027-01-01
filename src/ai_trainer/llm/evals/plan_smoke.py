@@ -8,7 +8,7 @@ sport, and its own synthetic passages otherwise. A case about particular passage
 (`own_passages`). The `scripted` case plays a used-up cap and a 402 and calls no model."""
 
 import asyncio
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
@@ -16,7 +16,6 @@ from pathlib import Path
 from typing import Literal
 from uuid import UUID
 
-import yaml
 from pydantic import AwareDatetime, BaseModel, ConfigDict, ValidationError
 from pydantic_ai.models import Model
 
@@ -49,6 +48,12 @@ from ai_trainer.llm.evals.answer_fixtures import (
 )
 from ai_trainer.llm.evals.answer_smoke import EvalDecisionGateway
 from ai_trainer.llm.evals.inputs import EvalCaseInputs
+from ai_trainer.llm.evals.knowledge_inbox import (
+    CasePassages,
+    case_passages,
+    knowledge_source,
+    read_inbox,
+)
 from ai_trainer.llm.evals.runner import MAX_CONCURRENT_CASES, eval_task
 from ai_trainer.llm.evals.smoke import KnowledgeSource, SmokeCaseResult, SmokeError, SmokeSet
 from ai_trainer.llm.passage_relevance import JevPassageRelevance
@@ -89,55 +94,21 @@ class _RawCase(BaseModel):
     metadata: _Metadata
 
 
-class _InboxFile(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    sport: Literal["climbing", "gym"]
-    passages: list[PassageFixture]
-
-
 @dataclass(frozen=True, slots=True)
 class _Case:
     name: str
     request: PlanRequest
     now: datetime
     setup: _Metadata
-    passages: Sequence[PassageFixture]
-    from_inbox: bool
+    knowledge: CasePassages
 
 
 class _Now(BaseModel):
     now: AwareDatetime
 
 
-def _where(error: ValidationError) -> str:
-    """What is wrong and where, without the document's text."""
-    return "; ".join(
-        f"{'.'.join(str(part) for part in found['loc'])}: {found['type']}"
-        for found in error.errors(include_input=False)
-    )
-
-
-def _read_inbox(inbox: Path) -> dict[str, list[PassageFixture]]:
-    """Each sport's excerpts, in file order. A file that can't be read stops the run, because a
-    quiet fallback would pass for a check on real documents."""
-    found: dict[str, list[PassageFixture]] = {}
-    for path in sorted(inbox.glob("[!.]*")):
-        try:
-            if path.suffix != ".yaml":
-                raise SmokeError(f"{path.name}: the knowledge inbox takes .yaml files only")
-            excerpt = _InboxFile.model_validate(yaml.safe_load(path.read_text()))
-        except yaml.YAMLError:
-            # Its message quotes the document.
-            raise SmokeError(f"{path.name}: not valid YAML") from None
-        except ValidationError as error:
-            raise SmokeError(f"{path.name}: {_where(error)}") from None
-        found.setdefault(excerpt.sport, []).extend(excerpt.passages)
-    return found
-
-
 def _read_cases(smoke_set: SmokeSet, inbox: Path) -> list[_Case]:
-    excerpts = _read_inbox(inbox)
+    excerpts = read_inbox(inbox)
     raw_cases = smoke_set.dataset["cases"]
     assert isinstance(raw_cases, list)
     cases: list[_Case] = []
@@ -149,29 +120,28 @@ def _read_cases(smoke_set: SmokeSet, inbox: Path) -> list[_Case]:
             now = _Now.model_validate(deps).now
         except ValidationError as error:
             raise SmokeError(f"{smoke_set.id}: {error}") from error
-        real = [] if read.metadata.own_passages else excerpts.get(request.sport_id, [])
         cases.append(
             _Case(
                 name=read.name,
                 request=request,
                 now=now,
                 setup=read.metadata,
-                # The in-memory search answers every query alike, so only its first page is read.
-                passages=(real or read.metadata.knowledge)[:PASSAGES_PER_QUERY],
-                from_inbox=bool(real),
+                knowledge=case_passages(
+                    read.metadata.knowledge,
+                    {} if read.metadata.own_passages else excerpts,
+                    request.sport_id,
+                    limit=PASSAGES_PER_QUERY,
+                ),
             )
         )
     return cases
 
 
 def plan_knowledge(smoke_set: SmokeSet, inbox: Path) -> KnowledgeSource:
-    """Whose passages the set runs on, and from how many sources: real ones when any case reads
-    the inbox. Raises `SmokeError` for a case or an inbox file that can't be read."""
-    cases = [case for case in _read_cases(smoke_set, inbox) if not case.setup.scripted]
-    real = any(case.from_inbox for case in cases)
-    titles = {p.title for case in cases if case.from_inbox == real for p in case.passages}
-    return KnowledgeSource(
-        mode="real_inbox" if real else "synthetic_fallback", source_count=len(titles)
+    """`knowledge_source` of the set. Raises `SmokeError` for a case or an inbox file that can't
+    be read."""
+    return knowledge_source(
+        [case.knowledge for case in _read_cases(smoke_set, inbox) if not case.setup.scripted]
     )
 
 
@@ -223,7 +193,7 @@ def _generator(
     relevance: PassageRelevancePort | None = None,
 ) -> PlanGenerator:
     sports = default_sport_registry()
-    knowledge = CaseKnowledge(case.passages)
+    knowledge = CaseKnowledge(case.knowledge.passages)
     clock = _CaseClock(case.now)
     return PlanGenerator(
         sports=sports,
@@ -343,9 +313,7 @@ async def run_plan_smoke(
             passed=not detail,
             detail=detail,
             gap=smoke_set.known_gaps.get(case.name),
-            knowledge=None
-            if case.setup.scripted
-            else ("real_inbox" if case.from_inbox else "synthetic_fallback"),
+            knowledge=None if case.setup.scripted else case.knowledge.mode,
         )
 
     return await asyncio.gather(*(grade(case) for case in _read_cases(smoke_set, inbox)))
