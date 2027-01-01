@@ -113,15 +113,36 @@ def _reply_from(name: str, text: str) -> dict[str, Any]:
     return {}
 
 
+def _flags_read(value: object) -> tuple[object, list[PlanProblem]]:
+    """The reply with each `sources_conflict` the model left out as false, and the problem to send
+    back for each, so the schema doesn't refuse the reply before its other problems are found."""
+    if not isinstance(value, Mapping) or not isinstance(workouts := value.get("workouts"), list):
+        return value, []
+    read: list[object] = []
+    problems: list[PlanProblem] = []
+    for number, workout in enumerate(workouts, start=1):
+        if isinstance(workout, Mapping) and "sources_conflict" not in workout:
+            read.append({**workout, "sources_conflict": False})
+            where = f"workout {number}"
+            problems.append(PlanProblem(code="missing", where=where, detail="sources_conflict"))
+        else:
+            read.append(workout)
+    return {**value, "workouts": read}, problems
+
+
 def _shaped(brief: PlanBrief) -> type[PlanContent]:
     """`PlanContent` whose schema states this plan's counts: its phases, its workouts and each
     step's amounts. No text has a `pattern`, because some providers match it against the whole
     text; `find_problems` checks an amount's digit. A main step is a type of its own, with
     the fields its sport requires not empty. Only a sport with timed steps is shown `intervals`, one
-    per phase."""
+    per phase. The counts are only shown: `find_problems` checks them with everything else, because
+    a reply the schema refuses uses up the one retry before its other problems are found."""
 
     def exactly(count: int) -> object:
-        return Field(min_length=count, max_length=count)
+        return Field(json_schema_extra={"minItems": count, "maxItems": count})
+
+    def filled(kind: type) -> object:
+        return Field(json_schema_extra={"minLength" if kind is str else "minItems": 1})
 
     phases, sessions = len(brief.phases), brief.sessions_per_week
     intervals: Any = (
@@ -136,7 +157,8 @@ def _shaped(brief: PlanBrief) -> type[PlanContent]:
         intervals=intervals,
     )
     required: dict[str, Any] = {
-        name: (Annotated[_FILLED[name], Field(min_length=1)], ...) for name in brief.required_fields
+        name: (Annotated[_FILLED[name], filled(_FILLED[name])], ...)
+        for name in brief.required_fields
     }
     main_step = create_model("MainStepDraft", __base__=step, kind=(_MainKind, ...), **required)
     other_step = create_model(StepDraft.__name__, __base__=step, kind=(_OtherKind, ...))
@@ -165,6 +187,7 @@ def plan_output(
     the run's replies. `keep` is given a first reply that goes back but could be shown."""
     brief = PlanBrief.model_validate(deps)
     replies = 0
+    left_out: list[PlanProblem] = []
 
     class Checked(_shaped(brief)):  # type: ignore[misc]  # built from the brief
         __doc__ = PlanContent.__doc__
@@ -172,13 +195,15 @@ def plan_output(
         @model_validator(mode="before")
         @classmethod
         def _count(cls, value: object) -> object:
-            nonlocal replies
+            nonlocal replies, left_out
             replies += 1
-            return _lists_read(value)
+            read, left_out = _flags_read(_lists_read(value))
+            return read
 
         @model_validator(mode="after")
         def _has_no_problem(self) -> Self:
-            problems = [p for p in find_problems(self, brief) if replies == 1 or blocks_plan(p)]
+            found = [*left_out, *find_problems(self, brief)]
+            problems = [problem for problem in found if replies == 1 or blocks_plan(problem)]
             if problems:
                 if keep is not None and not any(blocks_plan(problem) for problem in problems):
                     keep(self)

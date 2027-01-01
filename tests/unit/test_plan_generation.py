@@ -756,6 +756,56 @@ async def test_text_that_is_no_json_list_goes_back(
     assert len(provider.requests) == 2
 
 
+async def test_everything_wrong_with_the_first_reply_goes_back_at_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """There is one retry, so a slip in the shape must not hide what else is wrong (#1080)."""
+    short = workout("gym", steps=[step("gym", "warm_up", amounts=["5 minutes"]), step("gym")])
+    bare = workout("gym", steps=[step("gym", "warm_up"), step("gym", alternative_keys=[])])
+    del bare["sources_conflict"]
+    vague = content("gym", short, bare, why_summary="Research shows two days are enough.")
+    provider = _Provider(vague, content("gym"))
+
+    await provider.generate(monkeypatch)
+
+    note = json.dumps(provider.requests[1]["messages"][-1])
+    for problem in (
+        "plan: `uncited_science`",
+        "workout 1 step 1: `wrong_count` amounts: 1/2",
+        "workout 2 step 2: `missing` alternative_keys",
+        "workout 2: `missing` sources_conflict",
+    ):
+        assert problem in note
+
+
+async def test_a_ride_told_for_one_phase_only_is_asked_for_each(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    steps = _ride_steps()
+    steps[0] |= {"intervals": steps[0]["intervals"][:1]}
+    once = workout("cycling", steps=steps)
+    provider = _Provider(content("cycling", once, once), content("cycling"))
+
+    await provider.generate(monkeypatch, "cycling")
+
+    note = json.dumps(provider.requests[1]["messages"][-1])
+    assert "workout 1 step 1: `wrong_count` intervals: 1/2" in note
+    assert "one entry for each phase" in note
+
+
+async def test_a_plan_that_twice_leaves_out_a_disagreement_is_refused(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    silent = workout("gym")
+    del silent["sources_conflict"]
+    provider = _Provider(content("gym", silent, silent), content("gym", silent, silent))
+
+    with pytest.raises(PlanTemporaryError):
+        await provider.generate(monkeypatch)
+
+    assert len(provider.requests) == 2
+
+
 async def test_exercises_keep_their_catalogue_id_and_name() -> None:
     proposal = await _generator(_Writer(plan_content())).generate(_request())
 
