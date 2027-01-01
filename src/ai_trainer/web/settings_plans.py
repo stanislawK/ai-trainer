@@ -196,8 +196,11 @@ class _SettingsPlansHandlers:
         try:
             await self.creation.confirm(user, draft_id, accepted)
         except PlanAssumptionsNotConfirmedError:
-            draft = await self.plans.get_draft(user.id, draft_id)
-            active = await self.plans.active_plan(user.id, draft.sport_id)
+            try:
+                draft = await self.plans.get_draft(user.id, draft_id)
+                active = await self.plans.active_plan(user.id, draft.sport_id)
+            except tuple(_DOMAIN_ERRORS) as exc:
+                return await self._domain_error(request, exc)
             assumptions = (
                 draft.proposal.inputs.assumptions(
                     weeks_count=draft.proposal.weeks_count, start_date=draft.proposal.start_date

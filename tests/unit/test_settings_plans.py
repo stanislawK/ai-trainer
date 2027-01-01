@@ -734,3 +734,22 @@ def test_domain_error_matches_exception_subclasses() -> None:
 
     resp = client.post(f"/settings/plans/drafts/{uuid4()}/revise", data={})
     assert resp.status_code == 404
+
+
+def test_confirm_assumptions_race_with_deleted_draft_returns_404() -> None:
+    """If confirm raises PlanAssumptionsNotConfirmedError and the draft vanished concurrently,
+    the route returns a friendly 404 instead of an unhandled 500."""
+
+    class _RaceCreation(_FakePlanCreation):
+        async def confirm(
+            self, user: User, draft_id: UUID, accepted: Collection[PlanAssumptionKey]
+        ) -> TrainingPlan:
+            raise PlanAssumptionsNotConfirmedError
+
+    user = _make_user()
+    repo = _FakePlansRepo({user.id: []})
+    client = _client(user, sports=("gym",), repo=repo, creation=_RaceCreation(repo))
+
+    resp = client.post(f"/settings/plans/drafts/{uuid4()}/confirm", data={})
+    assert resp.status_code == 404
+    assert "could not be found" in resp.text
