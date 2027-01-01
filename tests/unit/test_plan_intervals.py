@@ -64,6 +64,8 @@ def test_ordinary_wordings_of_the_right_ride_pass(
 @pytest.mark.parametrize(
     ("amount", "rest", "interval"),
     [
+        # What the model wrote beside `intervals` in the first smoke runs.
+        ("8", "", _ride(1, 480)),
         ("20 minutes", "", _ride(1, 1500)),
         ("20 seconds", "", _ride(1, 1200)),
         ("25-30 minutes", "", _ride(1, 2100)),

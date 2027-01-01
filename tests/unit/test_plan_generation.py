@@ -1,7 +1,6 @@
 """`PlanGenerator` and `plan.generate` (ADR-0043, PRD 0019 B10, B57, B58, B60, #1079)."""
 
 import json
-import re
 from collections.abc import Collection, Sequence
 from datetime import UTC, date, datetime
 from decimal import Decimal
@@ -620,10 +619,6 @@ def test_only_a_timed_sport_is_asked_for_intervals() -> None:
         intervals = timed["$defs"][name]["properties"]["intervals"]
         assert "intervals" in timed["$defs"][name]["required"]
         assert (intervals["minItems"], intervals["maxItems"]) == (3, 3)
-        # A model that has `intervals` wrote bare "8"s here (#1080's first smoke runs).
-        amount = timed["$defs"][name]["properties"]["amounts"]["items"]["pattern"]
-        assert re.search(amount, "4 times 2 minutes")
-        assert not re.search(amount, "8")
     interval = timed["$defs"]["StepInterval"]
     assert set(interval["required"]) == set(interval["properties"])
     assert "nterval" not in json.dumps(untimed)
