@@ -8,6 +8,7 @@ from uuid import UUID, uuid4
 import pytest
 from pydantic import ValidationError
 
+from ai_trainer.application.active_plan import ActivePlanReader
 from ai_trainer.application.ports.conversation import Routing
 from ai_trainer.application.routing_decisions import RoutingDecisionLog, TurnDecisions
 from ai_trainer.domain.chat import ChatMessage, ChatRole
@@ -18,11 +19,13 @@ from ai_trainer.domain.routing_decisions import TOOL_NAMES, RoutingDecision
 from ai_trainer.domain.sports.registry import default_sport_registry
 from tests.chat_support import FROZEN_NOW
 from tests.mcp_support import knowledge_server
+from tests.plan_support import FixedPlans
 
 
 async def test_tool_names_match_the_registered_tools() -> None:
     """A tool added to the server without its name here would go unrecorded."""
-    registered = {tool.name for tool in await knowledge_server().list_tools()}
+    plans = ActivePlanReader(FixedPlans({}), default_sport_registry())
+    registered = {tool.name for tool in await knowledge_server(plans=plans).list_tools()}
 
     assert set(TOOL_NAMES) == registered
 

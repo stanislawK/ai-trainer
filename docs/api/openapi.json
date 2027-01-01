@@ -232,7 +232,8 @@
                     "find_exercise",
                     "exercise_history",
                     "search_knowledge",
-                    "cite_sources"
+                    "cite_sources",
+                    "get_active_plan"
                   ],
                   "type": "string"
                 },
