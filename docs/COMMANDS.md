@@ -324,7 +324,7 @@ uv run pytest tests/e2e -n 0                 # e2e specs, serial (needs `docker 
 uv run pytest tests/e2e -k chat_wait_replay -n 0 -s # local chat waiting-state replay (needs `make css` + `make e2e-install`, no Docker/paid calls; `-k "chat_wait_replay and <case>"` picks one; writes `.webm`/`.png`/`report.json` to `.acceptance/chat-wait-replay/` or `CHAT_WAIT_REPLAY_DIR`)
 uv run ai-trainer-evals run <template-id> --max-usd <USD> [--version N] [--promote]   # full eval run; only --promote writes baseline (costs money)
 uv run ai-trainer-evals smoke <set-id>|--all --max-usd <USD> # per-change smoke sets in evals/smoke/ (real models, costs cents)
-uv run ai-trainer-evals smoke plan.generate --max-usd 0.15   # gym and climbing plans; prints and reports `knowledge_source_mode` (ADR-0043)
+uv run ai-trainer-evals smoke plan.generate --max-usd 0.10   # gym, climbing and cycling plans; prints and reports `knowledge_source_mode` (ADR-0043)
 uv run ai-trainer-evals smoke plan.answer --max-usd 0.10     # questions about the athlete's own plan; same `knowledge_source_mode` (#1087)
 make latency-scenario [sport=gym]            # replay latency scenario on `make start`, p50/p95 per log turn (ADR-0026; costs money)
 ```
@@ -332,7 +332,7 @@ make latency-scenario [sport=gym]            # replay latency scenario on `make 
 **Real passages for `plan.generate` and `plan.answer`.** Their cases run on synthetic passages (`synthetic_fallback`) unless you put excerpts of approved documents in `evals/knowledge/inbox/`, which is git-ignored and never committed. Use one `.yaml` file per sport or document:
 
 ```yaml
-sport: gym                                   # or climbing
+sport: gym                                   # or climbing, cycling
 passages:
 - title: The document's title
   author: Its author                         # optional

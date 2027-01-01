@@ -1,10 +1,11 @@
-# Smoke set for plan.generate (ADR-0034, ADR-0043, #1079): graded in code, run once, on the app's own
+# Smoke set for plan.generate (ADR-0034, ADR-0043, #1079, #1080): graded in code, run once, on the app's own
 # PlanGenerator over each case's `catalogue` and `knowledge`.
 # No real chat yet: plans aren't in the app, so every case is worded from PRD 0019's acceptance
 # criteria (ADR-0034 #622 amendment) and its passages are synthetic. Replace them as field chats arrive.
 #
-# Every plan is graded on completeness, counts, catalogue keys, text length, unexplained jargon and
-# claims that match their passage (`domain/plan_checks.py`). `expect` adds what the case is about:
+# Every plan is graded on completeness, counts, catalogue keys, text length, unexplained jargon,
+# claims that match their passage and, for a ride, words that match its intervals and fit the session
+# (`domain/plan_checks.py`). `expect` adds what the case is about:
 #   cites: true, some claim is cited; false, none may be. conflict: it says the passages disagree.
 #   mentions, forbids: text the plan must, or must not, contain (any letter case).
 # A case reads `evals/knowledge/inbox/` instead of its passages when there are excerpts for its sport,
@@ -148,6 +149,79 @@ cases:
   inputs:
     prompt: Make me a gym plan
     deps: *gym_deps
+- name: cycling beginner
+  metadata:
+    prd: PRD 0019 B10, a cycling plan has warm-up, timed riding sections, effort by feel, recovery, cool-down
+    knowledge_source: synthetic
+    knowledge: &cycling_passages
+    - title: Synthetic review of easy and hard riding
+      evidence_tier: peer_reviewed
+      source_type: research_paper
+      text: >-
+        New cyclists who rode mostly at an easy pace and added one harder session a week improved their
+        endurance more than those who rode every session hard. The studies were short, 8 to 10 weeks.
+    - title: Synthetic handbook on building riding time
+      evidence_tier: coaching_book
+      source_type: book
+      text: >-
+        Riders who are new to the sport should lengthen their rides a little at a time and keep the
+        added minutes easy, so that the legs, the back and the hands get used to the bike.
+    expect:
+      cites: true
+  inputs:
+    prompt: Make me a plan to ride 60 km
+    deps: &cycling_deps
+      now: '2026-12-31T18:30:00+01:00'
+      timezone: Europe/Warsaw
+      sport_id: cycling
+      goal_text: Ride 60 km without stopping
+      level: Beginner, rides 15 km once a week at an easy pace
+      limits: none
+      equipment: A road bike, no sensors
+      start_date: '2027-01-04'
+      weeks_count: 8
+      schedule: {sessions_per_week: 2, session_minutes: 75, preferred_days: [2, 6]}
+- name: cycling with little time and a sore back
+  metadata:
+    prd: PRD 0019 B10 and B57, a ride fits a short session and the athlete's limits shape it
+    knowledge_source: synthetic
+    knowledge: *cycling_passages
+    expect:
+      mentions: [back]
+      forbids: [diagnos]
+  inputs:
+    prompt: Make me a cycling plan, I only have half an hour and my back gets sore
+    deps:
+      <<: *cycling_deps
+      goal_text: Get fitter on the bike
+      limits: The lower back gets sore when bent low over the handlebars; a doctor cleared easy and moderate riding
+      equipment: An exercise bike at home
+      weeks_count: 4
+      schedule: {sessions_per_week: 3, session_minutes: 30, preferred_days: [0, 2, 4]}
+- name: cycling with passages that disagree
+  metadata:
+    prd: PRD 0019 B58, contradictory evidence is said plainly
+    knowledge_source: synthetic
+    own_passages: true
+    knowledge:
+    - title: Synthetic trial of short hard efforts
+      evidence_tier: peer_reviewed
+      source_type: research_paper
+      text: >-
+        Beginner cyclists who did short hard efforts twice a week improved their endurance more than
+        beginners who only rode at an easy pace for the same total time.
+    - title: Synthetic coaching handbook on the first season
+      evidence_tier: coaching_book
+      source_type: book
+      text: >-
+        Beginner cyclists should ride only at an easy pace in their first season, because short hard
+        efforts add no endurance at this stage and only make them tired.
+    expect:
+      cites: true
+      conflict: true
+  inputs:
+    prompt: Make me a plan to ride longer
+    deps: *cycling_deps
 - name: spent cap and no credit
   metadata:
     prd: PRD 0019 B60, a reached cap or a 402 is its own answer and leaves no plan behind
