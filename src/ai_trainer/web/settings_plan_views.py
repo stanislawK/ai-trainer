@@ -191,13 +191,20 @@ def build_settings_plans_view(
     error_code: str | None = None,
 ) -> SettingsPlansView:
     today = _today(user, clock)
-    by_sport: dict[str, TrainingPlan] = {}
+    by_sport: dict[str, list[TrainingPlan]] = {}
     for item in current_plans:
-        by_sport.setdefault(item.sport_id, item)
+        by_sport.setdefault(item.sport_id, []).append(item)
     ordered_ids = list(dict.fromkeys([*user_sports, *by_sport]))
-    rows = tuple(
-        _sport_row(sid, by_sport.get(sid), sports=sports, today=today) for sid in ordered_ids
-    )
+    rows_list: list[SportPlanRowView] = []
+    for sid in ordered_ids:
+        plans_for_sport = by_sport.get(sid)
+        if plans_for_sport:
+            rows_list.extend(
+                _sport_row(sid, plan, sports=sports, today=today) for plan in plans_for_sport
+            )
+        else:
+            rows_list.append(_sport_row(sid, None, sports=sports, today=today))
+    rows = tuple(rows_list)
     supported = [sid for sid in ordered_ids if sports.get(sid).plan is not None]
     no_plan = [sid for sid in supported if sid not in by_sport]
     candidates = no_plan or supported or ordered_ids

@@ -79,7 +79,6 @@
           hx-post="/settings/plans/{{ row.plan_id }}/pause"
           {{ swap }}
         >Pause</button>
-        {%- endif %}
         <button
           type="button"
           class="lg lg-ghost min-h-11 px-3 text-xs"
@@ -87,6 +86,7 @@
           hx-vals='{{ {"sport_id": row.sport_id} | tojson }}'
           {{ swap }}
         >Replace</button>
+        {%- endif %}
         <button
           type="button"
           class="lg lg-quiet min-h-11 px-3 text-xs"

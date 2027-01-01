@@ -692,3 +692,29 @@ async def test_revise_confirm_and_discard_handle_full_fields_and_domain_errors()
     assert client.post(f"/settings/plans/drafts/{missing}/revise", data={}).status_code == 404
     assert client.post(f"/settings/plans/drafts/{missing}/confirm", data={}).status_code == 404
     assert client.post(f"/settings/plans/drafts/{missing}/discard").status_code == 404
+
+
+def test_paused_plan_hides_replace_and_coexists_with_active_plan() -> None:
+    """Paused rows offer Resume and Archive only (ADR-0043: only active plans can be replaced),
+    and multiple current plans for the same sport all remain visible in Settings."""
+    user = _make_user()
+    paused_only = _make_plan("gym", title="Paused Gym", status="paused")
+    repo = _FakePlansRepo({user.id: [paused_only]})
+    client = _client(user, sports=("gym",), repo=repo, creation=_FakePlanCreation(repo))
+
+    html = client.get("/settings").text
+    assert "Paused Gym" in html
+    assert "Resume" in html
+    assert "Archive" in html
+    assert ">Replace<" not in html
+
+    # When both an active and a paused plan exist for the same sport, both render.
+    active = _make_plan("gym", title="Active Gym", status="active")
+    repo_both = _FakePlansRepo({user.id: [active, paused_only]})
+    client_both = _client(
+        user, sports=("gym",), repo=repo_both, creation=_FakePlanCreation(repo_both)
+    )
+    html_both = client_both.get("/settings").text
+    assert "Active Gym" in html_both
+    assert "Paused Gym" in html_both
+    assert ">Replace<" in html_both
