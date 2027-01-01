@@ -214,7 +214,7 @@ def _mismatches(where: str, step: StepDraft) -> Iterator[PlanProblem]:
     for number, (ride, amount) in enumerate(zip(step.intervals, step.amounts, strict=False), 1):
         if not states_interval(ride, amount, step.rest):
             detail = (
-                f"phase {number}: {ride.repeats} x {ride.work_seconds} s, "
+                f'phase {number}: "{amount}" is not {ride.repeats} x {ride.work_seconds} s, '
                 f"{ride.recovery_seconds} s recovery"
             )
             yield PlanProblem(code="interval_mismatch", where=where, detail=detail)

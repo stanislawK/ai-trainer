@@ -272,7 +272,9 @@ async def _refused(monkeypatch: pytest.MonkeyPatch, **main: Any) -> str:
     with pytest.raises(PlanTemporaryError):
         await provider.generate(monkeypatch, "cycling")
     assert len(provider.requests) == 3
-    return json.dumps(provider.requests[1]["messages"][-1])
+    sent = json.loads(provider.requests[1]["messages"][-1]["content"])
+    assert isinstance(sent["error"], str)
+    return sent["error"]
 
 
 # #1080 AC 1 and 2: the words the athlete follows and the numbers a device would get are one ride.
@@ -282,7 +284,22 @@ async def test_a_ride_whose_words_and_intervals_differ_is_refused(
     note = await _refused(monkeypatch, amounts=["4 times 2 minutes", "5 times 3 minutes"])
 
     assert "interval_mismatch" in note
-    assert "phase 2: 5 x 120 s" in note
+    assert '"5 times 3 minutes" is not 5 x 120 s' in note
+
+
+async def test_a_total_in_place_of_the_repeats_goes_back_quoted(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The last failure of #1080's smoke runs: told only the numbers, the model mended the total."""
+    note = await _refused(
+        monkeypatch,
+        amounts=["16 minutes", "20 minutes"],
+        rest="2 minutes of very easy riding after each",
+        intervals=[ride(120, 4, 120), ride(120, 5, 120)],
+    )
+
+    assert 'phase 1: "16 minutes" is not 4 x 120 s' in note
+    assert "never the total" in note
 
 
 async def test_a_ride_longer_than_the_session_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
