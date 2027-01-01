@@ -5,11 +5,11 @@ from datetime import date, timedelta
 from decimal import Decimal
 
 import pytest
-from pydantic import ValidationError
+from pydantic import JsonValue, ValidationError
 
 from ai_trainer.application.plan_creation import PlanStep
 from ai_trainer.application.plan_generation import PlansNotSupportedError
-from ai_trainer.domain.clarification import UnknownOptionError
+from ai_trainer.domain.clarification import PlanPurpose, UnknownOptionError
 from ai_trainer.domain.goals import Goal
 from ai_trainer.domain.onboarding import OnboardingStep
 from ai_trainer.domain.plan_inputs import PlanAssumptionKey, PlanInputs
@@ -406,6 +406,58 @@ async def test_inputs_cannot_discard_another_athletes_draft(
     preview(await bob.flow.start(bob.user, "gym", inputs=forged))
 
     assert await ada.plans.get_draft(ada.user.id, hers.id) == hers
+
+
+@pytest.mark.parametrize(
+    ("profile", "purpose", "typed", "field", "value"),
+    [
+        (SportProfile(level="beginner", session_minutes=60), "plan_sessions", "3", "sessions", 3),
+        (SportProfile(level="beginner", sessions_per_week=2), "plan_minutes", " 45 ", "min", 45),
+        (SportProfile(sessions_per_week=2, session_minutes=60), "plan_level", "novice", "level", 0),
+    ],
+)
+async def test_a_bare_typed_answer_to_a_card_is_taken_when_no_read_places_it(
+    ada: World, profile: SportProfile, purpose: PlanPurpose, typed: str, field: str, value: int
+) -> None:
+    await ada.has(profile, _GOAL, limits="none")
+    card = question(await ada.flow.start(ada.user, "gym"))
+    assert card.purpose == purpose
+
+    preview(
+        await ada.flow.start(
+            ada.user, "gym", text=typed, inputs=card.inputs, answering=card.purpose
+        )
+    )
+
+    sent = ada.writer.briefs[-1]
+    got = {"sessions": sent.sessions_per_week, "min": sent.session_minutes, "level": sent.level}
+    assert got[field] == (value or typed)
+
+
+@pytest.mark.parametrize("typed", ["0", "99", "not sure"])
+async def test_a_typed_answer_that_is_no_number_in_range_asks_again(ada: World, typed: str) -> None:
+    await ada.has(SportProfile(level="beginner", session_minutes=60), _GOAL, limits="none")
+    card = question(await ada.flow.start(ada.user, "gym"))
+    again = question(
+        await ada.flow.start(
+            ada.user, "gym", text=typed, inputs=card.inputs, answering=card.purpose
+        )
+    )
+    assert again == card
+
+
+async def test_a_text_about_something_else_is_not_taken_as_the_level(ada: World) -> None:
+    await ada.has(SportProfile(sessions_per_week=2, session_minutes=60), _GOAL)
+    card = question(await ada.flow.start(ada.user, "gym"))
+    reads: list[dict[str, JsonValue] | None] = [{"limits": "knee hurts"}, None]
+    for found in reads:
+        ada.reader.found = {OnboardingStep.ABOUT_YOU: found}
+        again = question(
+            await ada.flow.start(
+                ada.user, "gym", text="My knee hurts", inputs=card.inputs, answering="plan_level"
+            )
+        )
+        assert (again.purpose, again.inputs.level) == ("plan_level", None)
 
 
 async def test_typed_text_answers_a_card_and_keeps_what_was_known(ada: World) -> None:

@@ -17,7 +17,7 @@ from ai_trainer.application.plan_generation import (
     PlanRequest,
     PlansNotSupportedError,
 )
-from ai_trainer.application.plan_questions import PlanQuestion, PlanQuestions
+from ai_trainer.application.plan_questions import PlanQuestion, PlanQuestions, typed_answer
 from ai_trainer.application.ports.clock import ClockPort
 from ai_trainer.application.ports.plans import PlansRepositoryPort
 from ai_trainer.domain.clarification import PlanPurpose
@@ -96,21 +96,27 @@ class PlanCreation:
         *,
         text: str | None = None,
         inputs: PlanInputs | None = None,
+        answering: PlanPurpose | None = None,
     ) -> PlanStep:
         """The first step for a request, or the next one for the `inputs` a question or a failure
-        gave back. With `inputs` the profile isn't read again, and an earlier text only where its
+        gave back. `answering` is the card that `text` was typed on, so that a bare "45" isn't
+        asked again. With `inputs` the profile isn't read again, and an earlier text only where its
         read failed. Raises `PlansNotSupportedError` before anything is read, and
         `ScheduleDateError` for a first day that has passed."""
         if self._sports.get(sport_id).plan is None:
             raise PlansNotSupportedError(sport_id)
         today = self._today(user)
         known = inputs or await self._facts.confirmed(user.id, sport_id, today=today)
-        return await self._next(user, await self._facts.read(user, known, text, today=today))
+        read = await self._facts.read(user, known, text, today=today)
+        if text is not None and answering is not None and read.missing() == answering:
+            read = read.changed(typed_answer(answering, text, nothing_read=read == known))
+        return await self._next(user, read)
 
     async def answer(
         self, user: User, inputs: PlanInputs, purpose: PlanPurpose, option_id: str
     ) -> PlanStep:
-        """A tapped option. Typed text goes to `start` with the card's inputs instead. Raises
+        """A tapped option. Typed text goes to `start` instead, with the card's
+        inputs and purpose. Raises
         `UnknownOptionError` for an option the card never offered."""
         # Checked before anything is read.
         self._questions.answered(inputs, purpose, option_id)

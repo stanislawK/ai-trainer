@@ -20,6 +20,13 @@ from ai_trainer.domain.clarification import (
     UnknownOptionError,
 )
 from ai_trainer.domain.plan_inputs import PlanInputChanges, PlanInputs
+from ai_trainer.domain.sport_profile import (
+    MAX_LEVEL_LENGTH,
+    MAX_SESSION_MINUTES,
+    MAX_SESSIONS,
+    MIN_SESSION_MINUTES,
+    MIN_SESSIONS,
+)
 from ai_trainer.domain.sports.registry import SportRegistry
 
 HISTORY_DAYS = 28
@@ -32,6 +39,20 @@ _MAX_SESSIONS_OFFERED = 5
 _MINUTES_OFFERED = (30, 45, 60, 90)
 _DEFAULT_SESSIONS = 2
 _DEFAULT_MINUTES = 45
+
+
+def typed_answer(purpose: PlanPurpose, text: str, *, nothing_read: bool) -> PlanInputChanges:
+    """What a text typed on a card says by itself, when no read placed it: a bare number in range,
+    or a level in the athlete's words when the text said nothing else. Empty asks again."""
+    said = text.strip()
+    number = int(said) if said.isdecimal() else None
+    if purpose == "plan_sessions" and number in range(MIN_SESSIONS, MAX_SESSIONS + 1):
+        return {"sessions_per_week": number}
+    if purpose == "plan_minutes" and number in range(MIN_SESSION_MINUTES, MAX_SESSION_MINUTES + 1):
+        return {"session_minutes": number}
+    if purpose == "plan_level" and nothing_read and len(said) <= MAX_LEVEL_LENGTH:
+        return {"level": said}
+    return {}
 
 
 class PlanQuestion(BaseModel):
