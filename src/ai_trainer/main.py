@@ -92,6 +92,7 @@ from ai_trainer.adapters.onboarding_repository import SqlAlchemyOnboardingReposi
 from ai_trainer.adapters.ops_summary_repository import SqlAlchemyOpsSummaryRepository
 from ai_trainer.adapters.picture_subject_repository import SqlAlchemyPictureSubjectsRepository
 from ai_trainer.adapters.pillow_photos import PillowPhotoReencoder
+from ai_trainer.adapters.plan_logging_repository import SqlAlchemyPlanLoggingRepository
 from ai_trainer.adapters.plans_repository import SqlAlchemyPlansRepository
 from ai_trainer.adapters.pmc import PmcCloudFiles, PmcCloudMetadata
 from ai_trainer.adapters.ride_import_repository import SqlAlchemyRideImportRepository
@@ -165,6 +166,7 @@ from ai_trainer.application.metered_calls import MeteredLlmCallsRepository
 from ai_trainer.application.model_budget import ModelCallBudget
 from ai_trainer.application.operator_admin import resolve_active_admin
 from ai_trainer.application.ops import OpsSummaries
+from ai_trainer.application.plan_logging import PlanLoggingService
 from ai_trainer.application.plan_schedule import PlanScheduleService
 from ai_trainer.application.pmc_source_file import PmcSourceFile
 from ai_trainer.application.ports.clock import ClockPort
@@ -245,6 +247,7 @@ from ai_trainer.web.exercise_progress import build_exercise_progress_router
 from ai_trainer.web.health import build_health_router
 from ai_trainer.web.history import build_history_router
 from ai_trainer.web.integrations import build_integrations_router
+from ai_trainer.web.plan_detail import build_plan_detail_router
 from ai_trainer.web.plans import build_plans_router
 from ai_trainer.web.rate_limit import RateLimitMiddleware
 from ai_trainer.web.request_log import log_every_request
@@ -1469,6 +1472,24 @@ def create_app(  # noqa: PLR0915 -- composition root: objects are built only her
             templates,
             plans=plans_repository,
             schedule=PlanScheduleService(plans_repository, sport_registry, clock),
+            sports=sport_registry,
+            clock=clock,
+        )
+    )
+    app.include_router(
+        build_plan_detail_router(
+            templates,
+            logging=PlanLoggingService(
+                plan_logging=SqlAlchemyPlanLoggingRepository(session_factory),
+                drafts=replies.drafts,
+                conversations=replies.conversations,
+                chat=chat,
+                clock=clock,
+                sports=sport_registry,
+                card_media=card_media,
+                simple_texts=SqlAlchemyExerciseSimpleTextRepository(session_factory),
+                exercises=SqlAlchemyExerciseRepository(session_factory),
+            ),
             sports=sport_registry,
             clock=clock,
         )

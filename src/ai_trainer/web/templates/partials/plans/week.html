@@ -90,7 +90,11 @@
   <div class="space-y-2 border-t border-base-content/10 pt-3">
     {% if week.rows %}
       {% for s in week.rows %}
+      {% if s.is_rest or not s.session_id %}
       <div class="lg lg-clear lg-row min-h-14">
+      {% else %}
+      <a href="/plans/sessions/{{ s.session_id }}" class="lg lg-clear lg-row min-h-14">
+      {% endif %}
         {{ icon(s.icon, "size-5") }}
         <div class="min-w-0 flex-1">
           {% if s.is_rest %}
@@ -115,7 +119,11 @@
         {% else %}
         <span class="inline-flex shrink-0 items-center gap-1 rounded-full bg-base-content/10 px-2.5 py-0.5 text-xs font-medium lbl-1">{{ "Today" if s.is_today else "Planned" }}</span>
         {% endif %}
+      {% if s.is_rest or not s.session_id %}
       </div>
+      {% else %}
+      </a>
+      {% endif %}
       {% endfor %}
     {% else %}
       <div class="rounded-2xl bg-base-content/5 p-4 text-center space-y-2">

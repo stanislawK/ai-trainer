@@ -4300,6 +4300,182 @@
         "summary": "Plans Page"
       }
     },
+    "/plans/sessions/{plan_session_id}": {
+      "get": {
+        "operationId": "detail_plans_sessions__plan_session_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "plan_session_id",
+            "required": true,
+            "schema": {
+              "title": "Plan Session Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "tab",
+            "required": false,
+            "schema": {
+              "default": "what",
+              "title": "Tab",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "link_picker",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Link Picker",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Detail"
+      }
+    },
+    "/plans/sessions/{plan_session_id}/feedback": {
+      "post": {
+        "operationId": "feedback_plans_sessions__plan_session_id__feedback_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "plan_session_id",
+            "required": true,
+            "schema": {
+              "title": "Plan Session Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Feedback"
+      }
+    },
+    "/plans/sessions/{plan_session_id}/link": {
+      "post": {
+        "operationId": "link_plans_sessions__plan_session_id__link_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "plan_session_id",
+            "required": true,
+            "schema": {
+              "title": "Plan Session Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Link"
+      }
+    },
+    "/plans/sessions/{plan_session_id}/log-as-planned": {
+      "post": {
+        "operationId": "log_as_planned_plans_sessions__plan_session_id__log_as_planned_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "plan_session_id",
+            "required": true,
+            "schema": {
+              "title": "Plan Session Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Log As Planned"
+      }
+    },
     "/settings": {
       "get": {
         "operationId": "settings_index_settings_get",
