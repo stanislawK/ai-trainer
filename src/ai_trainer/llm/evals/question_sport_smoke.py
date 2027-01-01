@@ -1,7 +1,8 @@
 """The `question_sport` smoke set (ADR-0034, ticket #421): `evals/smoke/question_sport.yaml` holds
 training questions, each labelled with its sport or `none`, and with `about_plan` when it asks about
-the athlete's own plan (#1087). Each is asked of Jev once and graded on what the app would read at
-the `Settings` thresholds, through the app's own `question_read`.
+the athlete's own plan (#1087). `leaves_plan`, graded only when a case gives it, is whether the
+question would leave the plan after a plan answer. Each is asked of Jev once and graded on what the
+app would read at the `Settings` thresholds, through the app's own `question_read`.
 No judge and no `llm_calls` row: no user is acting."""
 
 from collections.abc import Mapping
@@ -19,6 +20,7 @@ from ai_trainer.llm.question_sport import NO_SPORT, question_read, question_spor
 class _Expected(BaseModel):
     sport: str
     about_plan: bool = False
+    leaves_plan: bool | None = None
 
 
 class _Case(BaseModel):
@@ -43,6 +45,7 @@ async def run_question_sport_smoke(
     *,
     threshold: float,
     plan_threshold: float,
+    plan_floor: float,
     loader: DecisionSetLoader | None = None,
 ) -> list[SmokeCaseResult]:
     """Asks each case once, in order. A case whose call fails fails alone."""
@@ -59,10 +62,18 @@ async def run_question_sport_smoke(
             result.response.provider_details or {}
         ).get("probabilities", {})
         read = question_read(
-            result.output, distributions, threshold=threshold, plan_threshold=plan_threshold
+            result.output,
+            distributions,
+            threshold=threshold,
+            plan_threshold=plan_threshold,
+            plan_floor=plan_floor,
         )
-        got = _Expected(sport=read.sport or NO_SPORT, about_plan=read.about_plan)
         wanted = case.expected_output
+        got = _Expected(
+            sport=read.sport or NO_SPORT,
+            about_plan=read.about_plan,
+            leaves_plan=None if wanted.leaves_plan is None else read.leaves_plan,
+        )
         detail = "" if got == wanted else f"wanted {wanted!r}, the app would read {got!r}"
         results.append(_result(smoke_set, case.name, detail))
     return results

@@ -490,6 +490,7 @@ async def _harness(
             decisions,
             threshold=settings.question_sport_threshold,
             plan_threshold=settings.question_plan_threshold,
+            plan_floor=settings.question_plan_floor,
         ),
         clock=active_clock,
         history_turns=settings.chat_history_turns,

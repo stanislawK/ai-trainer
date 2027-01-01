@@ -35,6 +35,10 @@ class PlanSettings(BaseModel):
     # take it (ADR-0008 amendment 2027-01-01). Conservative: below it, the question is answered as
     # any other.
     question_plan_threshold: float = Field(default=0.7, ge=0, le=1)
+    # After a plan answer, a question that names no sport stays with the plan ("and Friday?")
+    # unless Jev is below this, as on "how was my week?". On 2027-01-01 such questions read 0.14 at
+    # most and follow-ups 0.22 at least.
+    question_plan_floor: float = Field(default=0.2, ge=0, le=1)
 
     @field_validator(
         "plan_generate_model",

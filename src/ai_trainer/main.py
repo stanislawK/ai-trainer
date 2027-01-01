@@ -1335,6 +1335,7 @@ def create_app(  # noqa: PLR0915 -- composition root: objects are built only her
             decisions,
             threshold=settings.question_sport_threshold,
             plan_threshold=settings.question_plan_threshold,
+            plan_floor=settings.question_plan_floor,
         ),
         clock=clock,
         history_turns=settings.chat_history_turns,

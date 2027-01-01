@@ -123,15 +123,17 @@ async def asked_about(
     """What the message's question is about (ADR-0008 amendments at #421's plan gate, 2026-11-30
     #690, and 2027-01-01 #1087). The athlete's own plan when Jev says so, in the sport it is
     confident of or in none; else that sport; else what the latest reply answered, the plan
-    included; else the athlete's only sport. Otherwise nothing: neither a guess nor a card, so the
-    question gets "not yet" (B3, B17). Only a message with a question pays for the Jev call, and
-    the rest reads `context.history` alone."""
+    included unless the question is clearly not about it; else the athlete's only sport.
+    Otherwise nothing: neither a guess nor a card, so the question gets "not yet" (B3, B17). Only
+    a message with a question pays for the Jev call, and the rest reads `context.history` alone."""
     if all(intent.kind not in QUESTION_KINDS for intent in intents):
         return NOTHING_ASKED
     read = await services.question_sport.read(context.user_id, context.message)
     if read.about_plan or read.sport is not None:
         return AskedAbout(sport=read.sport, plan=read.about_plan)
     latest = _latest_answer(context)
+    if latest is not None and latest.plan and read.leaves_plan:
+        latest = AskedAbout(sport=latest.sport) if latest.sport is not None else None
     if latest is not None:
         return latest
     sports = context.athlete_sports

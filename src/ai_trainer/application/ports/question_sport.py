@@ -6,11 +6,13 @@ from uuid import UUID
 @dataclass(frozen=True, slots=True)
 class QuestionRead:
     """What a training question is about: `sport` is the registry ID it is confidently about, and
-    `about_plan` whether it asks about the athlete's own training plan (#1087). The default, no
-    sport and no plan, is also what an unsure or failed reading gives."""
+    `about_plan` whether it asks about the athlete's own training plan (#1087). `leaves_plan` is
+    set when it clearly doesn't, so it is no follow-up to a plan answer either. The default, none
+    of these, is also what an unsure or failed reading gives."""
 
     sport: str | None = None
     about_plan: bool = False
+    leaves_plan: bool = False
 
 
 class QuestionSportPort(Protocol):

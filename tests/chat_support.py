@@ -1222,6 +1222,7 @@ class ScriptedQuestionSport:
 
     sport: str | None = None
     about_plan: bool = False
+    leaves_plan: bool = False
     asked: list[str] = field(default_factory=list)
     # Answers only once set, when given.
     answer_after: asyncio.Event | None = None
@@ -1230,7 +1231,9 @@ class ScriptedQuestionSport:
         self.asked.append(message)
         if self.answer_after is not None:
             await self.answer_after.wait()
-        return QuestionRead(sport=self.sport, about_plan=self.about_plan)
+        return QuestionRead(
+            sport=self.sport, about_plan=self.about_plan, leaves_plan=self.leaves_plan
+        )
 
 
 @dataclass

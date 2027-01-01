@@ -26,7 +26,7 @@ from ai_trainer.domain.sports.registry import default_sport_registry
 from ai_trainer.llm.evals import cli as cli_module
 from ai_trainer.llm.evals.cli import main
 from ai_trainer.llm.evals.question_sport_smoke import _read, run_question_sport_smoke
-from ai_trainer.llm.evals.smoke import SmokeError, read_smoke_set
+from ai_trainer.llm.evals.smoke import SmokeCaseResult, SmokeError, SmokeSet, read_smoke_set
 from ai_trainer.llm.question_sport import (
     NO_SPORT,
     QUESTION_SPORT_ID,
@@ -38,6 +38,7 @@ from ai_trainer.llm.question_sport import (
 _USER = uuid4()
 _THRESHOLD = 0.7
 _PLAN_THRESHOLD = 0.6
+_PLAN_FLOOR = 0.3
 _REPO_SMOKE = Path(__file__).parents[2] / "evals" / "smoke"
 
 
@@ -88,7 +89,9 @@ class _Decisions:
 
 
 def _screen(decisions: _Decisions) -> JevQuestionSport:
-    return JevQuestionSport(decisions, threshold=_THRESHOLD, plan_threshold=_PLAN_THRESHOLD)
+    return JevQuestionSport(
+        decisions, threshold=_THRESHOLD, plan_threshold=_PLAN_THRESHOLD, plan_floor=_PLAN_FLOOR
+    )
 
 
 async def test_a_confident_sport_is_read_from_the_bare_message() -> None:
@@ -143,12 +146,21 @@ async def test_a_question_is_about_the_plan_from_its_own_threshold(
     assert read == QuestionRead(sport=None, about_plan=about)
 
 
+@pytest.mark.parametrize(("plan", "leaves"), [(0.29, True), (_PLAN_FLOOR, False)])
+async def test_a_question_leaves_the_plan_only_below_the_floor(plan: float, leaves: bool) -> None:
+    read = await _screen(_Decisions(picked=NO_SPORT, about_plan=plan)).read(_USER, "My week?")
+
+    assert read == QuestionRead(leaves_plan=leaves)
+
+
 @pytest.mark.parametrize(
     "decisions",
     [_Decisions(about_plan=1.0, outcome=LlmCallOutcome.ERROR), _Decisions(raises=True)],
     ids=["failed", "raised"],
 )
-async def test_a_failed_call_is_not_about_the_plan(decisions: _Decisions) -> None:
+async def test_a_failed_call_is_not_about_the_plan_and_does_not_leave_it(
+    decisions: _Decisions,
+) -> None:
     assert await _screen(decisions).read(_USER, "Why rest?") == QuestionRead()
 
 
@@ -214,7 +226,17 @@ def _allow_fake_decisions(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(models, "ALLOW_MODEL_REQUESTS", True)
 
 
-def _smoke_file(tmp_path: Path, wanted: str = "gym") -> Path:
+async def _graded(smoke_set: SmokeSet, jev: _Jev) -> list[SmokeCaseResult]:
+    return await run_question_sport_smoke(
+        smoke_set,
+        jev,
+        threshold=_THRESHOLD,
+        plan_threshold=_PLAN_THRESHOLD,
+        plan_floor=_PLAN_FLOOR,
+    )
+
+
+def _smoke_file(tmp_path: Path, wanted: str = "gym", **labels: bool) -> Path:
     tmp_path.mkdir(parents=True, exist_ok=True)
     (tmp_path / "question_sport.yaml").write_text(
         yaml.safe_dump(
@@ -224,7 +246,7 @@ def _smoke_file(tmp_path: Path, wanted: str = "gym") -> Path:
                     {
                         "name": "bench",
                         "inputs": {"prompt": "How is my bench going?", "deps": {}},
-                        "expected_output": {"sport": wanted},
+                        "expected_output": {"sport": wanted} | labels,
                     }
                 ],
             }
@@ -238,9 +260,7 @@ async def test_the_smoke_set_passes_on_what_the_app_would_read(tmp_path: Path) -
     root = _smoke_file(tmp_path)
     smoke_set = read_smoke_set("question_sport", smoke_root=root)
 
-    (result,) = await run_question_sport_smoke(
-        smoke_set, _Jev("gym", 0.9), threshold=_THRESHOLD, plan_threshold=_PLAN_THRESHOLD
-    )
+    (result,) = await _graded(smoke_set, _Jev("gym", 0.9))
 
     assert result.passed
 
@@ -250,9 +270,7 @@ async def test_the_smoke_set_fails_a_pick_the_app_would_not_trust(tmp_path: Path
     root = _smoke_file(tmp_path)
     smoke_set = read_smoke_set("question_sport", smoke_root=root)
 
-    (result,) = await run_question_sport_smoke(
-        smoke_set, _Jev("gym", 0.5), threshold=_THRESHOLD, plan_threshold=_PLAN_THRESHOLD
-    )
+    (result,) = await _graded(smoke_set, _Jev("gym", 0.5))
 
     assert not result.passed
     assert "'none'" in result.detail
@@ -262,12 +280,23 @@ async def test_the_smoke_set_fails_a_pick_the_app_would_not_trust(tmp_path: Path
 async def test_the_smoke_set_fails_a_plan_question_the_label_denies(tmp_path: Path) -> None:
     smoke_set = read_smoke_set("question_sport", smoke_root=_smoke_file(tmp_path))
 
-    (result,) = await run_question_sport_smoke(
-        smoke_set, _Jev("gym", 0.9, plan=0.9), threshold=_THRESHOLD, plan_threshold=_PLAN_THRESHOLD
-    )
+    (result,) = await _graded(smoke_set, _Jev("gym", 0.9, plan=0.9))
 
     assert not result.passed
     assert "about_plan=True" in result.detail
+
+
+@pytest.mark.usefixtures("_allow_fake_decisions")
+@pytest.mark.parametrize(("plan", "passed"), [(0.1, True), (0.4, False)])
+async def test_a_case_grades_leaving_the_plan_only_when_labelled(
+    tmp_path: Path, plan: float, passed: bool
+) -> None:
+    root = _smoke_file(tmp_path, leaves_plan=True)
+    smoke_set = read_smoke_set("question_sport", smoke_root=root)
+
+    (result,) = await _graded(smoke_set, _Jev("gym", 0.9, plan=plan))
+
+    assert result.passed is passed, result.detail
 
 
 @pytest.mark.usefixtures("_allow_fake_decisions")
@@ -275,9 +304,7 @@ async def test_a_failed_call_fails_its_case_alone(tmp_path: Path) -> None:
     root = _smoke_file(tmp_path)
     smoke_set = read_smoke_set("question_sport", smoke_root=root)
 
-    (result,) = await run_question_sport_smoke(
-        smoke_set, _Jev("gym", 0.9, fail=True), threshold=_THRESHOLD, plan_threshold=_PLAN_THRESHOLD
-    )
+    (result,) = await _graded(smoke_set, _Jev("gym", 0.9, fail=True))
 
     assert not result.passed
     assert "the call failed" in result.detail
@@ -329,3 +356,5 @@ def test_the_committed_smoke_set_has_five_labelled_cases_and_the_abstain_case() 
     plan_labels = [case["expected_output"].get("about_plan", False) for case in raw["cases"]]
     assert plan_labels.count(True) >= 3
     assert False in plan_labels
+    leaves = [case["expected_output"].get("leaves_plan") for case in raw["cases"]]
+    assert (leaves.count(True), leaves.count(False)) >= (2, 2)

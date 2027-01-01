@@ -378,7 +378,9 @@ async def _harness(
             sport_questions=sports_with_rowing().sure_log_questions(),
         ),
         safety_screen=JevSafetyScreen(decisions, threshold=0.85),
-        question_sport=JevQuestionSport(decisions, threshold=0.85, plan_threshold=0.7),
+        question_sport=JevQuestionSport(
+            decisions, threshold=0.85, plan_threshold=0.7, plan_floor=0.2
+        ),
         clock=active_clock,
         history_turns=10,
         merge_window=timedelta(minutes=settings.session_merge_window_min),

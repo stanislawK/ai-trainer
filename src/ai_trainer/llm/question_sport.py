@@ -40,12 +40,14 @@ def question_read(
     *,
     threshold: float,
     plan_threshold: float,
+    plan_floor: float,
 ) -> QuestionRead:
     """What the app takes from Jev's answers, each at its own threshold."""
     about_plan: float = getattr(output, _ABOUT_PLAN)
     return QuestionRead(
         sport=confident_sport(output, probabilities, threshold=threshold),
         about_plan=about_plan >= plan_threshold,
+        leaves_plan=about_plan < plan_floor,
     )
 
 
@@ -59,11 +61,13 @@ class JevQuestionSport:
         *,
         threshold: float,
         plan_threshold: float,
+        plan_floor: float,
         loader: DecisionSetLoader | None = None,
     ) -> None:
         self._decisions = decisions
         self._threshold = threshold
         self._plan_threshold = plan_threshold
+        self._plan_floor = plan_floor
         self._set = question_sport_set(loader)
 
     async def read(self, user_id: UUID, message: str) -> QuestionRead:
@@ -86,4 +90,5 @@ class JevQuestionSport:
             result.probabilities,
             threshold=self._threshold,
             plan_threshold=self._plan_threshold,
+            plan_floor=self._plan_floor,
         )

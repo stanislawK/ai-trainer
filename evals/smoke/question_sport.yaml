@@ -3,6 +3,8 @@
 # a sport, or `none` when it names none or Jev is unsure. A miss costs a "not yet" reply.
 # `about_plan: true` is a question about the athlete's own plan, which goes to `plan.answer` (#1087);
 # every other case is graded as not about it, such as the two on deloads and rest days in general.
+# `leaves_plan` is whether the question would leave the plan right after a plan answer; it is graded
+# only where a case gives it.
 # Sources (ADR-0034 and its #421 amendment): the Approved PRD's acceptance criteria and flows, the
 # `ask_training_question` cases of evals/datasets/router.yaml, and the owner's field transcript.
 name: question_sport
@@ -65,6 +67,7 @@ cases:
     deps: {}
   expected_output:
     sport: none
+    leaves_plan: true
 - name: last week's distance, a ride
   metadata:
     prd: PRD 0015 B54, "How far did I ride last week?" (#944)
@@ -118,3 +121,30 @@ cases:
   expected_output:
     sport: none
     about_plan: true
+- name: last week's training, after a plan answer
+  metadata:
+    prd: PRD 0019 B58, ADR-0008 2027-01-01 (follow-up)
+  inputs:
+    prompt: What did I do last week?
+    deps: {}
+  expected_output:
+    sport: none
+    leaves_plan: true
+- name: a short follow-up on a planned session
+  metadata:
+    prd: PRD 0019 B58, ADR-0008 2027-01-01 (follow-up)
+  inputs:
+    prompt: Why so easy?
+    deps: {}
+  expected_output:
+    sport: none
+    leaves_plan: false
+- name: a follow-up on another week of the plan
+  metadata:
+    prd: PRD 0019 B58, ADR-0008 2027-01-01 (follow-up)
+  inputs:
+    prompt: What about next week?
+    deps: {}
+  expected_output:
+    sport: none
+    leaves_plan: false

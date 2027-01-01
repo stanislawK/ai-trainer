@@ -894,6 +894,7 @@ def _own_runners(
             model,
             threshold=settings.question_sport_threshold,
             plan_threshold=settings.question_plan_threshold,
+            plan_floor=settings.question_plan_floor,
         )
 
     async def simple_howto_check(smoke_set: SmokeSet, model: Model) -> list[SmokeCaseResult]:

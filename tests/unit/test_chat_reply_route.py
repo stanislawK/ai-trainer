@@ -599,6 +599,7 @@ async def _asked_about(
     jev: str | None = None,
     *,
     about_plan: bool = False,
+    leaves_plan: bool = False,
 ) -> AskedAbout:
     context = ReplyContext(
         user_id=uuid4(),
@@ -612,7 +613,9 @@ async def _asked_about(
     )
     services = reply_services(
         InMemoryChatRepository(),
-        question_sport=ScriptedQuestionSport(sport=jev, about_plan=about_plan),
+        question_sport=ScriptedQuestionSport(
+            sport=jev, about_plan=about_plan, leaves_plan=leaves_plan
+        ),
     )
     return await asked_about(context, [Intent(kind="ask_training_question")], services)
 
@@ -678,6 +681,24 @@ async def test_a_follow_up_to_a_plan_answer_stays_about_the_plan() -> None:
 
 async def test_a_follow_up_to_an_answer_about_every_plan_names_no_sport() -> None:
     assert await _asked_about([_turn(_USER), _plan_answer()]) == AskedAbout(plan=True)
+
+
+@pytest.mark.parametrize(
+    ("planned", "athlete_sports", "sport"),
+    [
+        (("gym",), ("climbing", "gym"), "gym"),
+        ((), ("climbing", "gym"), None),
+        ((), ("gym",), "gym"),
+    ],
+    ids=["the-plans-sport", "every-plan", "every-plan-only-sport"],
+)
+async def test_a_question_clearly_not_about_the_plan_leaves_it(
+    planned: tuple[str, ...], athlete_sports: tuple[str, ...], sport: str | None
+) -> None:
+    """ "How was my week?" after a plan answer needs the history `plan.answer` can't read."""
+    history = [_turn(_USER), _plan_answer(*planned)]
+    asked = await _asked_about(history, athlete_sports, leaves_plan=True)
+    assert asked == AskedAbout(sport=sport)
 
 
 async def test_a_plan_follow_up_drops_a_sport_the_athlete_no_longer_does() -> None:

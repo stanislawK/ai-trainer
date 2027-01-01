@@ -673,6 +673,7 @@ def machine_flow_app(page: Page) -> Iterator[_FlowBrowserApp]:
             decisions,
             threshold=settings.question_sport_threshold,
             plan_threshold=settings.question_plan_threshold,
+            plan_floor=settings.question_plan_floor,
         ),
         clock=clock,
         history_turns=settings.chat_history_turns,
