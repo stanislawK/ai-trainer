@@ -15,6 +15,9 @@
       <p class="text-[16px] leading-6 text-base-content/80">Tell me what you trained, or ask anything about your week.</p>
     </div>
     {%- if not history %}
+    {%- if starter_plan_sport_id %}
+    {% include "partials/chat/plan_starter_card.html" %}
+    {%- endif %}
     {% include "partials/chat/starter_chips.html" %}
     {%- endif %}
     {% for message in history %}

@@ -25,9 +25,11 @@ from ai_trainer.application.exercise_card_picture import CardPictures
 from ai_trainer.application.exercise_card_picture_flag import CardPictureFlag
 from ai_trainer.application.exercise_simple_howto import CardHowtos
 from ai_trainer.application.machine_photos import MachinePhotos
+from ai_trainer.application.plan_creation import PlanCreation
 from ai_trainer.application.ports.chat import ChatRepositoryPort, ConversationRepositoryPort
 from ai_trainer.application.ports.clock import ClockPort
 from ai_trainer.application.ports.machines import MachineContextPort, MachineRepositoryPort
+from ai_trainer.application.ports.plans import PlansRepositoryPort
 from ai_trainer.application.reply import (
     ReplyDone,
     ReplyServices,
@@ -119,6 +121,9 @@ class ChatContext:
     machine_context: MachineContextPort | None = None
     # The athlete's gyms, for a climbing draft's venue bar (B29, #970); without it no bar shows.
     gyms: MyGyms | None = None
+    # Optional starter-plan card in the first empty chat after onboarding (F29, #1086).
+    plans: PlansRepositoryPort | None = None
+    plan_creation: PlanCreation | None = None
 
     @property
     def photo_max_bytes(self) -> int:

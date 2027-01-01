@@ -14,8 +14,10 @@ from ai_trainer.application.exercise_card_picture import CardPictures
 from ai_trainer.application.exercise_card_picture_flag import CardPictureFlag
 from ai_trainer.application.exercise_simple_howto import CardHowtos
 from ai_trainer.application.machine_photos import MachinePhotos
+from ai_trainer.application.plan_creation import PlanCreation
 from ai_trainer.application.ports.chat import ChatRepositoryPort
 from ai_trainer.application.ports.machines import MachineContextPort, MachineRepositoryPort
+from ai_trainer.application.ports.plans import PlansRepositoryPort
 from ai_trainer.application.reply import ReplyServices
 from ai_trainer.application.venues import MyGyms
 from ai_trainer.domain.sports.registry import SportRegistry
@@ -24,6 +26,7 @@ from ai_trainer.web.chat.clarifications import build_clarifications_router
 from ai_trainer.web.chat.context import ChatContext
 from ai_trainer.web.chat.drafts import build_drafts_router
 from ai_trainer.web.chat.photos import build_photos_router
+from ai_trainer.web.chat.plan_starter import build_plan_starter_router
 from ai_trainer.web.chat.reply import build_reply_router
 from ai_trainer.web.chat.thread import build_thread_router
 from ai_trainer.web.failed_drafts import build_failed_draft_sport
@@ -45,6 +48,8 @@ def build_chat_router(
     machines: MachineRepositoryPort | None = None,
     machine_context: MachineContextPort | None = None,
     gyms: MyGyms | None = None,
+    plans: PlansRepositoryPort | None = None,
+    plan_creation: PlanCreation | None = None,
 ) -> APIRouter:
     templates.env.globals["reply_glyph"] = build_reply_glyph(sports)
     templates.env.globals["failed_draft_sport"] = build_failed_draft_sport(sports)
@@ -62,6 +67,8 @@ def build_chat_router(
         machines=machines,
         machine_context=machine_context,
         gyms=gyms,
+        plans=plans,
+        plan_creation=plan_creation,
     )
     router = APIRouter()
     # In this order, so the routes and the OpenAPI document stay as they were.
@@ -71,4 +78,5 @@ def build_chat_router(
     router.include_router(build_clarifications_router(ctx))
     router.include_router(build_card_pictures_router(ctx))
     router.include_router(build_photos_router(ctx))
+    router.include_router(build_plan_starter_router(ctx))
     return router

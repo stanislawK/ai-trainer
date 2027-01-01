@@ -1,0 +1,48 @@
+{#- Optional starter-plan card in the first empty chat after onboarding (PRD 0019 F29, #1086,
+from #1076 mock `first-chat` in docs/design/mocks/plans.html). Rendered `hidden` so a dismissed
+card never flashes before `static/js/plan_starter.js` checks `localStorage["plan-starter-card:<uid>"]`.
+Also hides automatically once a chat message appears (`group-has-[.chat-message]/chat:hidden`). -#}
+{%- from "components/icon.html" import icon -%}
+<div
+  id="plan-starter-slot"
+  class="group-has-[.chat-message]/chat:hidden"
+  data-plan-starter-card
+  data-plan-starter-user="{{ starter_plan_user_id }}"
+  hidden
+>
+  <section class="mat-content rounded-3xl p-4 sm:p-5" aria-label="Optional starter training plan">
+    <div class="flex items-start justify-between gap-3">
+      <div class="flex items-start gap-3 min-w-0">
+        <span class="lg lg-clear lg-mark shrink-0 text-primary [--m:40px]" aria-hidden="true">{{ icon("calendar-check", "size-5") }}</span>
+        <div class="min-w-0">
+          <p class="lbl-1 text-base font-semibold">Want a simple starter plan?</p>
+          <p class="lbl-2 mt-1 text-sm leading-relaxed">
+            Optional: turn your confirmed details into a gentle weekly schedule you can adjust or skip anytime.
+          </p>
+        </div>
+      </div>
+      <button
+        type="button"
+        class="lg lg-ghost lg-icon min-h-11 min-w-11 shrink-0"
+        aria-label="Dismiss starter plan card"
+        data-plan-starter-dismiss
+      >{{ icon("x", "size-4") }}</button>
+    </div>
+    <div class="mt-4 flex flex-wrap gap-2">
+      <button
+        type="button"
+        class="lg lg-tinted min-h-11 text-sm"
+        hx-post="/chat/starter-plan/start"
+        hx-vals='{{ {"sport_id": starter_plan_sport_id} | tojson }}'
+        hx-target="#plan-starter-slot"
+        hx-swap="outerHTML"
+        hx-disable="this"
+      >Preview my plan</button>
+      <button
+        type="button"
+        class="lg lg-clear min-h-11 text-sm"
+        data-plan-starter-dismiss
+      >Maybe later</button>
+    </div>
+  </section>
+</div>

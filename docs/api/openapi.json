@@ -2373,6 +2373,120 @@
         "summary": "Upload"
       }
     },
+    "/chat/starter-plan/answer": {
+      "post": {
+        "operationId": "answer_chat_starter_plan_answer_post",
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Answer"
+      }
+    },
+    "/chat/starter-plan/start": {
+      "post": {
+        "operationId": "start_chat_starter_plan_start_post",
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Start"
+      }
+    },
+    "/chat/starter-plan/{draft_id}/confirm": {
+      "post": {
+        "operationId": "confirm_chat_starter_plan__draft_id__confirm_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "draft_id",
+            "required": true,
+            "schema": {
+              "title": "Draft Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Confirm"
+      }
+    },
+    "/chat/starter-plan/{draft_id}/discard": {
+      "post": {
+        "operationId": "discard_chat_starter_plan__draft_id__discard_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "draft_id",
+            "required": true,
+            "schema": {
+              "title": "Draft Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Discard"
+      }
+    },
     "/clarifications/{clarification_id}/abandon": {
       "post": {
         "description": "A choice card's \"Let me type instead\" (F9, invariant 2 of ADR-0015): closes the\nquestion and writes nothing else; the composer takes focus after the swap. On a draft's\nexercise or gym question it answers with the draft's card instead, which replaces the one\nthat asked (#397, #981). An answered or skipped question, or one on a confirmed or\ndiscarded draft, is a 409, another user's or an unknown one a 404.",

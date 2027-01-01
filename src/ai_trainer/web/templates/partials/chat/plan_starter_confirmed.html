@@ -1,0 +1,18 @@
+{#- Confirmed starter plan card (PRD 0019 F29, ADR-0043, #1086): replaces `#plan-starter-slot`
+with a status row linking to `/plans`. -#}
+{%- from "components/icon.html" import icon -%}
+<div
+  id="plan-starter-slot"
+  class="mat-content rounded-3xl p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3"
+  role="status"
+  data-plan-starter-confirmed="{{ plan.id }}"
+>
+  <div class="flex items-center gap-3 min-w-0">
+    {{ icon("circle-check", "size-5 text-success shrink-0") }}
+    <div class="min-w-0">
+      <p class="lbl-1 text-base font-semibold truncate">{{ plan.title }}</p>
+      <p class="lbl-2 text-xs">Active · {{ plan.weeks_count }} weeks · Starts {{ plan.start_date | dayformat }}</p>
+    </div>
+  </div>
+  <a href="/plans" class="lg lg-tinted min-h-11 text-sm shrink-0">Open my plan</a>
+</div>
