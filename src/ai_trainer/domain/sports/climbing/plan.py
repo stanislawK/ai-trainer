@@ -6,7 +6,7 @@ from collections.abc import Mapping
 
 from pydantic import JsonValue
 
-from ai_trainer.domain.sports.base import TRAINING_JARGON, PlanSpec
+from ai_trainer.domain.sports.base import TRAINING_JARGON, GoalChoice, PlanSpec
 from ai_trainer.domain.sports.climbing.payload import (
     ClimbingActivity,
     ClimbingDrill,
@@ -85,6 +85,12 @@ CLIMBING_PLAN = PlanSpec(
         "hangboard",
         "limit bouldering",
         "power endurance",
+    ),
+    goal_choices=(
+        GoalChoice(id="climb_harder", text="Climb harder grades"),
+        GoalChoice(id="climb_longer", text="Climb longer without tiring"),
+        GoalChoice(id="better_technique", text="Climb with better technique"),
+        GoalChoice(id="stay_healthy", text="Stay healthy"),
     ),
     prefill_draft_payload=prefill_climbing_draft_payload,
 )

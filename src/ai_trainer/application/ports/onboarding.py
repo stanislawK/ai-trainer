@@ -43,6 +43,17 @@ class OnboardingRepositoryPort(Protocol):
     async def set_onboarded_at(self, user_id: UUID, when: datetime | None) -> None: ...
 
 
+class ConfirmedProfilePort(Protocol):
+    """Reads what the athlete confirmed about themselves, never an onboarding answer (ADR-0042).
+    Every method is scoped to one `user_id` from the authenticated session (ADR-0005)."""
+
+    async def get_profile(self, user_id: UUID) -> AthleteProfile | None: ...
+
+    async def list_sport_profiles(self, user_id: UUID) -> Mapping[str, SportProfile]: ...
+
+    async def list_goals(self, user_id: UUID) -> Sequence[Goal]: ...
+
+
 class OnboardingAnswersPort(Protocol):
     """Persists the AI onboarding's answers and confirms the summary (ADR-0028). Every method is
     scoped to one `user_id`, which comes from the authenticated session (ADR-0005)."""

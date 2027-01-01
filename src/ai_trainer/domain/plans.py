@@ -8,6 +8,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, model_validator
 
+from ai_trainer.domain.plan_inputs import MAX_WEEKS, MIN_WEEKS, PlanInputs
+
 type PlanStatus = Literal["active", "paused", "archived"]
 type PlanSessionStatus = Literal["planned", "completed", "skipped"]
 type PlanDraftKind = Literal["create", "adjust", "replace"]
@@ -15,9 +17,6 @@ type PlanDraftStatus = Literal["pending", "confirmed", "discarded"]
 type DifficultyFeedback = Literal["too_easy", "just_right", "too_hard"]
 type PlanAction = Literal["pause", "resume", "archive"]
 type PlanCapScope = Literal["athlete", "app"]
-
-MIN_WEEKS = 4
-MAX_WEEKS = 12
 
 # Each action, the statuses it starts from and the one it leaves.
 _TRANSITIONS: Mapping[PlanAction, tuple[frozenset[PlanStatus], PlanStatus]] = {
@@ -53,6 +52,14 @@ class ActivePlanExistsError(Exception):
 
 class InvalidPlanTransitionError(Exception):
     """The plan's status doesn't allow this change."""
+
+
+class PlanAssumptionsNotConfirmedError(Exception):
+    """The athlete didn't confirm exactly what the draft assumes about them (B57)."""
+
+
+class PlanDraftOutdatedError(Exception):
+    """The draft's first day has passed."""
 
 
 class PlanSpendError(Exception):
@@ -128,6 +135,8 @@ class PlanProposal(PlanDetails):
 
     phases: tuple[PlanPhase, ...]
     sessions: tuple[ProposedSession, ...]
+    # What it was made from, for a draft the athlete asked for; kept to edit it again (#1081).
+    inputs: PlanInputs | None = None
 
     @model_validator(mode="after")
     def _phases_cover_the_weeks(self) -> Self:

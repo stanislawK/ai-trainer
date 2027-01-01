@@ -46,8 +46,9 @@ class PlansNotSupportedError(Exception):
 
 
 class PlanRequest(BaseModel):
-    """What the athlete confirmed about the plan they want. `level` and `limits` are required, so
-    a caller that doesn't know them asks first (B57); "none" is an answer the athlete gave."""
+    """What the athlete confirmed about the plan they want. `level` and `limits` are required:
+    a caller asks for a missing level, and sends `UNKNOWN_LIMITS` for missing limits, which the
+    athlete is shown and confirms (B57). "none" is an answer the athlete gave."""
 
     model_config = ConfigDict(frozen=True, str_strip_whitespace=True)
 

@@ -12,6 +12,7 @@ from ai_trainer.domain.clarification import (
     MACHINE_QUESTION_TEMPLATE_ID,
     NOT_A_MACHINE_QUESTION_TEMPLATE_ID,
     OPEN_CARD_CLARIFY_TEMPLATE_ID,
+    PLAN_QUESTION_TEMPLATE_IDS,
     READING_QUESTION_TEMPLATE_ID,
     SPORT_QUESTION_TEMPLATE_ID,
     VENUE_PROPOSAL_TEMPLATE_ID,
@@ -69,6 +70,8 @@ _VERSIONS: Mapping[str, int] = {
     OPEN_CARD_CLARIFY_REPLY_ID: 1,
     DRAFT_FILTERED_REPLY_ID: 1,
     VENUE_PROPOSAL_REPLY_ID: 1,
+    # What a new plan still needs, asked one card at a time (B57, #1081).
+    **dict.fromkeys(PLAN_QUESTION_TEMPLATE_IDS.values(), 1),
 }
 
 

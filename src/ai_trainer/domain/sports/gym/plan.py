@@ -7,7 +7,7 @@ from uuid import UUID
 
 from pydantic import JsonValue
 
-from ai_trainer.domain.sports.base import TRAINING_JARGON, PlanSpec
+from ai_trainer.domain.sports.base import TRAINING_JARGON, GoalChoice, PlanSpec
 from ai_trainer.domain.sports.gym.payload import (
     MAX_SETS,
     Exercise,
@@ -136,6 +136,13 @@ GYM_PLAN = PlanSpec(
         "concentric",
         "eccentric",
         "superset",
+    ),
+    goal_choices=(
+        GoalChoice(id="get_stronger", text="Get stronger"),
+        GoalChoice(id="build_muscle", text="Build muscle"),
+        GoalChoice(id="lose_weight", text="Lose weight"),
+        GoalChoice(id="move_better", text="Move with less stiffness"),
+        GoalChoice(id="stay_healthy", text="Stay healthy"),
     ),
     prefill_draft_payload=prefill_gym_draft_payload,
 )

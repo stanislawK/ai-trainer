@@ -203,10 +203,28 @@ TRAINING_JARGON = (
 )
 
 
+class GoalChoice(BaseModel):
+    """A goal offered to an athlete who has none. `text` becomes the plan's goal."""
+
+    model_config = ConfigDict(frozen=True)
+
+    id: str
+    text: str
+
+
+# For a sport that offers none of its own.
+GENERAL_GOALS = (
+    GoalChoice(id="get_fitter", text="Get fitter"),
+    GoalChoice(id="train_regularly", text="Train regularly"),
+    GoalChoice(id="stay_healthy", text="Stay healthy"),
+)
+
+
 class PlanSpec(BaseModel):
     """What generating a plan in a sport needs (ADR-0043, #1079): the movements its catalogue is
     searched for (none when it has no catalogue), the knowledge searches, the fields every main
-    step must carry, its jargon, and how a planned workout prefills a session draft (#1083)."""
+    step must carry, its jargon, the goals offered to an athlete with none, likeliest first (#1081),
+    and how a planned workout prefills a session draft (#1083)."""
 
     model_config = ConfigDict(frozen=True)
 
@@ -214,6 +232,7 @@ class PlanSpec(BaseModel):
     knowledge_queries: tuple[str, ...]
     required_fields: tuple[StepField, ...]
     jargon: tuple[str, ...]
+    goal_choices: tuple[GoalChoice, ...] = Field(default=GENERAL_GOALS, min_length=1)
     prefill_draft_payload: Callable[[Mapping[str, JsonValue]], dict[str, JsonValue]] | None = None
 
 
