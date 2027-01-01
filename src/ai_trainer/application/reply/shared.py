@@ -35,6 +35,7 @@ from ai_trainer.application.ports.venue_directory import VenueDirectoryLookupPor
 from ai_trainer.application.ports.venue_proposals import VenueProposalsPort
 from ai_trainer.application.reply.locks import InFlightTurn as InFlightTurn
 from ai_trainer.application.reply.locks import ReplyTurnLocks as ReplyTurnLocks
+from ai_trainer.application.reply.parts import ReplyPart
 from ai_trainer.application.routing_decisions import RoutingDecisionLog
 from ai_trainer.application.venue_settling import VenueSettlerPort
 from ai_trainer.application.venues import MyGyms
@@ -45,21 +46,12 @@ from ai_trainer.domain.clarification import (
     Clarification,
     StoredClarification,
 )
-from ai_trainer.domain.conversation import LOG_KIND, Intent, IntentKind
 from ai_trainer.domain.knowledge_search import CitedSource
 from ai_trainer.domain.llm_calls import LlmCallOutcome
 from ai_trainer.domain.sports.base import DateSource
 from ai_trainer.domain.sports.registry import SportRegistry
 from ai_trainer.domain.training import SessionDraft, StoredDraft
 
-# Until its specialist ships, each of these goes to `chitchat`; the persona carries G3 (ADR-0008).
-_CHITCHAT_KINDS = frozenset({"chitchat", "unclear", "wellbeing_or_injury"})
-_SAFETY_KIND: IntentKind = "wellbeing_or_injury"
-# A question about the athlete's training, in whichever words: "how is my bench going?" routes as
-# either (ADR-0008 amendment at #421's plan gate).
-_QUESTION_KINDS = frozenset({"ask_training_question", "request_report"})
-
-type Specialist = Literal["answer", "chitchat", "extract", "not_yet"]
 # Streamed between two parts of one reply, which are saved as two messages.
 PART_BREAK = "\n\n"
 # Each reply part is stamped this far after what it follows, so it sorts right under the
@@ -187,61 +179,6 @@ class Answer:
     pre_settled_question: Clarification | None = None
 
 
-@dataclass(frozen=True, slots=True)
-class ReplyPart:
-    specialist: Specialist
-    sports: tuple[str, ...] = ()
-    answer_follows: bool = False
-
-
-def with_screened_safety(intents: Sequence[Intent], *, pain: bool | None) -> list[Intent]:
-    """The router's intents, plus the safety intent when the screen found pain the router
-    missed; a screen that failed (`None`) found none. The screen only ever adds it, never removes
-    or reorders an intent (ADR-0020 invariant 5); `plan_reply` puts it first."""
-    if pain and all(intent.kind != _SAFETY_KIND for intent in intents):
-        return [*intents, Intent(kind=_SAFETY_KIND)]
-    return list(intents)
-
-
-def plan_reply(
-    intents: Sequence[Intent],
-    loggable: frozenset[str],
-    *,
-    answering: frozenset[str] = frozenset(),
-    asked_sport: str | None = None,
-) -> list[ReplyPart]:
-    """One part per specialist, safety first and then in message order (ADR-0008 invariant 4)."""
-    ordered = sorted(intents, key=lambda intent: intent.kind != _SAFETY_KIND)
-    keys: list[tuple[Specialist, str | None]] = []
-    not_yet_sports: list[str] = []
-    for intent in ordered:
-        key: tuple[Specialist, str | None]
-        sport = asked_sport if intent.kind in _QUESTION_KINDS else intent.sport
-        if intent.kind in _CHITCHAT_KINDS:
-            key = ("chitchat", None)
-        elif intent.kind == LOG_KIND and intent.sport in loggable:
-            key = ("extract", intent.sport)
-        elif intent.kind in _QUESTION_KINDS and asked_sport in answering:
-            key = ("answer", asked_sport)
-        else:
-            key = ("not_yet", None)
-            if sport is not None and sport not in not_yet_sports:
-                not_yet_sports.append(sport)
-        if key not in keys:
-            keys.append(key)
-    has_answer = any(specialist == "answer" for specialist, _ in keys)
-    return [
-        ReplyPart(
-            specialist,
-            (sport,) if sport is not None else (),
-            answer_follows=has_answer and specialist == "chitchat",
-        )
-        if specialist != "not_yet"
-        else ReplyPart(specialist, tuple(not_yet_sports))
-        for specialist, sport in keys
-    ]
-
-
 def _stream_of(
     context: ReplyContext, part: ReplyPart, services: ReplyServices
 ) -> tuple[AsyncGenerator[LlmStreamEvent], TemplateRef]:
@@ -251,6 +188,12 @@ def _stream_of(
         return (
             services.conversation.stream_answer(context, sport),
             services.conversation.answer_template(sport),
+        )
+    if part.specialist == "plan_answer":
+        asked_sport = part.sports[0] if part.sports else None
+        return (
+            services.conversation.stream_plan_answer(context, asked_sport),
+            services.conversation.plan_answer_template,
         )
     return (
         services.conversation.stream_chitchat(context, answer_follows=part.answer_follows),

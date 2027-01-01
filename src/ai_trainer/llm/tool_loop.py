@@ -18,6 +18,7 @@ from pydantic_ai import (
     ToolCallPart,
 )
 from pydantic_ai.messages import AgentStreamEvent, ModelMessage, ModelResponse
+from pydantic_ai.toolsets import AbstractToolset
 
 from ai_trainer.domain.knowledge_search import CitedSource
 
@@ -25,6 +26,16 @@ logger = logging.getLogger(__name__)
 
 # Between the text of two model requests, so "Let me check." and the answer don't run together.
 REQUEST_BREAK = "\n\n"
+
+
+def offered[DepsT](
+    toolset: AbstractToolset[DepsT], names: frozenset[str] | None
+) -> AbstractToolset[DepsT]:
+    """The toolset with only the tools `names` holds, so a specialist is never shown, and can't
+    call, a tool that isn't its own (ADR-0008 amendment 2027-01-01). `None` offers them all."""
+    if names is None:
+        return toolset
+    return toolset.filtered(lambda _, tool: tool.name in names)
 
 
 def _text_of(event: AgentStreamEvent) -> str | None:

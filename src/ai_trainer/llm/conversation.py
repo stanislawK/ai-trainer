@@ -21,8 +21,13 @@ from ai_trainer.domain.llm_calls import ProviderPreferences, ReasoningEffort
 from ai_trainer.domain.sports.base import AnswerSpec
 from ai_trainer.domain.sports.registry import SportRegistry
 from ai_trainer.domain.venues import Venue
+from ai_trainer.llm.answer import (
+    SPORT_ANSWER_TOOLS,
+    AnswerDeps,
+    answer_templates,
+    build_answer_deps,
+)
 from ai_trainer.llm.answer import answer_template as build_answer_template
-from ai_trainer.llm.answer import answer_templates, build_answer_deps
 from ai_trainer.llm.chitchat import build_chitchat_deps, chitchat_template
 from ai_trainer.llm.extract import build_extract_deps, extract_template, extract_templates
 from ai_trainer.llm.fixed_replies import (
@@ -47,8 +52,14 @@ from ai_trainer.llm.fixed_replies import (
 from ai_trainer.llm.machine_read import machine_read_template
 from ai_trainer.llm.onboarding import onboarding_templates
 from ai_trainer.llm.picture_brief import picture_brief_template
+from ai_trainer.llm.plan_answer import (
+    PLAN_ANSWER_TOOLS,
+    build_plan_answer_deps,
+    plan_answer_template,
+)
 from ai_trainer.llm.plan_generate import plan_generate_template
 from ai_trainer.llm.prompts.registry import PromptRegistry
+from ai_trainer.llm.prompts.template import PromptTemplate
 from ai_trainer.llm.router import ROUTER_VERSIONS, ChatTurn, build_router_deps, router_template
 from ai_trainer.llm.simple_howto import simple_howto_template
 
@@ -91,6 +102,7 @@ def build_prompt_registry(root: Path, sports: SportRegistry) -> PromptRegistry:
     registry.register(simple_howto_template())
     registry.register(machine_read_template())
     registry.register(plan_generate_template())
+    registry.register(plan_answer_template())
     return registry
 
 
@@ -241,6 +253,36 @@ class LlmConversation:
             limits=context.limits,
             sport_id=sport_id,
         )
+        return self._stream_answer(context, template, deps, SPORT_ANSWER_TOOLS)
+
+    @property
+    def plan_answer_template(self) -> TemplateRef:
+        template = plan_answer_template()
+        return TemplateRef(id=template.id, version=template.version)
+
+    def stream_plan_answer(
+        self, context: ReplyContext, sport_id: str | None
+    ) -> AsyncGenerator[LlmStreamEvent]:
+        deps = build_plan_answer_deps(
+            message=context.message,
+            history=_turns(context.history),
+            now=context.now,
+            timezone=context.timezone,
+            history_turns=self._history_turns,
+            goals=context.goals,
+            limits=context.limits,
+            sport_id=sport_id,
+        )
+        return self._stream_answer(context, plan_answer_template(), deps, PLAN_ANSWER_TOOLS)
+
+    def _stream_answer[DepsT: AnswerDeps](
+        self,
+        context: ReplyContext,
+        template: PromptTemplate[DepsT, str],
+        deps: DepsT,
+        tools: frozenset[str],
+    ) -> AsyncGenerator[LlmStreamEvent]:
+        """One answer specialist's tool loop, offered only its own tools."""
         return self._gateway.stream(
             user_id=context.user_id,
             template_id=template.id,
@@ -248,7 +290,7 @@ class LlmConversation:
             model_id=self._answer_model,
             instructions=self._registry.render_instructions(template.id, template.version, deps),
             prompt=context.message,
-            tool_loop=replace(self._answer_loop, observer=context.tool_calls),
+            tool_loop=replace(self._answer_loop, observer=context.tool_calls, tools=tools),
             provider=self._answer_provider,
             reasoning_effort=self._answer_reasoning_effort,
             session_id=session_id(context.conversation_id),

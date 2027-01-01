@@ -51,10 +51,12 @@ class ToolCallObserver(Protocol):
 @dataclass(frozen=True, slots=True)
 class ToolLoop:
     """A streamed reply that may call the gateway's tools before it answers (ADR-0010):
-    `max_requests` caps its model requests. Past the cap the call fails like any other."""
+    `max_requests` caps its model requests. Past the cap the call fails like any other.
+    `tools` names the only tools this reply is offered; `None` offers them all."""
 
     max_requests: int
     observer: ToolCallObserver | None = None
+    tools: frozenset[str] | None = None
 
 
 @dataclass(frozen=True, slots=True)

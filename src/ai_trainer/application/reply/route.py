@@ -9,12 +9,21 @@ from uuid import UUID
 from zoneinfo import ZoneInfo
 
 from ai_trainer.application.chat import normalize_photo_text
-from ai_trainer.application.ports.conversation import ReplyContext, Routing
+from ai_trainer.application.ports.conversation import (
+    PLAN_ANSWER_TEMPLATE_ID,
+    ReplyContext,
+    Routing,
+)
 from ai_trainer.application.ports.fast_router import FastRoute
+from ai_trainer.application.reply.parts import (
+    NOTHING_ASKED,
+    QUESTION_KINDS,
+    AskedAbout,
+    with_screened_safety,
+)
 from ai_trainer.application.reply.shared import (
     ReplyServices,
     extractable,
-    with_screened_safety,
 )
 from ai_trainer.application.routing_decisions import TurnDecisions
 from ai_trainer.domain.chat import ChatRole
@@ -108,36 +117,48 @@ async def screened_message(
     return pain
 
 
-async def question_sport(context: ReplyContext, services: ReplyServices) -> str | None:
-    """The sport a question counts as (ADR-0008 amendments at #421's plan gate and 2026-11-30,
-    #690): the one Jev is confident of, else the sport of the latest reply's answer part, else
-    the athlete's only sport. Otherwise none: neither a guess nor a card, so the question gets
-    "not yet" (B3, B17). Only `context.history` is read: no query, no model call."""
-    picked = await services.question_sport.sport_of(context.user_id, context.message)
-    if picked is not None:
-        return picked
-    latest = _latest_answer_sport(context)
+async def asked_about(
+    context: ReplyContext, intents: Sequence[Intent], services: ReplyServices
+) -> AskedAbout:
+    """What the message's question is about (ADR-0008 amendments at #421's plan gate, 2026-11-30
+    #690, and 2027-01-01 #1087). The athlete's own plan when Jev says so, in the sport it is
+    confident of or in none; else that sport; else what the latest reply answered, the plan
+    included; else the athlete's only sport. Otherwise nothing: neither a guess nor a card, so the
+    question gets "not yet" (B3, B17). Only a message with a question pays for the Jev call, and
+    the rest reads `context.history` alone."""
+    if all(intent.kind not in QUESTION_KINDS for intent in intents):
+        return NOTHING_ASKED
+    read = await services.question_sport.read(context.user_id, context.message)
+    if read.about_plan or read.sport is not None:
+        return AskedAbout(sport=read.sport, plan=read.about_plan)
+    latest = _latest_answer(context)
     if latest is not None:
         return latest
-    return context.athlete_sports[0] if len(context.athlete_sports) == 1 else None
+    sports = context.athlete_sports
+    return AskedAbout(sport=sports[0] if len(sports) == 1 else None)
 
 
-def _latest_answer_sport(context: ReplyContext) -> str | None:
-    """The one sport of the latest reply's answer parts (the assistant rows after the last
-    athlete row, `<sport>.answer` templates), when the athlete still does it."""
+def _latest_answer(context: ReplyContext) -> AskedAbout | None:
+    """What the latest reply's answer parts (the assistant rows after the last athlete row) were
+    about: the plan when one was a `plan.answer`, and their one sport while the athlete still does
+    it. Nothing when they were not about the plan and leave no such sport."""
     history = list(context.history)
     last_user = max((i for i, row in enumerate(history) if row.role is ChatRole.USER), default=None)
     if last_user is None:
         return None
-    sports: set[str] = set()
-    for row in history[last_user + 1 :]:
-        if row.template_id is not None and row.template_id.endswith(_ANSWER_SUFFIX):
-            sports.add(row.template_id.removesuffix(_ANSWER_SUFFIX))
-            sports.update(row.sports)
-    if len(sports) != 1:
+    answers = [
+        row for row in history[last_user + 1 :] if (row.template_id or "").endswith(_ANSWER_SUFFIX)
+    ]
+    about_plan = [row for row in answers if row.template_id == PLAN_ANSWER_TEMPLATE_ID]
+    sports = {sport for row in about_plan or answers for sport in row.sports}
+    if not about_plan:
+        sports |= {(row.template_id or "").removesuffix(_ANSWER_SUFFIX) for row in answers}
+    sport = sports.pop() if len(sports) == 1 else None
+    if sport not in context.athlete_sports:
+        sport = None
+    if not about_plan and sport is None:
         return None
-    (sport,) = sports
-    return sport if sport in context.athlete_sports else None
+    return AskedAbout(sport=sport, plan=bool(about_plan))
 
 
 def _sport_choice(fast: FastRoute, services: ReplyServices) -> tuple[str, ...]:

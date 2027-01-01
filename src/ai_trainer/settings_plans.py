@@ -31,6 +31,11 @@ class PlanSettings(BaseModel):
     # A whole plan, and once more when the first has problems: far longer than a chat reply.
     plan_generate_timeout_seconds: Annotated[float, Field(gt=0)] = 120.0
 
+    # How sure Jev must be that a question is about the athlete's own plan for `plan.answer` to
+    # take it (ADR-0008 amendment 2027-01-01). Conservative: below it, the question is answered as
+    # any other.
+    question_plan_threshold: float = Field(default=0.7, ge=0, le=1)
+
     @field_validator(
         "plan_generate_model",
         "plan_generate_provider_preferences",

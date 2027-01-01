@@ -1,5 +1,6 @@
 """`QuestionSportPort` on Jev (ADR-0008 amendment at #421's plan gate): the `question_sport` set
-names the sport of a training question, which the router's intents don't carry."""
+names the sport of a training question, which the router's intents don't carry, and says whether
+it is about the athlete's own plan (ADR-0008 amendment 2027-01-01)."""
 
 from collections.abc import Mapping
 from uuid import UUID
@@ -7,13 +8,15 @@ from uuid import UUID
 from pydantic import BaseModel
 
 from ai_trainer.application.ports.decision_gateway import DecisionGatewayPort
+from ai_trainer.application.ports.question_sport import QuestionRead
 from ai_trainer.domain.llm_calls import LlmCallOutcome
 from ai_trainer.llm.decisions.loader import DecisionSet, DecisionSetLoader
 
 QUESTION_SPORT_ID = "question_sport"
-QUESTION_SPORT_VERSION = 1
+QUESTION_SPORT_VERSION = 2
 NO_SPORT = "none"
 _SPORT = "sport"
+_ABOUT_PLAN = "about_plan"
 
 
 def question_sport_set(loader: DecisionSetLoader | None = None) -> DecisionSet:
@@ -31,6 +34,21 @@ def confident_sport(
     return picked
 
 
+def question_read(
+    output: BaseModel,
+    probabilities: Mapping[str, Mapping[str, float]],
+    *,
+    threshold: float,
+    plan_threshold: float,
+) -> QuestionRead:
+    """What the app takes from Jev's answers, each at its own threshold."""
+    about_plan: float = getattr(output, _ABOUT_PLAN)
+    return QuestionRead(
+        sport=confident_sport(output, probabilities, threshold=threshold),
+        about_plan=about_plan >= plan_threshold,
+    )
+
+
 class JevQuestionSport:
     """Implements `QuestionSportPort`. The state is the bare message, so no identity or profile
     reaches Jev (ADR-0020 data retention)."""
@@ -40,13 +58,15 @@ class JevQuestionSport:
         decisions: DecisionGatewayPort,
         *,
         threshold: float,
+        plan_threshold: float,
         loader: DecisionSetLoader | None = None,
     ) -> None:
         self._decisions = decisions
         self._threshold = threshold
+        self._plan_threshold = plan_threshold
         self._set = question_sport_set(loader)
 
-    async def sport_of(self, user_id: UUID, message: str) -> str | None:
+    async def read(self, user_id: UUID, message: str) -> QuestionRead:
         try:
             result = await self._decisions.decide(
                 user_id=user_id,
@@ -58,7 +78,12 @@ class JevQuestionSport:
         except Exception:
             # The gateway maps model failures to outcomes; this catches the rest (its row write
             # failing, say). No sport is the safe side: the question gets "not yet".
-            return None
+            return QuestionRead()
         if result.outcome is not LlmCallOutcome.SUCCESS or result.output is None:
-            return None
-        return confident_sport(result.output, result.probabilities, threshold=self._threshold)
+            return QuestionRead()
+        return question_read(
+            result.output,
+            result.probabilities,
+            threshold=self._threshold,
+            plan_threshold=self._plan_threshold,
+        )

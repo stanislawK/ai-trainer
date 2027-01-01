@@ -10,6 +10,7 @@ from fastmcp import FastMCP
 from fastmcp.server.context import Context
 from pydantic import BaseModel, ConfigDict, Field
 
+from ai_trainer.application.active_plan import ActivePlanReader
 from ai_trainer.application.exercise_lookup import (
     ExerciseFinder,
     ExerciseLookup,
@@ -36,6 +37,7 @@ from ai_trainer.domain.knowledge_search import (
     KnowledgeSearchPage,
     KnowledgeSearchQuery,
 )
+from ai_trainer.mcp.active_plan import add_active_plan
 from ai_trainer.mcp.identity import current_user_id
 from ai_trainer.mcp.results import ToolResult
 
@@ -50,14 +52,14 @@ def build_mcp_server(
     exercise_log: ExerciseTrainingHistory,
     *,
     knowledge: KnowledgeSearch | None = None,
+    plans: ActivePlanReader | None = None,
 ) -> FastMCP:
     """The server with its tools; `search_knowledge` and `cite_sources` only when `knowledge`
-    is given (#424, #428)."""
+    is given (#424, #428), and `get_active_plan` only when `plans` is (#1087)."""
     # Only a ToolError's message reaches the client; any other exception becomes a generic
     # one, so an unexpected failure can't leak athlete data (R3).
     server = FastMCP("ai-trainer", mask_error_details=True)
-    if knowledge is not None:
-        _add_search_knowledge(server, knowledge)
+    _add_given(server, knowledge, plans)
 
     @server.tool
     async def query_sessions(
@@ -154,6 +156,15 @@ def build_mcp_server(
         return ToolResult.ok(outcome)
 
     return server
+
+
+def _add_given(
+    server: FastMCP, knowledge: KnowledgeSearch | None, plans: ActivePlanReader | None
+) -> None:
+    if knowledge is not None:
+        _add_search_knowledge(server, knowledge)
+    if plans is not None:
+        add_active_plan(server, plans)
 
 
 def _add_search_knowledge(server: FastMCP, knowledge: KnowledgeSearch) -> None:

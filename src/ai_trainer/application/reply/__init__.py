@@ -15,11 +15,10 @@ pending draft whose card asks whether it is that session, and the tap settles it
 #166). A log its sport's extraction can't read safely is a choice card of its readings, and the
 tap resumes that extraction with the pick, which can then only draft (B17, ticket #164).
 
-One module per use case (ticket #332): `turn` (the reply turn), `route`, `extract` (extract
-and save), `save` (a reply's parts), `settle` (what a draft is to the latest session),
-`store_draft` (one draft on its own), `clarification`, `card_question` (a question
-on a draft's card), `change_sport` and `retry`, over what
-they share in `shared`."""
+One module per use case (ticket #332): `turn` (the reply turn), `route`, `parts` (who answers
+what), `extract` (extract and save), `save` (a reply's parts), `settle` (what a draft is to the
+latest session), `store_draft` (one draft on its own), `clarification`, `card_question` (a question
+on a draft's card), `change_sport` and `retry`, over what they share in `shared`."""
 
 from ai_trainer.application.reply.band_question import BandPlaced
 from ai_trainer.application.reply.card_question import (
@@ -37,6 +36,7 @@ from ai_trainer.application.reply.clarification import (
     abandon_clarification,
     answer_clarification,
 )
+from ai_trainer.application.reply.parts import with_screened_safety
 from ai_trainer.application.reply.retry import (
     RetriedChoice,
     RetriedDraft,
@@ -55,7 +55,6 @@ from ai_trainer.application.reply.shared import (
     ReplyPhase,
     ReplyServices,
     find_message,
-    with_screened_safety,
 )
 from ai_trainer.application.reply.turn import find_saved_reply, start_reply
 

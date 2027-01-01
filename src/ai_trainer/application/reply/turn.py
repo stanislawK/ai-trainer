@@ -18,11 +18,11 @@ from ai_trainer.application.reply.chat_resolution import (
 )
 from ai_trainer.application.reply.clarification import ask_sport
 from ai_trainer.application.reply.extract import draft_failed, extract, save
+from ai_trainer.application.reply.parts import ReplyPart, plan_reply, with_screened_safety
 from ai_trainer.application.reply.photo_turn import run_photo_turn
 from ai_trainer.application.reply.replay import replayed
-from ai_trainer.application.reply.route import question_sport, routed_message, screened_message
+from ai_trainer.application.reply.route import asked_about, routed_message, screened_message
 from ai_trainer.application.reply.shared import (
-    _QUESTION_KINDS,
     PART_BREAK,
     Answer,
     InFlightTurn,
@@ -30,16 +30,13 @@ from ai_trainer.application.reply.shared import (
     ReplyDone,
     ReplyEvent,
     ReplyFailed,
-    ReplyPart,
     ReplyPhase,
     ReplyServices,
     answerable,
     extractable,
     find_message,
-    plan_reply,
     reply_context,
     stream_reply_part,
-    with_screened_safety,
 )
 from ai_trainer.application.reply.sport_correction import recover_arrival, rejected_card
 from ai_trainer.application.reply.venue_proposal import arrived, propose_venue
@@ -219,10 +216,8 @@ async def _stream_planned_reply(
     # sports waits only as long as the slower one (G14); each part still streams in its place.
     extractions = _start_extractions(context, intents, loggable, services)
     try:
-        asked = await _resolve_asked_sport(context, intents, services)
-        plan = plan_reply(
-            intents, loggable, answering=answerable(services.sports), asked_sport=asked
-        )
+        asked = await asked_about(context, intents, services)
+        plan = plan_reply(intents, loggable, answering=answerable(services.sports), asked=asked)
         async with aclosing(_answer(context, plan, extractions, services)) as events:
             async for event in events:
                 if isinstance(event, Answer):
@@ -237,15 +232,6 @@ async def _stream_planned_reply(
 
     # Saved in its own task: a reader who leaves now can't cut a reply off halfway through.
     yield await _shielded_save(user_id, message, answers, services, turn)
-
-
-async def _resolve_asked_sport(
-    context: ReplyContext, intents: Sequence[Intent], services: ReplyServices
-) -> str | None:
-    # Only a message with a question pays for this.
-    if any(intent.kind in _QUESTION_KINDS for intent in intents):
-        return await question_sport(context, services)
-    return None
 
 
 def _start_extractions(
@@ -352,7 +338,7 @@ async def _answer(
         for part in plan:
             if answered:
                 yield ReplyChunk(PART_BREAK)
-            if part.specialist in ("chitchat", "answer"):
+            if part.specialist in ("chitchat", "answer", "plan_answer"):
                 async with aclosing(stream_reply_part(context, part, services)) as stream:
                     async for event in stream:
                         yield event

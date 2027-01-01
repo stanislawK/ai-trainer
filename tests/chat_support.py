@@ -40,6 +40,7 @@ from ai_trainer.application.ports.llm_gateway import (
 )
 from ai_trainer.application.ports.machine_reader import MachineReaderPort
 from ai_trainer.application.ports.past_session_copy import PastSessionCopierPort
+from ai_trainer.application.ports.question_sport import QuestionRead
 from ai_trainer.application.reply import ReplyServices
 from ai_trainer.application.venue_settling import VenueSettlerPort
 from ai_trainer.application.venues import MyGyms
@@ -1029,6 +1030,8 @@ class ScriptedConversation:
     answer_chunks: list[str] = field(default_factory=lambda: ["Your bench ", "is 45 kg."])
     answer_outcomes: list[LlmCallOutcome] = field(default_factory=lambda: [LlmCallOutcome.SUCCESS])
     answered: list[tuple[ReplyContext, str]] = field(default_factory=list)
+    # The plan specialist's calls, each with the sport it was asked about (#1087).
+    plan_answered: list[tuple[ReplyContext, str | None]] = field(default_factory=list)
     # The sources a successful answer cited (#428).
     answer_sources: tuple[CitedSource, ...] = ()
 
@@ -1055,6 +1058,21 @@ class ScriptedConversation:
                 outcome=outcome,
             ),
             sources=self.answer_sources if output is not None else (),
+        )
+
+    @property
+    def plan_answer_template(self) -> TemplateRef:
+        return TemplateRef(id="plan.answer", version=1)
+
+    async def stream_plan_answer(
+        self, context: ReplyContext, sport_id: str | None
+    ) -> AsyncGenerator[LlmStreamEvent]:
+        self.plan_answered.append((context, sport_id))
+        yield TextChunk("Thursday is rest.")
+        yield StreamEnd(
+            LlmGatewayResult(
+                output="Thursday is rest.", friendly_error=None, outcome=LlmCallOutcome.SUCCESS
+            )
         )
 
     async def route(self, context: ReplyContext) -> Routing:
@@ -1203,15 +1221,16 @@ class ScriptedQuestionSport:
     Records each message it saw."""
 
     sport: str | None = None
+    about_plan: bool = False
     asked: list[str] = field(default_factory=list)
     # Answers only once set, when given.
     answer_after: asyncio.Event | None = None
 
-    async def sport_of(self, user_id: UUID, message: str) -> str | None:
+    async def read(self, user_id: UUID, message: str) -> QuestionRead:
         self.asked.append(message)
         if self.answer_after is not None:
             await self.answer_after.wait()
-        return self.sport
+        return QuestionRead(sport=self.sport, about_plan=self.about_plan)
 
 
 @dataclass

@@ -14,7 +14,13 @@ from ai_trainer.domain.plans import (
 )
 
 
-class PlansRepositoryPort(Protocol):
+class ActivePlansPort(Protocol):
+    """The one read a question about the plan needs (ADR-0043, #1087)."""
+
+    async def active_plan(self, user_id: UUID, sport_id: str) -> TrainingPlan | None: ...
+
+
+class PlansRepositoryPort(ActivePlansPort, Protocol):
     """Plans and their drafts (ADR-0043). Every method is user-scoped: another athlete's plan
     raises `PlanNotFoundError`, and their draft `PlanDraftNotFoundError`. A refused change
     leaves every row as it was."""
@@ -35,8 +41,6 @@ class PlansRepositoryPort(Protocol):
         `StalePlanDraftError` when the base has changed, or `InvalidPlanTransitionError` when it
         is paused."""
         ...
-
-    async def active_plan(self, user_id: UUID, sport_id: str) -> TrainingPlan | None: ...
 
     async def history(self, user_id: UUID, plan_id: UUID) -> list[PlanVersion]:
         """The plan and every version before it, newest first (B11)."""
