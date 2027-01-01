@@ -1294,6 +1294,7 @@ class _BlockingSaveDrafts(InMemoryDraftRepository):
         asks: Clarification | None = None,
         template_id: str | None = None,
         template_version: int | None = None,
+        plan_session_id: UUID | None = None,
     ) -> StoredDraft:
         self.saving_started.set()
         await self.allow_save.wait()
@@ -1308,6 +1309,7 @@ class _BlockingSaveDrafts(InMemoryDraftRepository):
             payload_version=payload_version,
             created_at=created_at,
             extends_session_id=extends_session_id,
+            plan_session_id=plan_session_id,
             athlete_venue_id=athlete_venue_id,
             asks=asks,
             template_id=template_id,

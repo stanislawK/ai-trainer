@@ -47,6 +47,7 @@ from ai_trainer.adapters.session_draft_rows import (
 )
 from ai_trainer.adapters.session_draft_rows import (
     close_question,
+    complete_plan_session,
     load_venue,
     locked_draft,
     locked_pending,
@@ -203,6 +204,7 @@ async def confirm(
             feeling=draft.feeling,
             notes=draft.notes,
             athlete_venue_id=row.athlete_venue_id,
+            plan_session_id=row.plan_session_id,
             payload={},
             payload_version=row.payload_version,
             created_at=confirmed_at,
@@ -218,6 +220,7 @@ async def confirm(
         # Whichever of the two names the gym gives it to the other, so the row can show it.
         gym = training.athlete_venue_id or row.athlete_venue_id
         training.athlete_venue_id = row.athlete_venue_id = gym
+        training.plan_session_id = training.plan_session_id or row.plan_session_id
         training.updated_at = confirmed_at
     await session.flush()
     source = TrainingSessionSourceOrm(
@@ -241,6 +244,7 @@ async def confirm(
     row.status = CONFIRMED
     row.session_id = training.id
     row.resolved_at = confirmed_at
+    await complete_plan_session(session, user_id, row.plan_session_id)
     await session.flush()
     await _ask_after_log(session, row, store_of(row.sport_id), logged, confirmed_at)
     confirmed = await with_span(session, user_id, row)

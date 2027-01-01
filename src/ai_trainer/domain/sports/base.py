@@ -206,7 +206,7 @@ TRAINING_JARGON = (
 class PlanSpec(BaseModel):
     """What generating a plan in a sport needs (ADR-0043, #1079): the movements its catalogue is
     searched for (none when it has no catalogue), the knowledge searches, the fields every main
-    step must carry, and its jargon."""
+    step must carry, its jargon, and how a planned workout prefills a session draft (#1083)."""
 
     model_config = ConfigDict(frozen=True)
 
@@ -214,6 +214,7 @@ class PlanSpec(BaseModel):
     knowledge_queries: tuple[str, ...]
     required_fields: tuple[StepField, ...]
     jargon: tuple[str, ...]
+    prefill_draft_payload: Callable[[Mapping[str, JsonValue]], dict[str, JsonValue]] | None = None
 
 
 class SportPlugin(BaseModel):

@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ai_trainer.adapters.orm import (
     AthleteVenueOrm,
     ClarificationOrm,
+    PlanSessionOrm,
     SessionDraftOrm,
     TrainingSessionOrm,
     UserOrm,
@@ -56,6 +57,7 @@ def to_domain(row: SessionDraftOrm, spans: Mapping[UUID, SessionSpan]) -> Stored
             "template_id": row.template_id,
             "template_version": row.template_version,
             "athlete_venue_id": row.athlete_venue_id,
+            "plan_session_id": row.plan_session_id,
             "created_at": row.created_at,
         }
     )
@@ -205,3 +207,18 @@ def reread_draft_payload(
         return None
     reread = spec.reread_for_venue(raw_payload, venue)
     return {**draft_json, "payload": reread.model_dump(mode="json")}
+
+
+async def complete_plan_session(
+    session: AsyncSession, user_id: UUID, plan_session_id: UUID | None
+) -> None:
+    """Marks the athlete's planned session completed when a linked draft confirms (ADR-0043)."""
+    if plan_session_id is None:
+        return
+    plan_row = await session.scalar(
+        select(PlanSessionOrm)
+        .where(PlanSessionOrm.id == plan_session_id, PlanSessionOrm.user_id == user_id)
+        .with_for_update()
+    )
+    if plan_row is not None:
+        plan_row.status = "completed"

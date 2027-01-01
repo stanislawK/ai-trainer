@@ -58,6 +58,7 @@ class SessionDraftRepositoryPort(Protocol):
         asks: Clarification | None = None,
         template_id: str | None = None,
         template_version: int | None = None,
+        plan_session_id: UUID | None = None,
     ) -> StoredDraft:
         """Stores a pending draft made from the user's message `message_id`, in its
         conversation `conversation_id`, offered as an addition to the user's session

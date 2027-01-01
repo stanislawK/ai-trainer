@@ -23,6 +23,8 @@ RIDES_IMPORTED_TEMPLATE_ID = "rides_imported"
 # The template ID stored on a draft copied from a past session (#953), so draft cards attach
 # under its reply while keeping extraction feedback and sport-switching separate.
 SESSION_COPIED_TEMPLATE_ID = "session_copied"
+# The template ID stored on a draft prefilled from a planned workout (#1083, ADR-0043).
+PLAN_LOGGED_TEMPLATE_ID = "plan_logged"
 # The athlete's side of an import in the chat. A saved import keeps it as its source text, which
 # is how it is told from a typed log once the draft is purged.
 RIDES_IMPORTED_LOG = "Import rides from Intervals.icu"
@@ -178,6 +180,8 @@ class StoredDraft(BaseModel):
     template_version: int | None = None
     # The gym picked on its card (ADR-0027, #970).
     athlete_venue_id: UUID | None = None
+    # The planned session this draft was opened from (ADR-0043, #1083).
+    plan_session_id: UUID | None = None
     created_at: datetime
 
 
