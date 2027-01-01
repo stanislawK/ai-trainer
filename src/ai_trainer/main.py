@@ -1380,6 +1380,65 @@ def create_app(  # noqa: PLR0915 -- composition root: objects are built only her
         media=SqlAlchemyExerciseMediaRepository(session_factory),
         public_base_url=settings.media_public_base_url,
     )
+    plans_repository = SqlAlchemyPlansRepository(session_factory)
+    plan_creation = PlanCreation(
+        sports=sport_registry,
+        facts=PlanFacts(
+            profiles=onboarding,
+            reader=build_onboarding_reader(
+                settings, sport_registry, gateway, clock, decisions=decisions
+            ),
+        ),
+        questions=PlanQuestions(
+            sports=sport_registry,
+            history=training_sessions,
+            question_text=partial(fixed_reply, prompt_registry),
+        ),
+        generator=PlanGenerator(
+            sports=sport_registry,
+            exercises=build_exercise_names(
+                settings,
+                session_factory,
+                sport_registry,
+                calls_repository=llm_calls,
+                http_client=search_http,
+                clock=clock,
+                budget=budget,
+            ),
+            candidate_floor=settings.exercise_candidate_floor,
+            knowledge=build_knowledge_search(
+                settings,
+                session_factory,
+                sport_registry,
+                calls_repository=llm_calls,
+                http_client=search_http,
+                decisions=decisions,
+            ),
+            writer=LlmPlanWriter(
+                registry=prompt_registry,
+                gateway=gateway,
+                call=PlanGenerateCall(
+                    model=settings.plan_generate_model,
+                    provider=settings.plan_generate_provider_preferences,
+                    reasoning_effort=settings.plan_generate_reasoning_effort,
+                    timeout_seconds=settings.plan_generate_timeout_seconds,
+                ),
+            ),
+            guard=PlanSpendGuard(
+                spend=SqlAlchemyPlanDaySpend(
+                    session_factory, templates=(PLAN_GENERATE_TEMPLATE_ID,)
+                ),
+                clock=clock,
+                daily_cap_usd=settings.plan_generation_daily_cap_usd,
+                athlete_limit=DailyLimit(
+                    limit=settings.plan_generation_daily_user_limit, clock=clock
+                ),
+            ),
+            clock=clock,
+        ),
+        plans=plans_repository,
+        clock=clock,
+    )
     app.include_router(
         build_chat_router(
             templates,
@@ -1420,6 +1479,8 @@ def create_app(  # noqa: PLR0915 -- composition root: objects are built only her
             ),
             machines=SqlAlchemyMachineRepository(session_factory),
             machine_context=SqlAlchemyMachineRepository(session_factory),
+            plans=plans_repository,
+            plan_creation=plan_creation,
         )
     )
     knowledge = build_knowledge_sources(settings, session_factory, clock, sport_registry)
@@ -1490,7 +1551,6 @@ def create_app(  # noqa: PLR0915 -- composition root: objects are built only her
     climbing_sessions = SqlAlchemyClimbingSessionReader(session_factory)
     session_editor = SqlAlchemySessionEditor(session_factory, stores=activity_stores, clock=clock)
     session_history = GymSessionHistory(gym_sessions)
-    plans_repository = SqlAlchemyPlansRepository(session_factory)
     app.include_router(
         build_plans_router(
             templates,
@@ -1611,64 +1671,6 @@ def create_app(  # noqa: PLR0915 -- composition root: objects are built only her
         retention_days=settings.conversation_retention_days,
     )
     app.include_router(build_gyms_router(templates, gyms=gyms))
-    plan_creation = PlanCreation(
-        sports=sport_registry,
-        facts=PlanFacts(
-            profiles=onboarding,
-            reader=build_onboarding_reader(
-                settings, sport_registry, gateway, clock, decisions=decisions
-            ),
-        ),
-        questions=PlanQuestions(
-            sports=sport_registry,
-            history=training_sessions,
-            question_text=partial(fixed_reply, prompt_registry),
-        ),
-        generator=PlanGenerator(
-            sports=sport_registry,
-            exercises=build_exercise_names(
-                settings,
-                session_factory,
-                sport_registry,
-                calls_repository=llm_calls,
-                http_client=search_http,
-                clock=clock,
-                budget=budget,
-            ),
-            candidate_floor=settings.exercise_candidate_floor,
-            knowledge=build_knowledge_search(
-                settings,
-                session_factory,
-                sport_registry,
-                calls_repository=llm_calls,
-                http_client=search_http,
-                decisions=decisions,
-            ),
-            writer=LlmPlanWriter(
-                registry=prompt_registry,
-                gateway=gateway,
-                call=PlanGenerateCall(
-                    model=settings.plan_generate_model,
-                    provider=settings.plan_generate_provider_preferences,
-                    reasoning_effort=settings.plan_generate_reasoning_effort,
-                    timeout_seconds=settings.plan_generate_timeout_seconds,
-                ),
-            ),
-            guard=PlanSpendGuard(
-                spend=SqlAlchemyPlanDaySpend(
-                    session_factory, templates=(PLAN_GENERATE_TEMPLATE_ID,)
-                ),
-                clock=clock,
-                daily_cap_usd=settings.plan_generation_daily_cap_usd,
-                athlete_limit=DailyLimit(
-                    limit=settings.plan_generation_daily_user_limit, clock=clock
-                ),
-            ),
-            clock=clock,
-        ),
-        plans=plans_repository,
-        clock=clock,
-    )
     app.include_router(
         build_settings_router(
             templates,

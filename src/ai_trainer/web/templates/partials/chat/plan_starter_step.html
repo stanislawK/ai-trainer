@@ -1,0 +1,216 @@
+{#- Inline starter-plan step swapped into `#plan-starter-slot` (PRD 0019 F29, ADR-0043, #1086):
+renders a `PlanQuestion`, a `PlanPreview`, a `PlanNotCreated` recovery card, or a discarded row.
+Inputs live on the card (`inputs_json`), so nothing is lost on retry or step advance. -#}
+{%- from "components/icon.html" import icon -%}
+{%- if step_kind == "discarded" -%}
+<div
+  id="plan-starter-slot"
+  class="rounded-box min-h-[62px] px-4 py-3 flex items-center gap-3 border border-dashed border-base-content/20 text-base-content/70"
+  role="status"
+  data-plan-starter-discarded="{{ draft_id }}"
+>{{ icon("x", "size-4") }}<span class="flex-1 text-[15px]">Draft discarded</span></div>
+{%- else -%}
+<div id="plan-starter-slot" class="group-has-[.chat-message]/chat:hidden">
+  {%- if step_kind == "question" -%}
+  <section
+    class="mat-content rounded-3xl p-4 sm:p-5 space-y-3"
+    aria-label="Starter plan question"
+    data-plan-starter-question="{{ question.purpose }}"
+  >
+    <div class="flex items-start justify-between gap-3">
+      <div class="min-w-0">
+        <p class="lbl-2 text-xs font-medium">Starter plan</p>
+        <p class="lbl-1 mt-0.5 text-base font-semibold leading-6">{{ question.clarification.question }}</p>
+      </div>
+      <button
+        type="button"
+        class="lg lg-ghost lg-icon min-h-11 min-w-11 shrink-0"
+        aria-label="Dismiss starter plan card"
+        data-plan-starter-dismiss
+      >{{ icon("x", "size-4") }}</button>
+    </div>
+    <div class="flex flex-col gap-2">
+      {%- for option in question.clarification.options %}
+      <form
+        hx-post="/chat/starter-plan/answer"
+        hx-target="#plan-starter-slot"
+        hx-swap="outerHTML"
+        hx-disable="this"
+      >
+        <input type="hidden" name="inputs_json" value="{{ inputs_json }}">
+        <input type="hidden" name="purpose" value="{{ question.purpose }}">
+        <input type="hidden" name="option_id" value="{{ option.id }}">
+        <button
+          type="submit"
+          class="lg lg-clear lg-row w-full min-h-11 justify-between text-left"
+          data-plan-option="{{ option.id }}"
+        >
+          <span class="flex items-center gap-2 min-w-0">
+            <span class="text-[15px] font-medium truncate">
+              {%- if question.purpose == "plan_sessions" -%}
+                {{ option.params.value }} {% if option.params.value == "1" %}session{% else %}sessions{% endif %} / week
+              {%- elif question.purpose == "plan_minutes" -%}
+                {{ option.params.value }} min
+              {%- else -%}
+                {{ option.params.value }}
+              {%- endif -%}
+            </span>
+            {%- if option.id == question.default_option_id %}
+            <span class="shrink-0 rounded-full bg-primary/15 px-2 py-0.5 text-xs font-medium text-primary">Suggested</span>
+            {%- endif %}
+          </span>
+          {{ icon("chevron-right", "size-4 lbl-2 shrink-0") }}
+        </button>
+      </form>
+      {%- endfor %}
+    </div>
+  </section>
+  {%- elif step_kind == "preview" -%}
+  <section
+    class="mat-content rounded-3xl p-5 space-y-4"
+    aria-label="Plan preview"
+    data-plan-starter-preview="{{ preview.draft.id }}"
+  >
+    <div class="flex items-start justify-between gap-3">
+      <div class="flex items-center gap-3 min-w-0">
+        <span class="lg lg-clear lg-mark shrink-0 text-primary [--m:44px]" aria-hidden="true">{{ icon("sparkles", "size-5") }}</span>
+        <div class="min-w-0">
+          <p class="lbl-2 text-xs font-medium">Draft plan · Review before saving</p>
+          <h2 class="lbl-1 text-xl font-semibold">{{ preview.draft.proposal.title }}</h2>
+        </div>
+      </div>
+      <span class="shrink-0 rounded-full bg-base-content/10 px-2.5 py-1 text-xs font-medium lbl-2">Draft</span>
+    </div>
+
+    {%- if preview.replaces %}
+    <div class="rounded-2xl border border-warning/40 bg-warning/10 p-3.5 flex items-start gap-2.5" role="alert">
+      {{ icon("triangle-alert", "size-5 shrink-0") }}
+      <div class="text-sm">
+        <p class="lbl-1 font-semibold">Replaces your active plan</p>
+        <p class="lbl-2 mt-0.5 leading-relaxed">
+          This will archive <strong>{{ preview.replaces.title }}</strong> and switch to this {{ preview.draft.proposal.weeks_count }}-week plan. Your past workout logs stay safe.
+        </p>
+      </div>
+    </div>
+    {%- endif %}
+
+    <div class="grid gap-2.5 sm:grid-cols-3 text-sm">
+      <div class="rounded-2xl bg-base-content/5 p-3">
+        <p class="lbl-3 text-xs">Schedule</p>
+        <p class="lbl-1 mt-0.5 font-medium">{{ week1_sessions | length }} {% if (week1_sessions | length) == 1 %}session{% else %}sessions{% endif %} / week</p>
+      </div>
+      <div class="rounded-2xl bg-base-content/5 p-3">
+        <p class="lbl-3 text-xs">Length</p>
+        <p class="lbl-1 mt-0.5 font-medium">{{ preview.draft.proposal.weeks_count }} weeks</p>
+      </div>
+      <div class="rounded-2xl bg-base-content/5 p-3">
+        <p class="lbl-3 text-xs">Starts</p>
+        <p class="lbl-1 mt-0.5 font-medium">{{ preview.draft.proposal.start_date | dayformat }}</p>
+      </div>
+    </div>
+
+    <div class="rounded-2xl bg-base-content/5 p-3.5 space-y-2">
+      <p class="lbl-2 text-xs font-medium uppercase tracking-wide">Week 1 overview</p>
+      {%- for session in week1_sessions %}
+      <div class="flex items-center justify-between gap-2 text-sm{% if not loop.first %} border-t border-base-content/10 pt-2{% endif %}">
+        <span class="lbl-1 font-medium">{{ session.scheduled_date | dayformat }} · {{ session.title }}</span>
+        <span class="lbl-2 shrink-0">{{ session.duration_min }} min</span>
+      </div>
+      {%- endfor %}
+    </div>
+
+    {%- if preview.assumptions %}
+    <div class="rounded-2xl border border-base-content/10 p-3.5 space-y-1.5">
+      <p class="lbl-2 text-xs font-medium">Assumptions we used</p>
+      <ul class="lbl-1 text-sm space-y-1 list-disc list-inside">
+        {%- for assumption in preview.assumptions %}
+        <li>
+          {%- if assumption.key == "limits" -%}
+            {%- if assumption.value -%}
+              Known limits: {{ assumption.value }} (tell us anytime if anything else hurts)
+            {%- else -%}
+              No injuries or limits reported yet (let us know anytime)
+            {%- endif -%}
+          {%- elif assumption.key == "equipment" -%}
+            Standard equipment for this sport
+          {%- elif assumption.key == "weeks" -%}
+            {{ assumption.value }}-week schedule
+          {%- elif assumption.key == "start_date" -%}
+            Starts {{ assumption.value }}
+          {%- endif -%}
+        </li>
+        {%- endfor %}
+      </ul>
+    </div>
+    {%- endif %}
+
+    <form
+      hx-post="/chat/starter-plan/{{ preview.draft.id }}/confirm"
+      hx-target="#plan-starter-slot"
+      hx-swap="outerHTML"
+      hx-disable="this"
+      class="flex flex-wrap gap-2.5"
+    >
+      {%- for assumption in preview.assumptions %}
+      <input type="hidden" name="accepted" value="{{ assumption.key }}">
+      {%- endfor %}
+      <button type="submit" class="lg lg-tinted min-h-11 flex-1 sm:flex-none text-sm">
+        {{ icon("check", "size-4") }}{% if preview.replaces %}Replace with this plan{% else %}Use this plan{% endif %}
+      </button>
+      <button
+        type="button"
+        class="lg lg-quiet min-h-11 text-sm"
+        hx-post="/chat/starter-plan/{{ preview.draft.id }}/discard"
+        hx-target="#plan-starter-slot"
+        hx-swap="outerHTML"
+        hx-disable="this"
+      >Discard</button>
+    </form>
+  </section>
+  {%- elif step_kind == "error" -%}
+  <section
+    class="mat-content rounded-3xl p-5 space-y-4"
+    role="alert"
+    aria-label="Starter plan not created"
+    data-plan-starter-error="{{ failure.code }}"
+  >
+    <div class="flex items-start gap-3">
+      <span class="lg lg-clear lg-mark shrink-0 text-primary [--m:44px]" aria-hidden="true">{{ icon("circle-alert", "size-5") }}</span>
+      <div class="min-w-0">
+        {%- if failure.code == "daily_cap_reached" %}
+        <p class="lbl-2 text-xs font-medium uppercase tracking-wide">Daily AI limit reached</p>
+        <h2 class="lbl-1 mt-0.5 text-lg font-semibold">We saved your choices</h2>
+        <p class="lbl-2 mt-1.5 text-sm leading-relaxed">
+          New AI plan creation is paused until tomorrow (00:00 UTC). Your choices are kept, and you can retry anytime or start logging in chat right now.
+        </p>
+        {%- elif failure.code == "provider_credit_exhausted" %}
+        <p class="lbl-2 text-xs font-medium uppercase tracking-wide">AI plan builder unavailable</p>
+        <h2 class="lbl-1 mt-0.5 text-lg font-semibold">We saved your choices</h2>
+        <p class="lbl-2 mt-1.5 text-sm leading-relaxed">
+          Plan generation is temporarily unavailable. Your choices are kept, and you can retry shortly or start logging in chat right now.
+        </p>
+        {%- else %}
+        <p class="lbl-2 text-xs font-medium uppercase tracking-wide">Could not build your preview</p>
+        <h2 class="lbl-1 mt-0.5 text-lg font-semibold">We saved your choices</h2>
+        <p class="lbl-2 mt-1.5 text-sm leading-relaxed">
+          Something went wrong while drafting your plan. Your choices are kept — try again or dismiss this card to keep chatting.
+        </p>
+        {%- endif %}
+      </div>
+    </div>
+    <form
+      hx-post="/chat/starter-plan/start"
+      hx-target="#plan-starter-slot"
+      hx-swap="outerHTML"
+      hx-disable="this"
+      class="flex flex-wrap gap-2.5"
+    >
+      <input type="hidden" name="sport_id" value="{{ failure.inputs.sport_id }}">
+      <input type="hidden" name="inputs_json" value="{{ inputs_json }}">
+      <button type="submit" class="lg lg-tinted min-h-11 text-sm">Try again</button>
+      <button type="button" class="lg lg-clear min-h-11 text-sm" data-plan-starter-dismiss>Maybe later</button>
+    </form>
+  </section>
+  {%- endif -%}
+</div>
+{%- endif -%}

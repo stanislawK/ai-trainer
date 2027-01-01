@@ -29,6 +29,7 @@ from ai_trainer.web.chat.context import (
     is_htmx,
     parse_id,
 )
+from ai_trainer.web.chat.plan_starter import starter_plan_sport
 from ai_trainer.web.clarifications import ChoiceCard, choice_cards
 from ai_trainer.web.drafts import DraftCard, draft_cards
 
@@ -109,6 +110,15 @@ class _ThreadRoutes:
             questions = choice_cards(history, asked, log_id=log_id)
         local_hour = ctx.clock.now().astimezone(ZoneInfo(user.timezone)).hour
         first_name = user.name.split()[0] if user.name and user.name.strip() else None
+        conv_list = await ctx.conversation_list(
+            user, conversation.id if conversation is not None else None
+        )
+        starter_sport = await starter_plan_sport(
+            ctx,
+            user,
+            has_history=bool(history),
+            has_conversations=bool(conv_list["conversations"]),
+        )
         context = {
             "conversation_id": conversation.id if conversation is not None else None,
             "history": history,
@@ -121,11 +131,11 @@ class _ThreadRoutes:
             "max_length": MAX_MESSAGE_LENGTH,
             "has_gym": await ctx.has_gym(user),
             "photo_max_bytes": ctx.photo_max_bytes,
+            "starter_plan_sport_id": starter_sport,
+            "starter_plan_user_id": str(user.id) if starter_sport is not None else None,
             # An htmx swap replaces only the chat, so the lists follow out of band.
             "list_oob": is_htmx(request),
-            **await ctx.conversation_list(
-                user, conversation.id if conversation is not None else None
-            ),
+            **conv_list,
         }
         template_name = "partials/chat/index.html" if is_htmx(request) else "pages/chat/index.html"
         return ctx.templates.TemplateResponse(request, template_name, context)
