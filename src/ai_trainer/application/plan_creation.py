@@ -112,13 +112,18 @@ class PlanCreation:
     ) -> PlanStep:
         """A tapped option. Typed text goes to `start` with the card's inputs instead. Raises
         `UnknownOptionError` for an option the card never offered."""
-        return await self._next(user, self._questions.answered(inputs, purpose, option_id))
+        # Checked before anything is read.
+        self._questions.answered(inputs, purpose, option_id)
+        known = await self._reread(user, inputs)
+        return await self._next(user, self._questions.answered(known, purpose, option_id))
 
     async def revise(self, user: User, draft_id: UUID, changes: PlanInputChanges) -> PlanStep:
         """A new draft from the edited inputs. The old one is discarded once the new one is saved,
         so any other outcome leaves it pending."""
         _, inputs = await self._pending(user, draft_id)
-        step = await self._next(user, inputs.changed(changes))
+        inputs.changed(changes)
+        known = await self._reread(user, inputs)
+        step = await self._next(user, known.changed(changes))
         if isinstance(step, PlanPreview):
             # Confirmed or discarded meanwhile: the new draft stands on its own either way.
             with suppress(PlanDraftResolvedError):
@@ -136,6 +141,11 @@ class PlanCreation:
         if draft.proposal.start_date < self._today(user):
             raise PlanDraftOutdatedError
         return await self._plans.confirm_draft(user.id, draft_id, when=self._clock.now())
+
+    async def _reread(self, user: User, inputs: PlanInputs) -> PlanInputs:
+        """Reads again what an earlier read failed on, before the athlete's own value goes on top,
+        so the rest of that text isn't lost."""
+        return await self._facts.read(user, inputs, None, today=self._today(user))
 
     def _today(self, user: User) -> date:
         return self._clock.now().astimezone(ZoneInfo(user.timezone)).date()

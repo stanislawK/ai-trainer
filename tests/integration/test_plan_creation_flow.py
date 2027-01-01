@@ -338,6 +338,33 @@ async def test_an_unread_text_never_lets_the_generator_hear_that_there_are_no_li
     assert _assumed(shown)["limits"] == "asthma"
 
 
+async def test_a_tap_or_an_edit_reads_an_unread_text_again_and_the_athlete_wins(
+    ada: World,
+) -> None:
+    await ada.has(SportProfile(level="beginner"), _GOAL, limits="none")
+    said = "3x a week for 90 min on Tue and Thu, my knee hurts"
+    ada.reader.found = {OnboardingStep.SCHEDULE: None, OnboardingStep.ABOUT_YOU: None}
+    card = question(await ada.flow.start(ada.user, "gym", text=said))
+    assert card.purpose == "plan_sessions"
+
+    ada.reader.found[OnboardingStep.SCHEDULE] = {
+        "sessions_per_week": 3,
+        "session_minutes": 90,
+        "preferred_days": [1, 3],
+    }
+    shown = preview(await ada.flow.answer(ada.user, card.inputs, card.purpose, "2"))
+
+    sent = ada.writer.briefs[-1]
+    assert (sent.sessions_per_week, sent.session_minutes) == (2, 90)
+    assert _assumed(shown)["limits"] is None
+
+    ada.reader.found[OnboardingStep.ABOUT_YOU] = {"limits": "knee hurts"}
+    edited = preview(await ada.flow.revise(ada.user, shown.draft.id, {"equipment": "dumbbells"}))
+
+    assert ada.writer.briefs[-1].limits == "knee hurts"
+    assert "limits" not in _assumed(edited)
+
+
 async def test_typed_text_answers_a_card_and_keeps_what_was_known(ada: World) -> None:
     await ada.has(SportProfile(level="beginner", session_minutes=60), _GOAL, limits="none")
     card = question(await ada.flow.start(ada.user, "gym"))
