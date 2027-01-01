@@ -1,6 +1,6 @@
 """What a gym plan needs (PRD 0019 B10, #1079)."""
 
-from ai_trainer.domain.sports.base import TRAINING_JARGON, PlanSpec
+from ai_trainer.domain.sports.base import TRAINING_JARGON, GoalChoice, PlanSpec
 
 GYM_PLAN = PlanSpec(
     movements=(
@@ -37,5 +37,12 @@ GYM_PLAN = PlanSpec(
         "concentric",
         "eccentric",
         "superset",
+    ),
+    goal_choices=(
+        GoalChoice(id="get_stronger", text="Get stronger"),
+        GoalChoice(id="build_muscle", text="Build muscle"),
+        GoalChoice(id="lose_weight", text="Lose weight"),
+        GoalChoice(id="move_better", text="Move with less stiffness"),
+        GoalChoice(id="stay_healthy", text="Stay healthy"),
     ),
 )

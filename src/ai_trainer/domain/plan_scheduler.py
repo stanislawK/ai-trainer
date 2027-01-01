@@ -10,7 +10,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
 
-from ai_trainer.domain.plans import MAX_WEEKS, MIN_WEEKS, PlanSession, TrainingPlan
+from ai_trainer.domain.plan_inputs import MAX_WEEKS, MIN_WEEKS
+from ai_trainer.domain.plans import PlanSession, TrainingPlan
 from ai_trainer.domain.report import SportSchedule
 
 MAX_MOVE_OPTIONS = 3

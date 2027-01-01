@@ -2,7 +2,8 @@
 # evals/datasets/onboarding.goals.yaml, named in each case's `metadata.dataset`, until real chats
 # arrive in evals/field/. Graded in code, run once, no judge. #624 adds 4 cases worded from its
 # acceptance criteria and PRD 0013 B45 (ADR-0034's #622 amendment), named in `metadata.prd`:
-# mobility, body composition with a season, endurance and general health goals.
+# mobility, body composition with a season, endurance and general health goals. #1081 adds 2 plan
+# requests, which the plan flow reads with this same template (ADR-0043).
 name: onboarding.goals
 cases:
 - name: 'dates: the AC answer, a month already past this year is next year'
@@ -124,5 +125,32 @@ cases:
   expected_output:
     goals:
     - text: Stay healthy
+- name: 'plan request: a goal with its month'
+  inputs:
+    prompt: Make me a climbing plan to send my first 7a by June
+    deps:
+      sport: climbing
+      today: '2027-01-01'
+      timezone: Europe/Warsaw
+  metadata:
+    prd: PRD 0019 B57
+    reported: '#1081'
+  expected_output:
+    goals:
+    - text: Send my first 7a
+      target:
+        month: 6
+- name: 'plan request: no goal named'
+  inputs:
+    prompt: Make me a 2-day gym plan, my left knee hurts
+    deps:
+      sport: gym
+      today: '2027-01-01'
+      timezone: Europe/Warsaw
+  metadata:
+    prd: PRD 0019 B57
+    reported: '#1081'
+  expected_output:
+    goals: []
 evaluators:
 - GoalsMatch
