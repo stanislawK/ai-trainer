@@ -226,6 +226,20 @@ def test_e2e_checks_the_app_runs_the_commits_source(jobs: dict[str, dict[str, An
     )
 
 
+def test_e2e_copies_the_images_stylesheet_to_the_runner(jobs: dict[str, dict[str, Any]]) -> None:
+    """The chat waiting-state replay (#1094) serves the checkout's own static files, and `app.css`
+    exists only inside the image until it is copied out."""
+    step = "Copy the compiled stylesheet from the app"
+    css = "src/ai_trainer/web/static/css/app.css"
+    copy = jobs["e2e"]["steps"][_e2e_step_index(jobs, step)]["run"]
+    assert copy == f"docker compose cp app:/app/{css} {css}"
+    assert (
+        _e2e_step_index(jobs, "Wait for the app to become healthy")
+        < _e2e_step_index(jobs, step)
+        < _e2e_step_index(jobs, "Run e2e specs (pytest-playwright)")
+    )
+
+
 def test_playwright_browsers_are_not_cached(jobs: dict[str, dict[str, Any]]) -> None:
     """Playwright advises against it: restoring takes about as long as downloading."""
     steps = jobs["e2e"]["steps"]
