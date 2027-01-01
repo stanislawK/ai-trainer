@@ -745,7 +745,7 @@ async def test_a_list_given_outright_beats_one_written_inside_another(
     assert proposal.title == "Outright"
 
 
-@pytest.mark.parametrize("text", ["two workouts", '[{"title": "Cut off"', "[{title: 1}]"])
+@pytest.mark.parametrize("text", ["two workouts", '[{"title": "Cut off"', "[{title: 1}]", '["a ride"]'])
 async def test_text_that_is_no_json_list_goes_back(
     monkeypatch: pytest.MonkeyPatch, text: str
 ) -> None:
@@ -762,7 +762,7 @@ async def test_everything_wrong_with_the_first_reply_goes_back_at_once(
     """There is one retry, so a slip in the shape must not hide what else is wrong (#1080)."""
     short = workout("gym", steps=[step("gym", "warm_up", amounts=["5 minutes"]), step("gym")])
     bare = workout("gym", steps=[step("gym", "warm_up"), step("gym", alternative_keys=[])])
-    del bare["sources_conflict"]
+    del bare["sources_conflict"], bare["title"]
     vague = content("gym", short, bare, why_summary="Research shows two days are enough.")
     provider = _Provider(vague, content("gym"))
 
@@ -774,6 +774,7 @@ async def test_everything_wrong_with_the_first_reply_goes_back_at_once(
         "workout 1 step 1: `wrong_count` amounts: 1/2",
         "workout 2 step 2: `missing` alternative_keys",
         "workout 2: `missing` sources_conflict",
+        "workout 2: `missing` title",
     ):
         assert problem in note
 

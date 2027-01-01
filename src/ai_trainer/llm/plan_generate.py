@@ -74,6 +74,14 @@ _FILLED: Mapping[StepField, type] = {
 
 
 _JSON = json.JSONDecoder()
+_LEFT_OUT: Mapping[str, object] = {
+    "title": "",
+    "what": "",
+    "why": "",
+    "personal_tailoring": "",
+    "uncertainty_or_conflict": "",
+    "sources_conflict": False,
+}
 
 
 class PlanRetryDeps(BaseModel):
@@ -113,20 +121,22 @@ def _reply_from(name: str, text: str) -> dict[str, Any]:
     return {}
 
 
-def _flags_read(value: object) -> tuple[object, list[PlanProblem]]:
-    """The reply with each `sources_conflict` the model left out as false, and the problem to send
-    back for each, so the schema doesn't refuse the reply before its other problems are found."""
+def _gaps_read(value: object) -> tuple[object, list[PlanProblem]]:
+    """The reply with what the model left out of a workout filled in, so the schema doesn't refuse
+    it before its other problems are found. An empty text is a problem `find_problems` names; a
+    `sources_conflict` left out is one given here."""
     if not isinstance(value, Mapping) or not isinstance(workouts := value.get("workouts"), list):
         return value, []
     read: list[object] = []
     problems: list[PlanProblem] = []
     for number, workout in enumerate(workouts, start=1):
-        if isinstance(workout, Mapping) and "sources_conflict" not in workout:
-            read.append({**workout, "sources_conflict": False})
+        if not isinstance(workout, Mapping):
+            read.append(workout)
+            continue
+        read.append({**_LEFT_OUT, **workout})
+        if "sources_conflict" not in workout:
             where = f"workout {number}"
             problems.append(PlanProblem(code="missing", where=where, detail="sources_conflict"))
-        else:
-            read.append(workout)
     return {**value, "workouts": read}, problems
 
 
@@ -197,7 +207,7 @@ def plan_output(
         def _count(cls, value: object) -> object:
             nonlocal replies, left_out
             replies += 1
-            read, left_out = _flags_read(_lists_read(value))
+            read, left_out = _gaps_read(_lists_read(value))
             return read
 
         @model_validator(mode="after")
