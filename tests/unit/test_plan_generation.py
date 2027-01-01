@@ -284,7 +284,8 @@ async def test_a_ride_whose_words_and_intervals_differ_is_refused(
     note = await _refused(monkeypatch, amounts=["4 times 2 minutes", "5 times 3 minutes"])
 
     assert "interval_mismatch" in note
-    assert '"5 times 3 minutes" is not 5 x 120 s' in note
+    assert '"5 times 3 minutes" with rest' in note
+    assert "is not 5 x 120 s" in note
 
 
 async def test_a_total_in_place_of_the_repeats_goes_back_quoted(
@@ -298,8 +299,22 @@ async def test_a_total_in_place_of_the_repeats_goes_back_quoted(
         intervals=[ride(120, 4, 120), ride(120, 5, 120)],
     )
 
-    assert 'phase 1: "16 minutes" is not 4 x 120 s' in note
+    assert 'phase 1: "16 minutes" with rest "2 minutes' in note
+    assert "is not 4 x 120 s, 120 s recovery" in note
     assert "never the total" in note
+
+
+async def test_a_wrong_rest_goes_back_beside_the_right_amount(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    note = await _refused(
+        monkeypatch,
+        amounts=["4 times 2 minutes", "5 times 2 minutes"],
+        rest="1 minute",
+        intervals=[ride(120, 4, 120), ride(120, 5, 120)],
+    )
+
+    assert '"4 times 2 minutes" with rest "1 minute" is not 4 x 120 s, 120 s recovery' in note
 
 
 async def test_a_ride_longer_than_the_session_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
