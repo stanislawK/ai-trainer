@@ -148,15 +148,14 @@ _RIDE_WEEKS = 4
 _NO_SOURCES = "Sample data for local testing, written by hand: no sources were read."
 
 
+def _riding(effort: RideEffort, work: int, *, repeats: int = 1, recovery: int = 0) -> StepInterval:
+    return StepInterval(
+        repeats=repeats, work_seconds=work, effort=effort, recovery_seconds=recovery
+    )
+
+
 def _ride_step(
-    kind: StepKind,
-    what: str,
-    amount: str,
-    feel: str,
-    effort: RideEffort,
-    repeats: int,
-    work: int,
-    recovery: int,
+    kind: StepKind, what: str, amount: str, feel: str, ride: StepInterval
 ) -> PlannedStep:
     return PlannedStep(
         kind=kind,
@@ -165,51 +164,45 @@ def _ride_step(
         exercise=None,
         difficulty_guidance="Ease off if you can't keep the effort even." if kind == "main" else "",
         effort_feel=feel,
-        rest="2 minutes of very easy riding after each" if recovery else "None",
+        rest="2 minutes of very easy riding after each" if ride.recovery_seconds else "None",
         stop_cue="Stop if a knee hurts or you feel dizzy." if kind == "main" else "",
         alternatives=(),
-        intervals=StepInterval(
-            repeats=repeats, work_seconds=work, effort=effort, recovery_seconds=recovery
-        ),
+        intervals=ride,
     )
 
 
 _WARM_UP = _ride_step(
-    "warm_up", "Ride gently on a flat road.", "10 minutes", "You can sing.", "easy", 1, 600, 0
+    "warm_up", "Ride gently on a flat road.", "10 minutes", "You can sing.", _riding("easy", 600)
 )
 _COOL_DOWN = _ride_step(
-    "cool_down", "Spin home gently.", "5 minutes", "Your breath is calm.", "very_easy", 1, 300, 0
+    "cool_down", "Spin home gently.", "5 minutes", "Your breath is calm.", _riding("very_easy", 300)
 )
-# Days after Monday, the ride's title, its effort and its main step.
+# Days after Monday, the ride's title, its minutes, its effort and its main step.
 _RIDES = (
     (
         1,
         "Short hills",
+        30,
         "Hard",
         _ride_step(
             "main",
             "Ride up a gentle hill, then roll back down.",
             "4 times 1 minute",
             "You can say only a few words.",
-            "hard",
-            4,
-            60,
-            120,
+            _riding("hard", 60, repeats=4, recovery=120),
         ),
     ),
     (
         5,
         "Steady ride",
+        45,
         "Easy",
         _ride_step(
             "main",
             "Ride at an even pace.",
             "30 minutes",
             "You can talk in full sentences.",
-            "steady",
-            1,
-            1800,
-            0,
+            _riding("steady", 1800),
         ),
     ),
 )
@@ -223,7 +216,7 @@ def _build_cycling(anchor: datetime) -> SeedData:
             week_number=week,
             scheduled_date=monday + timedelta(weeks=week - 1, days=offset),
             title=title,
-            duration_min=45,
+            duration_min=minutes,
             effort_label=effort,
             why_line="One harder ride and one easy ride a week.",
             workout=PlannedWorkout(
@@ -238,7 +231,7 @@ def _build_cycling(anchor: datetime) -> SeedData:
             ).model_dump(mode="json"),
         )
         for week in range(1, _RIDE_WEEKS + 1)
-        for offset, title, effort, main in _RIDES
+        for offset, title, minutes, effort, main in _RIDES
     )
     proposal = PlanProposal(
         title="First 4 weeks on the bike",
