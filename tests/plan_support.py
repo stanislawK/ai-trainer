@@ -127,6 +127,7 @@ def planned_workout(exercise: str | None = "Goblet Squat") -> PlannedWorkout:
                 rest="",
                 stop_cue="",
                 alternatives=(),
+                intervals=None,
             ),
         ),
         what="Legs.",

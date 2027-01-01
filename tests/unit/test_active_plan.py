@@ -1,11 +1,13 @@
 """`ActivePlanReader` (PRD 0019 B58, ticket #1087): which week a day falls in, and stored sessions
 whose workout or citations aren't a generated plan's own shape."""
 
+from collections.abc import Mapping
 from datetime import date, timedelta
 from pathlib import Path
 from uuid import uuid4
 
 import pytest
+from pydantic import JsonValue
 
 from ai_trainer.application.active_plan import (
     ActivePlanPage,
@@ -61,6 +63,28 @@ async def test_a_session_keeps_the_choice_apart_from_the_science() -> None:
         "supported",
         "Little is known past 60.",
     )
+
+
+async def test_a_plan_stored_before_intervals_still_reads_its_steps() -> None:
+    """Steps written before #1080 have no `intervals` key."""
+    plan = stored_plan("gym", explained_plan())
+
+    def without_intervals(workout: Mapping[str, JsonValue]) -> dict[str, JsonValue]:
+        steps = workout["steps"]
+        assert isinstance(steps, list)
+        old: list[JsonValue] = [
+            {k: v for k, v in s.items() if k != "intervals"} for s in steps if isinstance(s, dict)
+        ]
+        return {**workout, "steps": old}
+
+    older = tuple(
+        session.model_copy(update={"workout": without_intervals(session.workout)})
+        for session in plan.sessions
+    )
+
+    view = await _read(plan.model_copy(update={"sessions": older}))
+
+    assert view.week.days[1].sessions[0].steps == ("Goblet Squat: 3 sets of 8",)
 
 
 async def test_a_session_stored_in_another_shape_keeps_its_own_lines() -> None:

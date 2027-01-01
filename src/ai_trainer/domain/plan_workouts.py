@@ -172,7 +172,8 @@ class PlannedStep(_Frozen):
     rest: str
     stop_cue: str
     alternatives: tuple[ExerciseLink, ...]
-    intervals: StepInterval | None
+    # Only in a sport with `timed_steps`; steps stored before #1080 have none.
+    intervals: StepInterval | None = None
 
 
 class PlannedScience(_Frozen):
