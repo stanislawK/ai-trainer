@@ -223,8 +223,8 @@ GENERAL_GOALS = (
 class PlanSpec(BaseModel):
     """What generating a plan in a sport needs (ADR-0043, #1079): the movements its catalogue is
     searched for (none when it has no catalogue), the knowledge searches, the fields every main
-    step must carry, its jargon, and the goals offered to an athlete with none, likeliest first
-    (#1081)."""
+    step must carry, its jargon, the goals offered to an athlete with none, likeliest first (#1081),
+    and how a planned workout prefills a session draft (#1083)."""
 
     model_config = ConfigDict(frozen=True)
 
@@ -233,6 +233,7 @@ class PlanSpec(BaseModel):
     required_fields: tuple[StepField, ...]
     jargon: tuple[str, ...]
     goal_choices: tuple[GoalChoice, ...] = Field(default=GENERAL_GOALS, min_length=1)
+    prefill_draft_payload: Callable[[Mapping[str, JsonValue]], dict[str, JsonValue]] | None = None
 
 
 class SportPlugin(BaseModel):

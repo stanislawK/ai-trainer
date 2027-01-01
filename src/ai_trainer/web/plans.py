@@ -7,107 +7,31 @@ every query to `request.state.user.id` (invariant 1), derives local today from `
 
 from collections.abc import Sequence
 from datetime import date, timedelta
-from typing import Literal
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse
-from pydantic import BaseModel, ConfigDict
 from starlette.templating import Jinja2Templates
 
 from ai_trainer.application.plan_schedule import PlanScheduleService
 from ai_trainer.application.ports.clock import ClockPort
 from ai_trainer.application.ports.plans import PlansRepositoryPort
-from ai_trainer.domain.plans import PlanSession, PlanSessionStatus, TrainingPlan
+from ai_trainer.domain.plans import PlanSession, TrainingPlan
 from ai_trainer.domain.sports.registry import SportRegistry
 from ai_trainer.domain.users import User
 from ai_trainer.web.chat.context import is_htmx
+from ai_trainer.web.plan_views import (
+    GoalCardView,
+    PhaseItemView,
+    PlansPageView,
+    SportFilterView,
+    TodayCardView,
+    WeekRowView,
+    WeekSectionView,
+)
 
 _ALL_SPORTS = "all"
 _REST_ICON = "moon"
-
-type WeekRowStatus = Literal["planned", "completed", "skipped", "rest"]
-
-
-class _View(BaseModel):
-    model_config = ConfigDict(frozen=True)
-
-
-class SportFilterView(_View):
-    id: str
-    label_key: str | None
-    icon: str | None
-    active: bool
-
-
-class TodayCardView(_View):
-    is_rest_day: bool
-    is_skipped: bool = False
-    today: date
-    sport_id: str | None = None
-    sport_label_key: str | None = None
-    sport_icon: str | None = None
-    title: str | None = None
-    duration_min: int | None = None
-    why_line: str | None = None
-    effort_label: str | None = None
-    status: PlanSessionStatus | None = None
-    next_workout_date: date | None = None
-    next_workout_sport_label_key: str | None = None
-
-
-class WeekRowView(_View):
-    scheduled_date: date
-    is_today: bool
-    is_selected: bool
-    is_rest: bool
-    icon: str
-    status: WeekRowStatus
-    sport_id: str | None = None
-    sport_label_key: str | None = None
-    title: str | None = None
-    duration_min: int | None = None
-    effort_label: str | None = None
-
-
-class PhaseItemView(_View):
-    position: int
-    name: str
-    start_week: int
-    end_week: int
-    focus_summary: str
-    is_current: bool
-
-
-class GoalCardView(_View):
-    goal_text: str
-    plan_title: str
-    week_number: int
-    weeks_count: int
-    completed_count: int
-    planned_count: int
-    phases: tuple[PhaseItemView, ...]
-
-
-class WeekSectionView(_View):
-    week_number: int
-    max_weeks: int
-    starts_on: date
-    ends_on: date
-    selected_sport: str
-    selected_day: date
-    filters: tuple[SportFilterView, ...]
-    strip_days: tuple[WeekRowView, ...]
-    rows: tuple[WeekRowView, ...]
-    prev_week: int | None
-    next_week: int | None
-
-
-class PlansPageView(_View):
-    is_empty: bool
-    today_card: TodayCardView | None = None
-    week_section: WeekSectionView | None = None
-    goal_card: GoalCardView | None = None
 
 
 def _normalize_sport(sport: str, sports: SportRegistry) -> str:
@@ -150,6 +74,7 @@ def _build_today_card(
         return TodayCardView(
             is_rest_day=False,
             today=today,
+            session_id=chosen.id,
             sport_id=chosen.sport_id,
             sport_label_key=plugin.label_key,
             sport_icon=plugin.icon,
@@ -196,6 +121,7 @@ def _session_row(
         is_rest=False,
         icon=plugin.icon,
         status=session.status,
+        session_id=session.id,
         sport_id=session.sport_id,
         sport_label_key=plugin.label_key,
         title=session.title,

@@ -30,6 +30,10 @@ class PlanNotFoundError(Exception):
     """No such plan, or it belongs to another athlete."""
 
 
+class PlanSessionNotFoundError(Exception):
+    """No such planned session, or it belongs to another athlete."""
+
+
 class PlanDraftNotFoundError(Exception):
     """No such plan draft, or it belongs to another athlete."""
 
@@ -207,6 +211,31 @@ class PlanVersion(PlanDetails):
 class TrainingPlan(PlanVersion):
     phases: tuple[StoredPhase, ...]
     sessions: tuple[PlanSession, ...]
+
+
+class LinkableSession(_Frozen):
+    """An athlete's own saved session that can be linked to, or is linked to, a planned session."""
+
+    id: UUID
+    sport_id: str
+    occurred_on: date
+    duration_min: int | None = None
+    rpe: int | None = None
+    feeling: str | None = None
+    notes: str | None = None
+    summary_label: str = ""
+
+
+class PlanSessionDetail(_Frozen):
+    """One planned workout with its plan context and any manually or draft-linked saved session."""
+
+    plan_id: UUID
+    plan_title: str = Field(min_length=1)
+    weeks_count: int = Field(ge=MIN_WEEKS, le=MAX_WEEKS)
+    plan_why_summary: str
+    plan_evidence_notes: str = ""
+    session: PlanSession
+    linked_session: LinkableSession | None = None
 
 
 def next_status(action: PlanAction, status: PlanStatus) -> PlanStatus:

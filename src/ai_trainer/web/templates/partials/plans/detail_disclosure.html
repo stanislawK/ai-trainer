@@ -1,0 +1,166 @@
+{% from "components/icon.html" import icon %}
+{% from "components/media_credit.html" import credit %}
+
+{% if view.active_tab == "what" %}
+  {% if view.what_summary %}
+  <p class="lbl-2 text-sm leading-relaxed">{{ view.what_summary }}</p>
+  {% endif %}
+
+  {% set warm_ups = view.steps | selectattr("kind", "equalto", "warm_up") | list %}
+  {% set main_steps = view.steps | selectattr("kind", "equalto", "main") | list %}
+  {% set cool_downs = view.steps | selectattr("kind", "equalto", "cool_down") | list %}
+
+  {% for step in warm_ups %}
+  <div class="rounded-2xl bg-base-content/5 p-3.5">
+    <p class="lbl-2 text-xs font-medium uppercase tracking-wide">Warm-up{% if step.amount %} · {{ step.amount }}{% endif %}</p>
+    <p class="lbl-1 mt-1 text-sm">{{ step.title }}</p>
+    {% if step.what_to_do %}<p class="lbl-2 mt-0.5 text-xs">{{ step.what_to_do }}</p>{% endif %}
+  </div>
+  {% endfor %}
+
+  {% if main_steps %}
+  <div class="rounded-2xl bg-base-content/5 p-3.5 space-y-3">
+    {% for step in main_steps %}
+    <div class="{% if not loop.first %}border-t border-base-content/10 pt-3 {% endif %}space-y-2">
+      <div class="flex flex-wrap items-start justify-between gap-2">
+        <div class="min-w-0 flex-1">
+          <p class="lbl-1 text-sm font-semibold">{{ step.index }}. {{ step.title }}</p>
+          {% if step.amount or step.rest %}
+          <p class="lbl-2 mt-0.5 text-sm">
+            {%- if step.amount %}{{ step.amount }}{% endif -%}
+            {%- if step.amount and step.rest %} · {% endif -%}
+            {%- if step.rest %}rest {{ step.rest }}{% endif -%}
+          </p>
+          {% endif %}
+          {% if step.what_to_do %}
+          <p class="lbl-2 mt-0.5 text-sm">{{ step.what_to_do }}</p>
+          {% endif %}
+          {% if step.difficulty_guidance %}
+          <p class="lbl-3 mt-1 text-xs">{{ step.difficulty_guidance }}</p>
+          {% endif %}
+          {% if step.stop_cue %}
+          <p class="lbl-3 mt-1 text-xs">{{ step.stop_cue }}</p>
+          {% endif %}
+          {% if step.alternatives %}
+          <p class="lbl-3 mt-1 text-xs">Alternative: {{ step.alternatives | join(", ") }}</p>
+          {% endif %}
+        </div>
+      </div>
+
+      {% if step.picture or step.howto_text %}
+      <details class="group">
+        <summary class="lg lg-ghost min-h-11 inline-flex items-center gap-1.5 px-3 text-xs cursor-pointer list-none [&::-webkit-details-marker]:hidden">
+          {{ icon("book-open", "size-3.5") }}How to use
+        </summary>
+        <div class="mt-2 rounded-2xl bg-base-content/5 p-3 space-y-2.5">
+          {% if step.picture %}
+          <div class="flex items-start gap-3">
+            <span class="shrink-0 size-16 rounded-xl overflow-hidden grid place-items-center {{ 'bg-primary/10' if step.picture.origin == 'generated' else 'bg-base-content/10' }}">
+              <img src="{{ step.picture.public_url }}" alt="{{ step.title }}" class="size-full object-contain" loading="lazy" decoding="async" />
+            </span>
+            <div class="min-w-0 flex-1 space-y-1">
+              {% if step.howto_text %}
+              <p class="lbl-2 text-xs leading-relaxed">
+                {%- if step.is_ai_howto %}{{ icon("sparkles", "inline size-3 mr-1 align-[-1px] text-primary") }}<span class="sr-only">AI simplified: </span>{% endif -%}
+                {{ step.howto_text }}
+              </p>
+              {% endif %}
+              {% if step.is_ai_howto %}
+              <p class="lbl-3 text-[11px]">Short version simplified by AI</p>
+              {% endif %}
+              {{ credit(step.picture, "flex flex-wrap items-center gap-x-1.5 gap-y-2 text-[11px] leading-4 lbl-3", "text-[11px] leading-4 lbl-3", quiet=true) }}
+            </div>
+          </div>
+          {% elif step.howto_text %}
+          <p class="lbl-2 text-xs leading-relaxed">
+            {%- if step.is_ai_howto %}{{ icon("sparkles", "inline size-3 mr-1 align-[-1px] text-primary") }}<span class="sr-only">AI simplified: </span>{% endif -%}
+            {{ step.howto_text }}
+          </p>
+          {% if step.is_ai_howto %}
+          <p class="lbl-3 text-[11px]">Short version simplified by AI</p>
+          {% endif %}
+          {% endif %}
+        </div>
+      </details>
+      {% endif %}
+    </div>
+    {% endfor %}
+  </div>
+  {% endif %}
+
+  {% for step in cool_downs %}
+  <div class="rounded-2xl bg-base-content/5 p-3.5">
+    <p class="lbl-2 text-xs font-medium uppercase tracking-wide">Cool-down{% if step.amount %} · {{ step.amount }}{% endif %}</p>
+    <p class="lbl-1 mt-1 text-sm">{{ step.title }}</p>
+    {% if step.what_to_do %}<p class="lbl-2 mt-0.5 text-xs">{{ step.what_to_do }}</p>{% endif %}
+  </div>
+  {% endfor %}
+
+{% elif view.active_tab == "why" %}
+  <div class="rounded-2xl bg-base-content/5 p-4 space-y-2">
+    <p class="lbl-1 text-sm font-semibold">Tailored to your goal</p>
+    {% if view.why_summary %}
+    <p class="lbl-2 text-sm leading-relaxed">{{ view.why_summary }}</p>
+    {% elif view.why_line %}
+    <p class="lbl-2 text-sm leading-relaxed">{{ view.why_line }}</p>
+    {% endif %}
+    {% if view.personal_tailoring %}
+    <p class="lbl-2 text-sm leading-relaxed">{{ view.personal_tailoring }}</p>
+    {% endif %}
+    {% if view.plan_why_summary %}
+    <p class="lbl-3 text-xs leading-relaxed pt-1 border-t border-base-content/10">{{ view.plan_why_summary }}</p>
+    {% endif %}
+  </div>
+
+{% else %}
+  <div class="rounded-2xl bg-base-content/5 p-4 space-y-3 text-sm">
+    <div>
+      <p class="lbl-1 font-semibold">What science supports</p>
+      {% if view.science.claims %}
+        <ul class="mt-1 space-y-1.5 lbl-2 leading-relaxed">
+          {% for claim in view.science.claims %}
+          <li>{{ claim }}</li>
+          {% endfor %}
+        </ul>
+      {% else %}
+        <p class="lbl-2 mt-1 leading-relaxed">No specific scientific claims were cited for this workout.</p>
+      {% endif %}
+    </div>
+
+    {% if view.personal_tailoring or view.plan_why_summary %}
+    <div class="border-t border-base-content/10 pt-3">
+      <p class="lbl-1 font-semibold">Tailored to your schedule</p>
+      <p class="lbl-2 mt-1 leading-relaxed">{{ view.personal_tailoring or view.plan_why_summary }}</p>
+    </div>
+    {% endif %}
+
+    {% if view.science.uncertainty_or_conflict or view.science.evidence_notes or view.science.evidence in ("conflicting", "insufficient") %}
+    <div class="border-t border-base-content/10 pt-3">
+      <p class="lbl-1 font-semibold">Where evidence is uncertain</p>
+      {% if view.science.uncertainty_or_conflict %}
+      <p class="lbl-2 mt-1 leading-relaxed">{{ view.science.uncertainty_or_conflict }}</p>
+      {% endif %}
+      {% if view.science.evidence_notes %}
+      <p class="lbl-2 mt-1 leading-relaxed">{{ view.science.evidence_notes }}</p>
+      {% endif %}
+    </div>
+    {% endif %}
+
+    {% if view.science.citations %}
+    <ol class="border-t border-base-content/10 pt-3 space-y-1 lbl-3 text-xs">
+      {% for cite in view.science.citations %}
+      <li>
+        ({{ cite.index }})
+        {% if cite.url %}
+        <a href="{{ cite.url }}" target="_blank" rel="noopener noreferrer" class="underline decoration-base-content/25 underline-offset-2 hover:decoration-base-content/70">{{ cite.title }}</a>
+        {% else %}
+        {{ cite.title }}
+        {% endif %}
+        {%- if cite.authors %} · {{ cite.authors }}{% endif -%}
+        {%- if cite.year %} ({{ cite.year }}){% endif -%}
+      </li>
+      {% endfor %}
+    </ol>
+    {% endif %}
+  </div>
+{% endif %}

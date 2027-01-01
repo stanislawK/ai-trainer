@@ -1,0 +1,145 @@
+{% from "components/icon.html" import icon %}
+{% from "components/sport_copy.html" import sport_copy %}
+{% set day_label = view.scheduled_date.strftime("%A") %}
+{% set sport_label = sport_copy[view.sport_label_key].label if view.sport_label_key in sport_copy else view.sport_id %}
+
+<div id="plan-session-detail" class="space-y-4">
+  <div class="flex items-center justify-between gap-3">
+    <a href="/plans" class="lg lg-ghost min-h-11 px-3 text-sm">
+      {{ icon("chevron-left", "size-4") }}Back to plans
+    </a>
+  </div>
+
+  <section class="mat-content rounded-3xl p-5" aria-label="Workout details">
+    <div class="flex flex-wrap items-start justify-between gap-3">
+      <div class="flex items-center gap-3 min-w-0">
+        <span class="lg lg-clear lg-mark shrink-0 text-primary [--m:44px]">{{ icon(view.sport_icon, "size-5") }}</span>
+        <div class="min-w-0">
+          <p class="lbl-2 text-xs font-medium">{{ day_label }} · {{ sport_label }} · Week {{ view.week_number }} of {{ view.weeks_count }}</p>
+          <h1 class="lbl-1 text-xl font-semibold break-words">{{ view.title }}</h1>
+        </div>
+      </div>
+      <div class="flex items-center gap-2 shrink-0">
+        {% if view.status == "completed" %}
+        <span class="inline-flex items-center gap-1 rounded-full bg-primary/15 px-2.5 py-1 text-xs font-medium text-primary">
+          {{ icon("circle-check", "size-3.5") }}Done
+        </span>
+        {% endif %}
+        <span class="rounded-full bg-base-content/10 px-2.5 py-1 text-xs font-medium lbl-1">{{ view.duration_min }} min</span>
+      </div>
+    </div>
+
+    <div class="mt-4 flex flex-wrap gap-2" role="tablist" aria-label="Explanation level">
+      {% set tabs = [("what", "What to do", "check"), ("why", "Why this helps", "info"), ("science", "Science & sources", "book-open")] %}
+      {% for tab_id, tab_label, tab_icon in tabs %}
+      {% set is_active = view.active_tab == tab_id %}
+      <a
+        href="/plans/sessions/{{ view.session_id }}?tab={{ tab_id }}{% if view.show_link_picker %}&link_picker=1{% endif %}"
+        hx-get="/plans/sessions/{{ view.session_id }}?tab={{ tab_id }}{% if view.show_link_picker %}&link_picker=1{% endif %}"
+        hx-target="#plan-session-detail"
+        hx-swap="outerHTML"
+        hx-push-url="true"
+        role="tab"
+        aria-selected="{{ 'true' if is_active else 'false' }}"
+        class="lg {{ 'lg-tinted' if is_active else 'lg-clear' }} min-h-11 px-3.5 text-xs sm:text-sm"
+      >
+        {{ icon(tab_icon, "size-3.5") }}{{ tab_label }}
+      </a>
+      {% endfor %}
+    </div>
+
+    <div class="mt-4 space-y-3" role="tabpanel">
+      {% include "partials/plans/detail_disclosure.html" %}
+    </div>
+
+    <div class="mt-5 border-t border-base-content/10 pt-4">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <p class="lbl-2 text-xs font-medium">How did this feel? <span class="lbl-3">(optional — helps future suggestions)</span></p>
+        {% if view.difficulty_feedback %}
+        <span class="lbl-3 text-xs" role="status">Saved</span>
+        {% endif %}
+      </div>
+      <div class="mt-2 flex flex-wrap gap-2">
+        {% set ratings = [("too_easy", "Too easy"), ("just_right", "Just right"), ("too_hard", "Too hard")] %}
+        {% for rating_id, rating_label in ratings %}
+        {% set pressed = view.difficulty_feedback == rating_id %}
+        <button
+          type="button"
+          hx-post="/plans/sessions/{{ view.session_id }}/feedback"
+          hx-vals='{{ {"difficulty": "" if pressed else rating_id, "tab": view.active_tab} | tojson }}'
+          hx-target="#plan-session-detail"
+          hx-swap="outerHTML"
+          aria-pressed="{{ 'true' if pressed else 'false' }}"
+          class="lg {{ 'lg-tinted' if pressed else 'lg-clear' }} min-h-11 px-4 text-xs sm:text-sm"
+        >
+          {{ rating_label }}
+        </button>
+        {% endfor %}
+      </div>
+    </div>
+
+    <div class="mt-4 flex flex-wrap gap-2.5 border-t border-base-content/10 pt-4">
+      <button
+        type="button"
+        hx-post="/plans/sessions/{{ view.session_id }}/log-as-planned"
+        hx-target="#plan-draft-slot"
+        hx-swap="innerHTML"
+        hx-disabled-elt="this"
+        class="lg lg-tinted min-h-11 flex-1 sm:flex-none text-sm"
+      >
+        {{ icon("check", "size-4") }}Log as planned
+      </button>
+      <a
+        href="/plans/sessions/{{ view.session_id }}?tab={{ view.active_tab }}&link_picker={{ 0 if view.show_link_picker else 1 }}"
+        hx-get="/plans/sessions/{{ view.session_id }}?tab={{ view.active_tab }}&link_picker={{ 0 if view.show_link_picker else 1 }}"
+        hx-target="#plan-session-detail"
+        hx-swap="outerHTML"
+        class="lg lg-clear min-h-11 flex-1 sm:flex-none text-sm"
+      >
+        {{ icon("layers", "size-4") }}{{ "Change linked session" if view.linked_session else "Link a logged session" }}
+      </a>
+    </div>
+
+    {% if view.linked_session %}
+    <div class="mt-3 rounded-2xl bg-primary/10 px-3.5 py-2.5 text-xs lbl-1 flex items-center gap-2" role="status">
+      {{ icon("circle-check", "size-4 shrink-0 text-primary") }}
+      <span>Linked to: {{ view.linked_session.occurred_on | dayformat }}{% if view.linked_session.summary_label %} · {{ view.linked_session.summary_label }}{% endif %}</span>
+    </div>
+    {% endif %}
+
+    {% if view.show_link_picker %}
+    <div class="mt-3 rounded-2xl border border-base-content/10 p-3 space-y-2" aria-label="Link a logged session">
+      <p class="lbl-2 text-xs font-medium">Pick a same-sport session you already logged:</p>
+      {% if view.linkable_sessions %}
+        {% for log in view.linkable_sessions %}
+        <button
+          type="button"
+          hx-post="/plans/sessions/{{ view.session_id }}/link"
+          hx-vals='{{ {"training_session_id": (log.id | string), "tab": view.active_tab} | tojson }}'
+          hx-target="#plan-session-detail"
+          hx-swap="outerHTML"
+          class="lg lg-clear lg-row min-h-11 w-full text-sm text-left"
+        >
+          <div class="min-w-0 flex-1">
+            <p class="lbl-1 font-medium truncate">{{ log.occurred_on | dayformat }}</p>
+            <p class="lbl-3 text-xs truncate">{{ log.summary_label or sport_label }}</p>
+          </div>
+          {{ icon("chevron-right", "size-4 ml-auto shrink-0") }}
+        </button>
+        {% endfor %}
+      {% else %}
+        <p class="lbl-3 text-xs py-1">No recent unlinked {{ sport_label | lower }} sessions found from the last 14 days.</p>
+      {% endif %}
+    </div>
+    {% endif %}
+
+    <div class="mt-4 border-t border-base-content/10 pt-4">
+      <p class="lbl-3 mb-2 text-xs font-medium">Quick adjustments</p>
+      <div class="flex flex-wrap gap-2">
+        <a href="/c/new" class="lg lg-ghost min-h-11 px-3 text-xs">{{ icon("calendar", "size-3.5") }}Move to another day</a>
+        <a href="/c/new" class="lg lg-ghost min-h-11 px-3 text-xs">{{ icon("clock", "size-3.5") }}Shorter workout</a>
+        <a href="/c/new" class="lg lg-ghost min-h-11 px-3 text-xs">{{ icon("message-circle", "size-3.5") }}Ask in chat</a>
+      </div>
+    </div>
+  </section>
+</div>

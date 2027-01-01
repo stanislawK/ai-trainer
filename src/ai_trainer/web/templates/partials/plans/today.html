@@ -61,10 +61,10 @@
     {% endif %}
   </div>
   <div class="mt-5 flex flex-wrap gap-2.5">
-    <a href="/c/new" class="lg lg-tinted min-h-11 flex-1 sm:flex-none text-sm">
+    <a href="/plans/sessions/{{ card.session_id }}" class="lg lg-tinted min-h-11 flex-1 sm:flex-none text-sm">
       {{ icon("check", "size-4") }}Log what I did
     </a>
-    <a href="#plans-week" class="lg lg-clear min-h-11 flex-1 sm:flex-none text-sm">
+    <a href="/plans/sessions/{{ card.session_id }}" class="lg lg-clear min-h-11 flex-1 sm:flex-none text-sm">
       View steps
     </a>
   </div>

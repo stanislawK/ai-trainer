@@ -68,6 +68,7 @@ class SqlAlchemySessionDraftRepository:
         asks: Clarification | None = None,
         template_id: str | None = None,
         template_version: int | None = None,
+        plan_session_id: UUID | None = None,
     ) -> StoredDraft:
         async with self._session_factory() as session:
             row = SessionDraftOrm(
@@ -81,6 +82,7 @@ class SqlAlchemySessionDraftRepository:
                 status=PENDING,
                 extends_session_id=extends_session_id,
                 athlete_venue_id=athlete_venue_id,
+                plan_session_id=plan_session_id,
                 template_id=template_id,
                 template_version=template_version,
                 created_at=created_at,

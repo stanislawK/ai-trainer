@@ -217,11 +217,17 @@ async def test_plans_sport_filter_htmx_swaps_week_without_losing_page_state(
     assert 'id="plans-goal" hx-swap-oob="outerHTML"' in htmx_resp.text
     assert "Week 2 of 4" in htmx_resp.text
 
-    full_resp = client.get("/plans?sport=gym&week=2")
+    full_resp = client.get("/plans?sport=gym&week=2&day=2027-01-04")
     assert full_resp.status_code == 200
     assert "<html" in full_resp.text
     assert "Gym A W2" in full_resp.text
     assert "Climb A W2" not in full_resp.text
+
+    bad_day_resp = client.get(
+        "/plans?sport=gym&week=2&day=not-a-date", headers={"HX-Request": "true"}
+    )
+    assert bad_day_resp.status_code == 200
+    assert "<html" not in bad_day_resp.text
 
 
 async def test_plans_empty_state_offers_direct_plan_creation(
