@@ -745,7 +745,9 @@ async def test_a_list_given_outright_beats_one_written_inside_another(
     assert proposal.title == "Outright"
 
 
-@pytest.mark.parametrize("text", ["two workouts", '[{"title": "Cut off"', "[{title: 1}]", '["a ride"]'])
+@pytest.mark.parametrize(
+    "text", ["two workouts", '[{"title": "Cut off"', "[{title: 1}]", '["a ride"]']
+)
 async def test_text_that_is_no_json_list_goes_back(
     monkeypatch: pytest.MonkeyPatch, text: str
 ) -> None:
